@@ -21,6 +21,7 @@
 #include "lib/framework/wzapp.h"
 #include "screen.h"
 #include "gfx_api_gl.h"
+#include "glrenderername.h"
 #include "shader_catalog.h"
 #include "render_graph/pass_resolve.h"
 #include "render_graph/scene_post_effects.h"
@@ -3864,7 +3865,7 @@ const std::string& gl_context::getFormattedRendererInfoString() const
 	return formattedRendererInfoString;
 }
 
-std::string gl_context::calculateFormattedRendererInfoString() const
+std::string gl_context::getOpenGLVersionString() const
 {
 	std::string openGLVersionStr;
 	GLint gl_majorversion = wz_GetGLIntegerv(GL_MAJOR_VERSION, 0);
@@ -3913,12 +3914,16 @@ std::string gl_context::calculateFormattedRendererInfoString() const
 			openGLVersionStr = "<unknown version>";
 		}
 	}
-	std::string formattedStr = std::string("OpenGL ");
 	if (gles)
 	{
-		formattedStr += "ES ";
+		openGLVersionStr = "ES " + openGLVersionStr;
 	}
-	formattedStr += openGLVersionStr;
+	return openGLVersionStr;
+}
+
+std::string gl_context::calculateFormattedRendererInfoString() const
+{
+	std::string formattedStr = std::string("OpenGL ") + getOpenGLVersionString();
 	const char * pRendererStr = (const char*) glGetString(GL_RENDERER);
 	if (pRendererStr)
 	{
@@ -3926,6 +3931,16 @@ std::string gl_context::calculateFormattedRendererInfoString() const
 	}
 
 	return formattedStr;
+}
+
+gfx_api::BackendInfoForDisplay gl_context::getBackendInfoForDisplay()
+{
+	gfx_api::BackendInfoForDisplay info;
+	info.backend = "OpenGL";
+	info.version = getOpenGLVersionString();
+	info.renderer = getCleanGLRenderer((const char*)glGetString(GL_RENDERER));
+	info.estimatedVRAMinMiB = get_estimated_vram_mb(false);
+	return info;
 }
 
 static const unsigned int channelsPerPixel = 3;

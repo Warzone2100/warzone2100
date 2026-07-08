@@ -546,6 +546,7 @@ Files: data/base/menuscene/*
        lib/gamelib/framepacer.*
        lib/ivis_opengl/gfx_api_frame_resource_cache.h
        lib/ivis_opengl/gfx_api_mipmap_priv.h
+       lib/ivis_opengl/glrenderername.*
        lib/ivis_opengl/jpeg_util.*
        lib/ivis_opengl/pieshapes.*
        lib/ivis_opengl/png_util_spng.cpp

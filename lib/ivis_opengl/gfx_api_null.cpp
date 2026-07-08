@@ -464,6 +464,16 @@ const std::string& null_context::getFormattedRendererInfoString() const
 	return formattedRendererInfoString;
 }
 
+gfx_api::BackendInfoForDisplay null_context::getBackendInfoForDisplay()
+{
+	gfx_api::BackendInfoForDisplay info;
+	info.backend = "Null";
+	info.version = "";
+	info.renderer = "";
+	info.estimatedVRAMinMiB = get_estimated_vram_mb(false);
+	return info;
+}
+
 bool null_context::getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> callback)
 {
 	return false;
