@@ -467,6 +467,16 @@ namespace gfx_api
 		}
 	};
 
+	// Clean, display-friendly pieces of the active backend's identity (for
+	// UI display - see gfx_api::getBackendInfoForDisplay())
+	struct BackendInfoForDisplay
+	{
+		std::string backend;			// "OpenGL", "Vulkan", "Null"
+		std::string version;			// ex. "4.2" / "ES 3.0" (OpenGL), "1.3" (Vulkan), "" (Null)
+		std::string renderer;			// cleaned-up renderer / device name
+		uint64_t estimatedVRAMinMiB = 0;	// the result of get_estimated_vram_mb()
+	};
+
 	/// gfx_api::context implements SurfaceGenerationSource through its existing
 	/// pipelineSurfaceGeneration() virtual, so the history registry can read slot
 	/// generations without a concrete backend.
@@ -854,6 +864,7 @@ namespace gfx_api
 		virtual uint64_t debugGetPerfValue(PERF_POINT pp) = 0;
 		virtual std::map<std::string, std::string> getBackendGameInfo() = 0;
 		virtual const std::string& getFormattedRendererInfoString() const = 0;
+		virtual BackendInfoForDisplay getBackendInfoForDisplay() = 0;
 		virtual bool getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> callback) = 0;
 		virtual void handleWindowSizeChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight) = 0;
 		virtual std::pair<uint32_t, uint32_t> getDrawableDimensions() = 0;
@@ -991,6 +1002,10 @@ namespace gfx_api
 
 	/// Log the first color texture that loads without an sRGB format while linear lighting is on
 	void noteColorTextureFormat(pixel_format format, const std::string& filename);
+
+	// Clean, display-friendly identity of the active backend (see
+	// BackendInfoForDisplay). Requires an initialized gfx context.
+	BackendInfoForDisplay getBackendInfoForDisplay();
 
 	// High-level API for getting an uncompressed image (iV_Image) from a file
 	std::unique_ptr<iV_Image> loadUncompressedImageFromFile(const char *filename, gfx_api::pixel_format_target target, gfx_api::texture_type textureType, int maxWidth = -1, int maxHeight = -1, bool forceRGBA8 = false);

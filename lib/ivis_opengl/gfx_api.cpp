@@ -147,6 +147,12 @@ bool gfx_api::context::isInitialized()
 	return current_backend_context != nullptr;
 }
 
+gfx_api::BackendInfoForDisplay gfx_api::getBackendInfoForDisplay()
+{
+	ASSERT_OR_RETURN(gfx_api::BackendInfoForDisplay(), current_backend_context != nullptr, "Gfx context is not initialized");
+	return current_backend_context->getBackendInfoForDisplay();
+}
+
 // MARK: - Per-texture compression overrides
 
 #include "lib/framework/file.h"

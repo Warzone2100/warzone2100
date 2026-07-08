@@ -9660,6 +9660,16 @@ std::string VkRoot::calculateFormattedRendererInfoString() const
 	return std::string("Vulkan ") + VkhInfo::vulkan_apiversion_to_string(physDeviceProps.apiVersion) + " (" + static_cast<const char*>(physDeviceProps.deviceName) + ")";
 }
 
+gfx_api::BackendInfoForDisplay VkRoot::getBackendInfoForDisplay()
+{
+	gfx_api::BackendInfoForDisplay info;
+	info.backend = "Vulkan";
+	info.version = std::to_string(VK_VERSION_MAJOR(physDeviceProps.apiVersion)) + "." + std::to_string(VK_VERSION_MINOR(physDeviceProps.apiVersion));
+	info.renderer = static_cast<const char*>(physDeviceProps.deviceName);
+	info.estimatedVRAMinMiB = get_estimated_vram_mb(false);
+	return info;
+}
+
 bool VkRoot::getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> callback)
 {
 	if (!callback)
