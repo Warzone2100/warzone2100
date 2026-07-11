@@ -127,6 +127,11 @@ public:
 	// NOTE: Only supported with cURL backend.
 	uint32_t connectTimeoutMs = 0;
 
+	// The desired maximum time in milliseconds for the whole request
+	// (connection and transfer). 0 for no limit (beyond the low-speed abort).
+	// NOTE: Only supported with cURL backend.
+	uint32_t totalTimeoutMs = 0;
+
 	// Explicitly set the User-Agent header value
 	// NOTE: Only supported with the cURL backend currently.
 	std::string userAgent;
