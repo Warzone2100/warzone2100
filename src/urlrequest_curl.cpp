@@ -437,11 +437,11 @@ bool verify_curl_ssl_thread_safe_setup()
 #define TIME_IN_US 1
 #define TIMETYPE curl_off_t
 #define TIMEOPT CURLINFO_TOTAL_TIME_T
-#define MINIMAL_PROGRESS_FUNCTIONALITY_INTERVAL     3000000
+#define MINIMAL_PROGRESS_FUNCTIONALITY_INTERVAL     100000	// 100ms (progress callbacks drive UI progress displays)
 #else
 #define TIMETYPE double
 #define TIMEOPT CURLINFO_TOTAL_TIME
-#define MINIMAL_PROGRESS_FUNCTIONALITY_INTERVAL     3
+#define MINIMAL_PROGRESS_FUNCTIONALITY_INTERVAL     0.1		// 100ms (progress callbacks drive UI progress displays)
 #endif
 
 #define STOP_DOWNLOAD_AFTER_THIS_MANY_BYTES         6000
@@ -522,6 +522,7 @@ public:
 	virtual bool noProxy() const = 0;
 	virtual bool noFollowRedirects() const = 0;
 	virtual uint32_t connectTimeoutMs() const = 0;
+	virtual uint32_t totalTimeoutMs() const = 0;
 	virtual std::string userAgent() const = 0;
 	virtual const std::unordered_map<std::string, std::string>& requestHeaders() const = 0;
 	virtual const char* requestBody() const = 0;
@@ -588,6 +589,14 @@ public:
 		{
 #if LIBCURL_VERSION_NUM >= 0x071002 // cURL 7.16.2+
 			curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(connectTimeoutMsVal));
+#endif
+		}
+
+		auto totalTimeoutMsVal = totalTimeoutMs();
+		if (totalTimeoutMsVal > 0)
+		{
+#if LIBCURL_VERSION_NUM >= 0x071002 // cURL 7.16.2+
+			curl_easy_setopt(handle, CURLOPT_TIMEOUT_MS, static_cast<long>(totalTimeoutMsVal));
 #endif
 		}
 
@@ -891,6 +900,11 @@ public:
 	virtual uint32_t connectTimeoutMs() const override
 	{
 		return getBaseRequest().connectTimeoutMs;
+	}
+
+	virtual uint32_t totalTimeoutMs() const override
+	{
+		return getBaseRequest().totalTimeoutMs;
 	}
 
 	virtual std::string userAgent() const override
