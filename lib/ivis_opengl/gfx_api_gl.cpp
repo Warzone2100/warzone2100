@@ -1420,7 +1420,9 @@ void gl_pipeline_state_object::bind()
 			glDepthMask(GL_TRUE);
 			break;
 		case DEPTH_CMP_ALWAYS_WRT_ON:
-			glDisable(GL_DEPTH_TEST);
+			// (Disabling GL_DEPTH_TEST would also disable depth writes)
+			glEnable(GL_DEPTH_TEST);
+			glDepthFunc(GL_ALWAYS);
 			glDepthMask(GL_TRUE);
 			break;
 
