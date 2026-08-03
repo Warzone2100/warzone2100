@@ -504,6 +504,45 @@ bool planLayoutTimeline(std::vector<CompiledPass>& passes)
 			continue;
 		}
 
+		// An attachment loaded with no producer earlier in the frame holds an earlier frame's contents, in whatever
+		// layout that frame left (or Undefined, newly allocated). As for External reads, the backend transitions it
+		// from its runtime-tracked layout to the attachment layout before the pass.
+		const auto loadFromEarlierFrame = [&](const AttachmentDesc& attachment, bool isDepth)
+		{
+			if (attachment.texture == nullptr || attachment.loadOp != AttachmentLoadOp::Load)
+			{
+				return;
+			}
+			const LayoutSubresourceKey subresource = layoutSubresourceKey(attachment);
+			if (layoutState.find(subresource) != layoutState.end())
+			{
+				return; // produced (or seeded) earlier in this frame: the compiled timeline knows its layout
+			}
+			const CompileImageLayout attachmentLayout = isDepth ? CompileImageLayout::DepthAttachment : CompileImageLayout::ColorAttachment;
+			ImageBarrierOp barrier;
+			barrier.texture = attachment.texture;
+			barrier.arrayLayer = subresource.arrayLayer;
+			barrier.mipLevel = subresource.mipLevel;
+			barrier.isDepth = isDepth;
+			barrier.producerScope = ReadProducerScope::External;
+			barrier.oldLayout = CompileImageLayout::Undefined; // resolved at runtime
+			barrier.newLayout = attachmentLayout;
+			compiledPass.prePassBarriers.emplace_back(std::move(barrier));
+			layoutState[subresource] = graphicsSyncState(attachmentLayout);
+		};
+		for (const AttachmentDesc& colorAttachment : pass.colorAttachments)
+		{
+			loadFromEarlierFrame(colorAttachment, false);
+		}
+		if (pass.resolveAttachment.has_value())
+		{
+			loadFromEarlierFrame(pass.resolveAttachment.value(), false);
+		}
+		if (pass.depthAttachment.has_value())
+		{
+			loadFromEarlierFrame(pass.depthAttachment.value(), true);
+		}
+
 		populateCompiledPassInitialLayouts(compiledPass, layoutState);
 		populateCompiledPassLayoutMetadata(compiledPass, sampledAfter[passIndex]);
 		advanceLayoutStateForPassAttachments(pass, compiledPass.renderPassLayouts, layoutState);
