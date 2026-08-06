@@ -906,6 +906,22 @@ struct VkRoot final : gfx_api::context
 	float gpuTimestampPeriod = 0.f;
 	uint64_t gpuTimestampMask = ~uint64_t(0);
 
+	// GPU pass timing (setGpuPassTimingEnabled): a ring of frames, each a begin / end timestamp pair per pass
+	static constexpr size_t GPU_PASS_TIMING_SLOTS = 8;
+	struct GpuPassTimingSlot
+	{
+		std::vector<std::string> names; // (pass i: queries 2i and 2i + 1 of the slot's range)
+		size_t frameNum = 0;
+		bool passOpen = false;
+		bool inFlight = false;
+	};
+	vk::QueryPool gpuPassTimingQueryPool;
+	std::array<GpuPassTimingSlot, GPU_PASS_TIMING_SLOTS> gpuPassTimingSlots;
+	size_t gpuPassTimingWriteIdx = 0;
+	size_t gpuPassTimingReadIdx = 0;
+	bool gpuPassTimingFrameOpen = false;    // this frame's slot is reset and being written
+	bool gpuPassTimingFrameSkipped = false; // the ring is full: this frame is not timed
+
 	// default textures
 	VkTexture* pDefaultTexture = nullptr;
 	VkTextureArray* pDefaultArrayTexture = nullptr;
@@ -1101,6 +1117,11 @@ private:
 	void writeGpuTimingBeginIfNeeded(vk::CommandBuffer cmdBuffer);
 	/// Write the frame's end timestamp before the draw command buffer ends (must be outside a render pass)
 	void writeGpuTimingEndIfOpen(vk::CommandBuffer cmdBuffer);
+	void gpuPassTimingBegin(vk::CommandBuffer cmdBuffer);
+	void gpuPassTimingEnd(vk::CommandBuffer cmdBuffer);
+	void gpuPassTimingFinishFrame();
+	void pollGpuPassTimings();
+	void destroyGpuPassTimingQueryPool();
 
 	// Performance sample (debugPerf*): GPU time of each perf point and render pass, for one frame
 	// (read, blocking, once the frontend asks for the results)
@@ -1175,6 +1196,7 @@ public:
 	virtual bool setSceneDynamicResolution(bool enabled) override;
 	virtual bool supportsGpuFrameTiming() const override;
 	virtual bool setGpuFrameTimingEnabled(bool enabled) override;
+	virtual bool setGpuPassTimingEnabled(bool enabled) override;
 	virtual bool supportsPresentationTiming() const override;
 	virtual void getPresentationTimings(std::vector<gfx_api::context::PresentationTiming>& out) override;
 	virtual uint64_t lastPresentId() const override;
