@@ -1347,6 +1347,15 @@ void gfx_api::context::executeCompiledRenderGraph(std::vector<RenderPassDesc>& p
 		// pipelineBarrier for the whole batch.
 		emitPrePassBarriers(batch, compileResult.passes);
 
+		if (_gpuPassTimingEnabled)
+		{
+			_gpuPassTimingBatchName = head.desc.debugName;
+			for (size_t j = batch.startIndex + 1; j < batchEnd; ++j)
+			{
+				_gpuPassTimingBatchName += " + " + compileResult.passes[j].desc.debugName;
+			}
+		}
+
 		beginPass(head.desc, &head);
 
 		for (size_t j = batch.startIndex; j < batchEnd; ++j)

@@ -720,6 +720,26 @@ namespace gfx_api
 		/// The most recently completed measurement (compare frameNum to detect new samples)
 		optional<GpuFrameTiming> getLastGpuFrameTiming() const { return _lastGpuFrameTiming; }
 
+		/// GPU time per render pass: each execution batch of the render graph, from its start to its end
+		struct GpuPassTimings
+		{
+			/// The frame the measurement belongs to (current_FrameNum numbering)
+			size_t frameNum = 0;
+			/// The batches in execution order (the passes sharing one render pass, joined by " + ")
+			std::vector<std::string> names;
+			std::vector<uint64_t> durationsNs;
+			/// When each batch started, from when the first one did
+			std::vector<uint64_t> startsNs;
+		};
+		static constexpr size_t GPU_PASS_TIMING_MAX_PASSES = 64;
+		/// Enable or disable timing every render pass, every frame (debug: a timing overlay).
+		/// As with the frame timing, results are read without stalling, a few frames after the frame
+		/// they measure. At most GPU_PASS_TIMING_MAX_PASSES passes per frame are timed.
+		virtual bool setGpuPassTimingEnabled(bool enabled) { return !enabled; }
+		bool gpuPassTimingEnabled() const { return _gpuPassTimingEnabled; }
+		/// The most recently completed measurement (compare frameNum to detect new samples)
+		optional<GpuPassTimings> getLastGpuPassTimings() const { return _lastGpuPassTimings; }
+
 		/// When a presented frame actually reached the display, as reported by the presentation engine
 		struct PresentationTiming
 		{
@@ -908,6 +928,10 @@ namespace gfx_api
 		// GPU frame timing state maintained by the backends
 		bool _gpuFrameTimingEnabled = false;
 		optional<GpuFrameTiming> _lastGpuFrameTiming;
+		bool _gpuPassTimingEnabled = false;
+		optional<GpuPassTimings> _lastGpuPassTimings;
+		/// The execution batch beginPass starts (set by executeCompiledRenderGraph, for the pass timing's names)
+		std::string _gpuPassTimingBatchName;
 
 	protected:
 		/// Called by backends to report pipeline builds when first bound (logs when miss reporting is on)

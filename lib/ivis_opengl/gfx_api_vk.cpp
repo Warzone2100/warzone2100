@@ -4699,6 +4699,7 @@ void VkRoot::shutdown()
 	resetAllPipelineSurfaceSlots();
 
 	destroyGpuTimingQueryPool();
+	destroyGpuPassTimingQueryPool();
 	destroyPerfQueryPool();
 
 	if (dev)
@@ -7935,6 +7936,7 @@ void VkRoot::sealActivePassForFrameFinish()
 	}
 	frameResources.drawCmdBuffer().endRenderPass(vkDynLoader);
 	perfSamplePassEnd(frameResources.drawCmdBuffer());
+	gpuPassTimingEnd(frameResources.drawCmdBuffer());
 	frameResources.endDrawCmdDebugLabel(perFrameResources_t::DebugLabelKind::Pass);
 	_activeDynamicFramebuffer = vk::Framebuffer();
 	if (_activePassTargetsSwapchain)
@@ -7964,6 +7966,7 @@ void VkRoot::sealDrawCommandBufferForPresent()
 	frameResources.endAllDrawCmdDebugLabels();
 
 	writeGpuTimingEndIfOpen(drawCmdBuffer);
+	gpuPassTimingFinishFrame();
 
 	if (_screenshotReadback.hasAwaitingRecord() && swapchainColor
 		&& _frameLayoutTracker.swapchainTouchedThisFrame())
@@ -8003,6 +8006,12 @@ void VkRoot::beginScreenFrame()
 	if (_gpuFrameTimingEnabled)
 	{
 		pollGpuFrameTimings();
+	}
+	gpuPassTimingFrameOpen = false;
+	gpuPassTimingFrameSkipped = false;
+	if (_gpuPassTimingEnabled)
+	{
+		pollGpuPassTimings();
 	}
 }
 
@@ -8216,6 +8225,7 @@ void VkRoot::beginPass(const gfx_api::RenderPassDesc& pass, const gfx_api::Compi
 	buffering_mechanism::get_current_resources().beginDrawCmdDebugLabel(perFrameResources_t::DebugLabelKind::Pass,
 		(!pass.debugName.empty()) ? pass.debugName.c_str() : "Render pass");
 	perfSamplePassBegin(drawCmdBuffer, pass.debugName);
+	gpuPassTimingBegin(drawCmdBuffer);
 
 	_fboAttachmentsScratch.clear();
 	const size_t resolveAttachmentCount = pass.resolveAttachment.has_value() ? 1 : 0;
@@ -8317,6 +8327,7 @@ void VkRoot::endPass(const gfx_api::CompiledPass* compiledPass)
 
 	buffering_mechanism::get_current_resources().drawCmdBuffer().endRenderPass(vkDynLoader);
 	perfSamplePassEnd(buffering_mechanism::get_current_resources().drawCmdBuffer());
+	gpuPassTimingEnd(buffering_mechanism::get_current_resources().drawCmdBuffer());
 	buffering_mechanism::get_current_resources().endDrawCmdDebugLabel(perFrameResources_t::DebugLabelKind::Pass);
 	_activeDynamicFramebuffer = vk::Framebuffer();
 	if (_activePassTargetsSwapchain)
@@ -8460,6 +8471,195 @@ void VkRoot::destroyGpuTimingQueryPool()
 	gpuTimingReadIdx = 0;
 	gpuTimingFrameOpen = false;
 	_gpuFrameTimingEnabled = false;
+}
+
+// MARK: GPU pass timing (setGpuPassTimingEnabled)
+//
+// Every frame: a timestamp at the start and end of each render pass (execution batch), read back a few frames
+// later without waiting. The slot's queries are reset in the copy stream, which is submitted ahead of the frame's
+// draw command buffer (as for the performance sample).
+
+bool VkRoot::setGpuPassTimingEnabled(bool enabled)
+{
+	if (!hasGpuTimestampSupport || !dev)
+	{
+		_gpuPassTimingEnabled = false;
+		return !enabled;
+	}
+	if (enabled == _gpuPassTimingEnabled)
+	{
+		return true;
+	}
+	if (enabled && !gpuPassTimingQueryPool)
+	{
+		try {
+			gpuPassTimingQueryPool = dev.createQueryPool(
+				vk::QueryPoolCreateInfo()
+					.setQueryType(vk::QueryType::eTimestamp)
+					.setQueryCount(static_cast<uint32_t>(2 * GPU_PASS_TIMING_MAX_PASSES * GPU_PASS_TIMING_SLOTS))
+				, nullptr, vkDynLoader);
+		}
+		catch (const vk::SystemError& e)
+		{
+			debug(LOG_ERROR, "Failed to create the pass timing query pool: %s", e.what());
+			return false;
+		}
+	}
+	if (!enabled)
+	{
+		// (the pool is kept until shutdown: in flight command buffers may still reference it)
+		for (auto& slot : gpuPassTimingSlots)
+		{
+			slot = GpuPassTimingSlot();
+		}
+		gpuPassTimingWriteIdx = 0;
+		gpuPassTimingReadIdx = 0;
+		gpuPassTimingFrameOpen = false;
+		_lastGpuPassTimings = nullopt;
+	}
+	_gpuPassTimingEnabled = enabled;
+	return true;
+}
+
+void VkRoot::destroyGpuPassTimingQueryPool()
+{
+	if (gpuPassTimingQueryPool && dev)
+	{
+		dev.destroyQueryPool(gpuPassTimingQueryPool, nullptr, vkDynLoader);
+	}
+	gpuPassTimingQueryPool = vk::QueryPool();
+	for (auto& slot : gpuPassTimingSlots)
+	{
+		slot = GpuPassTimingSlot();
+	}
+	gpuPassTimingWriteIdx = 0;
+	gpuPassTimingReadIdx = 0;
+	gpuPassTimingFrameOpen = false;
+	_gpuPassTimingEnabled = false;
+}
+
+void VkRoot::gpuPassTimingBegin(vk::CommandBuffer cmdBuffer)
+{
+	if (!_gpuPassTimingEnabled || !gpuPassTimingQueryPool || gpuPassTimingFrameSkipped || !_screenFrameOpen)
+	{
+		return;
+	}
+	auto& slot = gpuPassTimingSlots[gpuPassTimingWriteIdx];
+	const uint32_t first = static_cast<uint32_t>(2 * GPU_PASS_TIMING_MAX_PASSES * gpuPassTimingWriteIdx);
+	if (!gpuPassTimingFrameOpen)
+	{
+		if (slot.inFlight)
+		{
+			gpuPassTimingFrameSkipped = true; // the ring is full
+			return;
+		}
+		transferRecorder().cmd().resetQueryPool(gpuPassTimingQueryPool, first, static_cast<uint32_t>(2 * GPU_PASS_TIMING_MAX_PASSES), vkDynLoader);
+		slot.names.clear();
+		slot.frameNum = frameNum;
+		gpuPassTimingFrameOpen = true;
+	}
+	slot.passOpen = false;
+	if (slot.names.size() >= GPU_PASS_TIMING_MAX_PASSES)
+	{
+		return;
+	}
+	cmdBuffer.writeTimestamp(vk::PipelineStageFlagBits::eTopOfPipe, gpuPassTimingQueryPool,
+		first + static_cast<uint32_t>(2 * slot.names.size()), vkDynLoader);
+	slot.names.push_back(_gpuPassTimingBatchName.empty() ? std::string("(unnamed pass)") : _gpuPassTimingBatchName);
+	slot.passOpen = true;
+}
+
+void VkRoot::gpuPassTimingEnd(vk::CommandBuffer cmdBuffer)
+{
+	if (!gpuPassTimingFrameOpen)
+	{
+		return;
+	}
+	auto& slot = gpuPassTimingSlots[gpuPassTimingWriteIdx];
+	if (!slot.passOpen)
+	{
+		return;
+	}
+	const uint32_t first = static_cast<uint32_t>(2 * GPU_PASS_TIMING_MAX_PASSES * gpuPassTimingWriteIdx);
+	cmdBuffer.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, gpuPassTimingQueryPool,
+		first + static_cast<uint32_t>(2 * slot.names.size() - 1), vkDynLoader);
+	slot.passOpen = false;
+}
+
+void VkRoot::gpuPassTimingFinishFrame()
+{
+	if (!gpuPassTimingFrameOpen)
+	{
+		return;
+	}
+	auto& slot = gpuPassTimingSlots[gpuPassTimingWriteIdx];
+	if (slot.passOpen)
+	{
+		// (a pass left open has no end timestamp: drop it, as waiting on an unwritten query never returns)
+		slot.names.pop_back();
+		slot.passOpen = false;
+	}
+	gpuPassTimingFrameOpen = false;
+	if (slot.names.empty())
+	{
+		return;
+	}
+	slot.inFlight = true;
+	gpuPassTimingWriteIdx = (gpuPassTimingWriteIdx + 1) % GPU_PASS_TIMING_SLOTS;
+}
+
+void VkRoot::pollGpuPassTimings()
+{
+	if (!gpuPassTimingQueryPool)
+	{
+		return;
+	}
+	std::vector<uint64_t> results;
+	while (gpuPassTimingSlots[gpuPassTimingReadIdx].inFlight)
+	{
+		auto& slot = gpuPassTimingSlots[gpuPassTimingReadIdx];
+		const uint32_t first = static_cast<uint32_t>(2 * GPU_PASS_TIMING_MAX_PASSES * gpuPassTimingReadIdx);
+		const uint32_t count = static_cast<uint32_t>(2 * slot.names.size());
+		// per query: its value, and its availability (non zero once the result has landed)
+		results.assign(2 * count, 0);
+		const vk::Result queryResult = dev.getQueryPoolResults(gpuPassTimingQueryPool, first, count,
+			results.size() * sizeof(uint64_t), results.data(), 2 * sizeof(uint64_t),
+			vk::QueryResultFlagBits::e64 | vk::QueryResultFlagBits::eWithAvailability, vkDynLoader);
+		bool available = (queryResult == vk::Result::eSuccess);
+		for (uint32_t q = 0; available && q < count; ++q)
+		{
+			available = results[2 * q + 1] != 0;
+		}
+		if (!available)
+		{
+			// drop very old measurements so a frame that was never submitted cannot wedge the ring
+			if (frameNum > slot.frameNum + 64)
+			{
+				slot.inFlight = false;
+				gpuPassTimingReadIdx = (gpuPassTimingReadIdx + 1) % GPU_PASS_TIMING_SLOTS;
+				continue;
+			}
+			break;
+		}
+		gfx_api::context::GpuPassTimings timings;
+		timings.frameNum = slot.frameNum;
+		timings.names = slot.names;
+		timings.durationsNs.reserve(slot.names.size());
+		timings.startsNs.reserve(slot.names.size());
+		const uint64_t firstTicks = results.empty() ? 0 : (results[0] & gpuTimestampMask);
+		for (size_t i = 0; i < slot.names.size(); ++i)
+		{
+			const uint64_t beginTicks = results[4 * i] & gpuTimestampMask;
+			const uint64_t endTicks = results[4 * i + 2] & gpuTimestampMask;
+			const uint64_t deltaTicks = (endTicks - beginTicks) & gpuTimestampMask;
+			timings.durationsNs.push_back(static_cast<uint64_t>(static_cast<double>(deltaTicks) * static_cast<double>(gpuTimestampPeriod)));
+			const uint64_t sinceFirstTicks = (beginTicks - firstTicks) & gpuTimestampMask;
+			timings.startsNs.push_back(static_cast<uint64_t>(static_cast<double>(sinceFirstTicks) * static_cast<double>(gpuTimestampPeriod)));
+		}
+		_lastGpuPassTimings = std::move(timings);
+		slot.inFlight = false;
+		gpuPassTimingReadIdx = (gpuPassTimingReadIdx + 1) % GPU_PASS_TIMING_SLOTS;
+	}
 }
 
 bool VkRoot::supportsPresentationTiming() const
