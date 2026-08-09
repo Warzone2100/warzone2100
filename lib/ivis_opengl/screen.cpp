@@ -464,6 +464,11 @@ static void screen_RequestBackdropGeometryRefresh()
 	}
 }
 
+bool screen_IsMapPreview()
+{
+	return bBackDrop && backdropIsMapPreview;
+}
+
 void screen_updateGeometry()
 {
 	screen_RefreshBackdropGeometry();

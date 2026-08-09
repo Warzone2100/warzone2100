@@ -61,6 +61,8 @@ struct iIMDShapeTextures;
 //*************************************************************************
 
 void modelShutdown();
+/// Bumped by every modelShutdown(): any model pointer obtained under an older generation is gone
+size_t modelCacheGeneration();
 
 void modelUpdateTilesetIdx(size_t tilesetIdx);
 

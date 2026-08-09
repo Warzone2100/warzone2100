@@ -124,6 +124,8 @@ enum class ViewportRule : uint8_t
 	ColorTarget,
 	/// Shadow cascade map size; use `BlueprintPass::viewportCascadeIndex` to pick the cascade.
 	DepthCascade,
+	/// Depth attachment's resolved size (depth-only passes into a non-cascade surface, ex. the Design Bay shadow atlas).
+	DepthTarget,
 };
 
 /// Pipeline-surface subresource a compute pass samples or stores into.

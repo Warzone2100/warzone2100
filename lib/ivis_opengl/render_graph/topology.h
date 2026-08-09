@@ -75,6 +75,36 @@ struct RenderFeatures
 		HdrScene           = 1u << 9,
 		/// Downsample generated contact shadows into the blur target when blur is coarser.
 		ContactShadowsDownsample = 1u << 10,
+		/// Title screen: draw the Design Bay through the title scene passes (instead of the backdrop pass).
+		TitleScene3D       = 1u << 11,
+		/// Title screen: the Design Bay renders its shadow atlas first.
+		TitleSceneShadows  = 1u << 12,
+		/// Title screen: the Design Bay's depth of field passes (scene depth sampled after the scene): the largest blur
+		/// within reach of each pixel from eighth-sized maps (how the scene's colors vary measured at half resolution
+		/// first, for fewer taps where it is smooth), the out-of-focus field gathered at half resolution, then the full
+		/// resolution pass, which upsamples it and gathers only where the scene is in focus or near it.
+		TitleSceneDof      = 1u << 13,
+		/// Title screen: the Design Bay's glossy floor (the reflection drawn at half resolution, more simply lit, and
+		/// blurred before the scene).
+		TitleSceneReflection = 1u << 14,
+		/// Title screen: the Design Bay's anti-aliasing (SMAA on the display referred scene, before its composite).
+		TitleSceneSmaa     = 1u << 15,
+		/// Title screen: the Design Bay's detail pass (contact shading, from the scene depth sampled after the scene, at
+		/// half resolution in a pass of its own, TitleSceneContact, which the detail pass upsamples).
+		TitleSceneDetail   = 1u << 16,
+		/// Title screen: the Design Bay's settled accumulation (the scene blended into a running mean while it is
+		/// still: a supersampled image), before the tonemap.
+		TitleSceneAccum    = 1u << 17,
+		/// Title screen: the Design Bay's key light beam's haze at half resolution, in a pass of its own
+		/// (TitleSceneHaze) after the scene, which the detail pass adds. With TitleSceneDetail and TitleSceneShadows.
+		TitleSceneHaze     = 1u << 18,
+		/// Title screen: the Design Bay's floor shadows (the key light's and the sky visibility) at half resolution, in
+		/// a pass of their own before the scene (TitleSceneFloorShadow), which the background samples. With
+		/// TitleSceneShadows.
+		TitleSceneFloorShadow = 1u << 19,
+		/// Title screen: the Design Bay's lens dirt and anamorphic streaks at a quarter of the resolution, in a pass
+		/// of their own before the composite (TitleSceneLensFx), which the composite samples. With the blur chain.
+		TitleSceneLensFx   = 1u << 20,
 	};
 };
 
@@ -169,6 +199,10 @@ public:
 	virtual bool debugOverlaysEnabled() const = 0;
 	/// True when in-game simulation/rendering is frozen but UI overlays still need to draw.
 	virtual bool inGameWorldFrozen() const = 0;
+	/// True when the title screen draws the Design Bay through its render-graph passes.
+	virtual bool titleSceneActive() const { return false; }
+	/// True when the Design Bay wants its shadow map pass.
+	virtual bool titleSceneShadows() const { return false; }
 };
 
 namespace render_topology
