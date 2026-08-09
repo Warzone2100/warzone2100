@@ -100,6 +100,46 @@ constexpr PipelineSurfaceCatalogEntry makeBloomLevelEntry(uint32_t divisor)
 		divisor);
 }
 
+constexpr PipelineSurfaceCatalogEntry makeMenuReflectionEntry(uint32_t divisor)
+{
+	return makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::SceneColor,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuReflectionActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		divisor);
+}
+
+constexpr PipelineSurfaceCatalogEntry makeMenuBlurLevelEntry(uint32_t divisor)
+{
+	return makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::DisplayColor,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuBlurActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		divisor);
+}
+
 constexpr PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 	// SceneColor
 	makeCatalogEntry(
@@ -462,6 +502,278 @@ constexpr PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 	makeBloomLevelEntry(32u),
 	// BloomMip5 - 1/64 of the scene
 	makeBloomLevelEntry(64u),
+	// MenuBlur8, MenuBlur16 - 1/8 and 1/16 of the scene (Design Bay frosted glass)
+	makeMenuBlurLevelEntry(8u),
+	makeMenuBlurLevelEntry(16u),
+	// MenuShadowAtlas - Design Bay key light shadow + sky-visibility maps, sampled as raw depth
+	makeCatalogEntry(
+		PipelineSurfaceUsage::DepthOnly,
+		SurfaceExtentPolicy::MenuShadowAtlas,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::DepthSampled,
+		SurfaceGpuUsage::DepthStencilAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuShadowAtlasActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledDepth2D,
+		SurfaceLifetimePolicy::SwapchainBound),
+	// MenuShadowDome - Design Bay sky-visibility maps, when the atlas is split (sampled as raw depth)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::DepthOnly,
+		SurfaceExtentPolicy::MenuShadowDome,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::DepthSampled,
+		SurfaceGpuUsage::DepthStencilAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuShadowAtlasActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledDepth2D,
+		SurfaceLifetimePolicy::SwapchainBound),
+	// MenuSceneDepth - Design Bay sampleable scene depth (for the depth of field and the detail pass)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::DepthOnly,
+		SurfaceExtentPolicy::MatchScene,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::DepthSampled,
+		SurfaceGpuUsage::DepthStencilAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuSceneDepthActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledDepth2D,
+		SurfaceLifetimePolicy::SwapchainBound),
+	// MenuDofColor - Design Bay depth of field output (scene referred)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchScene,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::SceneColor,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuDofActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound),
+	// MenuDofHalfColor - Design Bay depth of field, the out-of-focus field gathered at half resolution (scene referred)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::SceneColor,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuDofActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		2u),
+	// MenuDofVariation - Design Bay depth of field, how the scene's colors vary in each 2x2 pixels (roughly as
+	// displayed: the least and most luminance and warmth)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::FixedRGBA8,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuDofActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		2u),
+	// MenuDofTiles - Design Bay depth of field, the largest blur in each 8x8 block of the scene (as a share of the
+	// largest blur, rounded up), and how much its colors vary (for the shortcut where the scene is smooth)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::FixedRGBA8,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuDofActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		8u),
+	// MenuDofReach - Design Bay depth of field, the largest blur within reach of each 8x8 block of the scene, and how
+	// much the scene's colors vary there
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::FixedRG8,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuDofActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		8u),
+	// MenuHazeColor - Design Bay key light beam's haze at half resolution (display referred: added before the
+	// conversion to linear), and in alpha the contact shading's obscurance (with the contact shading at half resolution)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::SceneColorWithAlpha,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuHazeActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		2u),
+	// MenuFloorShadowColor - Design Bay floor's shadows at half resolution (r = the key light's, g = the sky visibility)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::SceneColor,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuFloorShadowActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		2u),
+	// MenuLensFx - Design Bay lens dirt (r, / 2) and anamorphic streaks' luminance (g, / 4) at a quarter of the
+	// resolution (both smooth)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::FixedRG8,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuLensFxActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		4u),
+	// MenuContactShade - Design Bay contact shading's obscurance at half resolution
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::SingleChannelR8,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuContactActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		2u),
+	// MenuDetailColor - Design Bay detail pass output (scene referred)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchScene,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::SceneColor,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuDetailActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound),
+	// MenuAccumColor - Design Bay settled accumulation (scene referred)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchScene,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::SceneColor,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuAccumActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound),
+	// MenuReflection - Design Bay floor reflection at half resolution (scene referred, alpha holds the reflected
+	// surface's height)
+	makeMenuReflectionEntry(2u),
+	// MenuReflectionDepth - its depth
+	makeCatalogEntry(
+		PipelineSurfaceUsage::DepthStencil,
+		SurfaceExtentPolicy::MatchSceneDivided,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::DepthStencil,
+		SurfaceGpuUsage::DepthStencilAttachment,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuReflectionActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::DepthStencilAttachment,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Count,
+		BlurOwnerId::None,
+		2u),
+	// MenuReflectionBlur - a quarter of the scene (the reflection, blurred: a glossy floor)
+	makeMenuReflectionEntry(4u),
+	// MenuSmaaEdges, MenuSmaaWeights, MenuSmaaColor - Design Bay SMAA (as SmaaEdges, SmaaWeights, SmaaColor)
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchScene,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::FixedRG8,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuSmaaActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound),
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchScene,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::FixedRGBA8,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuSmaaActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound),
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchScene,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::DisplayColor,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuSmaaActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound),
 	// TonemapColor: scene mapped to display range, the first display referred surface
 	makeCatalogEntry(
 		PipelineSurfaceUsage::ColorResolve,
@@ -723,6 +1035,30 @@ bool evalEnablePolicy(const PipelineSurfaceCatalogEntry& cat, const PipelineSurf
 		return hasFlag(inputs.prepassNeeds, PrepassNeed::Normals);
 	case SurfaceEnablePolicy::BloomActive:
 		return inputs.effects.bloom && inputs.hdrScene;
+	case SurfaceEnablePolicy::MenuBlurActive:
+		return inputs.effects.menuBlur;
+	case SurfaceEnablePolicy::MenuShadowAtlasActive:
+		return inputs.effects.menuShadowAtlasSize > 0u;
+	case SurfaceEnablePolicy::MenuDofActive:
+		return inputs.effects.menuDof;
+	case SurfaceEnablePolicy::MenuHazeActive:
+		return inputs.effects.menuHaze && inputs.effects.menuDetail && inputs.effects.menuShadowAtlasSize > 0u;
+	case SurfaceEnablePolicy::MenuFloorShadowActive:
+		return inputs.effects.menuFloorShadow && inputs.effects.menuShadowAtlasSize > 0u;
+	case SurfaceEnablePolicy::MenuLensFxActive:
+		return inputs.effects.menuLensFx && inputs.effects.menuBlur;
+	case SurfaceEnablePolicy::MenuContactActive:
+		return inputs.effects.menuDetail;
+	case SurfaceEnablePolicy::MenuSceneDepthActive:
+		return inputs.effects.menuDof || inputs.effects.menuDetail;
+	case SurfaceEnablePolicy::MenuDetailActive:
+		return inputs.effects.menuDetail;
+	case SurfaceEnablePolicy::MenuAccumActive:
+		return inputs.effects.menuAccum;
+	case SurfaceEnablePolicy::MenuReflectionActive:
+		return inputs.effects.menuReflection;
+	case SurfaceEnablePolicy::MenuSmaaActive:
+		return inputs.effects.menuSmaa;
 	}
 	ASSERT(false, "Unknown SurfaceEnablePolicy");
 	return false;
@@ -781,6 +1117,18 @@ pixel_format resolveFormat(SurfaceFormatClass formatClass, PipelineSurfaceId for
 		return pixel_format::FORMAT_RGBA8_UNORM_PACK8;
 	case SurfaceFormatClass::SingleChannelR8:
 		return pixel_format::FORMAT_R8_UNORM;
+	case SurfaceFormatClass::SceneColorWithAlpha:
+		switch (caps.sceneColorFormat)
+		{
+		case pixel_format::FORMAT_B10G11R11_UFLOAT_PACK32:
+			return pixel_format::FORMAT_R16G16B16A16_SFLOAT;
+		case pixel_format::FORMAT_A2B10G10R10_UNORM_PACK32:
+			return caps.halfFloatColor ? pixel_format::FORMAT_R16G16B16A16_SFLOAT : pixel_format::FORMAT_RGBA8_UNORM_PACK8;
+		case pixel_format::FORMAT_RGB8_UNORM_PACK8:
+			return pixel_format::FORMAT_RGBA8_UNORM_PACK8;
+		default:
+			return caps.sceneColorFormat;
+		}
 	}
 	return pixel_format::invalid;
 }
@@ -817,6 +1165,14 @@ void resolveExtent(const PipelineSurfaceCatalogEntry& cat, const PipelineSurface
 	case SurfaceExtentPolicy::ShadowMapSquare:
 		width = inputs.shadowMapSize;
 		height = inputs.shadowMapSize;
+		break;
+	case SurfaceExtentPolicy::MenuShadowAtlas:
+		width = inputs.effects.menuShadowAtlasSize;
+		height = inputs.effects.menuShadowAtlasSize;
+		break;
+	case SurfaceExtentPolicy::MenuShadowDome:
+		width = inputs.effects.menuShadowAtlasSize / 2u;
+		height = inputs.effects.menuShadowAtlasSize;
 		break;
 	}
 }
@@ -979,7 +1335,9 @@ ResolvedSurfaceTable resolvePipelineSurfaces(const PipelineSurfaceSyncInputs& in
 		uint32_t height = 0;
 		resolveExtent(cat, inputs, width, height);
 
-		if (cat.extentPolicy == SurfaceExtentPolicy::ShadowMapSquare && inputs.shadowMapSize == 0u)
+		if ((cat.extentPolicy == SurfaceExtentPolicy::ShadowMapSquare && inputs.shadowMapSize == 0u)
+			|| ((cat.extentPolicy == SurfaceExtentPolicy::MenuShadowAtlas || cat.extentPolicy == SurfaceExtentPolicy::MenuShadowDome)
+				&& inputs.effects.menuShadowAtlasSize == 0u))
 		{
 			spec.enabled = false;
 			spec.preserveIfDisabled = false;

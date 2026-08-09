@@ -7265,6 +7265,8 @@ gfx_api::SurfaceCapabilityHints VkRoot::surfaceCapabilities() const
 	{
 		caps.depthSampledFormat = gfx_api::pixel_format::FORMAT_D24_UNORM_S8;
 	}
+	// (Vulkan requires RGBA16F to render as a color attachment)
+	caps.halfFloatColor = true;
 	return caps;
 }
 

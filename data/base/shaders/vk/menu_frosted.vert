@@ -1,0 +1,26 @@
+#version 450
+
+#include "wz_clip_space.glsl"
+
+// Frosted glass panel: the blurred Design Bay behind a menu panel
+
+layout(std140, set = 0, binding = 0) uniform cbuffer {
+	mat4 transformationMatrix;
+	vec4 uvScaleClamp;  // of the blurred backdrop
+	vec4 drawable;      // xy = 1 / drawable size, z = blur visibility, w = corner radius (px)
+	vec4 tint;          // rgb, a = tint amount
+	vec4 rect;          // the panel rect in drawable pixels (x0, y0, x1, y1), for the rim highlight
+};
+
+layout(location = 0) in vec4 vertex;
+layout(location = 0) out vec2 localUv;
+
+void main()
+{
+	localUv = vertex.xy;
+	gl_Position = transformationMatrix * vec4(vertex.xy, 0.0, 1.0);
+	gl_Position.y *= -1.;
+	gl_Position.z = (gl_Position.z + gl_Position.w) / 2.0;
+
+	gl_Position = wzFinalizeClip(gl_Position);
+}

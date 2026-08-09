@@ -88,6 +88,34 @@ struct SceneEffectSurfaces
 	{
 		return contactShadows ? (PrepassNeed::Depth | PrepassNeed::Normals) : PrepassNeed::None;
 	}
+	/// The Design Bay (title screen) wants its blur chain for frosted-glass panels
+	bool menuBlur = false;
+	/// The Design Bay's shadow atlas: the key light shadow (size x size) and its sky-visibility maps (size / 2 x size), in
+	/// two targets (0 = none)
+	uint32_t menuShadowAtlasSize = 0;
+	/// The Design Bay's depth of field (a sampleable scene depth and a scene-sized output, its out-of-focus field
+	/// gathered at half resolution, the largest blur within reach in two eighth-sized maps, and a half-sized map of
+	/// how the scene's colors vary)
+	bool menuDof = false;
+	/// The Design Bay's key light beam's haze at half resolution, in a pass of its own
+	/// (a half-sized target that the detail pass adds)
+	bool menuHaze = false;
+	/// The Design Bay's floor shadows (the key light's and the sky visibility) at half resolution, in a pass of their
+	/// own before the scene (a half-sized target that the background samples)
+	bool menuFloorShadow = false;
+	/// The Design Bay's lens dirt and anamorphic streaks at a quarter of the resolution, in a pass of their own
+	/// before the composite (a quarter-sized target that the composite samples)
+	bool menuLensFx = false;
+	/// The Design Bay's detail pass (a sampleable scene depth and a scene-sized output), with its contact shading at
+	/// half resolution in a pass of its own after the scene (a half-sized target that the detail pass upsamples)
+	bool menuDetail = false;
+	/// The Design Bay's settled accumulation (a scene-sized running mean)
+	bool menuAccum = false;
+	/// The Design Bay's glossy floor: the floor reflection at half resolution in targets of its own (color and
+	/// depth), and blurred to a quarter
+	bool menuReflection = false;
+	/// The Design Bay's anti-aliasing (SMAA, with its own edge, weight and output surfaces)
+	bool menuSmaa = false;
 
 	bool operator==(const SceneEffectSurfaces& other) const
 	{
@@ -99,7 +127,17 @@ struct SceneEffectSurfaces
 			&& rangeRings == other.rangeRings
 			&& bloom == other.bloom
 			&& contactShadows == other.contactShadows
-			&& contactShadowsResolution == other.contactShadowsResolution;
+			&& contactShadowsResolution == other.contactShadowsResolution
+			&& menuBlur == other.menuBlur
+			&& menuShadowAtlasSize == other.menuShadowAtlasSize
+			&& menuDof == other.menuDof
+			&& menuHaze == other.menuHaze
+			&& menuFloorShadow == other.menuFloorShadow
+			&& menuLensFx == other.menuLensFx
+			&& menuDetail == other.menuDetail
+			&& menuAccum == other.menuAccum
+			&& menuReflection == other.menuReflection
+			&& menuSmaa == other.menuSmaa;
 	}
 
 	bool enabled(ScenePostEffectId id) const
@@ -233,6 +271,49 @@ enum class PipelineSurfaceId : uint8_t
 	BloomMip3,
 	BloomMip4,
 	BloomMip5,
+	/// Design Bay blur chain (title screen only): 1/8 of the scene (also the composite's glow), then 1/16, sampled by
+	/// frosted-glass menu panels
+	MenuBlur8,
+	MenuBlur16,
+	/// Design Bay shadow atlas (title screen only): the key light shadow, sampled as raw depth
+	MenuShadowAtlas,
+	/// Design Bay shadow atlas (title screen only): the sky-visibility ("dome") maps, sampled as raw depth
+	MenuShadowDome,
+	/// Design Bay sampleable scene depth (title screen only, for the depth of field and the detail pass)
+	MenuSceneDepth,
+	/// Design Bay depth of field output (title screen only)
+	MenuDofColor,
+	/// Design Bay depth of field, its out-of-focus field at half resolution (title screen only)
+	MenuDofHalfColor,
+	/// Design Bay depth of field, how the scene's colors vary in each 2x2 pixels (title screen only)
+	MenuDofVariation,
+	/// Design Bay depth of field, the largest blur in each 8x8 block of the scene, and how much its colors vary (title
+	/// screen only)
+	MenuDofTiles,
+	/// Design Bay depth of field, the largest blur within reach of each 8x8 block of the scene, and how much the scene's
+	/// colors vary there (title screen only)
+	MenuDofReach,
+	/// Design Bay key light beam's haze at half resolution (title screen only, the detail pass adds it)
+	MenuHazeColor,
+	/// Design Bay floor's shadows (the key light's and the sky visibility) at half resolution (title screen only)
+	MenuFloorShadowColor,
+	/// Design Bay lens dirt and anamorphic streaks at a quarter of the resolution (title screen only)
+	MenuLensFx,
+	/// Design Bay contact shading (its obscurance) at half resolution (title screen only)
+	MenuContactShade,
+	/// Design Bay detail pass output (title screen only)
+	MenuDetailColor,
+	/// Design Bay settled accumulation: the running mean of the still scene (title screen only)
+	MenuAccumColor,
+	/// Design Bay floor reflection (title screen only): the mirrored scene at half resolution (alpha codes its height),
+	/// its depth, and its blur at a quarter
+	MenuReflection,
+	MenuReflectionDepth,
+	MenuReflectionBlur,
+	/// Design Bay anti-aliasing (title screen only): SMAA edges, blend weights, and the anti-aliased scene
+	MenuSmaaEdges,
+	MenuSmaaWeights,
+	MenuSmaaColor,
 	/// Display referred output of the tonemap pass, present only when the scene is HDR.
 	TonemapColor,
 	ShadowMap,
@@ -270,6 +351,10 @@ enum class SurfaceExtentPolicy : uint8_t
 	/// sceneW/H divided by the owner effect's selected blur-resolution stage.
 	MatchSceneDivided,
 	ShadowMapSquare,
+	/// `effects.menuShadowAtlasSize` a side
+	MenuShadowAtlas,
+	/// `effects.menuShadowAtlasSize` / 2 wide, `effects.menuShadowAtlasSize` high
+	MenuShadowDome,
 };
 
 /// Which stage of a scene effect's blur resolution `MatchSceneDivided` uses.
@@ -330,6 +415,10 @@ enum class SurfaceFormatClass : uint8_t
 	FixedRGBA8,
 	/// Fixed FORMAT_R8_UNORM (e.g. SSAO occlusion buffers).
 	SingleChannelR8,
+	/// Scene referred color with a full alpha channel: the scene format when it has one, else its nearest with one
+	/// (FORMAT_R16G16B16A16_SFLOAT for FORMAT_B10G11R11_UFLOAT_PACK32 and, where it renders, for
+	/// FORMAT_A2B10G10R10_UNORM_PACK32, whose alpha has only 2 bits, else FORMAT_RGBA8_UNORM_PACK8).
+	SceneColorWithAlpha,
 };
 
 /// Abstract GPU usage flags the backend must honor when allocating.
@@ -390,6 +479,30 @@ enum class SurfaceEnablePolicy : uint8_t
 	ScenePrepassNormalsActive,
 	/// Bloom requested and the scene is HDR.
 	BloomActive,
+	/// The Design Bay blur chain is requested (title screen only).
+	MenuBlurActive,
+	/// The Design Bay shadow atlas is requested (title screen only).
+	MenuShadowAtlasActive,
+	/// The Design Bay depth of field is requested (title screen only).
+	MenuDofActive,
+	/// The Design Bay's beam haze at half resolution is requested, with the detail pass and the shadow atlas (title screen only).
+	MenuHazeActive,
+	/// The Design Bay's floor shadows at half resolution are requested, with the shadow atlas (title screen only).
+	MenuFloorShadowActive,
+	/// The Design Bay's lens effects at a quarter of the resolution are requested, with the blur chain (title screen only).
+	MenuLensFxActive,
+	/// The Design Bay's contact shading at half resolution is requested, with the detail pass (title screen only).
+	MenuContactActive,
+	/// The Design Bay's sampleable scene depth: the depth of field or the detail pass is requested (title screen only).
+	MenuSceneDepthActive,
+	/// The Design Bay detail pass is requested (title screen only).
+	MenuDetailActive,
+	/// The Design Bay settled accumulation is requested (title screen only).
+	MenuAccumActive,
+	/// The Design Bay glossy floor is requested (title screen only).
+	MenuReflectionActive,
+	/// The Design Bay anti-aliasing is requested (title screen only).
+	MenuSmaaActive,
 };
 
 /// Whether a row is one slot of a temporal history pair.
@@ -536,6 +649,8 @@ struct SurfaceCapabilityHints
 	pixel_format displayColorFormat = pixel_format::FORMAT_RGBA8_UNORM_PACK8;
 	pixel_format depthStencilFormat = pixel_format::FORMAT_D24_UNORM_S8;
 	pixel_format depthSampledFormat = pixel_format::FORMAT_D24_UNORM_S8;
+	/// FORMAT_R16G16B16A16_SFLOAT can be rendered to (single sampled).
+	bool halfFloatColor = false;
 };
 
 constexpr size_t PIPELINE_SURFACE_COUNT = static_cast<size_t>(PipelineSurfaceId::Count);

@@ -89,6 +89,15 @@ std::pair<uint32_t, uint32_t> BlueprintMaterializer::resolveViewport(const Bluep
 		const size_t dim = gfx_api::context::get().getDepthPassDimensions(pass.viewportCascadeIndex);
 		return {static_cast<uint32_t>(dim), static_cast<uint32_t>(dim)};
 	}
+	case ViewportRule::DepthTarget:
+	{
+		if (!pass.depthAttachment.has_value())
+		{
+			return {0, 0};
+		}
+		const auto dims = gfx_api::context::get().getPipelineSurfaceDimensions(pass.depthAttachment->surfaceId);
+		return dims.value_or(std::pair<uint32_t, uint32_t>{0, 0});
+	}
 	}
 	return {0, 0};
 }

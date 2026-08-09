@@ -4909,6 +4909,8 @@ gfx_api::SurfaceCapabilityHints gl_context::surfaceCapabilities() const
 	caps.displayColorFormat = caps.sceneColorFormat;
 	caps.depthStencilFormat = gfx_api::pixel_format::FORMAT_D24_UNORM_S8;
 	caps.depthSampledFormat = gfx_api::pixel_format::FORMAT_D32_SFLOAT;
+	// (if any float format renders, RGBA16F does: desktop GL 3 and EXT_color_buffer_float both require it)
+	caps.halfFloatColor = (floatSceneColorFormat != gfx_api::pixel_format::invalid);
 	return caps;
 }
 

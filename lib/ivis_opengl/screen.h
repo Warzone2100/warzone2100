@@ -67,6 +67,8 @@ void screenDoDumpToDiskIfRequired();
 
 void screen_enableMapPreview(int width, int height, Vector2i *playerpositions);
 void screen_disableMapPreview();
+/// Whether the backdrop currently shows a map preview (screen_Upload)
+bool screen_IsMapPreview();
 
 void screen_updateGeometry();
 

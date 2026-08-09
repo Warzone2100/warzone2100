@@ -1204,6 +1204,491 @@ namespace gfx_api
 	// REND_ADDITIVE scales by the source alpha, so the bloom shaders write alpha 1
 	using BloomUpsamplePSO = BloomPSO<REND_ADDITIVE, SHADER_BLOOM_UPSAMPLE>;
 
+	// Design Bay: the animated 3D main menu backdrop (src/titleui/menuscene)
+	inline constexpr char kSampler_menuShadowAtlas[] = "shadowAtlas";
+	inline constexpr char kSampler_menuShadowDome[] = "shadowDome";
+	inline constexpr char kSampler_menuSceneColor[] = "sceneColor";
+	inline constexpr char kSampler_menuReflection[] = "reflection";
+	inline constexpr char kSampler_menuReflectionBlur[] = "reflectionBlur";
+	inline constexpr char kSampler_menuSceneDepth[] = "sceneDepth";
+	inline constexpr char kSampler_menuDofHalf[] = "dofHalf";
+	inline constexpr char kSampler_menuDofTiles[] = "dofTiles";
+	inline constexpr char kSampler_menuDofVariation[] = "dofVariation";
+	inline constexpr char kSampler_menuDofReach[] = "dofReach";
+	inline constexpr char kSampler_menuHaze[] = "hazeColor";
+	inline constexpr char kSampler_menuHazeNoise[] = "hazeNoise";
+	inline constexpr char kSampler_menuContact[] = "contactShade";
+	inline constexpr char kSampler_menuFloorShadow[] = "floorShadow";
+	inline constexpr char kSampler_menuGlow[] = "glowTexture";
+	inline constexpr char kSampler_menuLensFx[] = "lensFxTexture";
+	/// Sky-visibility ("dome") directions the shadow atlas holds at most
+	static constexpr size_t MENU_DOME_MAX = 32;
+	/// Contact shadows the background takes besides the unit's own (the other units on show)
+	static constexpr size_t MENU_CONTACT_MAX = 4;
+
+	/// What the model, background and particle shaders share about the lighting (std140: all vec4s)
+	struct MenuLightingConstants
+	{
+		glm::vec4 shadowParams;  // x = normal offset (world), y = depth bias, z = blocker search radius (key uv), w = penumbra (key uv per depth unit)
+		glm::vec4 atlas;         // xy = key light region uv scale, zw = 1 / atlas size (texels)
+		glm::vec4 domeTile;      // xy = dome region uv origin, zw = one tile's uv size
+		glm::vec4 domeParams;    // x = direction count (0 = none), y = tile columns, z = depth half range (world), w = normal offset (world)
+		glm::vec4 domeCenter;    // xyz = center, w = orthographic half extent
+		glm::vec4 pointPos;      // the Repair Bay's arc light: xyz, w = radius (0 = off)
+		glm::vec4 pointColor;    // rgb (intensity premultiplied)
+		glm::vec4 pointPos2;     // a second local light (a VTOL's engines): xyz, w = radius (0 = off)
+		glm::vec4 pointColor2;   // rgb
+		glm::vec4 volume;        // x = steps (0 = off), y = density, z = phase g, w = height falloff
+		glm::vec4 volumeColor;   // rgb
+		glm::vec4 beam;          // xyz = a point on the key light beam axis, w = beam radius
+		glm::vec4 sweep;         // a light sweep: xyz = its direction across the unit, w = how far along (world, from sweepCenter)
+		glm::vec4 sweepCenter;   // xyz = the unit's center, w = the band's half width (world, 0 = no sweep)
+		glm::vec4 sweepColor;    // rgb (intensity premultiplied)
+		glm::vec4 haze;          // drifting noise in the beam's haze: x = amount (0 = even), y = frequency (1 / world), z = drift (world / s), w = time
+		glm::vec4 cookie;        // a patterned key light (and beam): x = pattern (0 none, 1 slats, 2 grid), y = stripes across the key light's view, z = softness, w = depth of the dark bands
+		glm::vec4 skyReach;      // the sky occlusion fades out from x to y (world, from domeCenter), and isn't looked up beyond (y = 0: everywhere)
+		glm::vec4 domeDirs[MENU_DOME_MAX]; // xyz = direction towards the "sky light"
+	};
+
+	struct MenuShowcaseConstants
+	{
+		glm::mat4 projectionMatrix;
+		glm::mat4 viewMatrix;
+		glm::mat4 modelMatrix;
+		glm::mat4 normalMatrix;
+		glm::mat4 shadowMatrix;  // world -> key light shadow uv + depth
+		glm::vec4 cameraPos;
+		glm::vec4 keyDir;        // xyz = direction to the key light, w = 1 when the shadow atlas is bound (2: lit more simply)
+		glm::vec4 keyColor;      // rgb, a = wrap
+		glm::vec4 fillDir;
+		glm::vec4 fillColor;
+		glm::vec4 rimColor;      // rgb, a = rim exponent
+		glm::vec4 skyAmbient;    // rgb, a = studio environment (softbox) strength
+		glm::vec4 groundAmbient; // rgb, a = ambient strength
+		glm::vec4 teamColour;
+		glm::vec4 params;        // x = materialize, y = hologram, z = alpha, w = flash
+		glm::vec4 params2;       // x = time, y = dissolve edge width, z = clip plane enabled, w = AO strength
+		glm::vec4 clipPlane;
+		glm::vec4 holoColor;     // rgb, a = scanline frequency
+		glm::vec4 flags;         // x = tcmask, y = normal map, z = specular map, w = has tangents
+		glm::vec4 flags2;        // x = albedo is linear, y = output linear, z = dissolve seed, w = mirrored (floor reflection)
+		glm::vec4 material;      // x = micro detail, y = derived bump height, z = derived material amount, w = damage
+		glm::vec4 extra;         // x = reflection fade height, y = volumetric on this draw, z = ember glow, w = distance haze
+		glm::vec4 tint;          // rgb = a metal finish's color (gold), a = amount (0 = the model's own)
+		glm::vec4 emissive;      // rgb = glow (premultiplied), a = 1: only the bright texels glow (a carved face), 0: all
+		glm::vec4 flashColor;    // rgb = the lock-on flash's color, a = amount (0 = the rim / hologram colors)
+		glm::vec4 slice;         // fabrication: x = 1 draw below the plane, -1 above it (0 = all), y = the plane's height (world), z = its glow's width
+		MenuLightingConstants lighting;
+	};
+	template<> struct constant_buffer_type<SHADER_MENU_SHOWCASE> : MenuShowcaseConstants {};
+	template<> struct constant_buffer_type<SHADER_MENU_SHOWCASE_SHADOWED> : MenuShowcaseConstants {};
+
+	template<typename Rasterizer, SHADER_MODE Shader, typename Textures>
+	using MenuShowcasePSOBase = typename gfx_api::pipeline_state_helper<Rasterizer, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<Shader>>,
+	std::tuple<
+	vertex_buffer_description<12, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<position, gfx_api::vertex_attribute_type::float3, 0>>,
+	vertex_buffer_description<12, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<normal, gfx_api::vertex_attribute_type::float3, 0>>,
+	vertex_buffer_description<16, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<texcoord, gfx_api::vertex_attribute_type::float4, 0>>,
+	vertex_buffer_description<16, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<tangent, gfx_api::vertex_attribute_type::float4, 0>>
+	>, Textures, Shader>;
+
+	using MenuShowcaseTextures = std::tuple<
+	texture_description<0, sampler_type::anisotropic, kSampler_Texture>, // diffuse
+	texture_description<1, sampler_type::bilinear, kSampler_TextureTcmask>, // team color mask
+	texture_description<2, sampler_type::anisotropic, kSampler_TextureNormal>, // normal map
+	texture_description<3, sampler_type::anisotropic, kSampler_TextureSpecular> // specular map
+	>;
+	using MenuShowcaseShadowedTextures = std::tuple<
+	texture_description<0, sampler_type::anisotropic, kSampler_Texture>, // diffuse
+	texture_description<1, sampler_type::bilinear, kSampler_TextureTcmask>, // team color mask
+	texture_description<2, sampler_type::anisotropic, kSampler_TextureNormal>, // normal map
+	texture_description<3, sampler_type::anisotropic, kSampler_TextureSpecular>, // specular map
+	texture_description<4, sampler_type::nearest_depth, kSampler_menuShadowAtlas, pixel_format_target::texture_2d>, // shadow atlas (raw depth)
+	texture_description<5, sampler_type::nearest_depth, kSampler_menuShadowDome, pixel_format_target::texture_2d> // its sky-visibility maps
+	>;
+
+	template<REND_MODE BlendMode, cull_mode Cull>
+	using MenuShowcasePSO = MenuShowcasePSOBase<rasterizer_state<BlendMode, DEPTH_CMP_LEQ_WRT_ON, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, Cull>,
+		SHADER_MENU_SHOWCASE, MenuShowcaseTextures>;
+	template<REND_MODE BlendMode, cull_mode Cull>
+	using MenuShowcaseShadowedPSO = MenuShowcasePSOBase<rasterizer_state<BlendMode, DEPTH_CMP_LEQ_WRT_ON, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, Cull>,
+		SHADER_MENU_SHOWCASE_SHADOWED, MenuShowcaseShadowedTextures>;
+
+	using MenuShowcaseOpaquePSO = MenuShowcasePSO<REND_OPAQUE, cull_mode::back>;
+	using MenuShowcaseAlphaPSO = MenuShowcasePSO<REND_ALPHA, cull_mode::back>;
+	using MenuShowcaseShadowedOpaquePSO = MenuShowcaseShadowedPSO<REND_OPAQUE, cull_mode::back>;
+	using MenuShowcaseShadowedAlphaPSO = MenuShowcaseShadowedPSO<REND_ALPHA, cull_mode::back>;
+	// The floor reflection draws mirrored models: their winding is reversed, so no culling (depth sorts them)
+	using MenuShowcaseMirroredPSO = MenuShowcasePSO<REND_OPAQUE, cull_mode::none>;
+	using MenuShowcaseShadowedMirroredPSO = MenuShowcaseShadowedPSO<REND_OPAQUE, cull_mode::none>;
+
+	template<>
+	struct constant_buffer_type<SHADER_MENU_SHOWCASE_DEPTH>
+	{
+		glm::mat4 modelViewProjectionMatrix;
+		glm::vec4 tile; // xy = NDC scale, zw = NDC offset of this light view's tile in the atlas
+	};
+	template<> struct constant_buffer_type<SHADER_MENU_SHOWCASE_DEPTH_KEY> : constant_buffer_type<SHADER_MENU_SHOWCASE_DEPTH> {};
+
+	// No culling: classic models don't agree on their winding
+	using MenuShowcaseDepthPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_LEQ_WRT_ON, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_SHOWCASE_DEPTH>>,
+	std::tuple<
+	vertex_buffer_description<12, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<position, gfx_api::vertex_attribute_type::float3, 0>>
+	>, notexture, SHADER_MENU_SHOWCASE_DEPTH>;
+	// The key light's view filling its target: nothing to keep in a tile, so no discard
+	using MenuShowcaseDepthKeyPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_LEQ_WRT_ON, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_SHOWCASE_DEPTH_KEY>>,
+	std::tuple<
+	vertex_buffer_description<12, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<position, gfx_api::vertex_attribute_type::float3, 0>>
+	>, notexture, SHADER_MENU_SHOWCASE_DEPTH_KEY>;
+	// The same shader, clearing one tile of the atlas (a quad at the far plane, written whatever is there)
+	using MenuShowcaseDepthClearPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_ON, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_SHOWCASE_DEPTH>>,
+	std::tuple<
+	vertex_buffer_description<12, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<position, gfx_api::vertex_attribute_type::float3, 0>>
+	>, notexture, SHADER_MENU_SHOWCASE_DEPTH>;
+
+	struct MenuBackgroundConstants
+	{
+		glm::mat4 invViewProj;
+		glm::mat4 viewProj;
+		glm::mat4 shadowMatrix;
+		glm::vec4 cameraPos;
+		glm::vec4 keyDir;     // w = 1 when the shadow atlas is bound
+		glm::vec4 keyColor;
+		glm::vec4 skyTop;
+		glm::vec4 skyHorizon;
+		glm::vec4 floorColor;
+		glm::vec4 gridColor;  // rgb, a = grid cell size
+		glm::vec4 fogColor;   // rgb, a = amount
+		glm::vec4 params;     // x = time, y = pad radius, z = fog density, w = light shaft intensity (without volumetrics)
+		glm::vec4 params2;    // x = vignette, y = dim, z = output linear, w = unused
+		glm::vec4 contact;    // xz = contact shadow center, y = fade (0 = full strength), w = radius
+		glm::vec4 shaft;      // xyz = light shaft apex, w = cone half-angle tangent
+		glm::vec4 viewport;   // x = ring pulse, y = AO strength, z = seconds since the hex pulse (< 0: none), w = shadow strength
+		glm::vec4 floorParams; // x = reflectivity (0 = no reflection drawn), y = 1: clear only, z = floor gloss
+		glm::vec4 reflectionUv[2]; // (the glossy floor) uv scale and clamp of the reflection and its blur
+		glm::vec4 reflectionParams; // x = the height (world) at which the reflection is fully blurred, y = blur at contact (0..1)
+		glm::vec4 floorShadowUv; // the floor's shadows from their half resolution pass (x > 0: with it): uv scale and clamp
+		glm::vec4 contacts[MENU_CONTACT_MAX]; // more contact shadows (several units): as `contact`, w = 0: none
+		glm::vec4 ring;       // a ring around a unit (a highlight): xz = center, y = intensity (0: none), w = radius
+		MenuLightingConstants lighting;
+	};
+	template<> struct constant_buffer_type<SHADER_MENU_BACKGROUND> : MenuBackgroundConstants {};
+	template<> struct constant_buffer_type<SHADER_MENU_BACKGROUND_SHADOWED> : MenuBackgroundConstants {};
+	template<> struct constant_buffer_type<SHADER_MENU_BACKGROUND_GLOSSY> : MenuBackgroundConstants {};
+
+	template<REND_MODE BlendMode, SHADER_MODE Shader, typename Textures>
+	using MenuBackgroundPSOBase = typename gfx_api::pipeline_state_helper<rasterizer_state<BlendMode, DEPTH_CMP_ALWAYS_WRT_ON, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<Shader>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, Textures, Shader>;
+	// (the floor's shadows: from their half resolution pass, or - unused - the atlas again)
+	using MenuBackgroundShadowTextures = std::tuple<
+		texture_description<0, sampler_type::nearest_depth, kSampler_menuShadowAtlas, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::bilinear, kSampler_menuFloorShadow, pixel_format_target::texture_2d>,
+		texture_description<2, sampler_type::nearest_depth, kSampler_menuShadowDome, pixel_format_target::texture_2d>
+	>;
+
+	// The background writes the depth of the pad itself (gl_FragDepth), so it always passes.
+	// The alpha variants blend the floor over the reflection drawn before it (the sky writes alpha 1).
+	using MenuBackgroundPSO = MenuBackgroundPSOBase<REND_OPAQUE, SHADER_MENU_BACKGROUND, notexture>;
+	using MenuBackgroundAlphaPSO = MenuBackgroundPSOBase<REND_ALPHA, SHADER_MENU_BACKGROUND, notexture>;
+	using MenuBackgroundShadowedPSO = MenuBackgroundPSOBase<REND_OPAQUE, SHADER_MENU_BACKGROUND_SHADOWED, MenuBackgroundShadowTextures>;
+	using MenuBackgroundShadowedAlphaPSO = MenuBackgroundPSOBase<REND_ALPHA, SHADER_MENU_BACKGROUND_SHADOWED, MenuBackgroundShadowTextures>;
+	/// The glossy floor: samples the reflection (drawn in its own pass) and its blur, instead of blending over it
+	using MenuBackgroundGlossyTextures = std::tuple<
+		texture_description<0, sampler_type::nearest_depth, kSampler_menuShadowAtlas, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::bilinear, kSampler_menuReflection, pixel_format_target::texture_2d>,
+		texture_description<2, sampler_type::bilinear, kSampler_menuReflectionBlur, pixel_format_target::texture_2d>,
+		texture_description<3, sampler_type::bilinear, kSampler_menuFloorShadow, pixel_format_target::texture_2d>,
+		texture_description<4, sampler_type::nearest_depth, kSampler_menuShadowDome, pixel_format_target::texture_2d>
+	>;
+	using MenuBackgroundGlossyPSO = MenuBackgroundPSOBase<REND_OPAQUE, SHADER_MENU_BACKGROUND_GLOSSY, MenuBackgroundGlossyTextures>;
+
+	template<>
+	struct constant_buffer_type<SHADER_MENU_PARTICLE>
+	{
+		glm::mat4 viewProj;
+		glm::vec4 params; // x = output linear, y = alpha blended, z = shape (0 = soft dot, 1 = paper rectangle, 2 = disc)
+	};
+
+	/// One particle vertex: world position, corner uv, color (rgb, a = intensity)
+	struct MenuParticleVertex
+	{
+		float pos[3];
+		float uv[2];
+		float colour[4];
+	};
+
+	template<REND_MODE BlendMode, DEPTH_MODE DepthMode = DEPTH_CMP_LEQ_WRT_OFF>
+	using MenuParticlePSOBase = typename gfx_api::pipeline_state_helper<rasterizer_state<BlendMode, DepthMode, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_PARTICLE>>,
+	std::tuple<
+		vertex_buffer_description<sizeof(MenuParticleVertex), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float3, 0>,
+			vertex_attribute_description<texcoord, gfx_api::vertex_attribute_type::float2, 3 * sizeof(float)>,
+			vertex_attribute_description<color, gfx_api::vertex_attribute_type::float4, 5 * sizeof(float)>
+		>
+	>, notexture, SHADER_MENU_PARTICLE>;
+	/// Sparks, dust, glows (additive)
+	using MenuParticlePSO = MenuParticlePSOBase<REND_ADDITIVE>;
+	/// Smoke (alpha blended: the vertex color's alpha is the opacity)
+	using MenuParticleAlphaPSO = MenuParticlePSOBase<REND_ALPHA>;
+	/// The sky (a moon, its halo): drawn over the background before anything else, so no depth test
+	using MenuSkyPSO = MenuParticlePSOBase<REND_ADDITIVE, DEPTH_CMP_ALWAYS_WRT_OFF>;
+	using MenuSkyAlphaPSO = MenuParticlePSOBase<REND_ALPHA, DEPTH_CMP_ALWAYS_WRT_OFF>;
+
+	template<>
+	struct constant_buffer_type<SHADER_MENU_SPRITE>
+	{
+		glm::mat4 viewProj;
+		glm::vec4 params; // x = output linear
+	};
+
+	/// Textured, additive camera-facing quads (the game's repair flash)
+	using MenuSpritePSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_ADDITIVE, DEPTH_CMP_LEQ_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_SPRITE>>,
+	std::tuple<
+		vertex_buffer_description<sizeof(MenuParticleVertex), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float3, 0>,
+			vertex_attribute_description<texcoord, gfx_api::vertex_attribute_type::float2, 3 * sizeof(float)>,
+			vertex_attribute_description<color, gfx_api::vertex_attribute_type::float4, 5 * sizeof(float)>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::bilinear, kSampler_Texture, pixel_format_target::texture_2d>
+	>, SHADER_MENU_SPRITE>;
+
+	template<>
+	struct constant_buffer_type<SHADER_MENU_DETAIL>
+	{
+		glm::vec4 uvScaleClamp; // of the scene color / depth
+		glm::vec4 params;       // xy = 1 / scene size, z = pixels per unit of view-space slope (focal length, pixels), w = resolution scale
+		glm::vec4 lens;         // x = near plane, y = far plane, z = contact shading radius (world), w = its strength
+		glm::vec4 proj;         // the projection: x = [0][0], y = [1][1], z = [2][0], w = [2][1]
+		glm::vec4 detail;       // x = crease strength, y = edge highlight strength, z = 1: the contact shading in the haze's alpha, w = (unused)
+		glm::vec4 haze;         // the beam's haze from its half resolution pass: x = 1 to add it, y = 1: the output is linear, z = vignette, w = scale
+		glm::vec4 hazeUv;       // of the haze
+		glm::vec4 contactUv;    // the contact shading from its half resolution pass (x > 0: with it): uv scale and clamp
+	};
+
+	using MenuDetailPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_DETAIL>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::nearest_clamped, kSampler_menuSceneColor, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::nearest_depth, kSampler_menuSceneDepth, pixel_format_target::texture_2d>,
+		texture_description<2, sampler_type::bilinear, kSampler_menuHaze, pixel_format_target::texture_2d>,
+		texture_description<3, sampler_type::bilinear, kSampler_menuContact, pixel_format_target::texture_2d>
+	>, SHADER_MENU_DETAIL>;
+
+	/// The contact shading at half resolution (the detail pass's constants: see menu_contact.frag)
+	template<> struct constant_buffer_type<SHADER_MENU_CONTACT> : constant_buffer_type<SHADER_MENU_DETAIL> {};
+	using MenuContactPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_CONTACT>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::nearest_depth, kSampler_menuSceneDepth, pixel_format_target::texture_2d>
+	>, SHADER_MENU_CONTACT>;
+
+	/// The key light beam's haze at half resolution (the background's constants: see menu_haze_shading.glsl), and with
+	/// it the contact shading into its alpha (the detail pass's constants, see menu_detail_common.glsl)
+	template<> struct constant_buffer_type<SHADER_MENU_HAZE> : MenuBackgroundConstants
+	{
+		glm::vec4 contactScaleClamp;
+		glm::vec4 contactParams;
+		glm::vec4 contactLens;
+		glm::vec4 contactProj;
+	};
+	using MenuHazePSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_HAZE>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::nearest_depth, kSampler_menuShadowAtlas, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::nearest_depth, kSampler_menuSceneDepth, pixel_format_target::texture_2d>,
+		texture_description<2, sampler_type::bilinear_repeat, kSampler_menuHazeNoise, pixel_format_target::texture_2d>,
+		texture_description<3, sampler_type::nearest_depth, kSampler_menuShadowDome, pixel_format_target::texture_2d>
+	>, SHADER_MENU_HAZE>;
+
+	/// The floor's shadows at half resolution (the background's constants: see menu_floor_shadow_shading.glsl)
+	template<> struct constant_buffer_type<SHADER_MENU_FLOOR_SHADOW> : MenuBackgroundConstants {};
+	using MenuFloorShadowPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_FLOOR_SHADOW>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::nearest_depth, kSampler_menuShadowAtlas, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::nearest_depth, kSampler_menuShadowDome, pixel_format_target::texture_2d>
+	>, SHADER_MENU_FLOOR_SHADOW>;
+
+	template<>
+	struct constant_buffer_type<SHADER_MENU_DOF>
+	{
+		glm::vec4 uvScaleClamp; // of the scene color / depth
+		glm::vec4 params;       // xy = 1 / scene size, z = max blur radius (texels), w = taps
+		glm::vec4 lens;         // x = near plane, y = far plane, z = focus distance, w = in-focus half range
+		glm::vec4 lens2;        // x = blur per unit of defocus (texels), y = foreground blur scale, z = hexagonal aperture, w = highlight weight
+		glm::vec4 lens3;        // x = axial chromatic aberration, y = mode (1 the half resolution pass, 2 the full resolution pass after it), zw = (2) where the blur is wholly the half resolution's, and where it starts to be (texels)
+		glm::vec4 halfUv;       // (mode 2) of the half resolution pass's output
+		glm::vec4 reachUv;      // of the largest blur within reach (or, in its own pass, of the largest blur in each block)
+		glm::vec4 reach;        // zw = the size of the largest blur within reach (texels), xy unused
+	};
+
+	using MenuDofPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_DOF>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::bilinear, kSampler_menuSceneColor, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::nearest_depth, kSampler_menuSceneDepth, pixel_format_target::texture_2d>,
+		texture_description<2, sampler_type::bilinear, kSampler_menuDofHalf, pixel_format_target::texture_2d>,
+		texture_description<3, sampler_type::nearest_clamped, kSampler_menuDofReach, pixel_format_target::texture_2d>
+	>, SHADER_MENU_DOF>;
+
+	/// How the scene's colors vary in each 2x2 pixels (the depth of field's constants: see menu_dof_variation.frag)
+	template<> struct constant_buffer_type<SHADER_MENU_DOF_VARIATION> : constant_buffer_type<SHADER_MENU_DOF> {};
+	using MenuDofVariationPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_DOF_VARIATION>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::nearest_clamped, kSampler_menuSceneColor, pixel_format_target::texture_2d>
+	>, SHADER_MENU_DOF_VARIATION>;
+
+	/// The depth of field's largest blur in each 8x8 block of the scene, then within reach of each block (the depth
+	/// of field's constants: see menu_dof_tiles.frag and menu_dof_reach.frag)
+	template<> struct constant_buffer_type<SHADER_MENU_DOF_TILES> : constant_buffer_type<SHADER_MENU_DOF> {};
+	using MenuDofTilesPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_DOF_TILES>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::nearest_depth, kSampler_menuSceneDepth, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::nearest_clamped, kSampler_menuDofVariation, pixel_format_target::texture_2d>
+	>, SHADER_MENU_DOF_TILES>;
+
+	template<> struct constant_buffer_type<SHADER_MENU_DOF_REACH> : constant_buffer_type<SHADER_MENU_DOF> {};
+	using MenuDofReachPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_DOF_REACH>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::nearest_clamped, kSampler_menuDofTiles, pixel_format_target::texture_2d>
+	>, SHADER_MENU_DOF_REACH>;
+
+	template<>
+	struct constant_buffer_type<SHADER_MENU_ACCUM>
+	{
+		glm::vec4 uvScaleClamp; // of the scene color
+		glm::vec4 params;       // x = this frame's weight in the running mean (1 = a copy), yzw = (unused)
+	};
+
+	template<REND_MODE blend>
+	using MenuAccumPSOBase = typename gfx_api::pipeline_state_helper<rasterizer_state<blend, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_ACCUM>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::nearest_clamped, kSampler_menuSceneColor, pixel_format_target::texture_2d>
+	>, SHADER_MENU_ACCUM>;
+	// (alpha blended: the frame at its weight over the mean so far)
+	using MenuAccumPSO = MenuAccumPSOBase<REND_ALPHA>;
+	// (the first frame, at weight 1, is copied rather than blended, as a new target may hold anything, NaNs included)
+	using MenuAccumCopyPSO = MenuAccumPSOBase<REND_OPAQUE>;
+
+	template<>
+	struct constant_buffer_type<SHADER_MENU_COMPOSITE>
+	{
+		glm::vec4 uvScaleClamp;     // of the scene
+		glm::vec4 glowUvScaleClamp; // of the glow (blur chain) level
+		glm::vec4 grade;            // x = contrast, y = saturation, z = warm highlights / cool shadows, w = exposure
+		glm::vec4 lens;             // x = vignette, y = grain, z = lens dirt, w = chromatic aberration (uv at the corners)
+		glm::vec4 params;           // x = time, y = aspect, z = glow available, w = dim
+		glm::vec4 tint;             // rgb = a final color multiplier (1 = none)
+		glm::vec4 fx;               // x = scanlines (a retro look), y = glitch (horizontal tearing), z = anamorphic streaks, w = their threshold
+		glm::vec4 lensFxUv;         // the lens dirt and the streaks from their low resolution pass (x > 0: with it): uv scale and clamp
+		glm::vec4 fx2;              // x = halation
+	};
+
+	using MenuCompositePSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_COMPOSITE>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::bilinear, kSampler_menuSceneColor, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::bilinear, kSampler_menuGlow, pixel_format_target::texture_2d>,
+		texture_description<2, sampler_type::bilinear, kSampler_menuLensFx, pixel_format_target::texture_2d>
+	>, SHADER_MENU_COMPOSITE>;
+
+	/// The lens dirt and the anamorphic streaks at a quarter of the resolution (the composite's constants: see menu_lens.glsl)
+	template<> struct constant_buffer_type<SHADER_MENU_LENS_FX> : constant_buffer_type<SHADER_MENU_COMPOSITE> {};
+	using MenuLensFxPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_LENS_FX>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::bilinear, kSampler_menuGlow, pixel_format_target::texture_2d>
+	>, SHADER_MENU_LENS_FX>;
+
+	/// The frosted glass's blur chain straight from the scene down to an eighth of its size (see menu_blur8.frag)
+	template<>
+	struct constant_buffer_type<SHADER_MENU_BLUR8>
+	{
+		glm::vec4 uvScaleClamp; // of the source
+		glm::vec4 params;       // xy = 1 / source size
+	};
+	using MenuBlur8PSO = BloomPSO<REND_OPAQUE, SHADER_MENU_BLUR8>;
+
+	template<>
+	struct constant_buffer_type<SHADER_MENU_FROSTED>
+	{
+		glm::mat4 transformationMatrix;
+		glm::vec4 uvScaleClamp; // of the blurred backdrop
+		glm::vec4 drawable;     // xy = 1 / drawable size, z = opacity
+		glm::vec4 tint;         // rgb, a = tint amount
+		glm::vec4 rect;         // reserved
+	};
+
+	using MenuFrostedPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_ALPHA, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangle_strip, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_MENU_FROSTED>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, std::tuple<
+		texture_description<0, sampler_type::bilinear, kSampler_sourceTexture, pixel_format_target::texture_2d>
+	>, SHADER_MENU_FROSTED>;
+
 	template<>
 	struct constant_buffer_type<SHADER_RANGE_RING_SDF>
 	{
