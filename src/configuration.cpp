@@ -859,6 +859,40 @@ bool loadConfig()
 		war_setMuzzleFlashLighting(value.value_or(true));
 	}
 	{
+		std::string menuBackgroundValue = iniGetString("menuBackground", "designbay").value();
+		if (menuBackgroundValue == "classic")
+		{
+			war_setMenuBackgroundMode(MENU_BACKGROUND_MODE::CLASSIC);
+		}
+		else if (menuBackgroundValue == "minimal")
+		{
+			war_setMenuBackgroundMode(MENU_BACKGROUND_MODE::DESIGN_BAY_MINIMAL_MOTION);
+		}
+		else
+		{
+			war_setMenuBackgroundMode(MENU_BACKGROUND_MODE::DESIGN_BAY);
+		}
+	}
+	{
+		std::string menuSceneQualityValue = iniGetString("menuSceneQuality", "auto").value();
+		if (menuSceneQualityValue == "low")
+		{
+			war_setMenuSceneQuality(MENU_SCENE_QUALITY::LOW);
+		}
+		else if (menuSceneQualityValue == "medium")
+		{
+			war_setMenuSceneQuality(MENU_SCENE_QUALITY::MEDIUM);
+		}
+		else if (menuSceneQualityValue == "high")
+		{
+			war_setMenuSceneQuality(MENU_SCENE_QUALITY::HIGH);
+		}
+		else
+		{
+			war_setMenuSceneQuality(MENU_SCENE_QUALITY::AUTO);
+		}
+	}
+	{
 		std::string bloomValue = iniGetString("bloom", "low").value();
 		if (bloomValue == "off")
 		{
@@ -1228,6 +1262,20 @@ bool saveConfig()
 		case HDR_LIGHTING_MODE::OFF: iniSetString("hdrLighting", "off"); break;
 		case HDR_LIGHTING_MODE::ON: iniSetString("hdrLighting", "on"); break;
 		case HDR_LIGHTING_MODE::AUTO: iniSetString("hdrLighting", "auto"); break;
+	}
+	switch (war_getMenuBackgroundMode())
+	{
+		case MENU_BACKGROUND_MODE::CLASSIC: iniSetString("menuBackground", "classic"); break;
+		case MENU_BACKGROUND_MODE::DESIGN_BAY: iniSetString("menuBackground", "designbay"); break;
+		case MENU_BACKGROUND_MODE::DESIGN_BAY_MINIMAL_MOTION: iniSetString("menuBackground", "minimal"); break;
+	}
+	switch (war_getMenuSceneQuality())
+	{
+		case MENU_SCENE_QUALITY::AUTO:
+		case MENU_SCENE_QUALITY::LIVE: /* (not a saved level) */ iniSetString("menuSceneQuality", "auto"); break;
+		case MENU_SCENE_QUALITY::LOW: iniSetString("menuSceneQuality", "low"); break;
+		case MENU_SCENE_QUALITY::MEDIUM: iniSetString("menuSceneQuality", "medium"); break;
+		case MENU_SCENE_QUALITY::HIGH: iniSetString("menuSceneQuality", "high"); break;
 	}
 	switch (war_getBloomMode())
 	{

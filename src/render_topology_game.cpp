@@ -28,11 +28,14 @@
  * Game-side implementation of gfx_api::IRenderTopologyQuery for frame render-graph snapshots.
  */
 
+#include "render_topology_game.h"
+
 #include "loop.h"
 #include "hud/intel/intelpanel.h"
 #include "main.h"
 #include "range_rings.h"
 #include "wrappers.h"
+#include "titleui/menuscene/menuscene.h"
 
 #include "lib/ivis_opengl/gfx_api.h"
 #include "lib/ivis_opengl/piedef.h"
@@ -55,6 +58,16 @@ public:
 	bool hasBackdrop() const override
 	{
 		return screen_GetBackDrop();
+	}
+
+	bool titleSceneActive() const override
+	{
+		return menuScene_UsesOffscreenPasses();
+	}
+
+	bool titleSceneShadows() const override
+	{
+		return menuScene_WantsShadowPass();
 	}
 
 	bool headlessOrSkipDrawing() const override

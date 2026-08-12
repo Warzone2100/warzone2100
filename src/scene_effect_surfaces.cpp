@@ -35,6 +35,7 @@
 #include "ssao.h"
 #include "ssr.h"
 #include "contact_shadows.h"
+#include "titleui/menuscene/menuscene.h"
 
 #include "lib/framework/frame.h"
 #include "lib/ivis_opengl/gfx_api.h"
@@ -53,6 +54,16 @@ bool applySceneEffectSurfaces()
 	cfg.fog = pie_GetFogEnabled();
 	cfg.rangeRings = rangeOnScreen;
 	cfg.bloom = bloom_pass::intensity() > 0.f;
+	cfg.menuBlur = menuScene_WantsBlurSurfaces();
+	cfg.menuShadowAtlasSize = menuScene_ShadowAtlasSize();
+	cfg.menuDof = menuScene_WantsDof();
+	cfg.menuHaze = menuScene_WantsHaze();
+	cfg.menuFloorShadow = menuScene_WantsFloorShadow();
+	cfg.menuLensFx = menuScene_WantsLensFx();
+	cfg.menuDetail = menuScene_WantsDetail();
+	cfg.menuAccum = menuScene_WantsAccumulation();
+	cfg.menuReflection = menuScene_WantsGlossyFloor();
+	cfg.menuSmaa = menuScene_WantsAntiAliasing();
 	pie_SetAdditiveCoreBoost(bloom_pass::additiveCoreBoost());
 	cfg.contactShadows = contactSettings.enabled;
 	cfg.contactShadowsResolution = {contactSettings.generateDivisor, contactSettings.blurDivisor};

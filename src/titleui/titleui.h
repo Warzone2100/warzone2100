@@ -60,6 +60,7 @@ public:
 	virtual TITLECODE run() override;
 	virtual void render() override;
 	virtual void screenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight) override;
+	tMode getMode() const { return mode; }
 private:
 	tMode mode;
 };

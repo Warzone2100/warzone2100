@@ -50,6 +50,7 @@
 #include "lib/sound/mixer.h"
 
 #include "init.h"
+#include "titleui/menuscene/menuscene.h"
 
 #include "input/manager.h"
 #include "input/gamepadcursor.h"
@@ -1235,6 +1236,7 @@ void systemShutdown()
 	widgShutDown();
 	fpathActiveBackend().shutdown();
 	mapShutdown();
+	menuScene_Shutdown();
 	modelShutdown();
 	debug(LOG_MAIN, "shutting down everything else");
 	pal_ShutDown();		// currently unused stub
@@ -1414,6 +1416,7 @@ bool frontendShutdown()
 	ResearchRelease();
 
 	debug(LOG_TEXTURE, "=== frontendShutdown ===");
+	menuScene_Shutdown(); // drops its model references before the models go
 	modelShutdown();
 	pie_TexShutDown();
 	pie_TexInit(); // ready for restart

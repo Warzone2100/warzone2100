@@ -53,6 +53,7 @@
 #include "warzoneconfig.h"
 #include "gamestate_replay_seek.h"
 #include "wrappers.h"
+#include "titleui/menuscene/menuscene.h"
 #include "titleui/titleui.h"
 #include "stdinreader.h"
 #include "multijoin_helpers.h"
@@ -285,6 +286,7 @@ TITLECODE titleLoop()
 		screen_RestartBackDrop();
 	}
 	wzShowMouse(!isGamepadActiveInput());
+	menuScene_Update();
 
 	// When we first init the game, firstcall is true.
 	if (firstcall)

@@ -125,6 +125,8 @@ struct WARZONE_GLOBALS
 	bool projectileLighting = true;
 	HDR_LIGHTING_MODE hdrLightingMode = HDR_LIGHTING_MODE::AUTO; // floating point scene color and linear space lighting
 	BLOOM_MODE bloomMode = BLOOM_MODE::LOW;
+	MENU_BACKGROUND_MODE menuBackgroundMode = MENU_BACKGROUND_MODE::DESIGN_BAY;
+	MENU_SCENE_QUALITY menuSceneQuality = MENU_SCENE_QUALITY::AUTO;
 	uint32_t renderResolutionPercent = 100; // percentage of the display resolution the 3D scene is rendered at
 	SCENE_UPSCALING_MODE sceneUpscalingMode = SCENE_UPSCALING_MODE::BILINEAR;
 	int upscalingSharpness = 25; // RCAS sharpness in hundredths of stops
@@ -1011,6 +1013,26 @@ BLOOM_MODE war_getBloomMode()
 void war_setBloomMode(BLOOM_MODE mode)
 {
 	warGlobs.bloomMode = mode;
+}
+
+MENU_BACKGROUND_MODE war_getMenuBackgroundMode()
+{
+	return warGlobs.menuBackgroundMode;
+}
+
+void war_setMenuBackgroundMode(MENU_BACKGROUND_MODE mode)
+{
+	warGlobs.menuBackgroundMode = mode;
+}
+
+MENU_SCENE_QUALITY war_getMenuSceneQuality()
+{
+	return warGlobs.menuSceneQuality;
+}
+
+void war_setMenuSceneQuality(MENU_SCENE_QUALITY quality)
+{
+	warGlobs.menuSceneQuality = quality;
 }
 
 HDR_LIGHTING_MODE war_getHdrLightingMode()

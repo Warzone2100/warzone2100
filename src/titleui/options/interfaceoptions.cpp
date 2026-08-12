@@ -25,6 +25,7 @@
 #include "optionsforms.h"
 
 #include "../../warzoneconfig.h"
+#include "../menuscene/menuscene.h"
 #include "../../display3d.h"
 #include "../../radar.h"
 #include "../../hci/groups.h"
@@ -142,6 +143,61 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 				{
 					languageDidChangeHandler();
 				}
+				return true;
+			}, false
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		auto optionInfo = OptionInfo("interface.menuBackground", N_("Menu Background"), N_("The content shown behind the main menu."));
+		optionInfo.addAvailabilityCondition([](const OptionInfo&) {
+			OptionInfo::AvailabilityResult availability;
+			availability.available = !menuScene_Unsupported();
+			availability.localizedUnavailabilityReason = _("The animated menu background is not supported with the current graphics settings.");
+			return availability;
+		});
+		auto valueChanger = OptionsDropdown<MENU_BACKGROUND_MODE>::make(
+			[]() {
+				OptionChoices<MENU_BACKGROUND_MODE> result;
+				result.choices = {
+					{ _("Design Bay"), _("A tank assembled live from its components, showing different combinations."), MENU_BACKGROUND_MODE::DESIGN_BAY },
+					{ _("Design Bay (Minimal Motion)"), _("The Design Bay without camera motion, exploded views or flying parts."), MENU_BACKGROUND_MODE::DESIGN_BAY_MINIMAL_MOTION },
+					{ _("Classic Images"), _("The classic still backdrops."), MENU_BACKGROUND_MODE::CLASSIC },
+				};
+				result.setCurrentIdxForValue(war_getMenuBackgroundMode());
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				war_setMenuBackgroundMode(newValue);
+				menuScene_OptionChanged();
+				return true;
+			}, false
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		auto optionInfo = OptionInfo("interface.menuSceneQuality", N_("Menu Background Quality"), N_("The appearance and quality of the Design Bay rendering and effects. Higher levels look better, but may require a more powerful graphics card."));
+		optionInfo.addAvailabilityCondition([](const OptionInfo&) {
+			OptionInfo::AvailabilityResult availability;
+			availability.available = !menuScene_Unsupported() && war_getMenuBackgroundMode() != MENU_BACKGROUND_MODE::CLASSIC;
+			availability.localizedUnavailabilityReason = _("Only used by the Design Bay menu background.");
+			return availability;
+		});
+		auto valueChanger = OptionsDropdown<MENU_SCENE_QUALITY>::make(
+			[]() {
+				OptionChoices<MENU_SCENE_QUALITY> result;
+				result.choices = {
+					{ _("Auto"), _("High, except in the web version (Medium)."), MENU_SCENE_QUALITY::AUTO },
+					{ _("Low"), _("Studio lighting only."), MENU_SCENE_QUALITY::LOW },
+					{ _("Medium"), _("Soft shadows, a reflective floor and volumetric light."), MENU_SCENE_QUALITY::MEDIUM },
+					{ _("High"), _("Everything in Medium at full size, plus depth of field."), MENU_SCENE_QUALITY::HIGH },
+				};
+				result.setCurrentIdxForValue(war_getMenuSceneQuality());
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				war_setMenuSceneQuality(newValue);
+				menuScene_OptionChanged();
 				return true;
 			}, false
 		);

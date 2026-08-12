@@ -298,6 +298,27 @@ enum class BLOOM_MODE : uint8_t
 BLOOM_MODE war_getBloomMode();
 void war_setBloomMode(BLOOM_MODE mode);
 
+/// The main menu backdrop (the Menu Background option)
+enum class MENU_BACKGROUND_MODE : uint8_t
+{
+	CLASSIC,                   ///< random still images (the classic backdrops)
+	DESIGN_BAY,                ///< the animated 3D Design Bay
+	DESIGN_BAY_MINIMAL_MOTION, ///< the Design Bay without camera motion, explode or fly-ins
+};
+MENU_BACKGROUND_MODE war_getMenuBackgroundMode();
+void war_setMenuBackgroundMode(MENU_BACKGROUND_MODE mode);
+/// How much the Design Bay spends on its look (the Menu Background Quality option)
+enum class MENU_SCENE_QUALITY : uint8_t
+{
+	AUTO,   ///< High on desktop builds, Medium on the web build
+	LOW,    ///< the studio lighting only (no shadow atlas, reflections, volumetrics or depth of field)
+	MEDIUM, ///< + soft shadows, sky occlusion, floor reflection, volumetric light (smaller maps, fewer steps)
+	HIGH,   ///< + depth of field, full-size maps and more steps
+	LIVE,   ///< the design screen's cap in live games: Medium with half the sky directions and no volumetric light
+};
+MENU_SCENE_QUALITY war_getMenuSceneQuality();
+void war_setMenuSceneQuality(MENU_SCENE_QUALITY quality);
+
 enum class SSAO_MODE : uint8_t
 {
 	OFF,
