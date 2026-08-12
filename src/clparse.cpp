@@ -54,6 +54,7 @@
 #include "version.h"
 #include "lib/sequence/video_decoder.h"
 #include "warzoneconfig.h"
+#include "titleui/menuscene/menuscene.h"
 #include "wrappers.h"
 #include "multilobbycommands.h"
 #include "gamehistorylogger.h"
@@ -424,6 +425,7 @@ typedef enum
 	CLI_TEXTURECOMPRESSION,
 	CLI_NOTEXTURECOMPRESSION,
 	CLI_GFXBACKEND,
+	CLI_MENU_BACKGROUND,
 	CLI_VIDEODECODER,
 	CLI_GFXDEBUG,
 	CLI_GAMEPAD,
@@ -551,6 +553,7 @@ static const struct poptOption *getOptionsTable()
 		{ "host", POPT_ARG_NONE, CLI_HOSTLAUNCH, N_("Go directly to host screen"),        nullptr },
 		{ "texturecompression", POPT_ARG_NONE, CLI_TEXTURECOMPRESSION, N_("Enable texture compression"), nullptr },
 		{ "notexturecompression", POPT_ARG_NONE, CLI_NOTEXTURECOMPRESSION, N_("Disable texture compression"), nullptr },
+		{ "menu-background", POPT_ARG_STRING, CLI_MENU_BACKGROUND, N_("Main menu background for this session (not saved)"), "(classic, designbay, minimal)" },
 		{ "gfxbackend", POPT_ARG_STRING, CLI_GFXBACKEND, N_("Set gfx backend"),
 			"(opengl, opengles"
 #if defined(WZ_VULKAN_ENABLED)
@@ -1414,6 +1417,33 @@ bool ParseCommandLine(int argc, const char * const *argv)
 		case CLI_NOTEXTURECOMPRESSION:
 			wz_texture_compression = false;
 			break;
+
+		case CLI_MENU_BACKGROUND:
+			{
+				token = poptGetOptArg(poptCon);
+				if (token == nullptr)
+				{
+					qFatal("Missing menu background value");
+				}
+				const std::string value(token);
+				if (value == "classic")
+				{
+					menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE::CLASSIC);
+				}
+				else if (value == "designbay")
+				{
+					menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE::DESIGN_BAY);
+				}
+				else if (value == "minimal")
+				{
+					menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE::DESIGN_BAY_MINIMAL_MOTION);
+				}
+				else
+				{
+					qFatal("Invalid menu background value (expected classic, designbay or minimal)");
+				}
+				break;
+			}
 
 		case CLI_GFXBACKEND:
 			{

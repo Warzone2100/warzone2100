@@ -478,7 +478,8 @@ Copyright: Ben Latimore
            Guangcong Luo
 License: CC0
 
-Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
+Files: data/base/menuscene/*
+       data/base/images/hud/icons/order-repair-heavy.fill.svg
        data/base/images/hud/icons/order-repair-medium.fill.svg
        data/base/images/hud/icons/order-repair-never.svg
        data/base/images/hud/icons/radar-blip-1.svg
@@ -727,6 +728,7 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        src/terrain_surface.*
        src/terrain_surface_math.h
        src/titleui/options/hudoptions.*
+       src/titleui/menuscene/*
        src/titleui/widgets/blindwaitingroom.*
        src/titleui/widgets/optionsform.*
        src/tonemap_pass.*

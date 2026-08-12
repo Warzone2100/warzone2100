@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-WZ2100-GPL-3.0-Section-7-1.0-or-later
+
+/*
+	This file is part of Warzone 2100.
+	Copyright (C) 2026  Warzone 2100 Project (https://github.com/Warzone2100)
+
+	Warzone 2100 is free software: you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	Additional terms under Section 7 of the GNU General Public License
+	version 3 apply to this file: version 1.0 of the Warzone 2100
+	additional terms, or (at your option) any later version, as published
+	by the Warzone 2100 Project. They are provided in COPYING.SECTION7 in
+	the top-level directory of the source distribution. This notice must
+	be kept intact.
+
+	Warzone 2100 is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
+*/
+/** @file menuscene.h
+ * The "Design Bay": the animated 3D main-menu backdrop.
+ *
+ * A tank is assembled from its components (propulsion, body, weapon mounts and weapons) behind the menu,
+ * shown on a turntable, split into an exploded view, and swapped one component at a time to show off
+ * unit design. Only the few component models it needs are loaded, straight from the stats files
+ * (no stats system, objects or map), and everything it loads goes away with the frontend data.
+ *
+ * Rendering (menuscene_render.cpp):
+ * - Direct: drawn into the swapchain inside the Backdrop pass.
+ * - Offscreen: drawn into the scene color by title-screen render-graph passes, then composited,
+ *   with a blurred copy that menu panels draw as frosted glass (menuBackdrop_GetBlur).
+ *   Depending on the Menu Background Quality, the offscreen path also adds a shadow atlas pass (the key
+ *   light's soft shadow, and sky-visibility maps for ambient occlusion), a reflective floor, volumetric
+ *   light and a depth of field pass. The HDR tonemap and bloom follow the HDR Lighting / Bloom options.
+ *   The composite grades the image and adds the lens effects (vignette, grain, lens dirt).
+ *
+ * The menu layout tells the scene where it can draw (MenuSceneLayoutHints).
+ * On a frame no menu layout gives hints for (the start-up, a screen still in the old style), a stub derives them.
+ */
+
+#pragma once
+
+#include "lib/framework/frame.h"
+#include "lib/framework/vector.h" // (before glm: enables the swizzles)
+#include "lib/framework/types.h"
+#include "lib/framework/geometry.h"
+#include "lib/ivis_opengl/gfx_api.h"
+#include "lib/ivis_opengl/pietypes.h"
+
+#include "../../warzoneconfig.h"
+
+#include <string>
+#include <utility>
+#include <vector>
+
+/// Where the menu layout lets the scene draw, and how much attention it should draw to itself
+struct MenuSceneLayoutHints
+{
+	enum class Focus : uint8_t
+	{
+		Showcase,   ///< main menu: the full Design Bay cycle
+		Background, ///< a large centered screen is open: settle to an assembled tank, ambient motion only
+		Hidden,     ///< nothing is visible behind the UI (or a map preview owns the backdrop): pause
+	};
+
+	WzRect sceneRect;              ///< area (in UI coordinates) the scene owns
+	std::vector<WzRect> occluders; ///< menu bands / panels / overlays (UI coordinates)
+	Focus focus = Focus::Showcase;
+	bool mirrored = false;         ///< reserved for a future RTL-mirrored layout
+	bool valid = false;
+};
+
+/// Optional cues from the menu (for a menu-reactive scene)
+enum class MenuSceneCue : uint8_t
+{
+	None,
+	Campaign,
+	Multiplayer,
+	Options,
+};
+
+// Lifecycle (called by the frontend)
+/// Called once per title-loop iteration, before the frame is drawn
+void menuScene_Update();
+/// Drops every model / texture reference (call before the frontend releases its data)
+void menuScene_Shutdown();
+/// The Menu Background option changed (applies live)
+void menuScene_OptionChanged();
+
+/// Whether the title scene's passes draw this frame (or keep the image they hold), asked by the passes as they record.
+/// They also draw when a surface was reallocated since the update.
+bool menuScene_DrawsThisFrame();
+
+// Layout contract
+void menuScene_SetLayoutHints(const MenuSceneLayoutHints& hints);
+void menuScene_OnMenuHover(MenuSceneCue cue);
+
+// Queries used by the renderer / render graph
+/// The scene is drawing this frame (any render path)
+bool menuScene_IsActive();
+/// The scene draws through the title render-graph passes (offscreen + frosted glass)
+bool menuScene_UsesOffscreenPasses();
+/// The offscreen path draws its shadow atlas pass
+bool menuScene_WantsShadowPass();
+/// The shadow atlas size wanted (the key light map's side, 0 = none)
+uint32_t menuScene_ShadowAtlasSize();
+/// Whether the offscreen path wants its depth of field pass
+bool menuScene_WantsDof();
+/// Whether the key light beam's haze is drawn at half resolution, in a pass of its own (the detail pass adds it)
+bool menuScene_WantsHaze();
+/// Whether the floor's shadows (the key light's and the sky visibility) are drawn at half resolution, in a pass of
+/// their own (the background samples them)
+bool menuScene_WantsFloorShadow();
+/// Whether the lens dirt and the anamorphic streaks are drawn at a quarter of the resolution, in a pass of their own
+/// (the composite samples them)
+bool menuScene_WantsLensFx();
+/// Whether the offscreen path wants its detail pass (contact shading and creases: Medium, High and Live)
+bool menuScene_WantsDetail();
+/// Whether the offscreen path wants its settled accumulation (a supersampled image while settled and still)
+bool menuScene_WantsAccumulation();
+/// Whether the scene wants its blur surfaces allocated
+bool menuScene_WantsBlurSurfaces();
+/// The glossy floor: its reflection in a target of its own, blurred (Medium and High)
+bool menuScene_WantsGlossyFloor();
+/// Anti-aliasing (SMAA) on the scene (Medium and High)
+bool menuScene_WantsAntiAliasing();
+/// Whether the scene redraws this frame (false: it holds the last frame, as a throttled background)
+bool menuScene_ShouldRedrawThisFrame();
+/// Whether the scene cannot run on this system (the option is shown unavailable)
+bool menuScene_Unsupported();
+
+// Rendering entry points (record functions)
+void menuScene_RecordDirect();      ///< draw into the current (swapchain) pass - Direct path
+void menuScene_RecordShadow();      ///< draw the shadow-casting parts into the shadow map (split: the key light's)
+void menuScene_RecordShadowDome();  ///< (split shadow atlas) draw them into the stale sky-visibility maps
+void menuScene_RecordScene();       ///< draw into the offscreen scene color
+void menuScene_RecordOverlay();     ///< captions and labels (TitleUI pass, below the widgets)
+
+/// The blurred backdrop for frosted-glass panels
+struct MenuBackdropBlur
+{
+	gfx_api::abstract_texture* texture = nullptr;
+	glm::vec4 uvScaleClamp = glm::vec4(1.f, 1.f, 1.f, 1.f);
+	glm::vec2 drawableSize = glm::vec2(1.f, 1.f);
+};
+/// The frosted-glass source, if the live scene provides one this frame
+bool menuBackdrop_GetBlur(MenuBackdropBlur& out);
+/// Draws a frosted-glass rectangle (UI coordinates) - a no-op if no blur source is available.
+/// Returns true if drawn.
+bool menuBackdrop_DrawFrostedRect(float x0, float y0, float x1, float y1, PIELIGHT tint, float tintAmount);
+
+/// Command-line override for the Menu Background option (not saved)
+void menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE mode);
+/// The effective quality (Auto resolved)
+MENU_SCENE_QUALITY menuScene_EffectiveQuality();
+/// The effective mode (command-line override, then the option)
+MENU_BACKGROUND_MODE menuScene_EffectiveMode();
+/// The scene could not start on this system (falls back to the classic backdrop)
+void menuScene_MarkUnsupported();

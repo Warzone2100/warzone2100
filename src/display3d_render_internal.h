@@ -43,6 +43,10 @@ void display3d_processDestinationTarget();
 void display3d_processOrderTarget();
 /// Fullscreen triangle VBO used by `display3d_drawFullscreenTriangle` (null before init3DView).
 gfx_api::buffer* display3d_getScreenTriangleVBO();
+/// Creates the fullscreen triangle VBO if it doesn't exist yet (the title screen uses it before any game)
+gfx_api::buffer* display3d_ensureScreenTriangleVBO();
+/// Frees it outside the game (the frontend created it, and init3DView creates it again)
+void display3d_releaseScreenTriangleVBO();
 /// Bind PSO + constants + textures and draw the shared fullscreen triangle.
 template<typename PsoHelper, typename Constants, typename... Textures>
 void display3d_drawFullscreenTriangle(const Constants& constants, Textures*... textures)

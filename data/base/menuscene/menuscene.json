@@ -1,0 +1,56 @@
+{
+	"version": 1,
+	"pools": {
+		"body": ["Body5REC", "Body11ABT", "Body9REC", "Body10MBT", "Body7ABT", "Body8MBT", "Body12SUP"],
+		"propulsion": ["wheeled01", "HalfTrack", "tracked01", "hover01"],
+		"weapon": ["Rocket-LtA-T", "Missile-A-T", "Cannon4AUTOMk1", "Cannon6TwinAslt", "RailGun3Mk1", "RailGun2Mk1",
+			"HeavyLaser", "Flame2", "MG4ROTARYMk1", "EMP-Cannon", "Cannon375mmMk1", "Laser3BEAMMk1"],
+		"systems": ["SensorTurret1Mk1", "Sensor-WideSpec", "Sys-CBTurret01", "LightRepair1", "HeavyRepair", "CommandBrain01"]
+	},
+	"vtol": {
+		"every": 5,
+		"propulsion": "V-Tol",
+		"conversion": 0.5,
+		"body": ["Body5REC", "Body11ABT", "Body9REC", "Body10MBT", "Body7ABT", "Body8MBT", "Body12SUP"],
+		"weapon": ["Rocket-VTOL-LtA-T", "Missile-VTOL-AT", "Rocket-VTOL-HvyA-T", "Cannon4AUTO-VTOL", "Cannon5Vulcan-VTOL", "RailGun2-VTOL",
+			"HeavyLaser-VTOL", "Laser3BEAM-VTOL", "MG4ROTARY-VTOL", "Bomb2-VTOL-HvHE", "Bomb4-VTOL-HvyINC", "Bomb5-VTOL-Plasmite", "Bomb6-VTOL-EMP"]
+	},
+	"featured": [
+		{ "body": "Body11ABT", "propulsion": "tracked01", "weapons": ["Rocket-LtA-T"], "team": 0 },
+		{ "body": "Body5REC", "propulsion": "HalfTrack", "weapons": ["Cannon4AUTOMk1"], "team": 3 },
+		{ "body": "Body9REC", "propulsion": "tracked01", "weapons": ["RailGun3Mk1"], "team": 7 },
+		{ "body": "Body10MBT", "propulsion": "hover01", "weapons": ["Missile-A-T"], "team": 1 },
+		{ "body": "Body8MBT", "propulsion": "HalfTrack", "weapons": ["SensorTurret1Mk1"], "team": 2 }
+	],
+	"cues": {
+		"campaign": { "body": "Body1REC", "propulsion": "wheeled01", "weapons": ["MG1Mk1"], "team": 0 },
+		"multiplayer": { "body": "Body12SUP", "propulsion": "tracked01", "weapons": ["HeavyLaser"], "team": 5 }
+	},
+	"sequence": { "swapsPerDesign": 3, "systemShare": 0.25 },
+	"timing": { "arrive": 2.0, "assemble": 3.0, "showcase": 6.0, "explode": 1.6, "explodedHold": 1.2, "swap": 1.4, "collapse": 1.0 },
+	"camera": { "fovY": 30, "elevationDeg": 11, "orbitDegPerSec": 9, "fill": 0.56 },
+	"studio": {
+		"rig": {
+			"key": { "dir": [0.55, 0.78, 0.5], "colour": [0.96, 0.88, 0.78], "wrap": 0.35, "softness": 0.045 },
+			"fill": { "dir": [-0.85, 0.2, 0.35], "colour": [0.16, 0.22, 0.30] },
+			"rim": { "colour": [0.26, 0.46, 0.64], "power": 4.0 },
+			"ambient": { "sky": [0.40, 0.43, 0.50], "ground": [0.20, 0.18, 0.16] },
+			"environment": 0.8,
+			"holo": { "colour": [0.35, 0.85, 1.0], "scanlines": 0.32 },
+			"beam": { "colour": [0.62, 0.72, 0.92], "density": 0.09, "haze": { "noise": 0.85, "scale": 0.8, "drift": 0.12 } },
+			"material": { "microDetail": 0.07, "bumpHeight": 0.9, "ao": 0.85 },
+			"floorReflectivity": 0.5
+		},
+		"grade": { "contrast": 0.22, "saturation": 1.06, "splitTone": 1.0, "exposure": 1.0, "vignette": 0.24, "grain": 0.016 }
+	},
+	"vignettes": {
+		"repairBay": {
+			"structure": "A0RepairCentre3",
+			"flashModel": "fxft.pie",
+			"placement": { "screenX": 0.82, "depth": 520 },
+			"arc": { "colour": [0.72, 0.84, 1.0], "intensity": 2.6, "radius": 420 },
+			"repairSeconds": 40,
+			"patients": "recentDesigns"
+		}
+	}
+}
