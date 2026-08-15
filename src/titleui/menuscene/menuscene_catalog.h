@@ -143,6 +143,20 @@ struct CatalogRepairBay
 	bool recentDesigns = true; ///< patients are designs the tank showed (else random)
 };
 
+/// The Rearming Pad vignette: a VTOL rearming pad behind the tank, where VTOLs land, rearm and take off
+struct CatalogRearmPad
+{
+	bool enabled = false;
+	std::string structureId;  ///< structure.json id (for the models)
+	std::string padModel;     ///< the pad (structureModel)
+	std::string baseModel;    ///< its base plate (baseModel)
+	float screenX = 0.2f;     ///< where across the scene rect it sits (0 = left edge, 1 = right edge)
+	float depth = 700.f;      ///< world units behind the tank
+	bool recentDesigns = true; ///< visitors are VTOLs the tank showed (else random)
+	float waitMin = 30.f;      ///< seconds between visitors (random in this range, the first comes sooner)
+	float waitMax = 55.f;
+};
+
 /// VTOLs in the sequence
 struct CatalogVtol
 {
@@ -185,6 +199,7 @@ public:
 	bool randomVtolDesign(std::mt19937& rng, DesignSpec& out) const;
 
 	const CatalogRepairBay& repairBay() const { return m_repairBay; }
+	const CatalogRearmPad& rearmPad() const { return m_rearmPad; }
 
 private:
 	struct BodyInfo
@@ -250,6 +265,7 @@ private:
 	CatalogCamera m_camera;
 	StudioLook m_look;
 	CatalogRepairBay m_repairBay;
+	CatalogRearmPad m_rearmPad;
 	bool m_loaded = false;
 };
 

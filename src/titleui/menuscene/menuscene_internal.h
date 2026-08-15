@@ -68,6 +68,38 @@ struct CameraShot
 /// From shot `a` (t = 0) to shot `b` (t = 1)
 CameraShot blendShots(const CameraShot& a, const CameraShot& b, float t);
 
+/// The Rearming Pad vignette: a VTOL rearming pad behind the tank, where VTOLs fly in, land, rearm and fly off
+struct RearmPad
+{
+	enum class Phase : uint8_t { Off, Loading, Approach, Descend, Landed, Rearming, Ascend, Depart, Waiting };
+	Phase phase = Phase::Off;
+	double phaseStart = 0.0;
+	std::mt19937 rng;                    ///< its own (it doesn't draw from the tank's)
+	bool seeded = false;
+
+	glm::vec3 position = glm::vec3(0.f); ///< the pad's center (world, on the floor)
+	bool positionValid = false;
+
+	ResolvedDesign visitor;
+	UnitParts visitorParts;
+	Assembly visitorAssembly;
+	bool hasVisitor = false;
+	std::vector<DesignSpec> recent;      ///< VTOLs the tank showed (visitors come from these)
+
+	// (all relative to the pad, so the visitor stays with it when the layout moves the pad)
+	glm::vec3 visitorPos = glm::vec3(0.f); ///< where the visitor is (its model origin)
+	float heading = 0.f;                   ///< degrees
+	glm::vec3 pathFrom = glm::vec3(0.f);
+	glm::vec3 pathTo = glm::vec3(0.f);
+	double waitSeconds = 0.0;              ///< until the next visitor
+	float headingFrom = 0.f;
+	Anim<float> materialize { 0.f };
+	Anim<float> engines { 0.f };
+	Anim<float> rearm { 0.f };             ///< 0..1: its weapons flicker out as holograms and back
+	float prevEngines = 0.f;
+	float seed = 0.f;
+};
+
 enum class Stage : uint8_t
 {
 	Loading,      ///< waiting for the first design's models
@@ -140,6 +172,7 @@ struct Scene
 	bool nextIsFull = false;
 	SwapKind nextSwap = SwapKind::Weapon;
 	bool previewing = false; ///< the next swap shows as a hologram over the exploded unit
+	double hexPulseStart = -1.0; ///< when the floor's hex grid last pulsed (a design completed, < 0: never)
 	SwapKind lastSwap = SwapKind::Body;
 	int swapsDone = 0;
 	int teamColour = 0;
@@ -155,6 +188,7 @@ struct Scene
 	Anim<float> dolly { 1.f };         ///< camera distance multiplier (the arrival dolly-in)
 	Anim<float> fog { 0.f };           ///< extra fog (the arrival)
 	Anim<float> ambient { 1.f };       ///< dust density / light breathing amount
+	Anim<float> sweep { 1.f };         ///< a light sweep's progress (0..1: across the unit, 1 = done)
 	double dragResumeAt = 0.0;
 	bool dragging = false;
 	int dragLastX = 0;
@@ -177,6 +211,7 @@ struct Scene
 	std::vector<Particle> particles;
 	double nextDust = 0.0;
 	RepairBay bay;
+	RearmPad pad;
 	uint32_t seed = 0;                 ///< what the random source was seeded with
 
 	CameraFrame camera;
@@ -236,6 +271,7 @@ float sceneFramedRadius();
 
 /// Particle groups (Particle::group)
 constexpr uint8_t kParticleGroupRepairBay = 1;
+constexpr uint8_t kParticleGroupRearmPad = 2;
 
 /// Where a vignette stands: on the floor, `depth` behind the tank, at `screenX` across the scene rect (solved with
 /// the rest camera, so explodes and dolly-ins don't move it). False until there is a camera.
@@ -253,6 +289,13 @@ void repairBayUpdate(double now, float dt);
 void repairBayRelease();
 /// The tank showed a design (a future patient)
 void repairBayRemember(const DesignSpec& spec);
+
+// menuscene_rearmpad.cpp
+/// Advances the Rearming Pad and appends its draws, exhaust sprites and particles
+void rearmPadUpdate(double now, float dt);
+void rearmPadRelease();
+/// The tank showed a design (a future visitor, if it is a VTOL)
+void rearmPadRemember(const DesignSpec& spec);
 
 // menuscene.cpp
 float randomFloat(float lo, float hi);
