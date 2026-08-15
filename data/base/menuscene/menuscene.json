@@ -51,6 +51,12 @@
 			"arc": { "colour": [0.72, 0.84, 1.0], "intensity": 2.6, "radius": 420 },
 			"repairSeconds": 40,
 			"patients": "recentDesigns"
+		},
+		"rearmPad": {
+			"structure": "A0VtolPad",
+			"placement": { "screenX": 0.2, "depth": 700 },
+			"visitors": "recentDesigns",
+			"wait": [30, 55]
 		}
 	}
 }

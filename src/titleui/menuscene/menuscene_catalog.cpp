@@ -358,6 +358,57 @@ static CatalogRepairBay parseRepairBay(const nlohmann::json& vignettes)
 	return result;
 }
 
+static CatalogRearmPad parseRearmPad(const nlohmann::json& vignettes)
+{
+	auto pad = vignettes.find("rearmPad");
+	if (pad == vignettes.end() || !pad->is_object() || !pad->value("enabled", true))
+	{
+		return CatalogRearmPad();
+	}
+	CatalogRearmPad result;
+	result.structureId = jsonString(*pad, "structure");
+	nlohmann::json structures;
+	if (result.structureId.empty() || !loadJsonFile("stats/structure.json", structures))
+	{
+		return CatalogRearmPad();
+	}
+	auto structure = structures.find(result.structureId);
+	if (structure == structures.end() || !structure->is_object())
+	{
+		debug(LOG_INFO, "Design Bay: no structure %s for the Rearming Pad", result.structureId.c_str());
+		return CatalogRearmPad();
+	}
+	auto models = structure->find("structureModel");
+	if (models != structure->end() && models->is_array() && !models->empty() && models->front().is_string())
+	{
+		result.padModel = models->front().get<std::string>();
+	}
+	else
+	{
+		result.padModel = jsonString(*structure, "structureModel");
+	}
+	result.baseModel = jsonString(*structure, "baseModel");
+	if (result.padModel.empty())
+	{
+		return CatalogRearmPad();
+	}
+	auto placement = pad->find("placement");
+	if (placement != pad->end() && placement->is_object())
+	{
+		result.screenX = std::clamp(jsonFloat(*placement, "screenX", result.screenX), -0.5f, 1.5f);
+		result.depth = std::max(0.f, jsonFloat(*placement, "depth", result.depth));
+	}
+	result.recentDesigns = jsonString(*pad, "visitors") != "random";
+	auto wait = pad->find("wait");
+	if (wait != pad->end() && wait->is_array() && wait->size() == 2 && (*wait)[0].is_number() && (*wait)[1].is_number())
+	{
+		result.waitMin = std::max(0.f, (*wait)[0].get<float>());
+		result.waitMax = std::max(result.waitMin, (*wait)[1].get<float>());
+	}
+	result.enabled = true;
+	return result;
+}
+
 /// The studio's look: the lighting rig and the grade
 static void parseStudio(const nlohmann::json& studio, StudioLook& look)
 {
@@ -615,6 +666,7 @@ bool Catalog::loadShowcase()
 	if (vignettes != root.end() && vignettes->is_object())
 	{
 		m_repairBay = parseRepairBay(*vignettes);
+		m_rearmPad = parseRearmPad(*vignettes);
 	}
 
 	return true;
@@ -643,6 +695,7 @@ bool Catalog::load()
 	m_cues.clear();
 	m_nextFeatured = 0;
 	m_repairBay = CatalogRepairBay();
+	m_rearmPad = CatalogRearmPad();
 
 	if (!loadStats())
 	{

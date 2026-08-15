@@ -215,6 +215,7 @@ static void releaseScene()
 {
 	Scene& s = scene();
 	repairBayRelease();
+	rearmPadRelease();
 	s.rig.clear();
 	s.particles.clear();
 	s.frame = StudioFrame();
@@ -223,6 +224,7 @@ static void releaseScene()
 	s.hasDesign = false;
 	s.hasNext = false;
 	s.previewing = false;
+	s.hexPulseStart = -1.0;
 	s.stage = Stage::Loading;
 	s.active = false;
 	s.offscreen = false;
@@ -363,10 +365,14 @@ static void applyFullDesign(double now)
 	{
 		s.teamColour = (s.teamColour + 3) % 16;
 	}
+	// (each new design arrives the other way: as holograms flying in, or fabricated in place)
+	// (the first is built in place)
+	s.rig.setArrivalStyle((s.firstArrival || s.rig.arrivalStyle() == ArrivalStyle::Hologram) ? ArrivalStyle::Fabricate : ArrivalStyle::Hologram);
 	s.rig.assemble(unitParts(s.design, s.assets), now);
 	s.captionHighlight.set(0.f);
 	refreshCaption();
 	repairBayRemember(s.design.spec);
+	rearmPadRemember(s.design.spec);
 }
 
 static void applySwap(double now)
@@ -394,6 +400,7 @@ static void applySwap(double now)
 	s.captionHighlight.start = now + 4.0;
 	refreshCaption();
 	repairBayRemember(s.design.spec);
+	rearmPadRemember(s.design.spec);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -526,6 +533,18 @@ static void resume(double now)
 	enterStage(Stage::Showcase, now, RESUME_HOLD);
 }
 
+/// A light sweep: a bright bar passes over the unit (when it's complete). Not in minimal motion
+static void lightSweep(double now)
+{
+	Scene& s = scene();
+	if (s.minimalMotion)
+	{
+		return;
+	}
+	s.sweep.set(0.f);
+	s.sweep.tweenTo(1.f, now + 0.15, 1.3, Ease::InOut);
+}
+
 static void startShowcase(double now)
 {
 	Scene& s = scene();
@@ -564,6 +583,8 @@ static void advanceStage(double now)
 	case Stage::Assemble:
 		if (elapsed >= s.stageDuration)
 		{
+			lightSweep(now);
+			s.hexPulseStart = now; // (a design is complete: a pulse runs across the floor)
 			startShowcase(now);
 		}
 		break;
@@ -643,6 +664,7 @@ static void advanceStage(double now)
 		case Stage::Swap:
 		if (elapsed >= s.stageDuration)
 		{
+			s.hexPulseStart = now; // (the new part is in)
 			if (s.minimalMotion)
 			{
 				startShowcase(now);
@@ -659,6 +681,10 @@ static void advanceStage(double now)
 	case Stage::Collapse:
 		if (elapsed >= s.stageDuration)
 		{
+			if (s.lastSwap == SwapKind::Conversion)
+			{
+				lightSweep(now); // (a new unit, as much as a new design is)
+			}
 			s.rig.flashSeated(now, 0.8f, 0.45);
 			startShowcase(now);
 		}
@@ -1015,7 +1041,7 @@ static uint64_t drawnHash()
 		mixFloat(sprite.intensity);
 		mix(&sprite.frame, sizeof(sprite.frame));
 	}
-	for (float v : {s.dim.value, s.fog.value, s.ambient.value})
+	for (float v : {s.dim.value, s.fog.value, s.ambient.value, s.sweep.value})
 	{
 		mixFloat(v);
 	}
@@ -1151,12 +1177,25 @@ static void buildFrame()
 	f.contactRadius = s.rig.contactRadius() * (1.f + 0.8f * lift);
 	f.contactFade = std::clamp(lift / 1.2f, 0.f, 0.85f);
 	f.explode = s.rig.explode();
+	f.sweep = StudioFrame::Sweep();
+	if (s.sweep.value < 1.f && s.camera.valid)
+	{
+		// Diagonally across the screen, top left to bottom right, over the unit and a little past it
+		const float r = s.rig.framedRadius();
+		f.sweep.amount = std::sin(s.sweep.value * 3.1415926f) * (1.f - s.dim.value);
+		f.sweep.center = glm::vec3(0.f, s.rig.framedCenterY(), 0.f);
+		f.sweep.dir = glm::normalize(s.camera.right * 0.85f - glm::vec3(0.f, 0.55f, 0.f));
+		f.sweep.position = (s.sweep.value * 2.f - 1.f) * 1.5f * r;
+		f.sweep.halfWidth = 0.2f * r;
+		f.sweep.colour = glm::vec3(1.f, 0.97f, 0.92f) * 2.4f;
+	}
 	f.dim = s.dim.value;
 	f.fog = s.fog.value;
 	f.ambient = s.ambient.value;
 	f.teamColour = s.teamColour;
 	f.time = s.time;
 	f.minimalMotion = s.minimalMotion;
+	f.hexPulse = (s.hexPulseStart >= 0.0) ? static_cast<float>(s.time - s.hexPulseStart) : -1.f;
 
 	applyAccumulation(f);
 }
@@ -1233,10 +1272,13 @@ static void update()
 		s.active = false;
 		return;
 	}
-	// With the settled accumulation, a scene that has settled behind a screen pauses - the set (the Repair Bay) and
-	// the particles with it - so its image can be accumulated and held
+	// With the settled accumulation, a scene that has settled behind a screen pauses - the set (the Repair Bay, the
+	// rearming pad) and the particles with it - so its image can be accumulated and held (once the floor's pulse and
+	// the light sweep have run their course)
 	s.paused = restsWhenSettled() && s.stage == Stage::Settled && s.focus != MenuSceneLayoutHints::Focus::Showcase
-		&& (s.time - s.stageStart) >= SETTLE_SECONDS * 1.6;
+		&& (s.time - s.stageStart) >= SETTLE_SECONDS * 1.6
+		&& (s.hexPulseStart < 0.0 || (s.time - s.hexPulseStart) > 3.0)
+		&& s.sweep.value >= 1.f;
 	if (s.paused)
 	{
 		dt = 0.f;
@@ -1274,7 +1316,7 @@ static void update()
 
 	handleInput(now);
 
-	for (auto* anim : {&s.labels, &s.caption, &s.captionHighlight, &s.dim, &s.dolly, &s.fog, &s.ambient})
+	for (auto* anim : {&s.labels, &s.caption, &s.captionHighlight, &s.dim, &s.dolly, &s.fog, &s.ambient, &s.sweep})
 	{
 		anim->update(now);
 	}
@@ -1289,6 +1331,7 @@ static void update()
 	s.rig.buildDraws(now, s.frame.draws, (s.focus == MenuSceneLayoutHints::Focus::Showcase) ? &s.particles : nullptr,
 		&s.frame.sprites, &s.frame.glowLight);
 	repairBayUpdate(now, dt);
+	rearmPadUpdate(now, dt);
 	updateParticles(now, dt);
 	updateRedrawPacing(now);
 	buildFrame();
