@@ -216,6 +216,7 @@ static void releaseScene()
 	Scene& s = scene();
 	repairBayRelease();
 	rearmPadRelease();
+	touchesRelease();
 	s.rig.clear();
 	s.particles.clear();
 	s.frame = StudioFrame();
@@ -233,6 +234,7 @@ static void releaseScene()
 	s.captionWordsSmall.clear();
 	s.captionStrings.clear();
 	s.captionKicker = WzText();
+	s.captionKickerGlitch = WzText();
 	s.captionSeparator = WzText();
 	s.captionSeparatorSmall = WzText();
 	s.labelTexts.clear();
@@ -365,10 +367,13 @@ static void applyFullDesign(double now)
 	{
 		s.teamColour = (s.teamColour + 3) % 16;
 	}
+	touchesOnFullDesign(now);
 	// (each new design arrives the other way: as holograms flying in, or fabricated in place)
 	// (the first is built in place)
 	s.rig.setArrivalStyle((s.firstArrival || s.rig.arrivalStyle() == ArrivalStyle::Hologram) ? ArrivalStyle::Fabricate : ArrivalStyle::Hologram);
-	s.rig.assemble(unitParts(s.design, s.assets), now);
+	UnitParts parts = unitParts(s.design, s.assets);
+	touchesAdjustDesign(s.design, parts, true, SwapKind::Body);
+	s.rig.assemble(parts, now);
 	s.captionHighlight.set(0.f);
 	refreshCaption();
 	repairBayRemember(s.design.spec);
@@ -392,7 +397,9 @@ static void applySwap(double now)
 		s.swapsDone = 0; // (a new design: it gets its own swaps)
 	}
 	// When the body changes, its propulsion model (per body) morphs in place under it, as does a conversion's
-	s.rig.swapTo(unitParts(s.design, s.assets), now, s.nextSwap == SwapKind::Body || s.nextSwap == SwapKind::Conversion);
+	UnitParts parts = unitParts(s.design, s.assets);
+	touchesAdjustDesign(s.design, parts, false, s.nextSwap);
+	s.rig.swapTo(parts, now, s.nextSwap == SwapKind::Body || s.nextSwap == SwapKind::Conversion);
 
 	s.highlightKind = s.nextSwap;
 	s.captionHighlight.set(1.f);
@@ -509,6 +516,17 @@ static void settle(double now)
 		// Every part already left: bring the next design in (settled) rather than an empty pad
 		applyFullDesign(now);
 	}
+	// What was coming next doesn't come: the change's hologram fades, and the showcase picks a change again on the
+	// way back
+	if (s.previewing)
+	{
+		s.rig.setHologram(UnitParts(), now, 0.25);
+		s.previewing = false;
+	}
+	if (s.stage != Stage::FullSwapOut)
+	{
+		s.hasNext = false;
+	}
 	s.rig.settle(now, SETTLE_SECONDS);
 	s.labels.tweenTo(0.f, now, 0.25, Ease::Out);
 	s.caption.tweenTo(0.f, now, 0.3, Ease::Out);
@@ -550,6 +568,7 @@ static void startShowcase(double now)
 	Scene& s = scene();
 	enterStage(Stage::Showcase, now, s.catalog.timing().showcase);
 	s.caption.tweenTo(1.f, now, 0.6, Ease::InOut);
+	touchesOnShowcase(now);
 }
 
 static void advanceStage(double now)
@@ -634,7 +653,10 @@ static void advanceStage(double now)
 		if (!s.previewing && s.hasNext && !s.nextIsFull && s.nextSwap != SwapKind::Conversion && s.assets.ready(s.next))
 		{
 			// The change shows first as a hologram over the unit (as a design screen previews a hovered part)
-			s.rig.setHologram(unitParts(s.next, s.assets), now, 0.3);
+			ResolvedDesign next = s.next;
+			UnitParts preview = unitParts(next, s.assets);
+			touchesAdjustDesign(next, preview, false, s.nextSwap);
+			s.rig.setHologram(preview, now, 0.3);
 			s.previewing = true;
 		}
 		if (elapsed >= s.stageDuration)
@@ -723,7 +745,7 @@ static void updateParticles(double now, float dt)
 		p.life = randomFloat(6.f, 12.f);
 		p.size = randomFloat(0.45f, 1.3f);
 		p.intensity = randomFloat(0.12f, 0.32f);
-		p.colour = glm::vec3(1.0f, 0.93f, 0.82f);
+		p.colour = touchesDustColour(glm::vec3(1.0f, 0.93f, 0.82f));
 		s.particles.push_back(p);
 		++dust;
 		s.nextDust = now + (dust < wantedDust / 2 ? 0.0 : 0.06);
@@ -940,7 +962,7 @@ static void handleInput(double now)
 static bool bobs()
 {
 	const Scene& s = scene();
-	return s.design.propulsionType == "Hover";
+	return s.design.propulsionType == "Hover" || (touchesHop() && !s.design.flying);
 }
 
 /// With the settled accumulation, a settled scene pauses, to be accumulated into a clean image
@@ -1150,7 +1172,7 @@ static void applyAccumulation(StudioFrame& f)
 }
 
 /// The rest of what the studio draws this frame (the draw list and sprites are already in it)
-static void buildFrame()
+static void buildFrame(size_t heroDraws)
 {
 	Scene& s = scene();
 	StudioFrame& f = s.frame;
@@ -1196,6 +1218,8 @@ static void buildFrame()
 	f.time = s.time;
 	f.minimalMotion = s.minimalMotion;
 	f.hexPulse = (s.hexPulseStart >= 0.0) ? static_cast<float>(s.time - s.hexPulseStart) : -1.f;
+	// The occasions' look
+	touchesApplyFrame(f, heroDraws);
 
 	applyAccumulation(f);
 }
@@ -1244,6 +1268,10 @@ static void update()
 		s.active = false;
 		return;
 	}
+	if (!s.touches.started)
+	{
+		touchesStart(s.time);
+	}
 
 	// The frontend released its models (a game started and ended): start over
 	s.assets.validate();
@@ -1260,6 +1288,7 @@ static void update()
 	s.minimalMotion = (effectiveMode() == MENU_BACKGROUND_MODE::DESIGN_BAY_MINIMAL_MOTION);
 	UnitRig::Settings rigSettings;
 	rigSettings.minimalMotion = s.minimalMotion;
+	touchesRigSettings(rigSettings);
 	s.rig.setSettings(rigSettings);
 	s.rig.setRandom(&s.rng);
 	s.hints = s.layoutHintsThisFrame ? s.hints : stubLayoutHints();
@@ -1273,8 +1302,8 @@ static void update()
 		return;
 	}
 	// With the settled accumulation, a scene that has settled behind a screen pauses - the set (the Repair Bay, the
-	// rearming pad) and the particles with it - so its image can be accumulated and held (once the floor's pulse and
-	// the light sweep have run their course)
+	// rearming pad, the occasions) and the particles with it - so its image can be accumulated and held (once the
+	// floor's pulse and the light sweep have run their course)
 	s.paused = restsWhenSettled() && s.stage == Stage::Settled && s.focus != MenuSceneLayoutHints::Focus::Showcase
 		&& (s.time - s.stageStart) >= SETTLE_SECONDS * 1.6
 		&& (s.hexPulseStart < 0.0 || (s.time - s.hexPulseStart) > 3.0)
@@ -1330,11 +1359,13 @@ static void update()
 	s.frame.glowLight = StudioPointLight();
 	s.rig.buildDraws(now, s.frame.draws, (s.focus == MenuSceneLayoutHints::Focus::Showcase) ? &s.particles : nullptr,
 		&s.frame.sprites, &s.frame.glowLight);
+	const size_t heroDraws = s.frame.draws.size();
 	repairBayUpdate(now, dt);
 	rearmPadUpdate(now, dt);
+	touchesUpdate(now, dt);
 	updateParticles(now, dt);
 	updateRedrawPacing(now);
-	buildFrame();
+	buildFrame(heroDraws);
 
 	s.active = true;
 }
@@ -1379,6 +1410,12 @@ void menuScene_OptionChanged()
 	}
 	// Turned on (or switched between motion modes) behind the Options screen: start settled, not with a fly-in
 	s.firstArrival = false;
+	// (Seasonal Surprises may have changed: resolve the occasions again)
+	if (s.touches.started)
+	{
+		touchesRelease();
+		s.rig.setAttachments({}, s.time);
+	}
 	// (A quality change reallocates surfaces: draw the next frame rather than hold one)
 	s.heldSurfaces.clear();
 }

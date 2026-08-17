@@ -117,7 +117,7 @@ struct CatalogCamera
 	float fill = 0.6f;           ///< fraction of the scene rect height the tank's bounding sphere fills (regular motion)
 };
 
-/// The studio's look (the `studio` block of menuscene.json): the lighting rig and the grade
+/// The studio's look (the `studio` block of menuscene.json): the lighting rig and the grade, which occasions modify
 struct StudioLook
 {
 	StudioRig rig;
@@ -193,6 +193,8 @@ public:
 
 	/// Picks a design for a cue (menu-reactive scene), or false
 	bool designForCue(const std::string& cue, DesignSpec& out) const;
+	/// Shows these designs next (an occasion's), before the rest of the featured ones
+	void feature(const std::vector<DesignSpec>& designs);
 	/// A random valid design from the pools (doesn't advance the featured sequence)
 	DesignSpec randomDesign(std::mt19937& rng) const;
 	/// A random valid VTOL from the VTOL pools (false: VTOLs are off)

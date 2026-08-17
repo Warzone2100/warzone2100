@@ -318,6 +318,13 @@ enum class MENU_SCENE_QUALITY : uint8_t
 };
 MENU_SCENE_QUALITY war_getMenuSceneQuality();
 void war_setMenuSceneQuality(MENU_SCENE_QUALITY quality);
+/// The Design Bay marks holidays and other occasions, and has rare surprises (the Seasonal Surprises option)
+bool war_getMenuSceneSurprises();
+void war_setMenuSceneSurprises(bool enabled);
+/// The Design Bay always shows this occasion (an `occasions` id from menuscene/occasions.json), whatever the date,
+/// or "" = by the date (the Occasion option, shown when Alt is held as Options opens)
+const std::string& war_getMenuSceneOccasion();
+void war_setMenuSceneOccasion(const std::string& occasion);
 
 enum class SSAO_MODE : uint8_t
 {

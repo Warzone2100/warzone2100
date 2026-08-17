@@ -59,6 +59,7 @@ static constexpr double REARM_SECONDS = 5.0;
 static constexpr double ASCEND_SECONDS = 2.2;   ///< engines light, then up
 static constexpr double DEPART_SECONDS = 4.5;
 static constexpr double MINIMAL_STAY_SECONDS = 20.0;
+static constexpr double FLYBY_SECONDS = 10.0;  ///< a rare surprise: a VTOL flies across the background
 /// The pad and its visitors stand back in the haze: dimmer and flatter than the tank (and the Repair Bay). The pad
 /// faces the key light, so it takes more.
 static constexpr float PAD_HAZE = 0.72f;
@@ -338,6 +339,22 @@ void rearmPadUpdate(double now, float dt)
 			{
 				break; // (a new visitor waits for the main menu)
 			}
+			if (touchesFlyby())
+			{
+				// Across the whole background, high and far, without stopping (centered on the scene, not the pad)
+				const float y = hoverPosition().y + 70.f;
+				const float side = (padRandom(0.f, 1.f) < 0.5f) ? -1.f : 1.f;
+				pad.pathFrom = glm::vec3(-pad.position.x - side * 1500.f, y, -450.f);
+				pad.pathTo = glm::vec3(-pad.position.x + side * 1500.f, y + 60.f, -600.f);
+				pad.visitorPos = pad.pathFrom;
+				pad.heading = headingAlong(pad.pathTo - pad.pathFrom);
+				pad.materialize.set(0.f);
+				pad.materialize.tweenTo(1.f, now, 1.0, Ease::Out);
+				pad.engines.set(1.f);
+				pad.rearm.set(0.f);
+				enterPhase(RearmPad::Phase::Flyby, now);
+				break;
+			}
 			// In from far behind, high up (out of the haze, clear of the menu), slowing to a hover over the pad
 			pad.pathFrom = glm::vec3(-150.f, hoverPosition().y + 260.f, -950.f);
 			pad.pathTo = hoverPosition();
@@ -443,6 +460,24 @@ void rearmPadUpdate(double now, float dt)
 			pad.materialize.tweenTo(0.f, now, 1.2, Ease::In);
 		}
 		if (elapsed >= DEPART_SECONDS)
+		{
+			pad.hasVisitor = false;
+			pad.engines.set(0.f);
+			pad.waitSeconds = padRandom(cfg.waitMin, cfg.waitMax);
+			enterPhase(RearmPad::Phase::Waiting, now);
+		}
+		break;
+	}
+
+	case RearmPad::Phase::Flyby:
+	{
+		const float t = static_cast<float>(elapsed / FLYBY_SECONDS);
+		pad.visitorPos = glm::mix(pad.pathFrom, pad.pathTo, t);
+		if (elapsed >= FLYBY_SECONDS - 1.0 && pad.materialize.target() > 0.5f)
+		{
+			pad.materialize.tweenTo(0.f, now, 1.0, Ease::In);
+		}
+		if (elapsed >= FLYBY_SECONDS)
 		{
 			pad.hasVisitor = false;
 			pad.engines.set(0.f);

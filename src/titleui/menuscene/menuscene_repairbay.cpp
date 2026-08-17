@@ -104,6 +104,30 @@ static bool structureModelsReady(const CatalogRepairBay& cfg)
 	return assets.state(cfg.pylonModel) == AssetCache::State::Ready;
 }
 
+void repairBayHurry(double now)
+{
+	RepairBay& bay = scene().bay;
+	switch (bay.phase)
+	{
+	case RepairBay::Phase::Arriving:
+	case RepairBay::Phase::Repairing:
+	case RepairBay::Phase::Repaired:
+		// (straight to leaving, as when repaired)
+		bay.holo.tweenTo(1.f, now, LEAVE_SECONDS * 0.5, Ease::Out);
+		bay.materialize.tweenTo(0.f, now, LEAVE_SECONDS, Ease::InOut);
+		enterPhase(RepairBay::Phase::Leaving, now);
+		break;
+	case RepairBay::Phase::Waiting:
+		bay.phaseStart = now - WAIT_SECONDS;
+		break;
+	case RepairBay::Phase::Loading:
+		bay.hasPatient = false; // (choose again)
+		break;
+	default:
+		break;
+	}
+}
+
 /// The next patient: a design the tank showed recently (not the one on show), else any design
 static void choosePatient()
 {
@@ -136,6 +160,8 @@ static void choosePatient()
 	{
 		return;
 	}
+	// (an occasion's patient: a gift box, a pumpkin, a ghost, or now and then the duck)
+	touchesChoosePatient(resolved);
 	bay.patient = resolved;
 	bay.hasPatient = true;
 	bay.patientParts = UnitParts();
@@ -295,9 +321,9 @@ static void addPatientDraws(const glm::mat4& base)
 		draw.slot = pose.slot;
 		draw.turretKind = pose.turretKind;
 		draw.materialize = bay.materialize.value;
-		draw.holo = bay.holo.value;
-		draw.damage = bay.damage;
-		draw.ember = ember;
+		draw.holo = std::max(bay.holo.value, bay.ghost);
+		draw.damage = bay.special ? 0.f : bay.damage * (1.f - bay.ghost);
+		draw.ember = bay.special ? 0.f : ember;
 		s.frame.draws.push_back(draw);
 	}
 }

@@ -109,9 +109,40 @@ static void drawCaption()
 		return; // no room on this layout
 	}
 
+	// A Nexus glitch: the kicker scrambles, the words jump and turn green
+	const float glitch = touchesCaptionGlitch(s.time);
+	const int step = static_cast<int>(std::floor(s.time * 12.0));
+	auto jitter = [&](int salt) {
+		if (glitch <= 0.f)
+		{
+			return 0;
+		}
+		const uint32_t h = (static_cast<uint32_t>(step) * 2654435761u) ^ (static_cast<uint32_t>(salt) * 40503u);
+		return ((h >> 7) % 5 == 0) ? static_cast<int>((h >> 11) % 15) - 7 : 0;
+	};
+
 	// Kicker and a hairline above the caption
-	const PIELIGHT accent = colourWithAlpha(110, 205, 240, alpha);
-	s.captionKicker.render(static_cast<float>(x), static_cast<float>(y - lineHeight - 6), accent);
+	const PIELIGHT accent = (glitch > 0.f) ? colourWithAlpha(70, 255, 110, alpha) : colourWithAlpha(110, 205, 240, alpha);
+	if (glitch > 0.f)
+	{
+		WzText& scrambled = s.captionKickerGlitch;
+		std::string text = _("UNIT DESIGN");
+		static const char symbols[] = "#%&*/\\|<>01NEXUS";
+		for (size_t i = 0; i < text.size(); ++i)
+		{
+			const uint32_t h = (static_cast<uint32_t>(step) * 2246822519u) ^ (static_cast<uint32_t>(i) * 3266489917u);
+			if (text[i] != ' ' && (h >> 9) % 3 == 0)
+			{
+				text[i] = symbols[(h >> 13) % (sizeof(symbols) - 1)];
+			}
+		}
+		scrambled.setText(WzString::fromUtf8(text), font_small);
+		scrambled.render(static_cast<float>(x + jitter(99)), static_cast<float>(y - lineHeight - 6), accent);
+	}
+	else
+	{
+		s.captionKicker.render(static_cast<float>(x), static_cast<float>(y - lineHeight - 6), accent);
+	}
 	iV_Line(x, y - lineHeight + 2, x + totalWidth, y - lineHeight + 2, colourWithAlpha(110, 205, 240, alpha * 0.35f));
 
 	for (size_t i = 0; i < captionWords.size(); ++i)
@@ -120,12 +151,13 @@ static void drawCaption()
 			&& (s.captionKinds[i] == SwapKind::Propulsion || s.captionKinds[i] == SwapKind::Weapon);
 		const bool highlighted = s.captionHighlight.value > 0.01f && (s.captionKinds[i] == s.highlightKind || conversion);
 		const float h = highlighted ? s.captionHighlight.value : 0.f;
+		const float g = (jitter(static_cast<int>(i)) != 0) ? 1.f : 0.f;
 		const PIELIGHT colour = pal_RGBA(
-			static_cast<uint8_t>(235 - h * 110),
+			static_cast<uint8_t>((235 - h * 110) * (1.f - 0.7f * g)),
 			static_cast<uint8_t>(238 - h * 30),
-			static_cast<uint8_t>(242),
+			static_cast<uint8_t>(242 * (1.f - 0.55f * g)),
 			static_cast<uint8_t>(std::clamp(alpha, 0.f, 1.f) * 255.f));
-		captionWords[i]->render(static_cast<float>(x), static_cast<float>(y), colour);
+		captionWords[i]->render(static_cast<float>(x + jitter(static_cast<int>(i))), static_cast<float>(y), colour);
 		x += captionWords[i]->width();
 		if (i + 1 < captionWords.size())
 		{
