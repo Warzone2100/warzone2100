@@ -862,6 +862,23 @@ static void fillWeaponSlots(DesignSpec& spec, size_t slots, const std::vector<st
 	}
 }
 
+void Catalog::feature(const std::vector<DesignSpec>& designs)
+{
+	std::vector<DesignSpec> usable;
+	for (const auto& spec : designs)
+	{
+		if (valid(spec))
+		{
+			usable.push_back(spec);
+		}
+		else
+		{
+			debug(LOG_INFO, "Design Bay: skipping featured design %s / %s", spec.body.c_str(), spec.propulsion.c_str());
+		}
+	}
+	m_featured.insert(m_featured.begin() + static_cast<std::ptrdiff_t>(std::min(m_nextFeatured, m_featured.size())), usable.begin(), usable.end());
+}
+
 DesignSpec Catalog::nextFullDesign(std::mt19937& rng, const DesignSpec* current, bool& converted)
 {
 	converted = false;

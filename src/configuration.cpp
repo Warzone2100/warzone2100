@@ -892,6 +892,8 @@ bool loadConfig()
 			war_setMenuSceneQuality(MENU_SCENE_QUALITY::AUTO);
 		}
 	}
+	war_setMenuSceneSurprises(iniGetBool("menuSceneSurprises", true).value());
+	war_setMenuSceneOccasion(iniGetString("menuSceneOccasion", "").value());
 	{
 		std::string bloomValue = iniGetString("bloom", "low").value();
 		if (bloomValue == "off")
@@ -1277,6 +1279,8 @@ bool saveConfig()
 		case MENU_SCENE_QUALITY::MEDIUM: iniSetString("menuSceneQuality", "medium"); break;
 		case MENU_SCENE_QUALITY::HIGH: iniSetString("menuSceneQuality", "high"); break;
 	}
+	iniSetBool("menuSceneSurprises", war_getMenuSceneSurprises());
+	iniSetString("menuSceneOccasion", war_getMenuSceneOccasion());
 	switch (war_getBloomMode())
 	{
 		case BLOOM_MODE::OFF: iniSetString("bloom", "off"); break;

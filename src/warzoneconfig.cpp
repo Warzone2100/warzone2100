@@ -127,6 +127,8 @@ struct WARZONE_GLOBALS
 	BLOOM_MODE bloomMode = BLOOM_MODE::LOW;
 	MENU_BACKGROUND_MODE menuBackgroundMode = MENU_BACKGROUND_MODE::DESIGN_BAY;
 	MENU_SCENE_QUALITY menuSceneQuality = MENU_SCENE_QUALITY::AUTO;
+	bool menuSceneSurprises = true;
+	std::string menuSceneOccasion; // "" = by the date
 	uint32_t renderResolutionPercent = 100; // percentage of the display resolution the 3D scene is rendered at
 	SCENE_UPSCALING_MODE sceneUpscalingMode = SCENE_UPSCALING_MODE::BILINEAR;
 	int upscalingSharpness = 25; // RCAS sharpness in hundredths of stops
@@ -1033,6 +1035,26 @@ MENU_SCENE_QUALITY war_getMenuSceneQuality()
 void war_setMenuSceneQuality(MENU_SCENE_QUALITY quality)
 {
 	warGlobs.menuSceneQuality = quality;
+}
+
+bool war_getMenuSceneSurprises()
+{
+	return warGlobs.menuSceneSurprises;
+}
+
+void war_setMenuSceneSurprises(bool enabled)
+{
+	warGlobs.menuSceneSurprises = enabled;
+}
+
+const std::string& war_getMenuSceneOccasion()
+{
+	return warGlobs.menuSceneOccasion;
+}
+
+void war_setMenuSceneOccasion(const std::string& occasion)
+{
+	warGlobs.menuSceneOccasion = occasion;
 }
 
 HDR_LIGHTING_MODE war_getHdrLightingMode()

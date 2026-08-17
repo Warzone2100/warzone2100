@@ -32,6 +32,7 @@
 #include "../../seqdisp.h"
 #include "lib/ivis_opengl/bitimage.h"
 #include "lib/framework/wzapp.h"
+#include "lib/framework/input.h"
 #include "../../difficulty.h"
 #include "../../multiint.h"
 #include "../../multiplay.h"
@@ -202,6 +203,69 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 			}, false
 		);
 		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		auto optionInfo = OptionInfo("interface.menuSceneSurprises", N_("Seasonal Surprises"), N_("The Design Bay marks some holidays and other seasonal / special occasions."));
+		optionInfo.addAvailabilityCondition([](const OptionInfo&) {
+			OptionInfo::AvailabilityResult availability;
+			availability.available = !menuScene_Unsupported() && war_getMenuBackgroundMode() != MENU_BACKGROUND_MODE::CLASSIC;
+			availability.localizedUnavailabilityReason = _("Only used by the Design Bay menu background.");
+			return availability;
+		});
+		auto valueChanger = OptionsDropdown<bool>::make(
+			[]() {
+				OptionChoices<bool> result;
+				result.choices = {
+					{ _("Off"), "", false },
+					{ _("On"), "", true },
+				};
+				result.setCurrentIdxForValue(war_getMenuSceneSurprises());
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				war_setMenuSceneSurprises(newValue);
+				menuScene_OptionChanged();
+				return true;
+			}, false
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	// Occasion: hidden unless Alt (Option) is held as Options opens, or one is already chosen (to set it back)
+	if (!war_getMenuSceneOccasion().empty() || keyDown(KEY_LALT) || keyDown(KEY_RALT))
+	{
+		auto optionInfo = OptionInfo("interface.menuSceneOccasion", N_("Occasion"), N_("Always show this occasion, whatever the date. By date: the occasions come round on their days."));
+		optionInfo.addAvailabilityCondition([](const OptionInfo&) {
+			OptionInfo::AvailabilityResult availability;
+			availability.available = !menuScene_Unsupported() && war_getMenuBackgroundMode() != MENU_BACKGROUND_MODE::CLASSIC;
+			availability.localizedUnavailabilityReason = _("Only used by the Design Bay menu background.");
+			return availability;
+		});
+		optionInfo.addAvailabilityCondition([](const OptionInfo&) {
+			OptionInfo::AvailabilityResult availability;
+			availability.available = war_getMenuSceneSurprises();
+			availability.localizedUnavailabilityReason = _("Only used when Seasonal Surprises is on.");
+			return availability;
+		});
+		auto valueChanger = OptionsDropdown<std::string>::make(
+			[]() {
+				OptionChoices<std::string> result;
+				result.choices.push_back({_("By date"), "", ""});
+				for (const auto& choice : menuScene_OccasionChoices())
+				{
+					result.choices.push_back({WzString::fromUtf8(choice.second), "", choice.first});
+				}
+				if (!result.setCurrentIdxForValue(war_getMenuSceneOccasion()))
+				{
+					result.setCurrentIdxForValue(""); // (an occasion no longer in occasions.json: by the date)
+				}
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				menuScene_SetOccasion(newValue);
+				return true;
+			}, false, 10
+		);
+		result->addOption(optionInfo, valueChanger, true, 1);
 	}
 	{
 		auto weakOptionsForm = std::weak_ptr<OptionsForm>(result);

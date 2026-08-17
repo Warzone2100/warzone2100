@@ -158,6 +158,10 @@ bool menuBackdrop_DrawFrostedRect(float x0, float y0, float x1, float y1, PIELIG
 
 /// Command-line override for the Menu Background option (not saved)
 void menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE mode);
+/// The Occasion option (saved): always show this occasion, whatever the date ("": by the date). Shows it now
+void menuScene_SetOccasion(const std::string& occasion);
+/// What the Occasion option offers: (id, display name) - the occasions in menuscene/occasions.json
+std::vector<std::pair<std::string, std::string>> menuScene_OccasionChoices();
 /// The effective quality (Auto resolved)
 MENU_SCENE_QUALITY menuScene_EffectiveQuality();
 /// The effective mode (command-line override, then the option)
