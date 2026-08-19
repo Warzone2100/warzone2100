@@ -23,6 +23,7 @@
  */
 
 #include "gamebrowserform.h"
+#include "../menuscene/menuscene.h"
 
 #include "lib/framework/wzapp.h"
 #include "lib/framework/string_ext.h"
@@ -1866,6 +1867,7 @@ void LobbyBrowser::display(int xOffset, int yOffset)
 	int tableY0 = y0 + table->y();
 	int tableX1 = tableX0 + table->width();
 	int tableY1 = tableY0 + table->height();
+	menuBackdrop_DrawFrostedRect(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x0 + width()), static_cast<float>(y0 + height()), WZCOL_BLACK, 0.f);
 	pie_UniTransBoxFill(tableX0, tableY0, tableX1, tableY1, pal_RGBA(150,150,150,50));
 	pie_UniTransBoxFill(tableX0, tableY0, tableX1, tableY1, pal_RGBA(0,0,0,70));
 	pie_UniTransBoxFill(tableX0, tableY0, tableX1, tableY1, WZCOL_TRANSPARENT_BOX);

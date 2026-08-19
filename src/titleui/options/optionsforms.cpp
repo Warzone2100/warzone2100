@@ -23,6 +23,7 @@
  */
 
 #include "optionsforms.h"
+#include "../menuscene/menuscene.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/widget/label.h"
 #include "lib/framework/input.h"
@@ -1032,6 +1033,7 @@ void OptionsBrowserForm::display(int xOffset, int yOffset)
 	int y0 = y() + yOffset;
 	int h = height();
 
+	menuBackdrop_DrawFrostedRect(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x0 + width()), static_cast<float>(y0 + h), WZCOL_BLACK, 0.f);
 	pie_UniTransBoxFill(x0, y0, x0 + width(), y0 + h, pal_RGBA(150,150,150,50));
 	pie_UniTransBoxFill(x0, y0, x0 + width(), y0 + h, pal_RGBA(0,0,0,70));
 	pie_UniTransBoxFill(x0, y0, x0 + width(), y0 + h, WZCOL_TRANSPARENT_BOX);

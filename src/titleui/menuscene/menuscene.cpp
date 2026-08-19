@@ -217,6 +217,7 @@ static void releaseScene()
 	repairBayRelease();
 	rearmPadRelease();
 	touchesRelease();
+	formationRelease();
 	s.rig.clear();
 	s.particles.clear();
 	s.frame = StudioFrame();
@@ -413,23 +414,24 @@ static void applySwap(double now)
 // ---------------------------------------------------------------------------------------------------------------
 // Captions
 
-static void refreshCaption()
+/// The caption shows this design (the unit on show's, or a formation's highlighted unit's)
+static void refreshCaptionFor(const ResolvedDesign& design)
 {
 	Scene& s = scene();
 	std::vector<std::string> words;
 	std::vector<SwapKind> kinds;
-	words.push_back(s.design.bodyName);
+	words.push_back(design.bodyName);
 	kinds.push_back(SwapKind::Body);
-	words.push_back(s.design.propulsionName);
+	words.push_back(design.propulsionName);
 	kinds.push_back(SwapKind::Propulsion);
 	std::string weapons;
-	for (size_t i = 0; i < s.design.turrets.size(); ++i)
+	for (size_t i = 0; i < design.turrets.size(); ++i)
 	{
 		if (i > 0)
 		{
 			weapons += " + ";
 		}
-		weapons += s.design.turrets[i].name;
+		weapons += design.turrets[i].name;
 	}
 	words.push_back(weapons);
 	kinds.push_back(SwapKind::Weapon);
@@ -449,6 +451,11 @@ static void refreshCaption()
 	s.captionKicker.setText(_("UNIT DESIGN"), font_small);
 	s.captionSeparator.setText(WzString::fromUtf8("  \u00B7  "), font_large);
 	s.captionSeparatorSmall.setText(WzString::fromUtf8("  \u00B7  "), font_medium);
+}
+
+static void refreshCaption()
+{
+	refreshCaptionFor(scene().design);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -721,8 +728,77 @@ static void advanceStage(double now)
 		break;
 
 	case Stage::Settled:
+	case Stage::Formation: // (menuscene_formation.cpp directs it)
 		break;
 	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The formation view's first unit: the scene's own (menuscene_formation.cpp)
+
+void formationHeroEnters(double now)
+{
+	Scene& s = scene();
+	if (s.stage == Stage::Formation)
+	{
+		return; // (back while it was ending)
+	}
+	// The showcase stops where it is: the unit settles (whole, its turrets home, a VTOL landed),
+	// and what was coming next doesn't come
+	if (s.previewing)
+	{
+		s.rig.setHologram(UnitParts(), now, 0.25);
+		s.previewing = false;
+	}
+	s.hasNext = false;
+	s.rig.settle(now, SETTLE_SECONDS);
+	s.labels.tweenTo(0.f, now, 0.25, Ease::Out);
+	s.caption.tweenTo(0.f, now, 0.3, Ease::Out);
+	s.captionHighlight.set(0.f);
+	s.dolly.tweenTo(1.f, now, SETTLE_SECONDS, Ease::InOut);
+	s.fog.tweenTo(0.f, now, SETTLE_SECONDS, Ease::InOut);
+	s.dragging = false;
+	enterStage(Stage::Formation, now, 0.0);
+}
+
+void formationHeroShows(const ResolvedDesign& design, double now)
+{
+	Scene& s = scene();
+	s.design = design;
+	s.hasDesign = true;
+	s.swapsDone = 0;
+	refreshCaption();
+	repairBayRemember(s.design.spec);
+	rearmPadRemember(s.design.spec);
+}
+
+void formationHeroCleared()
+{
+	scene().hasDesign = false;
+}
+
+void formationHeroLeaves(double now)
+{
+	Scene& s = scene();
+	// (the turntable turns again as it goes back to the middle, and a VTOL takes off)
+	s.rig.stopSettling(now);
+	s.caption.tweenTo(0.f, now, 0.3, Ease::Out);
+}
+
+void formationHeroBack(double now)
+{
+	Scene& s = scene();
+	refreshCaption();
+	const bool showing = s.hasDesign && std::any_of(s.rig.parts().begin(), s.rig.parts().end(), [](const PartInstance& p) { return !p.leaving; });
+	if (!showing)
+	{
+		s.hasDesign = false;
+		enterStage(Stage::Loading, now, 0.0);
+		return;
+	}
+	s.caption.tweenTo(1.f, now, 0.6, Ease::InOut);
+	// (a short showcase, then the cycle goes on from this design)
+	enterStage(Stage::Showcase, now, RESUME_HOLD);
 }
 
 static void updateParticles(double now, float dt)
@@ -860,11 +936,27 @@ static void updateCamera(float dt)
 	Scene& s = scene();
 	const float uiW = viewWidth();
 	const float uiH = viewHeight();
+	const glm::vec2 view(uiW, uiH);
 	const WzRect& rect = s.hints.sceneRect;
-	const glm::vec4 target(rect.x(), rect.y(), std::max(1, rect.width()), std::max(1, rect.height()));
-	if (!s.framingValid || s.camera.uiWidth != uiW || s.camera.uiHeight != uiH)
+	glm::vec4 target(rect.x(), rect.y(), std::max(1, rect.width()), std::max(1, rect.height()));
+	// Hints laid out before a resize (the menu lays itself out for the new size after this frame): scaled to the view
+	const bool staleHints = s.hintsView != view;
+	if (staleHints && s.hintsView.x > 0.f && s.hintsView.y > 0.f)
+	{
+		const glm::vec2 scale = view / s.hintsView;
+		target *= glm::vec4(scale.x, scale.y, scale.x, scale.y);
+	}
+	if (s.hints.formation.has_value() && target.z < uiW * 0.3f)
+	{
+		// (a formation with too little room beside the menu: framed in the whole view, behind the panels)
+		target = glm::vec4(0.f, 0.f, uiW, uiH);
+	}
+	// A resize moves the framing at once, without a glide
+	if (!s.framingValid || s.framingView != view || (s.framingFromStaleHints && !staleHints))
 	{
 		s.framing = target;
+		s.framingView = view;
+		s.framingFromStaleHints = staleHints;
 		s.framingValid = true;
 	}
 	else if (s.minimalMotion)
@@ -894,15 +986,23 @@ static void updateCamera(float dt)
 			: s.steadyRadius + (s.steadyTarget - s.steadyRadius) * (1.f - std::exp(-dt * 1.5f));
 	}
 
-	buildCamera(s.camera, designBayShot(s.rig.explode(), s.dolly.value));
-	// The same framing without the explode / arrival dolly: the Repair Bay is placed with it, so it holds still
+	CameraShot shot = designBayShot(s.rig.explode(), s.dolly.value);
+	const float formation = formationAmount();
+	if (formation > 0.f)
+	{
+		// (the formation view: the camera cranes up and back to frame it)
+		shot = blendShots(shot, formationShot(uiW, uiH, s.framing, shot.fovY), formation);
+	}
+	buildCamera(s.camera, shot);
+	// The Design Bay's framing without the explode / arrival dolly: the Repair Bay is placed with it, so it holds still
+	// (in the formation view too, as it fades out)
 	buildCamera(s.restCamera, designBayShot(0.f, 1.f));
 }
 
 static void handleInput(double now)
 {
 	Scene& s = scene();
-	if (s.focus != MenuSceneLayoutHints::Focus::Showcase)
+	if (s.focus != MenuSceneLayoutHints::Focus::Showcase || formationActive())
 	{
 		s.dragging = false;
 		return;
@@ -990,6 +1090,17 @@ static void updateFocus(double now)
 	if (wanted == MenuSceneLayoutHints::Focus::Showcase && previous != MenuSceneLayoutHints::Focus::Showcase)
 	{
 		s.showcaseFocusSince = now;
+	}
+	if (formationActive() || s.hints.formation.has_value())
+	{
+		// A formation is what its screen shows: live and undimmed (menuscene_formation.cpp directs the units)
+		if (wanted != MenuSceneLayoutHints::Focus::Hidden)
+		{
+			s.dim.retarget(0.f, now, 0.3, Ease::Out);
+			s.ambient.retarget(s.minimalMotion ? 0.f : 1.f, now, 0.6, Ease::InOut);
+			s.rig.setHoverBob(0.f, now, 0.6);
+		}
+		return;
 	}
 
 	if (wanted == MenuSceneLayoutHints::Focus::Background || wanted == MenuSceneLayoutHints::Focus::Hidden)
@@ -1184,11 +1295,23 @@ static void buildFrame(size_t heroDraws)
 	f.quality = qualitySettings();
 	f.particles = s.particles;
 	f.pointLight = StudioPointLight();
-	if (s.bay.lightRadius > 0.f)
+	const float setVisible = formationSetVisibility();
+	if (s.bay.lightRadius > 0.f && setVisible > 0.f)
 	{
 		f.pointLight.position = s.bay.lightPos;
-		f.pointLight.colour = s.bay.lightColour;
+		f.pointLight.colour = s.bay.lightColour * setVisible;
 		f.pointLight.radius = s.bay.lightRadius;
+	}
+	if (setVisible < 1.f)
+	{
+		// (the Repair Bay's and the Rearming Pad's sparks, smoke and dust fade with them)
+		for (auto& p : f.particles)
+		{
+			if (p.group == kParticleGroupRepairBay || p.group == kParticleGroupRearmPad)
+			{
+				p.intensity *= setVisible;
+			}
+		}
 	}
 	f.radius = sceneFramedRadius();
 	f.coverRadius = std::max(f.radius, s.rig.radius());
@@ -1220,8 +1343,69 @@ static void buildFrame(size_t heroDraws)
 	f.hexPulse = (s.hexPulseStart >= 0.0) ? static_cast<float>(s.time - s.hexPulseStart) : -1.f;
 	// The occasions' look
 	touchesApplyFrame(f, heroDraws);
+	// A formation's sizes, contact shadows, lighting and highlight
+	f.spread = 1.f;
+	f.ring = glm::vec4(0.f);
+	f.fade = 0.f;
+	f.contacts.clear();
+	formationApplyFrame(f);
 
 	applyAccumulation(f);
+}
+
+/// The formation view: the Design Bay's set - the Repair Bay, the Rearming Pad, the occasions' props (the draws and
+/// sprites after `firstDraw` / `firstSprite`) - fades out as it comes, and back as it goes
+static void fadeSet(size_t firstDraw, size_t firstSprite)
+{
+	Scene& s = scene();
+	const float visible = formationSetVisibility();
+	if (visible >= 1.f)
+	{
+		return;
+	}
+	auto& draws = s.frame.draws;
+	auto& sprites = s.frame.sprites;
+	if (visible <= 0.001f)
+	{
+		draws.erase(draws.begin() + static_cast<std::ptrdiff_t>(std::min(firstDraw, draws.size())), draws.end());
+		sprites.erase(sprites.begin() + static_cast<std::ptrdiff_t>(std::min(firstSprite, sprites.size())), sprites.end());
+		return;
+	}
+	for (size_t i = firstDraw; i < draws.size(); ++i)
+	{
+		draws[i].alpha *= visible;
+		draws[i].castsShadow = draws[i].castsShadow && visible > 0.5f;
+	}
+	for (size_t i = firstSprite; i < sprites.size(); ++i)
+	{
+		sprites[i].intensity *= visible;
+	}
+}
+
+/// A formation's caption: its highlighted unit's design (none without a highlight)
+static void updateFormationCaption(double now)
+{
+	Scene& s = scene();
+	if (!formationActive())
+	{
+		return;
+	}
+	static DesignSpec captioned;
+	ResolvedDesign highlighted;
+	if (formationHighlightDesign(highlighted))
+	{
+		if (highlighted.spec != captioned || s.captionStrings.empty())
+		{
+			captioned = highlighted.spec;
+			refreshCaptionFor(highlighted);
+		}
+		s.caption.retarget(1.f, now, 0.4, Ease::InOut);
+	}
+	else
+	{
+		captioned = DesignSpec();
+		s.caption.retarget(0.f, now, 0.3, Ease::Out);
+	}
 }
 
 /// The catalog (loaded once): false without it (the classic backdrop instead)
@@ -1289,9 +1473,18 @@ static void update()
 	UnitRig::Settings rigSettings;
 	rigSettings.minimalMotion = s.minimalMotion;
 	touchesRigSettings(rigSettings);
+	if (formationActive())
+	{
+		// (the formation's lead is the scene's unit: never golden, as the formation's other units)
+		rigSettings.tint = glm::vec4(0.f);
+	}
 	s.rig.setSettings(rigSettings);
 	s.rig.setRandom(&s.rng);
-	s.hints = s.layoutHintsThisFrame ? s.hints : stubLayoutHints();
+	if (!s.layoutHintsThisFrame)
+	{
+		s.hints = stubLayoutHints();
+		s.hintsView = glm::vec2(viewWidth(), viewHeight());
+	}
 	s.layoutHintsThisFrame = false;
 
 	updateFocus(s.time + dt);
@@ -1338,10 +1531,12 @@ static void update()
 	s.offscreen = offscreen;
 	syncBlurSurfaces();
 
+	formationUpdate(now, dt);
 	if (s.stage != Stage::Settled || s.focus == MenuSceneLayoutHints::Focus::Showcase)
 	{
 		advanceStage(now);
 	}
+	updateFormationCaption(now);
 
 	handleInput(now);
 
@@ -1350,7 +1545,8 @@ static void update()
 		anim->update(now);
 	}
 	const bool spinning = !s.dragging && now >= s.dragResumeAt && s.stage != Stage::Settled;
-	const bool aiming = (s.stage == Stage::Showcase) && !s.minimalMotion && s.focus == MenuSceneLayoutHints::Focus::Showcase;
+	const bool aiming = (s.stage == Stage::Showcase || (s.stage == Stage::Formation && s.rig.settling()))
+		&& !s.minimalMotion && s.focus == MenuSceneLayoutHints::Focus::Showcase;
 	s.rig.update(now, dt, spinning ? s.catalog.camera().orbitDegPerSec * dt : 0.f, aiming, s.stage != Stage::Settled);
 	updateCamera(dt);
 	s.rig.setScreenRight(s.camera.valid ? s.camera.right : glm::vec3(1.f, 0.f, 0.f));
@@ -1359,10 +1555,14 @@ static void update()
 	s.frame.glowLight = StudioPointLight();
 	s.rig.buildDraws(now, s.frame.draws, (s.focus == MenuSceneLayoutHints::Focus::Showcase) ? &s.particles : nullptr,
 		&s.frame.sprites, &s.frame.glowLight);
+	// (a formation's other units count with the unit on show, ex. for the occasions' looks)
+	formationBuildDraws(now, dt, s.frame.draws, (s.focus == MenuSceneLayoutHints::Focus::Showcase) ? &s.particles : nullptr);
 	const size_t heroDraws = s.frame.draws.size();
+	const size_t setSprites = s.frame.sprites.size();
 	repairBayUpdate(now, dt);
 	rearmPadUpdate(now, dt);
 	touchesUpdate(now, dt);
+	fadeSet(heroDraws, setSprites);
 	updateParticles(now, dt);
 	updateRedrawPacing(now);
 	buildFrame(heroDraws);
@@ -1424,6 +1624,7 @@ void menuScene_SetLayoutHints(const MenuSceneLayoutHints& hints)
 {
 	Scene& s = scene();
 	s.hints = hints;
+	s.hintsView = glm::vec2(viewWidth(), viewHeight());
 	s.layoutHintsThisFrame = hints.valid;
 }
 

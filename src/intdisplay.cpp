@@ -49,6 +49,7 @@
 #include "lib/sound/audio.h"
 
 #include "intdisplay.h"
+#include "titleui/menuscene/menuscene.h"
 
 #include "objects.h"
 #include "loop.h"
@@ -803,6 +804,9 @@ void IntFormAnimated::display(int xOffset, int yOffset)
 	                   aBegin.width()  + (aEnd.width()  - aBegin.width()) * num / den,
 	                   aBegin.height() + (aEnd.height() - aBegin.height()) * num / den);
 
+	// Over the Design Bay (title screen), the panel is frosted glass
+	menuBackdrop_DrawFrostedRect(static_cast<float>(aCur.x()), static_cast<float>(aCur.y()),
+		static_cast<float>(aCur.x() + aCur.width()), static_cast<float>(aCur.y() + aCur.height()), WZCOL_BLACK, 0.f);
 	HudSkin &skin = hudSkinned ? currentHudSkin() : classicHudSkin();
 	if (opaque && skin.id() != HudSkinId::Classic && aCur == aOpen)
 	{

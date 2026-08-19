@@ -56,9 +56,39 @@
 
 #include "../../warzoneconfig.h"
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+/// A few units standing together: what a menu screen (ex. a setup screen) can ask the scene to show instead of the
+/// Design Bay's showcase. The scene arranges them, frames them from higher up (about as the game's camera sees a
+/// battlefield), and follows every change as it comes - units added, removed or changed (only what changed is built
+/// again). The Design Bay's unit becomes the first of them. When no screen asks any more, the scene moves back.
+struct MenuSceneFormation
+{
+	struct Unit
+	{
+		std::string body;                 ///< component ids, as in the stats
+		std::string propulsion;
+		std::vector<std::string> weapons; ///< the turrets: weapons, or one system turret (a sensor, repair turret, commander)
+		int teamColour = -1;              ///< palette index (-1: one picked for it)
+
+		bool operator==(const Unit& o) const
+		{
+			return body == o.body && propulsion == o.propulsion && weapons == o.weapons && teamColour == o.teamColour;
+		}
+	};
+	std::vector<Unit> units; ///< up to MENU_SCENE_FORMATION_MAX (in their places: the first is the formation's lead)
+	int highlight = -1;      ///< a unit to pick out (an index into `units`, -1: none)
+	/// The camera frames at least this many units' room (of the largest's size), so one or two units don't fill the
+	/// view, and a formation whose size changes keeps its scale (0: the units there are)
+	size_t frameAtLeast = 0;
+
+	bool operator==(const MenuSceneFormation& o) const { return units == o.units && highlight == o.highlight && frameAtLeast == o.frameAtLeast; }
+};
+/// The units a formation shows at most (any more are left out)
+constexpr size_t MENU_SCENE_FORMATION_MAX = 5;
 
 /// Where the menu layout lets the scene draw, and how much attention it should draw to itself
 struct MenuSceneLayoutHints
@@ -75,6 +105,8 @@ struct MenuSceneLayoutHints
 	Focus focus = Focus::Showcase;
 	bool mirrored = false;         ///< reserved for a future RTL-mirrored layout
 	bool valid = false;
+	/// Show these units instead of the showcase (with the Showcase focus: the scene is live, not dimmed)
+	std::optional<MenuSceneFormation> formation;
 };
 
 /// Optional cues from the menu (for a menu-reactive scene)
