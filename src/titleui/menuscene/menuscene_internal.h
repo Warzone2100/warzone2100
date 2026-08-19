@@ -41,6 +41,7 @@
 #include "menuscene_unitrig.h"
 #include "menuscene_labels.h"
 #include "menuscene_occasions.h"
+#include "menuscene_formation.h"
 
 #include "lib/ivis_opengl/textdraw.h"
 
@@ -143,6 +144,7 @@ enum class Stage : uint8_t
 	Collapse,     ///< parts re-seat
 	FullSwapOut,  ///< every part leaves (a whole new design comes next)
 	Settled,      ///< behind a centered menu screen: assembled, ambient motion only
+	Formation,    ///< a menu screen shows a formation: the unit is its first (menuscene_formation.h)
 };
 
 /// The Repair Bay vignette: a repair facility behind the tank, working on a damaged unit
@@ -246,6 +248,7 @@ struct Scene
 	double nextDust = 0.0;
 	RepairBay bay;
 	RearmPad pad;
+	FormationState formation;
 	Touches touches;
 	uint32_t seed = 0;                 ///< what the random source was seeded with
 
@@ -253,6 +256,9 @@ struct Scene
 	CameraFrame restCamera; ///< the camera without the explode / arrival dolly
 	glm::vec4 framing = glm::vec4(0.f); ///< smoothed scene rect (x, y, w, h) in UI coordinates
 	bool framingValid = false;
+	glm::vec2 framingView = glm::vec2(0.f); ///< the view size the framing is for
+	bool framingFromStaleHints = false;     ///< the framing was set from hints laid out for an earlier view size
+	glm::vec2 hintsView = glm::vec2(0.f);   ///< the view size the hints were laid out for
 
 	// Frame-pacing for a settled background
 	double lastSceneDraw = -1.0;

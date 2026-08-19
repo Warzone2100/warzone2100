@@ -124,6 +124,16 @@ struct StudioLook
 	StudioGrade grade;
 };
 
+/// The formation view (menuscene_formation.h)
+struct CatalogFormation
+{
+	float elevation = 45.f;  ///< degrees above the horizon (the game's camera looks down 40 when a match starts)
+	float heading = 25.f;    ///< degrees: which way the units face (on the turntable's scale: 0 faces the camera)
+	float fill = 0.9f;       ///< how much of the scene rect (of its half extents) the units fill
+	float gap = 0.4f;        ///< between neighbors' footprints, in the largest unit's radii
+	float seconds = 1.6f;    ///< the camera's move into the view (and back)
+};
+
 /// The Repair Bay vignette (a repair facility working on a damaged unit behind the tank)
 struct CatalogRepairBay
 {
@@ -189,6 +199,7 @@ public:
 	const CatalogTiming& timing() const { return m_timing; }
 	const CatalogCamera& camera() const { return m_camera; }
 	const StudioLook& look() const { return m_look; }
+	const CatalogFormation& formation() const { return m_formation; }
 	int swapsPerDesign() const { return m_swapsPerDesign; }
 
 	/// Picks a design for a cue (menu-reactive scene), or false
@@ -266,6 +277,7 @@ private:
 	CatalogTiming m_timing;
 	CatalogCamera m_camera;
 	StudioLook m_look;
+	CatalogFormation m_formation;
 	CatalogRepairBay m_repairBay;
 	CatalogRearmPad m_rearmPad;
 	bool m_loaded = false;

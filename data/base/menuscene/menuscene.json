@@ -29,6 +29,7 @@
 	"sequence": { "swapsPerDesign": 3, "systemShare": 0.25 },
 	"timing": { "arrive": 2.0, "assemble": 3.0, "showcase": 6.0, "explode": 1.6, "explodedHold": 1.2, "swap": 1.4, "collapse": 1.0 },
 	"camera": { "fovY": 30, "elevationDeg": 11, "orbitDegPerSec": 9, "fill": 0.56 },
+	"formation": { "elevationDeg": 45, "headingDeg": 25, "fill": 0.9, "gap": 0.4, "seconds": 1.6 },
 	"studio": {
 		"rig": {
 			"key": { "dir": [0.55, 0.78, 0.5], "colour": [0.96, 0.88, 0.78], "wrap": 0.35, "softness": 0.045 },

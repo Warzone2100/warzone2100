@@ -662,6 +662,16 @@ bool Catalog::loadShowcase()
 		m_camera.fill = std::clamp(jsonFloat(*camera, "fill", m_camera.fill), 0.2f, 1.f);
 	}
 
+	auto formation = root.find("formation");
+	if (formation != root.end() && formation->is_object())
+	{
+		m_formation.elevation = std::clamp(jsonFloat(*formation, "elevationDeg", m_formation.elevation), 10.f, 70.f);
+		m_formation.heading = jsonFloat(*formation, "headingDeg", m_formation.heading);
+		m_formation.fill = std::clamp(jsonFloat(*formation, "fill", m_formation.fill), 0.2f, 2.f);
+		m_formation.gap = std::clamp(jsonFloat(*formation, "gap", m_formation.gap), 0.f, 3.f);
+		m_formation.seconds = std::clamp(jsonFloat(*formation, "seconds", m_formation.seconds), 0.2f, 5.f);
+	}
+
 	auto vignettes = root.find("vignettes");
 	if (vignettes != root.end() && vignettes->is_object())
 	{
