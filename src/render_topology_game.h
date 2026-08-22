@@ -25,8 +25,9 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 /** @file render_topology_game.h
- * The game's render topology (render_topology_game.cpp): as a frame shows it (`getGameRenderTopologyQuery`), or as the
- * game's first frame will, from behind the loading screen before it.
+ * The game's render topology (render_topology_game.cpp): as a frame shows it (`getGameRenderTopologyQuery`), or as a
+ * screen not showing yet will - the game's first frame, the title with the Design Bay - from behind the loading screen
+ * before it (to build its pipelines ahead).
  */
 
 #pragma once
@@ -36,3 +37,5 @@
 /// The game's render topology as its first frame will show it (from behind the loading screen before it): to build its
 /// graph's pipelines ahead (game_pipeline_prewarm.h)
 gfx_api::RenderTopologySnapshot gameTopologySnapshotAsItWillShow();
+/// The title screen's topology as it will show with the Design Bay readied (menuScene_Prepare), whatever shows now
+gfx_api::RenderTopologySnapshot titleSceneTopologySnapshot();

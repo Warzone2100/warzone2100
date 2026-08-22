@@ -177,6 +177,7 @@ void pie_InitRenderGraphs()
 	registerAllFrameRecordFuncs(funcs);
 	gfx_api::PassPipelineTable pipelines;
 	registerAllFramePassPipelines(pipelines);
+	menuScene_RegisterPassPipelines(pipelines);
 
 	gfx_api::CachedRenderGraph& graph = pie_GetCachedFrameRenderGraph();
 	graph.setRecordFuncs(std::move(funcs));

@@ -102,6 +102,11 @@ void deactivateDynamicResolution(gfx_api::context& ctx)
 
 } // anonymous namespace
 
+optional<float> dynamicResolutionFractionOverride()
+{
+	return fractionOverride;
+}
+
 void dynamicResolutionSetFractionOverride(optional<float> fraction)
 {
 	if (fraction.has_value())

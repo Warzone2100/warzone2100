@@ -41,3 +41,5 @@ void dynamicResolutionUpdate();
 /// A pinned fraction keeps the scene targets at full size and renders a sub-rect of them, which is the state the automatic controller reaches
 /// when the GPU misses its frame budget.
 void dynamicResolutionSetFractionOverride(optional<float> fraction);
+/// The fraction pinned for testing (--drs-fraction), if any
+optional<float> dynamicResolutionFractionOverride();

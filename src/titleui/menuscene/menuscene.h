@@ -126,9 +126,20 @@ void menuScene_Shutdown();
 /// The Menu Background option changed (applies live)
 void menuScene_OptionChanged();
 
+/// The Design Bay will show on the title screen (wanted, supported, and the title is where the game is)
+bool menuScene_WillShow();
+/// Start-up, behind the loading screen: get the Design Bay ready - its catalog, its render path, its surfaces for
+/// the quality in use - and start building its pipelines (menuScene_PrewarmStep). False if it won't show.
+bool menuScene_Prepare();
+/// Build the Design Bay's pipelines (and load its first design's models) for about `budgetMs`, true once done
+bool menuScene_PrewarmStep(uint32_t budgetMs);
 /// Whether the title scene's passes draw this frame (or keep the image they hold), asked by the passes as they record.
 /// They also draw when a surface was reallocated since the update.
 bool menuScene_DrawsThisFrame();
+/// Build all the Design Bay's pipelines now (after a quality change: not as they first show)
+void menuScene_PrewarmAll();
+/// Draws (or, readied, will draw) through the title scene passes: for the topology of the title as it will show
+bool menuScene_PreparedOffscreen();
 
 // Layout contract
 void menuScene_SetLayoutHints(const MenuSceneLayoutHints& hints);

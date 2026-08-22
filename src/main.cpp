@@ -114,6 +114,7 @@
 #include "warzoneconfig.h"
 #include "main.h"
 #include "wrappers.h"
+#include "titleui/menuscene/menuscene.h"
 #include "version.h"
 #include "map.h"
 #include "keybind.h"
@@ -762,6 +763,32 @@ static void startTitleLoop(bool onInitialStartup)
 	ResourceLoadingController::FramePolicy policy;
 	policy.showLoadingScreen = !onInitialStartup;
 	(void)runBlockingResourceLoad(startTitleLoopTask(controller, onInitialStartup), policy);
+}
+
+/// Start-up into the title: the frontend's load.
+/// With the Design Bay, this runs behind a loading screen (black, the bar and its stars) and builds its pipelines too.
+static LoadingTask<> startupTitleTask(ResourceLoadingController& controller, bool designBay)
+{
+	if (!(co_await frontendInitTask(controller, true)))
+	{
+		co_return load_fail();
+	}
+	if (designBay)
+	{
+		co_await setLoadingDomain(_("Design Bay"));
+		if (menuScene_Prepare())
+		{
+			while (!menuScene_PrewarmStep(25u))
+			{
+				co_await controller.yieldFrame();
+			}
+		}
+		closeLoadingScreen();
+		// (and running already in the frame that ends this load: not a frame of the menu over black first)
+		screen_RestartBackDrop();
+		menuScene_Update();
+	}
+	co_return load_ok();
 }
 
 static LoadingTask<> startTitleLoopTask(ResourceLoadingController& controller, bool onInitialStartup /* = false */)
@@ -2375,6 +2402,11 @@ int realmain(int argc, char *argv[])
 	pal_Init();
 
 	pie_LoadBackDrop(SCREEN_RANDOMBDROP);
+	if (menuScene_WillShow())
+	{
+		// (loaded: its slot is the Design Bay's too - but black until the Design Bay shows, not the still image)
+		screen_StopBackDrop();
+	}
 	pie_SetFogStatus(false);
 
 	pie_ScreenFrameRenderEnd();
@@ -2406,7 +2438,11 @@ int realmain(int argc, char *argv[])
 	{
 	case GS_TITLE_SCREEN:
 		// The usual case (unless command-line flags specify otherwise): Load into the title menu
-		submitResourceLoadingTask([](ResourceLoadingController &c) { return frontendInitTask(c, true); }, false, false);
+		{
+			// With the Design Bay, the loading screen (without the backdrop) until it is ready
+			const bool designBay = menuScene_WillShow();
+			submitResourceLoadingTask([designBay](ResourceLoadingController &c) { return startupTitleTask(c, designBay); }, designBay, false);
+		}
 		break;
 	case GS_SAVEGAMELOAD:
 		if (headlessGameMode())
