@@ -292,6 +292,13 @@ struct Scene
 	std::vector<LabelPlacement> labelLayout; ///< the labels' last layout (held while they fade out)
 
 	bool active = false;
+	/// Readied behind the start-up loading screen (menuScene_Prepare): its surfaces allocated as if active, so its
+	/// graph can be built and its pipelines built ahead. Drawn from its first update.
+	bool prepared = false;
+	/// An option changed (the quality): build the pipelines its graph wants at the next update, once its surfaces are
+	/// synced there (not in the option's callback: that comes after the update, and the frame would draw with surfaces
+	/// reallocated under the frame it built)
+	bool prewarmPending = false;
 	bool offscreen = false;
 	bool pipelinesBroken = false; ///< set by the renderer: a pipeline it used failed to build (shader errors)
 	bool minimalMotion = false;

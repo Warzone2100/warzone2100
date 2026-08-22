@@ -32,6 +32,7 @@
 
 #include "lib/framework/geometry.h"
 #include "lib/ivis_opengl/render_graph/render_pass.h"
+#include "lib/ivis_opengl/render_graph/pipeline_prewarm.h"
 
 /// One step of the frosted-glass blur chain
 void menuScene_RecordBlur(const gfx_api::RenderPassContext& passCtx);
@@ -57,3 +58,5 @@ void menuScene_RecordComposite(const gfx_api::RenderPassContext& passCtx);
 /// (reads the glow level, the composite samples them)
 void menuScene_RecordLensFx(const gfx_api::RenderPassContext& passCtx);
 void menuScene_ShutdownGraphResources();
+/// The pipelines each of the title scene's passes may bind (for building them ahead: menuScene_Prepare)
+void menuScene_RegisterPassPipelines(gfx_api::PassPipelineTable& table);

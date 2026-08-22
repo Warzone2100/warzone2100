@@ -188,7 +188,7 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 			[]() {
 				OptionChoices<MENU_SCENE_QUALITY> result;
 				result.choices = {
-					{ _("Auto"), _("High, except in the web version (Medium)."), MENU_SCENE_QUALITY::AUTO },
+					{ _("Auto"), _("Automatically calibrate the appearance based on system performance."), MENU_SCENE_QUALITY::AUTO },
 					{ _("Low"), _("Studio lighting only."), MENU_SCENE_QUALITY::LOW },
 					{ _("Medium"), _("Soft shadows, a reflective floor and volumetric light."), MENU_SCENE_QUALITY::MEDIUM },
 					{ _("High"), _("Everything in Medium at full size, plus depth of field."), MENU_SCENE_QUALITY::HIGH },

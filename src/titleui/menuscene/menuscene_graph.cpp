@@ -254,3 +254,114 @@ bool menuBackdrop_DrawFrostedRect(float x0, float y0, float x1, float y1, PIELIG
 	gfx_api::MenuFrostedPSO::get().unbind_vertex_buffers(frostedQuad);
 	return true;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// What each pass may bind, for building the pipelines ahead (each variant its draws can come to: a translucent part,
+// the first particles, the accumulation's blend - for the quality in use)
+
+namespace
+{
+
+using PrewarmList = std::vector<gfx_api::PipelinePrewarmFn>;
+using menuscene::QualitySettings;
+using menuscene::qualitySettings;
+
+/// The units and the set, smoke, particles, sprites and sky discs (drawParts' opaque and translucent passes and the rest)
+void objectPipelines(PrewarmList& out, bool shadowed)
+{
+	if (shadowed)
+	{
+		out.push_back(&gfx_api::MenuShowcaseShadowedOpaquePSO::prewarm);
+		out.push_back(&gfx_api::MenuShowcaseShadowedAlphaPSO::prewarm);
+	}
+	else
+	{
+		out.push_back(&gfx_api::MenuShowcaseOpaquePSO::prewarm);
+		out.push_back(&gfx_api::MenuShowcaseAlphaPSO::prewarm);
+	}
+	out.push_back(&gfx_api::MenuSkyPSO::prewarm);
+	out.push_back(&gfx_api::MenuSkyAlphaPSO::prewarm);
+	out.push_back(&gfx_api::MenuParticlePSO::prewarm);
+	out.push_back(&gfx_api::MenuParticleAlphaPSO::prewarm);
+	out.push_back(&gfx_api::MenuSpritePSO::prewarm);
+}
+
+/// The reflection's draws: the parts mirrored, the sprites
+void mirroredPipelines(PrewarmList& out, bool shadowed)
+{
+	out.push_back(shadowed ? &gfx_api::MenuShowcaseShadowedMirroredPSO::prewarm : &gfx_api::MenuShowcaseMirroredPSO::prewarm);
+	out.push_back(&gfx_api::MenuSpritePSO::prewarm);
+}
+
+/// The floor and the room (drawBackground), with what the floor's reflection draws when it isn't a pass of its own
+void floorPipelines(PrewarmList& out, const QualitySettings& q, bool offscreen)
+{
+	const bool shadowed = offscreen && q.atlasSize > 0;
+	const bool reflection = offscreen && q.reflection;
+	if (reflection && q.glossyFloor && shadowed)
+	{
+		out.push_back(&gfx_api::MenuBackgroundGlossyPSO::prewarm);
+		return;
+	}
+	if (reflection)
+	{
+		out.push_back(&gfx_api::MenuBackgroundPSO::prewarm);
+		mirroredPipelines(out, shadowed);
+		out.push_back(shadowed ? &gfx_api::MenuBackgroundShadowedAlphaPSO::prewarm : &gfx_api::MenuBackgroundAlphaPSO::prewarm);
+	}
+	out.push_back(shadowed ? &gfx_api::MenuBackgroundShadowedPSO::prewarm : &gfx_api::MenuBackgroundPSO::prewarm);
+}
+
+} // anonymous namespace
+
+void menuScene_RegisterPassPipelines(gfx_api::PassPipelineTable& table)
+{
+	using gfx_api::PassId;
+	using menuscene::qualitySettings;
+	table.set(PassId::TitleSceneShadow, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuShowcaseDepthKeyPSO::prewarm); });
+	table.set(PassId::TitleSceneShadowDome, [](const gfx_api::PassPipelineContext&, PrewarmList& out) {
+		out.push_back(&gfx_api::MenuShowcaseDepthClearPSO::prewarm);
+		out.push_back(&gfx_api::MenuShowcaseDepthPSO::prewarm);
+	});
+	table.set(PassId::TitleSceneFloorShadow, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuFloorShadowPSO::prewarm); });
+	table.set(PassId::TitleSceneReflection, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { mirroredPipelines(out, qualitySettings().atlasSize > 0); });
+	for (PassId id : {PassId::TitleSceneReflectionBlur, PassId::TitleSceneBlur16})
+	{
+		table.set(id, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::BloomDownsamplePSO::prewarm); });
+	}
+	table.set(PassId::TitleSceneBlur8, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuBlur8PSO::prewarm); });
+	table.set(PassId::TitleScene, [](const gfx_api::PassPipelineContext&, PrewarmList& out) {
+		const QualitySettings& q = qualitySettings();
+		floorPipelines(out, q, true);
+		objectPipelines(out, q.atlasSize > 0);
+	});
+	table.set(PassId::TitleSceneContact, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuContactPSO::prewarm); });
+	table.set(PassId::TitleSceneHaze, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuHazePSO::prewarm); });
+	table.set(PassId::TitleSceneDetail, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuDetailPSO::prewarm); });
+	table.set(PassId::TitleSceneDofVariation, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuDofVariationPSO::prewarm); });
+	table.set(PassId::TitleSceneDofTiles, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuDofTilesPSO::prewarm); });
+	table.set(PassId::TitleSceneDofReach, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuDofReachPSO::prewarm); });
+	table.set(PassId::TitleSceneDofHalf, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuDofPSO::prewarm); });
+	table.set(PassId::TitleSceneDof, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuDofPSO::prewarm); });
+	table.set(PassId::TitleSceneAccum, [](const gfx_api::PassPipelineContext&, PrewarmList& out) {
+		out.push_back(&gfx_api::MenuAccumCopyPSO::prewarm);
+		out.push_back(&gfx_api::MenuAccumPSO::prewarm);
+	});
+	table.set(PassId::TitleSceneSmaaEdges, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::SmaaEdgesPSO::prewarm); });
+	table.set(PassId::TitleSceneSmaaWeights, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::SmaaWeightsPSO::prewarm); });
+	table.set(PassId::TitleSceneSmaaBlend, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::SmaaBlendPSO::prewarm); });
+	table.set(PassId::TitleSceneLensFx, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuLensFxPSO::prewarm); });
+	table.set(PassId::TitleSceneComposite, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuCompositePSO::prewarm); });
+	// The title UI over the scene: the frosted glass behind its panels, and what the widgets draw with
+	table.set(PassId::TitleUI, [](const gfx_api::PassPipelineContext&, PrewarmList& out) {
+		out.push_back(&gfx_api::MenuFrostedPSO::prewarm);
+		out.push_back(&gfx_api::DrawImagePSO::prewarm);
+		out.push_back(&gfx_api::DrawImageAnisotropicPSO::prewarm);
+		out.push_back(&gfx_api::DrawImageTextPSO::prewarm);
+		out.push_back(&gfx_api::BoxFillPSO::prewarm);
+		out.push_back(&gfx_api::UniTransBoxPSO::prewarm);
+		out.push_back(&gfx_api::UIBoxPSO::prewarm);
+		out.push_back(&gfx_api::ShadowBox2DPSO::prewarm);
+		out.push_back(&gfx_api::LinePSO::prewarm);
+	});
+}

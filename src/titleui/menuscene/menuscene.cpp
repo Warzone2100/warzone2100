@@ -35,6 +35,7 @@
 
 #include "menuscene_internal.h"
 #include "menuscene_graph.h"
+#include "menuscene_adapt.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
@@ -124,6 +125,11 @@ static MENU_SCENE_QUALITY effectiveQuality()
 #else
 		quality = MENU_SCENE_QUALITY::HIGH;
 #endif
+		// (and the levels it has gone down, the GPU not keeping up: menuscene_adapt.cpp)
+		for (int drop = adaptQualityDrops(); drop > 0; --drop)
+		{
+			quality = (quality == MENU_SCENE_QUALITY::HIGH) ? MENU_SCENE_QUALITY::MEDIUM : MENU_SCENE_QUALITY::LOW;
+		}
 	}
 	return quality;
 }
@@ -229,6 +235,7 @@ static void releaseScene()
 	s.hexPulseStart = -1.0;
 	s.stage = Stage::Loading;
 	s.active = false;
+	s.prepared = false;
 	s.offscreen = false;
 	s.framingValid = false;
 	s.captionWords.clear();
@@ -245,6 +252,7 @@ static void releaseScene()
 	s.heldSurfaces.clear();
 	s.accum = Scene::Accumulation();
 	s.paused = false;
+	adaptRelease();
 }
 
 /// What the camera frames, in UI units: the screen
@@ -1353,6 +1361,18 @@ static void buildFrame(size_t heroDraws)
 	applyAccumulation(f);
 }
 
+/// The quality level changed under the scene (Auto, the GPU not keeping up): what the frames hold is stale, and its
+/// pipelines are built now rather than as they first show
+static void qualityChanged()
+{
+	Scene& s = scene();
+	s.heldSurfaces.clear();
+	s.atlasState = ShadowAtlasState();
+	s.accum = Scene::Accumulation();
+	syncBlurSurfaces();
+	menuScene_PrewarmAll();
+}
+
 /// The formation view: the Design Bay's set - the Repair Bay, the Rearming Pad, the occasions' props (the draws and
 /// sprites after `firstDraw` / `firstSprite`) - fades out as it comes, and back as it goes
 static void fadeSet(size_t firstDraw, size_t firstSprite)
@@ -1468,6 +1488,7 @@ static void update()
 	float dt = static_cast<float>(nowMs - s.lastRealTime) / 1000.f;
 	s.lastRealTime = nowMs;
 	dt = std::clamp(dt, 0.f, 0.1f);
+	const float realDt = dt;
 
 	s.minimalMotion = (effectiveMode() == MENU_BACKGROUND_MODE::DESIGN_BAY_MINIMAL_MOTION);
 	UnitRig::Settings rigSettings;
@@ -1530,6 +1551,11 @@ static void update()
 	}
 	s.offscreen = offscreen;
 	syncBlurSurfaces();
+	if (s.prewarmPending && (s.active || s.prepared) && s.offscreen)
+	{
+		s.prewarmPending = false;
+		menuScene_PrewarmAll();
+	}
 
 	formationUpdate(now, dt);
 	if (s.stage != Stage::Settled || s.focus == MenuSceneLayoutHints::Focus::Showcase)
@@ -1564,10 +1590,22 @@ static void update()
 	touchesUpdate(now, dt);
 	fadeSet(heroDraws, setSprites);
 	updateParticles(now, dt);
+	// Auto quality: adapt the resolution (then the quality level) to how fast the GPU draws the scene.
+	// Before the redraw pacing, so a change draws a frame rather than holding one.
+	if (s.offscreen)
+	{
+		const bool centerStage = s.focus == MenuSceneLayoutHints::Focus::Showcase && s.stage != Stage::FullSwapOut && s.stage != Stage::Loading;
+		if (adaptUpdate(realDt, centerStage))
+		{
+			qualityChanged();
+		}
+	}
 	updateRedrawPacing(now);
+	adaptNoteFrame(s.offscreen && s.redrawThisFrame);
 	buildFrame(heroDraws);
 
 	s.active = true;
+	s.prepared = false; // (active now: its surfaces stay for that)
 }
 
 } // namespace menuscene
@@ -1594,6 +1632,80 @@ void menuScene_Shutdown()
 	smaaFreeLutTextures();
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Pipelines built ahead (behind the start-up loading screen, and after a quality change)
+
+static gfx_api::PipelinePrewarmJob prewarmJob;
+static uint64_t prewarmGraphHash = 0;
+static bool offscreenActive();
+
+/// The pipelines of the graph the title will show, to build ahead
+static void startPrewarm()
+{
+	const gfx_api::RenderTopologySnapshot snapshot = titleSceneTopologySnapshot();
+	prewarmGraphHash = snapshot.materializeHash();
+	prewarmJob = pie_GetCachedFrameRenderGraph().prewarmJob(snapshot);
+}
+
+bool menuScene_WillShow()
+{
+	return sceneWanted() && GetGameMode() == GS_TITLE_SCREEN;
+}
+
+bool menuScene_Prepare()
+{
+	Scene& s = scene();
+	if (!menuScene_WillShow() || !gfx_api::context::isInitialized() || !ensureCatalog())
+	{
+		return false;
+	}
+	s.offscreen = wantsOffscreen();
+	s.prepared = true;
+	syncBlurSurfaces();
+	startPrewarm();
+	// The first design's models too (menuScene_PrewarmStep loads them), so the first frame frames the unit
+	if (!s.hasDesign && !s.hasNext)
+	{
+		requestNext(true);
+	}
+	debug(LOG_INFO, "Design Bay: building its %zu pipelines ahead", prewarmJob.total());
+	return true;
+}
+
+bool menuScene_PrewarmStep(uint32_t budgetMs)
+{
+	Scene& s = scene();
+	if (s.prepared && s.assets.pendingCount() > 0)
+	{
+		s.assets.update(budgetMs);
+		return false;
+	}
+	// (the surfaces reallocated meanwhile, ex. the window resized: the graph again, skipping what is built already)
+	if (!prewarmJob.finished() && titleSceneTopologySnapshot().materializeHash() != prewarmGraphHash)
+	{
+		startPrewarm();
+	}
+	const bool done = prewarmJob.step(std::chrono::milliseconds(budgetMs));
+	if (done)
+	{
+		prewarmJob = gfx_api::PipelinePrewarmJob();
+	}
+	return done;
+}
+
+bool menuScene_PreparedOffscreen()
+{
+	return offscreenActive();
+}
+
+void menuScene_PrewarmAll()
+{
+	startPrewarm();
+	while (!menuScene_PrewarmStep(1000u))
+	{
+	}
+}
+
 void menuScene_OptionChanged()
 {
 	Scene& s = scene();
@@ -1618,6 +1730,9 @@ void menuScene_OptionChanged()
 	}
 	// (A quality change reallocates surfaces: draw the next frame rather than hold one)
 	s.heldSurfaces.clear();
+	// ... and may want pipelines not built yet: built at the next update (behind the Options screen), not as they
+	// first show
+	s.prewarmPending = true;
 }
 
 void menuScene_SetLayoutHints(const MenuSceneLayoutHints& hints)
@@ -1650,11 +1765,11 @@ bool menuScene_WantsShadowPass()
 	return menuScene_UsesOffscreenPasses() && qualitySettings().atlasSize > 0;
 }
 
-/// The scene draws offscreen, on the title screen
+/// The scene draws offscreen, on the title screen (or will: readied behind the start-up loading screen)
 static bool offscreenActive()
 {
 	const Scene& s = scene();
-	return s.active && s.offscreen && GetGameMode() == GS_TITLE_SCREEN;
+	return (s.active || s.prepared) && s.offscreen && GetGameMode() == GS_TITLE_SCREEN;
 }
 
 uint32_t menuScene_ShadowAtlasSize()

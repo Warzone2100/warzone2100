@@ -200,3 +200,21 @@ gfx_api::RenderTopologySnapshot gameTopologySnapshotAsItWillShow()
 {
 	return gfx_api::render_topology::snapshot(GameAsItWillShowQuery());
 }
+
+/// The title screen as it will show, with the Design Bay readied (behind a loading screen)
+class TitleSceneTopologyQuery final : public GameRenderTopologyQuery
+{
+public:
+	bool isTitleScreenActive() const override { return true; }
+	bool isLoadingScreenActive() const override { return false; }
+	bool isVideoPlaybackActive() const override { return false; }
+	bool hasBackdrop() const override { return true; }
+	bool titleSceneActive() const override { return menuScene_PreparedOffscreen(); }
+	bool titleSceneShadows() const override { return menuScene_PreparedOffscreen() && menuScene_ShadowAtlasSize() > 0u; }
+};
+
+gfx_api::RenderTopologySnapshot titleSceneTopologySnapshot()
+{
+	static const TitleSceneTopologyQuery query;
+	return gfx_api::render_topology::snapshot(query);
+}

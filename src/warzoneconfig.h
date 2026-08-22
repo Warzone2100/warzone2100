@@ -310,7 +310,7 @@ void war_setMenuBackgroundMode(MENU_BACKGROUND_MODE mode);
 /// How much the Design Bay spends on its look (the Menu Background Quality option)
 enum class MENU_SCENE_QUALITY : uint8_t
 {
-	AUTO,   ///< High on desktop builds, Medium on the web build
+	AUTO,   ///< High on desktop builds, Medium on the web build - a level lower when the GPU can't keep up
 	LOW,    ///< the studio lighting only (no shadow atlas, reflections, volumetrics or depth of field)
 	MEDIUM, ///< + soft shadows, sky occlusion, floor reflection, volumetric light (smaller maps, fewer steps)
 	HIGH,   ///< + depth of field, full-size maps and more steps
