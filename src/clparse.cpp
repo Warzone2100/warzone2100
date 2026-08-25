@@ -426,6 +426,15 @@ typedef enum
 	CLI_NOTEXTURECOMPRESSION,
 	CLI_GFXBACKEND,
 	CLI_MENU_BACKGROUND,
+	CLI_MENU_SCENE_QUALITY,
+	CLI_MENU_SCENE_DIRECT,
+	CLI_MENU_SCENE_CAPTURE,
+	CLI_MENU_OCCASION,
+	CLI_MENU_TIMINGS,
+	CLI_MENU_TIMINGS_FRAME,
+	CLI_MENU_RES_CAP,
+	CLI_MENU_DATE,
+	CLI_MENU_FORMATION,
 	CLI_VIDEODECODER,
 	CLI_GFXDEBUG,
 	CLI_GAMEPAD,
@@ -554,6 +563,15 @@ static const struct poptOption *getOptionsTable()
 		{ "texturecompression", POPT_ARG_NONE, CLI_TEXTURECOMPRESSION, N_("Enable texture compression"), nullptr },
 		{ "notexturecompression", POPT_ARG_NONE, CLI_NOTEXTURECOMPRESSION, N_("Disable texture compression"), nullptr },
 		{ "menu-background", POPT_ARG_STRING, CLI_MENU_BACKGROUND, N_("Main menu background for this session (not saved)"), "(classic, designbay, minimal)" },
+		{ "menu-scene-quality", POPT_ARG_STRING, CLI_MENU_SCENE_QUALITY, "Design Bay quality for this session (not saved)", "(auto, low, live, medium, high)", true },
+		{ "menu-scene-direct", POPT_ARG_NONE, CLI_MENU_SCENE_DIRECT, "Debug: draw the Design Bay without its render-graph passes", nullptr, true },
+		{ "menu-scene-capture", POPT_ARG_STRING, CLI_MENU_SCENE_CAPTURE, "Debug: a reproducible Design Bay run, frozen at a scene time", "SECONDS[:SEED[:STEP[:FROM-TO]]]", true },
+		{ "menu-scene-timings", POPT_ARG_NONE, CLI_MENU_TIMINGS, "Debug: show the Design Bay's GPU time per render pass (this session)", nullptr, true },
+		{ "menu-scene-timings-frame", POPT_ARG_NONE, CLI_MENU_TIMINGS_FRAME, "Debug: as --menu-scene-timings, with only the GPU's frame span and the frame interval (no pass timed)", nullptr, true },
+		{ "menu-scene-res-cap", POPT_ARG_STRING, CLI_MENU_RES_CAP, "The most pixels the Design Bay draws, for this session (default 2560x1440)", "WIDTHxHEIGHT|off", true },
+		{ "menu-occasion", POPT_ARG_STRING, CLI_MENU_OCCASION, "Debug: show this Design Bay occasion, whatever the date", "(an occasion id, none)", true },
+		{ "menu-date", POPT_ARG_STRING, CLI_MENU_DATE, "Debug: the local date (and time) the Design Bay goes by", "YYYY-MM-DD[THH:MM]", true },
+		{ "menu-scene-formation", POPT_ARG_STRING, CLI_MENU_FORMATION, "Debug: show a formation of units from a file on the title screen, as a setup screen would", "FILE.json", true },
 		{ "gfxbackend", POPT_ARG_STRING, CLI_GFXBACKEND, N_("Set gfx backend"),
 			"(opengl, opengles"
 #if defined(WZ_VULKAN_ENABLED)
@@ -1442,6 +1460,117 @@ bool ParseCommandLine(int argc, const char * const *argv)
 				{
 					qFatal("Invalid menu background value (expected classic, designbay or minimal)");
 				}
+				break;
+			}
+
+		case CLI_MENU_SCENE_QUALITY:
+			{
+				token = poptGetOptArg(poptCon);
+				const std::string value = (token != nullptr) ? std::string(token) : std::string();
+				if (value == "low")
+				{
+					menuScene_SetQualityOverride(MENU_SCENE_QUALITY::LOW);
+				}
+				else if (value == "medium")
+				{
+					menuScene_SetQualityOverride(MENU_SCENE_QUALITY::MEDIUM);
+				}
+				else if (value == "high")
+				{
+					menuScene_SetQualityOverride(MENU_SCENE_QUALITY::HIGH);
+				}
+				else if (value == "live")
+				{
+					menuScene_SetQualityOverride(MENU_SCENE_QUALITY::LIVE);
+				}
+				else if (value == "auto")
+				{
+					menuScene_SetQualityOverride(MENU_SCENE_QUALITY::AUTO);
+				}
+				else
+				{
+					qFatal("Invalid menu scene quality (expected auto, low, live, medium or high)");
+				}
+				break;
+			}
+
+		case CLI_MENU_SCENE_DIRECT:
+			war_setMenuSceneForceDirect(true);
+			break;
+
+		case CLI_MENU_SCENE_CAPTURE:
+			{
+				token = poptGetOptArg(poptCon);
+				double seconds = 0.0;
+				unsigned int seed = 1;
+				double step = 1.0 / 30.0;
+				double behindFrom = 0.0;
+				double behindTo = 0.0;
+				if (token == nullptr || sscanf(token, "%lf:%u:%lf:%lf-%lf", &seconds, &seed, &step, &behindFrom, &behindTo) < 1 || seconds <= 0.0 || step <= 0.0)
+				{
+					qFatal("Invalid menu scene capture (expected SECONDS[:SEED[:STEP[:FROM-TO]]])");
+				}
+				menuScene_SetCapture(seconds, seed, step, behindFrom, behindTo);
+				break;
+			}
+
+		case CLI_MENU_TIMINGS:
+			menuScene_SetTimingsOverride(true);
+			break;
+
+		case CLI_MENU_TIMINGS_FRAME:
+			menuScene_SetTimingsFrameOnlyOverride(true);
+			break;
+
+		case CLI_MENU_RES_CAP:
+			{
+				token = poptGetOptArg(poptCon);
+				const std::string value = (token != nullptr) ? std::string(token) : std::string();
+				unsigned int width = 0, height = 0;
+				if (value == "off")
+				{
+					menuScene_SetResolutionCap(0, 0);
+				}
+				else if (sscanf(value.c_str(), "%ux%u", &width, &height) == 2 && width >= 64 && height >= 64)
+				{
+					menuScene_SetResolutionCap(width, height);
+				}
+				else
+				{
+					qFatal("Invalid menu scene resolution cap (expected WIDTHxHEIGHT of at least 64x64, or off)");
+				}
+				break;
+			}
+
+		case CLI_MENU_OCCASION:
+			{
+				token = poptGetOptArg(poptCon);
+				if (token == nullptr || *token == '\0')
+				{
+					qFatal("Missing menu occasion (expected an occasion id, or none)");
+				}
+				menuScene_SetOccasionOverride(token);
+				break;
+			}
+
+		case CLI_MENU_DATE:
+			{
+				token = poptGetOptArg(poptCon);
+				if (token == nullptr || !menuScene_SetDateOverride(token))
+				{
+					qFatal("Invalid menu date (expected YYYY-MM-DD[THH:MM])");
+				}
+				break;
+			}
+
+		case CLI_MENU_FORMATION:
+			{
+				token = poptGetOptArg(poptCon);
+				if (token == nullptr)
+				{
+					qFatal("Expected a formation file");
+				}
+				menuScene_SetFormationFile(token);
 				break;
 			}
 

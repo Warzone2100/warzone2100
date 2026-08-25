@@ -95,7 +95,23 @@ static constexpr double SETTLED_STILL_REDRAW_HZ = 1.0;
 static constexpr int ACCUM_FRAMES = 16;
 
 static std::optional<MENU_BACKGROUND_MODE> commandLineOverride;
+static std::optional<MENU_SCENE_QUALITY> qualityOverride;
+static bool timingsOverride = false;
 static bool unsupported = false;
+
+/// Debug: a reproducible run (menuScene_SetCapture)
+struct Capture
+{
+	bool enabled = false;
+	double stopAt = 0.0;
+	uint32_t seed = 1;
+	double step = 1.0 / 30.0;
+	double clock = 0.0;      ///< the simulated time (the scene's own stops while it is paused)
+	double behindFrom = 0.0; ///< acts as if a centered screen were open from here...
+	double behindTo = 0.0;   ///< ... to here (scene time)
+	bool frozen = false;
+};
+static Capture capture;
 
 Scene& scene()
 {
@@ -117,7 +133,7 @@ static MENU_BACKGROUND_MODE effectiveMode()
 
 static MENU_SCENE_QUALITY effectiveQuality()
 {
-	MENU_SCENE_QUALITY quality = war_getMenuSceneQuality();
+	MENU_SCENE_QUALITY quality = qualityOverride.has_value() ? qualityOverride.value() : war_getMenuSceneQuality();
 	if (quality == MENU_SCENE_QUALITY::AUTO)
 	{
 #if defined(__EMSCRIPTEN__)
@@ -217,12 +233,23 @@ static void syncBlurSurfaces()
 	}
 }
 
+bool captureMode()
+{
+	return capture.enabled;
+}
+
+bool qualityOverridden()
+{
+	return qualityOverride.has_value();
+}
+
 static void releaseScene()
 {
 	Scene& s = scene();
 	repairBayRelease();
 	rearmPadRelease();
 	touchesRelease();
+	timingsRelease();
 	formationRelease();
 	s.rig.clear();
 	s.particles.clear();
@@ -1212,7 +1239,8 @@ static void updateRedrawPacing(double now)
 
 	// The settled accumulation: while still, frames blend into a running mean (forced, however slow the settled
 	// redraw rate), then the image is held until something changes
-	if (menuScene_WantsAccumulation() && !msaa)
+	// (not while a capture simulates up to its time: nothing is drawn, so nothing would be in the mean)
+	if (menuScene_WantsAccumulation() && !msaa && !(capture.enabled && !capture.frozen))
 	{
 		const uint64_t hash = drawnHash();
 		const bool still = settledAndStill();
@@ -1361,6 +1389,36 @@ static void buildFrame(size_t heroDraws)
 	applyAccumulation(f);
 }
 
+/// A frozen capture of a still, settled scene goes on accumulating (as the live scene would), then holds
+static void continueFrozenAccumulation()
+{
+	Scene& s = scene();
+	if (s.accum.held || !s.offscreen || !menuScene_WantsAccumulation() || gfx_api::context::get().isSceneMSAAEnabled()
+		|| !settledAndStill())
+	{
+		return;
+	}
+	if (s.accum.count >= ACCUM_FRAMES)
+	{
+		s.redrawThisFrame = false;
+		s.accum.held = true;
+		s.accum.index = -1;
+		debug(LOG_INFO, "Design Bay: capture accumulated (%d frames)", s.accum.count);
+		return;
+	}
+	if (s.accum.count == 0)
+	{
+		s.accum.time = s.time;
+		debug(LOG_INFO, "Design Bay: capture accumulating");
+	}
+	s.accum.index = s.accum.count++;
+	++s.accum.serial;
+	s.redrawThisFrame = true;
+	s.frame.camera = s.camera;
+	s.frame.time = s.time;
+	applyAccumulation(s.frame);
+}
+
 /// The quality level changed under the scene (Auto, the GPU not keeping up): what the frames hold is stale, and its
 /// pipelines are built now rather than as they first show
 static void qualityChanged()
@@ -1435,7 +1493,7 @@ static bool ensureCatalog()
 	if (!s.catalogTried)
 	{
 		s.catalogTried = true;
-		s.seed = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+		s.seed = capture.enabled ? capture.seed : static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
 		s.rng.seed(s.seed);
 		if (!s.catalog.load())
 		{
@@ -1449,7 +1507,7 @@ static bool ensureCatalog()
 /// Draws offscreen (through the title scene passes) rather than straight into the backdrop pass
 static bool wantsOffscreen()
 {
-	return display3d_ensureScreenTriangleVBO() != nullptr;
+	return !war_getMenuSceneForceDirect() && display3d_ensureScreenTriangleVBO() != nullptr;
 }
 
 static void update()
@@ -1484,11 +1542,21 @@ static void update()
 		releaseScene();
 	}
 
+	if (capture.frozen)
+	{
+		// (a still, settled frame goes on accumulating)
+		continueFrozenAccumulation();
+		return;
+	}
 	const uint32_t nowMs = realTime;
 	float dt = static_cast<float>(nowMs - s.lastRealTime) / 1000.f;
 	s.lastRealTime = nowMs;
 	dt = std::clamp(dt, 0.f, 0.1f);
 	const float realDt = dt;
+	if (capture.enabled)
+	{
+		dt = static_cast<float>(std::min(capture.step, capture.stopAt - capture.clock));
+	}
 
 	s.minimalMotion = (effectiveMode() == MENU_BACKGROUND_MODE::DESIGN_BAY_MINIMAL_MOTION);
 	UnitRig::Settings rigSettings;
@@ -1507,6 +1575,11 @@ static void update()
 		s.hintsView = glm::vec2(viewWidth(), viewHeight());
 	}
 	s.layoutHintsThisFrame = false;
+	formationDebugHints(s.time, s.hints, viewWidth(), viewHeight());
+	if (capture.enabled && capture.clock >= capture.behindFrom && capture.clock < capture.behindTo)
+	{
+		s.hints.focus = MenuSceneLayoutHints::Focus::Background;
+	}
 
 	updateFocus(s.time + dt);
 	if (s.focus == MenuSceneLayoutHints::Focus::Hidden)
@@ -1514,6 +1587,10 @@ static void update()
 		// Paused: nothing is visible behind the UI
 		s.active = false;
 		return;
+	}
+	if (capture.enabled)
+	{
+		capture.clock += dt;
 	}
 	// With the settled accumulation, a scene that has settled behind a screen pauses - the set (the Repair Bay, the
 	// rearming pad, the occasions) and the particles with it - so its image can be accumulated and held (once the
@@ -1606,6 +1683,13 @@ static void update()
 
 	s.active = true;
 	s.prepared = false; // (active now: its surfaces stay for that)
+	if (capture.enabled && capture.clock >= capture.stopAt - 1e-9)
+	{
+		capture.frozen = true;
+		s.redrawThisFrame = true; // (a settled scene may be throttled: the frozen frame must still be drawn)
+		s.accum.held = false;
+		debug(LOG_INFO, "Design Bay: capture frozen at t=%.3f (stage %d)", capture.clock, static_cast<int>(s.stage));
+	}
 }
 
 } // namespace menuscene
@@ -1735,6 +1819,11 @@ void menuScene_OptionChanged()
 	s.prewarmPending = true;
 }
 
+void menuScene_SetFormationFile(const std::string& path)
+{
+	formationSetDebugFile(path);
+}
+
 void menuScene_SetLayoutHints(const MenuSceneLayoutHints& hints)
 {
 	Scene& s = scene();
@@ -1752,6 +1841,10 @@ void menuScene_OnMenuHover(MenuSceneCue cue)
 bool menuScene_IsActive()
 {
 	const Scene& s = scene();
+	if (capture.enabled && !capture.frozen)
+	{
+		return false; // (simulating up to the capture time: nothing to draw yet)
+	}
 	return s.active && GetGameMode() == GS_TITLE_SCREEN && !screen_IsMapPreview() && screen_GetBackDrop();
 }
 
@@ -1835,6 +1928,37 @@ bool menuScene_Unsupported()
 void menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE mode)
 {
 	commandLineOverride = mode;
+}
+
+void menuScene_SetTimingsOverride(bool enabled)
+{
+	timingsOverride = enabled;
+}
+
+void menuScene_SetTimingsFrameOnlyOverride(bool enabled)
+{
+	timingsFrameOnly = enabled;
+	if (enabled)
+	{
+		timingsOverride = true;
+	}
+}
+
+void menuScene_SetQualityOverride(MENU_SCENE_QUALITY quality)
+{
+	qualityOverride = quality;
+}
+
+void menuScene_SetCapture(double stopAt, uint32_t seed, double stepSeconds, double behindFrom, double behindTo)
+{
+	capture.enabled = true;
+	capture.stopAt = stopAt;
+	capture.seed = seed;
+	capture.step = stepSeconds;
+	capture.behindFrom = behindFrom;
+	capture.behindTo = behindTo;
+	capture.clock = 0.0;
+	capture.frozen = false;
 }
 
 MENU_SCENE_QUALITY menuScene_EffectiveQuality()
@@ -2032,6 +2156,10 @@ void menuScene_RecordOverlay()
 	if (menuScene_IsActive())
 	{
 		overlayRender();
+		if (timingsOverride || war_getMenuSceneTimings())
+		{
+			timingsRender();
+		}
 	}
 }
 

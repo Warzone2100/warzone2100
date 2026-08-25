@@ -201,10 +201,35 @@ bool menuBackdrop_DrawFrostedRect(float x0, float y0, float x1, float y1, PIELIG
 
 /// Command-line override for the Menu Background option (not saved)
 void menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE mode);
+/// Debug: the GPU timing overlay for this session (also the menuSceneTimings config key, not in the options)
+void menuScene_SetTimingsOverride(bool enabled);
+/// Debug: the timing overlay with the frame span and interval only, no pass timed (whose timestamps may cost
+/// something themselves), for this session (--menu-scene-timings-frame)
+void menuScene_SetTimingsFrameOnlyOverride(bool enabled);
+/// The most pixels the Design Bay draws (`width` x `height`, 0: no cap), for this session (--menu-scene-res-cap).
+/// Beyond it, it draws a fraction of its targets (no less than half of each side), and the composite upscales it.
+void menuScene_SetResolutionCap(uint32_t width, uint32_t height);
+/// Command-line override for the Menu Background Quality option (not saved)
+void menuScene_SetQualityOverride(MENU_SCENE_QUALITY quality);
+/// Debug: a reproducible run for comparing captures. The scene steps a fixed time per update from a fixed seed,
+/// draws nothing (the classic backdrop shows) until its time reaches `stopAt`, then freezes there and draws.
+/// From `behindFrom` to `behindTo` (scene time, if set) it acts as if a centered screen were open (it settles).
+void menuScene_SetCapture(double stopAt, uint32_t seed, double stepSeconds, double behindFrom = 0.0, double behindTo = 0.0);
+/// Debug: show this occasion (an `occasions` id from menuscene.json, or "none"), whatever the date or the Seasonal
+/// Surprises option (not saved)
+void menuScene_SetOccasionOverride(const std::string& occasion);
 /// The Occasion option (saved): always show this occasion, whatever the date ("": by the date). Shows it now
 void menuScene_SetOccasion(const std::string& occasion);
 /// What the Occasion option offers: (id, display name) - the occasions in menuscene/occasions.json
 std::vector<std::pair<std::string, std::string>> menuScene_OccasionChoices();
+/// Debug: pretend the local date and time is this (from then on, the clock runs from it). Returns false if `value`
+/// is not YYYY-MM-DD[THH:MM]
+bool menuScene_SetDateOverride(const std::string& value);
+/// Debug: show the formation in this file on the title screen, as a setup screen would (a menu layout of tabs on the
+/// left and a panel on the right). The file: { "show": [from, to] (or several: [[from, to], ...]), "steps": [ { "at":
+/// seconds, "highlight": index, "units": [ { "body": id, "propulsion": id, "weapons": [ids], "team": index } ] } ] },
+/// in scene seconds
+void menuScene_SetFormationFile(const std::string& path);
 /// The effective quality (Auto resolved)
 MENU_SCENE_QUALITY menuScene_EffectiveQuality();
 /// The effective mode (command-line override, then the option)

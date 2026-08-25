@@ -331,6 +331,11 @@ const QualitySettings& qualitySettings();
 
 // menuscene_overlay.cpp
 void overlayRender();
+/// The GPU timing overlay (menuscene_timings.cpp: --menu-scene-timings)
+/// (debug) the timings with the frame span and interval only (--menu-scene-timings-frame)
+extern bool timingsFrameOnly;
+void timingsRender();
+void timingsRelease();
 
 // menuscene_repairbay.cpp
 /// Advances the Repair Bay and appends its draws, sprites, particles and light (after the camera and the tank's draws)
@@ -378,5 +383,9 @@ void touchesChoosePatient(ResolvedDesign& patient);
 
 // menuscene.cpp
 float randomFloat(float lo, float hi);
+/// A reproducible capture run (--menu-scene-capture)
+bool captureMode();
+/// A quality was given on the command line (--menu-scene-quality): as given, not adapted
+bool qualityOverridden();
 
 } // namespace menuscene

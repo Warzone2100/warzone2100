@@ -335,6 +335,14 @@ void menuScene_RegisterPassPipelines(gfx_api::PassPipelineTable& table)
 		floorPipelines(out, q, true);
 		objectPipelines(out, q.atlasSize > 0);
 	});
+	// (the Design Bay drawn straight into the backdrop pass: no shadows, no reflection)
+	table.set(PassId::Backdrop, [](const gfx_api::PassPipelineContext&, PrewarmList& out) {
+		if (war_getMenuSceneForceDirect())
+		{
+			floorPipelines(out, qualitySettings(), false);
+			objectPipelines(out, false);
+		}
+	});
 	table.set(PassId::TitleSceneContact, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuContactPSO::prewarm); });
 	table.set(PassId::TitleSceneHaze, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuHazePSO::prewarm); });
 	table.set(PassId::TitleSceneDetail, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuDetailPSO::prewarm); });

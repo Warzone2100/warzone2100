@@ -37,7 +37,7 @@
  *   (High, Medium, Low) once the unit isn't center stage. Not back up within the session, and not saved.
  *
  * Every quality level adapts its resolution (the title screen's own, not the game's Render Resolution option).
- * Nothing adapts without GPU timestamps.
+ * A quality from the command line or a capture doesn't adapt, and nothing adapts without GPU timestamps.
  */
 
 #include "menuscene_internal.h"
@@ -99,21 +99,27 @@ struct AdaptState
 };
 
 AdaptState state;
+/// The most pixels the scene draws (0: no cap), set with --menu-scene-res-cap
+uint64_t resolutionCap = RESOLUTION_CAP;
 float loggedCapFraction = 1.f;
 
 /// The highest fraction of the scene's targets: all of them, or few enough to stay within the resolution cap
 /// (no lower than gfx_api::context::minSceneRenderFraction)
 float maxFraction()
 {
+	if (resolutionCap == 0)
+	{
+		return 1.f;
+	}
 	auto& ctx = gfx_api::context::get();
 	const auto drawable = ctx.getDrawableDimensions();
 	const double targetScale = static_cast<double>(ctx.getSceneRenderScalePercent()) / 100.0;
 	const double pixels = static_cast<double>(drawable.first) * drawable.second * targetScale * targetScale;
-	if (!(pixels > static_cast<double>(RESOLUTION_CAP)))
+	if (!(pixels > static_cast<double>(resolutionCap)))
 	{
 		return 1.f;
 	}
-	const float fraction = static_cast<float>(std::sqrt(static_cast<double>(RESOLUTION_CAP) / pixels));
+	const float fraction = static_cast<float>(std::sqrt(static_cast<double>(resolutionCap) / pixels));
 	return std::clamp(fraction, gfx_api::context::minSceneRenderFraction, 1.f);
 }
 
@@ -133,7 +139,7 @@ void logCap(float highest)
 		loggedCapFraction = highest;
 		const auto drawable = gfx_api::context::get().getDrawableDimensions();
 		debug(LOG_INFO, "Design Bay: drawing at most %d%% of the resolution (at most %llu pixels, the window %ux%u)",
-			static_cast<int>(std::lround(highest * 100.f)), static_cast<unsigned long long>(RESOLUTION_CAP),
+			static_cast<int>(std::lround(highest * 100.f)), static_cast<unsigned long long>(resolutionCap),
 			static_cast<unsigned>(drawable.first), static_cast<unsigned>(drawable.second));
 	}
 }
@@ -177,6 +183,10 @@ void setFraction(float fraction)
 
 AdaptMode adaptMode()
 {
+	if (captureMode() || qualityOverridden())
+	{
+		return AdaptMode::Off;
+	}
 	if (war_getMenuSceneQuality() == MENU_SCENE_QUALITY::AUTO)
 	{
 		return AdaptMode::Full;
@@ -206,9 +216,9 @@ bool adaptUpdate(double dt, bool centerStage)
 	const float highest = maxFraction();
 	logCap(highest);
 	const AdaptMode mode = adaptMode();
-	if (!ctx.supportsGpuFrameTiming())
+	if (mode == AdaptMode::Off || !ctx.supportsGpuFrameTiming())
 	{
-		if (!state.loggedUnavailable)
+		if (mode != AdaptMode::Off && !state.loggedUnavailable)
 		{
 			state.loggedUnavailable = true;
 			debug(LOG_INFO, "Design Bay: no GPU frame timing with this renderer, so its quality doesn't adapt");
@@ -336,3 +346,8 @@ void adaptRelease()
 }
 
 } // namespace menuscene
+
+void menuScene_SetResolutionCap(uint32_t width, uint32_t height)
+{
+	menuscene::resolutionCap = static_cast<uint64_t>(width) * height;
+}

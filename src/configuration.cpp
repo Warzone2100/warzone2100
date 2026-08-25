@@ -894,6 +894,7 @@ bool loadConfig()
 	}
 	war_setMenuSceneSurprises(iniGetBool("menuSceneSurprises", true).value());
 	war_setMenuSceneOccasion(iniGetString("menuSceneOccasion", "").value());
+	war_setMenuSceneTimings(iniGetBool("menuSceneTimings", false).value());
 	{
 		std::string bloomValue = iniGetString("bloom", "low").value();
 		if (bloomValue == "off")
@@ -1281,6 +1282,7 @@ bool saveConfig()
 	}
 	iniSetBool("menuSceneSurprises", war_getMenuSceneSurprises());
 	iniSetString("menuSceneOccasion", war_getMenuSceneOccasion());
+	iniSetBool("menuSceneTimings", war_getMenuSceneTimings());
 	switch (war_getBloomMode())
 	{
 		case BLOOM_MODE::OFF: iniSetString("bloom", "off"); break;

@@ -809,4 +809,145 @@ void formationRelease()
 	f.highlightAmount.set(0.f);
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Debug: a formation from a file (--menu-scene-formation)
+
+namespace
+{
+struct DebugFormation
+{
+	std::string path;
+	bool tried = false;
+	bool loaded = false;
+	std::vector<glm::vec2> windows; ///< (scene seconds: from, to)
+	struct Step
+	{
+		double at = 0.0;
+		MenuSceneFormation formation;
+	};
+	std::vector<Step> steps;
+};
+DebugFormation debugFormation;
+
+void loadDebugFormation()
+{
+	DebugFormation& d = debugFormation;
+	d.tried = true;
+	std::ifstream file(d.path);
+	if (!file)
+	{
+		debug(LOG_ERROR, "Design Bay: could not read the formation file %s", d.path.c_str());
+		return;
+	}
+	const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	const nlohmann::json root = nlohmann::json::parse(text, nullptr, false);
+	if (root.is_discarded() || !root.is_object())
+	{
+		debug(LOG_ERROR, "Design Bay: could not parse the formation file %s", d.path.c_str());
+		return;
+	}
+	// ("show": [from, to], or several: [[from, to], ...])
+	auto show = root.find("show");
+	if (show != root.end() && show->is_array() && !show->empty() && (*show)[0].is_array())
+	{
+		for (const auto& window : *show)
+		{
+			nlohmann::json wrapped = nlohmann::json::object();
+			wrapped["w"] = window;
+			d.windows.push_back(jsonRange(wrapped, "w", glm::vec2(0.f, 1e9f)));
+		}
+	}
+	else
+	{
+		d.windows.push_back(jsonRange(root, "show", glm::vec2(0.f, 1e9f)));
+	}
+	auto steps = root.find("steps");
+	if (steps == root.end() || !steps->is_array())
+	{
+		debug(LOG_ERROR, "Design Bay: the formation file %s has no steps", d.path.c_str());
+		return;
+	}
+	for (const auto& step : *steps)
+	{
+		if (!step.is_object())
+		{
+			continue;
+		}
+		DebugFormation::Step s;
+		s.at = jsonFloat(step, "at", 0.f);
+		s.formation.highlight = jsonInt(step, "highlight", -1);
+		s.formation.frameAtLeast = static_cast<size_t>(std::max(0, jsonInt(step, "frameAtLeast", 0)));
+		auto units = step.find("units");
+		if (units != step.end() && units->is_array())
+		{
+			for (const auto& u : *units)
+			{
+				if (!u.is_object())
+				{
+					continue;
+				}
+				const DesignSpec spec = parseDesign(u);
+				MenuSceneFormation::Unit unit;
+				unit.body = spec.body;
+				unit.propulsion = spec.propulsion;
+				unit.weapons = spec.weapons;
+				unit.teamColour = spec.team;
+				s.formation.units.push_back(unit);
+			}
+		}
+		d.steps.push_back(s);
+	}
+	std::sort(d.steps.begin(), d.steps.end(), [](const DebugFormation::Step& a, const DebugFormation::Step& b) { return a.at < b.at; });
+	d.loaded = !d.steps.empty();
+	debug(LOG_INFO, "Design Bay: a debug formation (%zu steps, shown %zu times)", d.steps.size(), d.windows.size());
+}
+}
+
+void formationSetDebugFile(const std::string& path)
+{
+	debugFormation = DebugFormation();
+	debugFormation.path = path;
+}
+
+bool formationDebugHints(double sceneTime, MenuSceneLayoutHints& hints, float uiWidth, float uiHeight)
+{
+	DebugFormation& d = debugFormation;
+	if (d.path.empty())
+	{
+		return false;
+	}
+	if (!d.tried)
+	{
+		loadDebugFormation();
+	}
+	const bool shown = std::any_of(d.windows.begin(), d.windows.end(), [sceneTime](const glm::vec2& w) { return sceneTime >= w.x && sceneTime < w.y; });
+	if (!d.loaded || !shown)
+	{
+		return false;
+	}
+	const DebugFormation::Step* current = &d.steps.front();
+	for (const auto& step : d.steps)
+	{
+		if (step.at <= sceneTime)
+		{
+			current = &step;
+		}
+	}
+	if (current == nullptr)
+	{
+		return false;
+	}
+	// A setup screen's layout: tabs on the left, a panel on the right, the scene between them
+	const int w = static_cast<int>(uiWidth);
+	const int h = static_cast<int>(uiHeight);
+	hints.sceneRect = WzRect(static_cast<int>(0.2f * w), 0, static_cast<int>(0.4f * w), h);
+	hints.occluders.clear();
+	hints.occluders.push_back(WzRect(static_cast<int>(0.03f * w), static_cast<int>(0.12f * h), static_cast<int>(0.17f * w), static_cast<int>(0.76f * h)));
+	hints.occluders.push_back(WzRect(static_cast<int>(0.6f * w), static_cast<int>(0.08f * h), static_cast<int>(0.37f * w), static_cast<int>(0.84f * h)));
+	hints.focus = MenuSceneLayoutHints::Focus::Showcase;
+	hints.formation = current->formation;
+	hints.valid = true;
+	return true;
+}
+
 } // namespace menuscene

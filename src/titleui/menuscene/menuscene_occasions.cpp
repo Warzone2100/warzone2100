@@ -153,8 +153,16 @@ LocalClock LocalClock::fromCivil(const CivilDate& date, int hour, int minute)
 	return clock;
 }
 
+static std::optional<LocalClock> clockOverride;
+
 LocalClock occasionClockNow(double elapsedSeconds)
 {
+	if (clockOverride.has_value())
+	{
+		LocalClock clock = clockOverride.value();
+		clock.seconds += elapsedSeconds;
+		return clock;
+	}
 	const std::time_t now = std::time(nullptr);
 	const auto local = getLocalTimeOpt(now, true);
 	if (!local.has_value())
@@ -168,6 +176,33 @@ LocalClock occasionClockNow(double elapsedSeconds)
 	LocalClock clock = LocalClock::fromCivil(date, local->tm_hour, local->tm_min);
 	clock.seconds += local->tm_sec;
 	return clock;
+}
+
+bool parseLocalClock(const std::string& value, LocalClock& out)
+{
+	int y = 0, mo = 0, d = 0, h = 12, mi = 0; // (a date alone: noon)
+	char sep = 0;
+	const int n = std::sscanf(value.c_str(), "%d-%d-%d%c%d:%d", &y, &mo, &d, &sep, &h, &mi);
+	if (n != 3 && !(n == 6 && (sep == 'T' || sep == ' ')))
+	{
+		return false;
+	}
+	if (mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59)
+	{
+		return false;
+	}
+	out = LocalClock::fromCivil(CivilDate{y, mo, d}, h, mi);
+	return true;
+}
+
+void setOccasionClockOverride(const LocalClock& clock)
+{
+	clockOverride = clock;
+}
+
+bool hasOccasionClockOverride()
+{
+	return clockOverride.has_value();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
