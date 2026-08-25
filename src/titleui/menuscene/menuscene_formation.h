@@ -148,4 +148,10 @@ void formationHeroLeaves(double now);
 /// The camera is back: the showcase goes on with the unit
 void formationHeroBack(double now);
 
+/// Debug (--menu-scene-formation): a formation from a file, shown on the title screen without its menu screen.
+/// Its steps change the formation at scene times, and its window ("show": [from, to]) starts and ends it.
+void formationSetDebugFile(const std::string& path);
+/// The debug formation for this frame's stub hints (false: none now)
+bool formationDebugHints(double sceneTime, MenuSceneLayoutHints& hints, float uiWidth, float uiHeight);
+
 } // namespace menuscene

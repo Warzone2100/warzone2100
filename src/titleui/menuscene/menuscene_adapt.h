@@ -35,6 +35,7 @@ namespace menuscene
 
 enum class AdaptMode
 {
+	Off,            ///< as set (a quality given on the command line, or a capture)
 	ResolutionOnly, ///< a fixed quality: the resolution only
 	Full,           ///< Auto: the resolution, then the quality level
 };

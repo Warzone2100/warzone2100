@@ -318,6 +318,12 @@ enum class MENU_SCENE_QUALITY : uint8_t
 };
 MENU_SCENE_QUALITY war_getMenuSceneQuality();
 void war_setMenuSceneQuality(MENU_SCENE_QUALITY quality);
+/// Debug: draw the Design Bay straight into the swapchain (no render-graph passes, no frosted glass)
+bool war_getMenuSceneForceDirect();
+void war_setMenuSceneForceDirect(bool forceDirect);
+/// Debug: the Design Bay shows how long each render pass takes on the GPU (not in the options)
+bool war_getMenuSceneTimings();
+void war_setMenuSceneTimings(bool enabled);
 /// The Design Bay marks holidays and other occasions, and has rare surprises (the Seasonal Surprises option)
 bool war_getMenuSceneSurprises();
 void war_setMenuSceneSurprises(bool enabled);

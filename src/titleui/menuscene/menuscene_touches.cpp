@@ -49,7 +49,8 @@
 namespace menuscene
 {
 
-static std::string chosenOccasion; ///< shown whatever the date: the Occasion option ("" = by the date)
+static std::string forcedOccasion; ///< --menu-occasion (not saved: "" = not given, "none" = nothing)
+static std::string chosenOccasion; ///< shown whatever the date: --menu-occasion, else the Occasion option ("" = by the date)
 static bool occasionChanged = false; ///< the Occasion option changed: show it now (not at the next opportunity)
 
 // Seconds between re-checking the date and time (the night shift starts at midnight)
@@ -293,9 +294,9 @@ void touchesStart(double now)
 	t.rng.seed(s.seed ^ 0x5BD1E995u);
 	t.book.load();
 
-	// The Occasion option (with Seasonal Surprises on)
-	chosenOccasion.clear();
-	if (war_getMenuSceneSurprises())
+	// The Occasion option (with Seasonal Surprises on, not in a reproducible capture), unless --menu-occasion
+	chosenOccasion = forcedOccasion;
+	if (chosenOccasion.empty() && war_getMenuSceneSurprises() && !captureMode())
 	{
 		chosenOccasion = war_getMenuSceneOccasion();
 		if (!chosenOccasion.empty() && t.book.find(chosenOccasion) == nullptr)
@@ -330,7 +331,8 @@ void touchesStart(double now)
 	}
 	else
 	{
-		t.enabled = war_getMenuSceneSurprises();
+		// (a reproducible capture shows occasions only for a given date)
+		t.enabled = war_getMenuSceneSurprises() && (!captureMode() || hasOccasionClockOverride());
 		resolve(now, true);
 	}
 	// (a newly chosen occasion eases from the look before it)
@@ -1103,6 +1105,11 @@ void touchesChoosePatient(ResolvedDesign& patient)
 // ---------------------------------------------------------------------------------------------------------------
 // Public API
 
+void menuScene_SetOccasionOverride(const std::string& occasion)
+{
+	menuscene::forcedOccasion = occasion;
+}
+
 void menuScene_SetOccasion(const std::string& occasion)
 {
 	using namespace menuscene;
@@ -1111,6 +1118,10 @@ void menuScene_SetOccasion(const std::string& occasion)
 		return;
 	}
 	war_setMenuSceneOccasion(occasion);
+	if (!forcedOccasion.empty())
+	{
+		return; // (--menu-occasion wins, for this run)
+	}
 	occasionChanged = true;
 	Scene& s = scene();
 	if (s.touches.started)
@@ -1132,4 +1143,15 @@ std::vector<std::pair<std::string, std::string>> menuScene_OccasionChoices()
 		choices.emplace_back(o.id, o.name);
 	}
 	return choices;
+}
+
+bool menuScene_SetDateOverride(const std::string& value)
+{
+	menuscene::LocalClock clock;
+	if (!menuscene::parseLocalClock(value, clock))
+	{
+		return false;
+	}
+	menuscene::setOccasionClockOverride(clock);
+	return true;
 }

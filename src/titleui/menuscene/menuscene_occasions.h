@@ -87,8 +87,13 @@ struct LocalClock
 	static LocalClock fromCivil(const CivilDate& date, int hour = 0, int minute = 0);
 };
 
-/// Now, on the player's clock
+/// Now, on the player's clock (or the --menu-date override, advanced by `elapsedSeconds`)
 LocalClock occasionClockNow(double elapsedSeconds);
+/// Parses YYYY-MM-DD[THH:MM] (a date alone is noon), false if malformed
+bool parseLocalClock(const std::string& value, LocalClock& out);
+/// The --menu-date override: the clock starts here (and runs with the scene's time)
+void setOccasionClockOverride(const LocalClock& clock);
+bool hasOccasionClockOverride();
 
 // ---------------------------------------------------------------------------------------------------------------
 // The studio's look, and how an occasion changes it
