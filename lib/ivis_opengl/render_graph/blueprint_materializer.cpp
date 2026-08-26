@@ -195,6 +195,21 @@ std::vector<RenderPassDesc> BlueprintMaterializer::materialize(const PassGraphTo
 		for (const BlueprintReadEdge& edge : bpPass.reads)
 		{
 			ReadDesc read;
+			if (edge.earlierFrameSurface.has_value())
+			{
+				// (what the surface holds from an earlier frame: an explicit texture, transitioned from its tracked layout)
+				read.source = ReadSource::ExplicitTexture;
+				read.texture = gfx_api::context::get().getPipelineSurface(edge.earlierFrameSurface.value());
+				read.pipelineSurfaceId = edge.earlierFrameSurface;
+				if (read.texture == nullptr)
+				{
+					debug(LOG_ERROR, "BlueprintMaterializer: surface %u read from an earlier frame by PassId=%u isn't allocated",
+						static_cast<unsigned>(edge.earlierFrameSurface.value()), static_cast<unsigned>(bpPass.id));
+					return {};
+				}
+				desc.reads.emplace_back(std::move(read));
+				continue;
+			}
 			read.source = ReadSource::PassOutput;
 			const auto producerIt = idToHandle.find(edge.producerPass);
 			if (producerIt == idToHandle.end())

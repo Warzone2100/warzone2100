@@ -423,6 +423,25 @@ static const gfx_api::BlueprintPass* findPass(const gfx_api::PassGraphTopologyBl
 	return nullptr;
 }
 
+/// The pass exists, writes `surface` with `load` as its first color attachment, and reads exactly `producer`
+static void expectPassWiring(const char* name, const gfx_api::PassGraphTopologyBlueprint& blueprint, PassId id,
+	gfx_api::PipelineSurfaceId surface, gfx_api::AttachmentLoadOp load, PassId producer)
+{
+	++checks;
+	const gfx_api::BlueprintPass* pass = findPass(blueprint, id);
+	const bool ok = pass != nullptr
+		&& !pass->colorAttachments.empty()
+		&& pass->colorAttachments[0].surfaceId == surface
+		&& pass->colorAttachments[0].loadOp == load
+		&& pass->reads.size() == 1
+		&& pass->reads[0].producerPass == producer;
+	if (!ok)
+	{
+		++failures;
+		std::printf("FAIL %s: %s wiring\n", name, passIdName(id));
+	}
+}
+
 /// The pass exists and reads exactly `producers`, in order
 static void expectPassReads(const char* name, const gfx_api::PassGraphTopologyBlueprint& blueprint, PassId id,
 	const std::vector<PassId>& producers)
@@ -438,6 +457,22 @@ static void expectPassReads(const char* name, const gfx_api::PassGraphTopologyBl
 	{
 		++failures;
 		std::printf("FAIL %s: %s reads\n", name, passIdName(id));
+	}
+}
+
+/// The pass exists and reads exactly `surface` from an earlier frame
+static void expectEarlierFrameRead(const char* name, const gfx_api::PassGraphTopologyBlueprint& blueprint, PassId id,
+	gfx_api::PipelineSurfaceId surface)
+{
+	++checks;
+	const gfx_api::BlueprintPass* pass = findPass(blueprint, id);
+	const bool ok = pass != nullptr
+		&& pass->reads.size() == 1
+		&& pass->reads[0].earlierFrameSurface == surface;
+	if (!ok)
+	{
+		++failures;
+		std::printf("FAIL %s: %s earlier-frame read\n", name, passIdName(id));
 	}
 }
 
@@ -1022,6 +1057,30 @@ int main()
 	catalogHasNoHistoryRows();
 
 	expectInGame("bare", inGameBase(), {PassId::ScenePass, PassId::SceneBlit});
+
+	{
+		// A read of what a surface holds from an earlier frame: its own kind of edge, in the topology hash
+		const auto onePass = [](optional<gfx_api::PipelineSurfaceId> earlier) {
+			gfx_api::BlueprintBuilder builder;
+			builder.beginPass(PassId::LoadingBackdrop, "LoadingBackdrop")
+				.color(gfx_api::PipelineSurfaceId::SwapchainColor, gfx_api::AttachmentLoadOp::Clear, gfx_api::AttachmentStoreOp::Store);
+			if (earlier.has_value())
+			{
+				builder.readEarlierFrame(earlier.value());
+			}
+			return builder.build();
+		};
+		const auto none = onePass(nullopt);
+		const auto scene = onePass(gfx_api::PipelineSurfaceId::SceneColor);
+		const auto tonemap = onePass(gfx_api::PipelineSurfaceId::TonemapColor);
+		expectEarlierFrameRead("earlier-frame read", scene, PassId::LoadingBackdrop, gfx_api::PipelineSurfaceId::SceneColor);
+		++checks;
+		if (none.topologyHash() == scene.topologyHash() || scene.topologyHash() == tonemap.topologyHash())
+		{
+			++failures;
+			std::printf("FAIL earlier-frame read: not in the topology hash\n");
+		}
+	}
 
 	{
 		RenderTopologySnapshot snapshot = inGameBase();

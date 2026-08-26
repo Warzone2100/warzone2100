@@ -53,7 +53,7 @@ std::optional<ResolvedRead> resolveSingleRead(const ReadDesc& read,
 			descs[consumerIndex].debugName.c_str(), consumerIndex);
 		resolved.texture = read.texture;
 		resolved.history = read.history;
-		resolved.pipelineSurfaceId = read.logicalSurface;
+		resolved.pipelineSurfaceId = read.history ? read.logicalSurface : read.pipelineSurfaceId;
 		break;
 	case ReadSource::PassOutput:
 		ASSERT_OR_RETURN(std::nullopt, read.producerPass != INVALID_PASS_HANDLE,

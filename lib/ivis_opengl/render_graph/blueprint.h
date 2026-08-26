@@ -96,9 +96,15 @@ struct BlueprintAttachment
 /// At materialize time, `BlueprintMaterializer` maps `producerPass` to the producer's
 /// runtime `PassHandle` and emits a `ReadDesc` on the consumer pass. The compiler /
 /// backend use that to insert barriers and to resolve inputs in `RenderPassContext`.
+///
+/// With `earlierFrameSurface`, the read is of what that pipeline surface holds from an earlier frame
+/// (no pass of this graph writes it): the materializer emits an `ExplicitTexture` read of it, which the
+/// backend transitions from its runtime-tracked layout.
 /// </summary>
 struct BlueprintReadEdge
 {
+	/// A pipeline surface written by an earlier frame (the producer fields are then unused).
+	optional<PipelineSurfaceId> earlierFrameSurface;
 	/// Stable identity of the pass that wrote the attachment being read.
 	PassId producerPass = PassId::Count;
 	/// Which output of the producer (color, depth, resolve, …).
@@ -247,6 +253,10 @@ public:
 	/// Declare that the current pass reads an output from a prior pass (by `PassId`).
 	BlueprintBuilder& readFrom(PassId producer, AttachmentRole role = AttachmentRole::PrimaryColor,
 		uint32_t attachmentIndex = 0);
+	/// Declare that the current pass reads what `surface` holds from an earlier frame. No pass of the graph may
+	/// write `surface`. Whether it still holds what was written is the caller's to know
+	/// (`context::pipelineSurfaceGeneration`).
+	BlueprintBuilder& readEarlierFrame(PipelineSurfaceId surface);
 
 	/// Finish building; invalidates the builder's current-pass cursor.
 	PassGraphTopologyBlueprint build();
