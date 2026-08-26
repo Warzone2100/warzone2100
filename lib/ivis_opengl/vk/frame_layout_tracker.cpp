@@ -31,6 +31,8 @@
 #include "vk/layout_sync.h"
 #include "vk/layout_translation.h"
 
+#include <algorithm>
+
 namespace gfx_api::vk
 {
 
@@ -48,6 +50,22 @@ constexpr ::vk::AccessFlags kTrackedWriteAccessMask =
 void FrameLayoutTracker::reset()
 {
 	_states.clear();
+	_swapchainTouchedThisFrame = false;
+}
+
+void FrameLayoutTracker::resetKeeping(const std::vector<gfx_api::abstract_texture*>& keep)
+{
+	for (auto it = _states.begin(); it != _states.end();)
+	{
+		if (std::find(keep.begin(), keep.end(), it->first.texture) != keep.end())
+		{
+			++it;
+		}
+		else
+		{
+			it = _states.erase(it);
+		}
+	}
 	_swapchainTouchedThisFrame = false;
 }
 

@@ -7285,7 +7285,19 @@ void VkRoot::purgeFrameResources()
 
 void VkRoot::resetImageLayoutTracker()
 {
-	_frameLayoutTracker.reset();
+	// (the persistent surfaces outlive a swapchain recreate, and keep their contents: a pass reading what an earlier
+	// frame wrote to one transitions it from its tracked layout, where Undefined would let the driver discard it)
+	std::vector<gfx_api::PipelineSurfaceId> persistent;
+	gfx_api::collectPipelineSurfaceIdsByLifetime(gfx_api::SurfaceLifetimePolicy::Persistent, persistent);
+	std::vector<gfx_api::abstract_texture*> keep;
+	for (gfx_api::PipelineSurfaceId id : persistent)
+	{
+		if (gfx_api::abstract_texture* texture = _pipelineSurfaces.get(id))
+		{
+			keep.push_back(texture);
+		}
+	}
+	_frameLayoutTracker.resetKeeping(keep);
 }
 
 void VkRoot::setImageLayout(gfx_api::abstract_texture* texture, vk::ImageLayout layout)

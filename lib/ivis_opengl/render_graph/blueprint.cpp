@@ -81,6 +81,11 @@ void hashBlueprintAttachment(std::size_t& h, const BlueprintAttachment& attachme
 
 void hashBlueprintReadEdge(std::size_t& h, const BlueprintReadEdge& edge)
 {
+	if (edge.earlierFrameSurface.has_value())
+	{
+		hash_combine(h, 1u, static_cast<std::size_t>(edge.earlierFrameSurface.value()));
+		return;
+	}
 	hash_combine(h,
 		static_cast<std::size_t>(edge.producerPass),
 		static_cast<std::size_t>(edge.producerRole),
@@ -364,6 +369,15 @@ BlueprintBuilder& BlueprintBuilder::useStorageImage(PipelineSurfaceId surface, u
 	return *this;
 }
 
+BlueprintBuilder& BlueprintBuilder::readEarlierFrame(PipelineSurfaceId surface)
+{
+	ASSERT(_current != nullptr, "BlueprintBuilder::readEarlierFrame without beginPass");
+	BlueprintReadEdge edge;
+	edge.earlierFrameSurface = surface;
+	_current->reads.push_back(edge);
+	return *this;
+}
+
 PassGraphTopologyBlueprint BlueprintBuilder::build()
 {
 	if (!validateHistoryUsage(_passes) || !validateComputeStorageUsage(_passes))
@@ -393,6 +407,29 @@ PassGraphTopologyBlueprint BlueprintBuilder::build()
 		}
 	}
 	blueprint._passes = std::move(_passes);
+	// A surface read from an earlier frame isn't written by this one (its read would see this frame's contents)
+	for (const BlueprintPass& reader : blueprint._passes)
+	{
+		for (const BlueprintReadEdge& edge : reader.reads)
+		{
+			if (!edge.earlierFrameSurface.has_value())
+			{
+				continue;
+			}
+			const PipelineSurfaceId surface = edge.earlierFrameSurface.value();
+			for (const BlueprintPass& writer : blueprint._passes)
+			{
+				bool writes = writer.depthAttachment.has_value() && writer.depthAttachment->surfaceId == surface;
+				writes = writes || (writer.resolveAttachment.has_value() && writer.resolveAttachment->surfaceId == surface);
+				for (const BlueprintAttachment& colorAttachment : writer.colorAttachments)
+				{
+					writes = writes || colorAttachment.surfaceId == surface;
+				}
+				ASSERT(!writes, "Pass \"%s\" reads surface %u from an earlier frame, but pass \"%s\" writes it",
+					reader.debugName.c_str(), static_cast<unsigned>(surface), writer.debugName.c_str());
+			}
+		}
+	}
 	_current = nullptr;
 	return blueprint;
 }
