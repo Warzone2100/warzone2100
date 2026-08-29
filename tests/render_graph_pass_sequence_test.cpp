@@ -237,6 +237,7 @@ static const char* passIdName(PassId id)
 	case PassId::TitleSceneHaze: return "TitleSceneHaze";
 	case PassId::TitleSceneFloorShadow: return "TitleSceneFloorShadow";
 	case PassId::TitleSceneLensFx: return "TitleSceneLensFx";
+	case PassId::TitleSceneHandoff: return "TitleSceneHandoff";
 	case PassId::TitleSceneContact: return "TitleSceneContact";
 	case PassId::TitleSceneDetail: return "TitleSceneDetail";
 	case PassId::TitleSceneAccum: return "TitleSceneAccum";
@@ -1472,6 +1473,30 @@ int main()
 	}
 
 	{
+		// The frame kept for the loading screen: the composite's inputs into the handoff surface, before the composite
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::Backdrop | RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneLensFx
+			| RenderFeatures::TitleSceneHandoff;
+		snapshot.sceneEffects.menuBlur = true;
+		expectPassIds("title-scene-handoff", snapshot, {
+			PassId::TitleScene, PassId::TitleSceneBlur8, PassId::TitleSceneBlur16, PassId::TitleSceneLensFx,
+			PassId::TitleSceneHandoff, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-handoff", blueprint, PassId::TitleSceneHandoff,
+			{PassId::TitleScene, PassId::TitleSceneBlur8, PassId::TitleSceneLensFx});
+		const gfx_api::BlueprintPass* handoff = findPass(blueprint, PassId::TitleSceneHandoff);
+		++checks;
+		if (handoff == nullptr || handoff->colorAttachments.size() != 1
+			|| handoff->colorAttachments[0].surfaceId != gfx_api::PipelineSurfaceId::MenuHandoff
+			|| handoff->colorAttachments[0].storeOp != gfx_api::AttachmentStoreOp::Store)
+		{
+			++failures;
+			std::printf("FAIL title-scene-handoff: must write and store the handoff surface\n");
+		}
+	}
+
+	{
 		// The shadow atlas is the Design Bay's own (it doesn't need the game's shadow cascades)
 		RenderTopologySnapshot snapshot;
 		snapshot.screenKind = RenderScreenKind::Title;
@@ -1775,6 +1800,22 @@ int main()
 		snapshot.screenKind = RenderScreenKind::Loading;
 		snapshot.features = RenderFeatures::Backdrop;
 		expectPassIds("loading-backdrop", snapshot, {PassId::LoadingBackdrop, PassId::LoadingScreen});
+	}
+
+	{
+		// The loading screen opening with the Design Bay's last frame, read from an earlier frame (with or without the
+		// classic backdrop loaded)
+		const uint32_t handoffOnly = RenderFeatures::LoadingHandoff;
+		const uint32_t withBackdrop = RenderFeatures::LoadingHandoff | RenderFeatures::Backdrop;
+		for (const uint32_t features : {handoffOnly, withBackdrop})
+		{
+			RenderTopologySnapshot snapshot;
+			snapshot.screenKind = RenderScreenKind::Loading;
+			snapshot.features = features;
+			expectPassIds("loading-handoff", snapshot, {PassId::LoadingBackdrop, PassId::LoadingScreen});
+			expectEarlierFrameRead("loading-handoff", gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot),
+				PassId::LoadingBackdrop, gfx_api::PipelineSurfaceId::MenuHandoff);
+		}
 	}
 
 	{

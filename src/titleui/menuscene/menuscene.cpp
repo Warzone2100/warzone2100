@@ -1736,6 +1736,11 @@ bool menuScene_WillShow()
 	return sceneWanted() && GetGameMode() == GS_TITLE_SCREEN;
 }
 
+bool menuScene_Wanted()
+{
+	return sceneWanted();
+}
+
 bool menuScene_Prepare()
 {
 	Scene& s = scene();

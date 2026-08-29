@@ -36,6 +36,7 @@
 #include "range_rings.h"
 #include "wrappers.h"
 #include "titleui/menuscene/menuscene.h"
+#include "titleui/menuscene/menuscene_handoff.h"
 
 #include "lib/ivis_opengl/gfx_api.h"
 #include "lib/ivis_opengl/piedef.h"
@@ -68,6 +69,16 @@ public:
 	bool titleSceneShadows() const override
 	{
 		return menuScene_WantsShadowPass();
+	}
+
+	bool titleSceneHandoff() const override
+	{
+		return menuScene_HandoffCapturing();
+	}
+
+	bool loadingHandoff() const override
+	{
+		return menuScene_HandoffShowing();
 	}
 
 	bool headlessOrSkipDrawing() const override
@@ -211,6 +222,7 @@ public:
 	bool hasBackdrop() const override { return true; }
 	bool titleSceneActive() const override { return menuScene_PreparedOffscreen(); }
 	bool titleSceneShadows() const override { return menuScene_PreparedOffscreen() && menuScene_ShadowAtlasSize() > 0u; }
+	bool titleSceneHandoff() const override { return false; }
 };
 
 gfx_api::RenderTopologySnapshot titleSceneTopologySnapshot()

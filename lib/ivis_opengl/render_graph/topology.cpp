@@ -79,7 +79,9 @@ uint64_t RenderTopologySnapshot::materializeHash() const
 		sceneEffects.ssrResolution.blurDivisor,
 		sceneEffects.contactShadowsResolution.generateDivisor,
 		sceneEffects.contactShadowsResolution.blurDivisor,
-		sceneEffects.menuShadowAtlasSize);
+		sceneEffects.menuShadowAtlasSize,
+		sceneEffects.menuHandoffWidth,
+		sceneEffects.menuHandoffHeight);
 	return static_cast<uint64_t>(h);
 }
 
@@ -121,6 +123,11 @@ RenderTopologySnapshot snapshot(const IRenderTopologyQuery& query)
 	{
 		snapshot.features |= RenderFeatures::Backdrop;
 		snapshot.sceneBlitColorLoad = AttachmentLoadOp::Load;
+	}
+
+	if (snapshot.screenKind == RenderScreenKind::Loading && query.loadingHandoff())
+	{
+		snapshot.features |= RenderFeatures::LoadingHandoff;
 	}
 
 	if (snapshot.screenKind == RenderScreenKind::InGame)
@@ -198,6 +205,10 @@ RenderTopologySnapshot snapshot(const IRenderTopologyQuery& query)
 		if (query.hdrSceneActive())
 		{
 			snapshot.features |= RenderFeatures::HdrScene;
+		}
+		if (query.titleSceneHandoff())
+		{
+			snapshot.features |= RenderFeatures::TitleSceneHandoff;
 		}
 	}
 

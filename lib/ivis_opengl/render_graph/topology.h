@@ -105,6 +105,11 @@ struct RenderFeatures
 		/// Title screen: the Design Bay's lens dirt and anamorphic streaks at a quarter of the resolution, in a pass
 		/// of their own before the composite (TitleSceneLensFx), which the composite samples. With the blur chain.
 		TitleSceneLensFx   = 1u << 20,
+		/// Title screen: the Design Bay's frame also goes into the surface the loading screen opens with
+		/// (TitleSceneHandoff), on the frame before a game loads.
+		TitleSceneHandoff  = 1u << 21,
+		/// Loading screen: its backdrop is the Design Bay's last frame (read from an earlier frame).
+		LoadingHandoff     = 1u << 22,
 	};
 };
 
@@ -203,6 +208,10 @@ public:
 	virtual bool titleSceneActive() const { return false; }
 	/// True when the Design Bay wants its shadow map pass.
 	virtual bool titleSceneShadows() const { return false; }
+	/// True when the Design Bay keeps this frame for the loading screen that follows (its surface allocated).
+	virtual bool titleSceneHandoff() const { return false; }
+	/// True when the loading screen shows the Design Bay's last frame (its surface still holding it).
+	virtual bool loadingHandoff() const { return false; }
 };
 
 namespace render_topology

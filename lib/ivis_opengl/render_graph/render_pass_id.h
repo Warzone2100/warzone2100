@@ -99,6 +99,8 @@ enum class PassId : uint16_t
 	///   resolution pass)
 	/// - the settled accumulation (a running mean while the scene is still)
 	/// - the blur chain menu panels draw as frosted glass
+	/// - the frame the loading screen opens with: the composite again, into a surface that outlives the title (on the
+	///   frame before a game loads)
 	/// - the composite into the swapchain (before TitleUI)
 	TitleSceneShadow,
 	TitleSceneShadowDome,
@@ -121,6 +123,7 @@ enum class PassId : uint16_t
 	TitleSceneBlur8,
 	TitleSceneBlur16,
 	TitleSceneLensFx,
+	TitleSceneHandoff,
 	TitleSceneComposite,
 	TitleUI,
 	LoadingBackdrop,
