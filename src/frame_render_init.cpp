@@ -46,6 +46,7 @@
 #include "titleui/titleui.h"
 #include "titleui/menuscene/menuscene.h"
 #include "titleui/menuscene/menuscene_graph.h"
+#include "titleui/menuscene/menuscene_handoff.h"
 #include "main.h"
 #include "wrappers.h"
 
@@ -95,8 +96,14 @@ static void recordTitleScene(const gfx_api::RenderPassContext&)
 	menuScene_RecordScene();
 }
 
-static void recordLoadingBackdrop(const gfx_api::RenderPassContext&)
+static void recordLoadingBackdrop(const gfx_api::RenderPassContext& passCtx)
 {
+	if (passCtx.readCount() == 1)
+	{
+		// The Design Bay's last frame, kept for the loading screen
+		menuScene_DrawHandoff(passCtx);
+		return;
+	}
 	screen_Display();
 }
 
@@ -147,6 +154,7 @@ static void registerAllFrameRecordFuncs(gfx_api::RecordFuncTable& table)
 	table.set(gfx_api::PassId::TitleSceneBlur8, menuScene_RecordBlur);
 	table.set(gfx_api::PassId::TitleSceneBlur16, menuScene_RecordBlur);
 	table.set(gfx_api::PassId::TitleSceneLensFx, menuScene_RecordLensFx);
+	table.set(gfx_api::PassId::TitleSceneHandoff, menuScene_RecordHandoff);
 	table.set(gfx_api::PassId::TitleSceneComposite, menuScene_RecordComposite);
 	table.set(gfx_api::PassId::LoadingBackdrop, recordLoadingBackdrop);
 	table.set(gfx_api::PassId::LoadingScreen, wrappers_recordLoadingScreen);

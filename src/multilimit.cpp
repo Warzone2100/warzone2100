@@ -53,6 +53,7 @@
 #include "multiplay.h"
 #include "multirecv.h"
 #include "multiint.h"
+#include "titleui/menuscene/menuscene.h"
 #include "multilimit.h"
 #include "lib/ivis_opengl/piemode.h"
 #include "challenge.h"
@@ -117,7 +118,8 @@ void WzMultiLimitTitleUI::start()
 	{
 		auto& controller = ResourceLoadingController::instance();
 		ResourceLoadingController::FramePolicy policy;
-		policy.showLoadingScreen = true;
+		// (over the Design Bay, no loading screen: it would show the classic image for the frames this short load takes)
+		policy.showLoadingScreen = !menuScene_UsesOffscreenPasses();
 		if (!runBlockingResourceLoad(resLoad(controller, "wrf/limiter_data.wrf", 503), policy))
 		{
 			debug(LOG_INFO, "Unable to load limiter_data during WzMultiLimitTitleUI start; returning...");

@@ -115,6 +115,7 @@
 #include "main.h"
 #include "wrappers.h"
 #include "titleui/menuscene/menuscene.h"
+#include "titleui/menuscene/menuscene_handoff.h"
 #include "version.h"
 #include "map.h"
 #include "keybind.h"
@@ -762,7 +763,20 @@ static void startTitleLoop(bool onInitialStartup)
 	auto& controller = ResourceLoadingController::instance();
 	ResourceLoadingController::FramePolicy policy;
 	policy.showLoadingScreen = !onInitialStartup;
+	// Back from a game to the Design Bay: the loading screen over black, not the classic image
+	const bool overBlack = !onInitialStartup && menuScene_Wanted() && !isLoadingScreenActive();
+	if (overBlack)
+	{
+		initLoadingScreen(false);
+	}
 	(void)runBlockingResourceLoad(startTitleLoopTask(controller, onInitialStartup), policy);
+	if (overBlack)
+	{
+		closeLoadingScreen();
+		// (and running already in the frame that ends this load: not a frame of the classic image first)
+		screen_RestartBackDrop();
+		menuScene_Update();
+	}
 }
 
 /// Start-up into the title: the frontend's load.
@@ -840,6 +854,13 @@ static void setCDAudioForCurrentGameMode()
 }
 
 static bool saveGameLoadAfter();
+
+/// A replay loads as a saved game, then starts from the title loop (still the title screen): its loading screen stays up
+/// until the replay has started
+static bool loadedReplay()
+{
+	return GetGameMode() == GS_TITLE_SCREEN;
+}
 
 namespace
 {
@@ -1111,7 +1132,10 @@ LoadingTask<> loadSaveGameResourceTask(ResourceLoadingController &controller)
 
 	if (co_await loadSaveGameResourceTaskImpl(controller))
 	{
-		closeLoadingScreen();
+		if (!loadedReplay())
+		{
+			closeLoadingScreen();
+		}
 		co_return load_ok();
 	}
 	if (!(co_await saveGameLoadAbortOnFailure(controller)))
@@ -1130,8 +1154,11 @@ static bool saveGameLoadAfter()
 	// (must come after savegame is loaded so that proper game mode can be determined)
 	setCDAudioForCurrentGameMode();
 
-	screen_StopBackDrop();
-	closeLoadingScreen();
+	if (!loadedReplay())
+	{
+		screen_StopBackDrop();
+		closeLoadingScreen();
+	}
 
 	// Trap the cursor if cursor snapping is enabled
 	if (shouldTrapCursor())
@@ -1161,7 +1188,8 @@ static void stopGameLoop(bool onWzShutdown)
 	if (gameLoopStatus != GAMECODE_NEWLEVEL)
 	{
 		clearBlueprints();
-		initLoadingScreen(true); // returning to f.e. do a loader.render not active
+		// returning to f.e. do a loader.render not active (over black when going back to the Design Bay)
+		initLoadingScreen(gameLoopStatus == GAMECODE_LOADGAME || !menuScene_Wanted());
 		if (!onWzShutdown)
 		{
 			pie_ScreenFrameRenderEnd();
@@ -1252,7 +1280,8 @@ static void runGameLoop()
 		break;
 	case GAMECODE_QUITGAME:
 		debug(LOG_MAIN, "GAMECODE_QUITGAME");
-		initLoadingScreen(true);
+		// (over black when going back to the Design Bay)
+		initLoadingScreen(!menuScene_Wanted());
 		break;
 	case GAMECODE_LOADGAME:
 		debug(LOG_MAIN, "GAMECODE_LOADGAME");
@@ -1274,6 +1303,25 @@ static void runGameLoop()
 
 
 static optional<TITLECODE> queuedTilecodeChange = nullopt;
+// The loading screen opens on the next frame: this one keeps the Design Bay's image for it
+static bool queuedLoadingScreen = false;
+
+/// Open the loading screen ahead of a titlecode change: on this frame, or, when the Design Bay keeps this frame's image
+/// for it to open with, on the next
+static void openLoadingScreenForTitlecodeChange()
+{
+	if (isLoadingScreenActive())
+	{
+		// (a replay: it starts from the loading screen its load opened)
+		return;
+	}
+	if (menuScene_BeginHandoff())
+	{
+		queuedLoadingScreen = true;
+		return;
+	}
+	initLoadingScreen(true);
+}
 
 // With --gamestate-test-seed, a new campaign game (from the title loop or --game) is seeded with the test seed.
 // (A skirmish or multiplayer game is seeded in SendFireUp, and a campaign level change isn't a new game.)
@@ -1295,6 +1343,18 @@ static void seedNewCampaignGameForTest()
  */
 static void runTitleLoop()
 {
+	if (queuedLoadingScreen)
+	{
+		if (menuScene_HandoffWaiting())
+		{
+			// (the frame that was to keep the image wasn't drawn, ex. as the window resized: the next one keeps it)
+			return;
+		}
+		queuedLoadingScreen = false;
+		initLoadingScreen(true);
+		// (the queued titlecode change runs on the next frame, after the loading screen has shown)
+		return;
+	}
 	if (queuedTilecodeChange.has_value())
 	{
 		// Run the second half of a queued titlecode change
@@ -1329,20 +1389,28 @@ static void runTitleLoop()
 	case TITLECODE_CONTINUE:
 		break;
 	case TITLECODE_QUITGAME:
-		debug(LOG_MAIN, "TITLECODE_QUITGAME");
-		stopTitleLoop();
-		wzQuit(0);
-		break;
+		{
+			debug(LOG_MAIN, "TITLECODE_QUITGAME");
+			const bool designBay = menuScene_IsActive();
+			stopTitleLoop();
+			if (designBay)
+			{
+				// (the frames before the window closes: black, not the classic image, now the Design Bay has shut down)
+				screen_StopBackDrop();
+			}
+			wzQuit(0);
+			break;
+		}
 	case TITLECODE_SAVEGAMELOAD:
 		{
 			debug(LOG_MAIN, "TITLECODE_SAVEGAMELOAD");
-			initLoadingScreen(true);
+			openLoadingScreenForTitlecodeChange();
 			queuedTilecodeChange = TITLECODE_SAVEGAMELOAD;
 			break;
 		}
 	case TITLECODE_STARTGAME:
 		debug(LOG_MAIN, "TITLECODE_STARTGAME");
-		initLoadingScreen(true);
+		openLoadingScreenForTitlecodeChange();
 		queuedTilecodeChange = TITLECODE_STARTGAME;
 		break;
 	case TITLECODE_SHOWINTRO:

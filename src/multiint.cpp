@@ -122,6 +122,7 @@
 
 #include "init.h"
 #include "levels.h"
+#include "titleui/menuscene/menuscene.h"
 #include "wrappers.h"
 #include "faction.h"
 #include "multilobbycommands.h"
@@ -5798,7 +5799,13 @@ void startMultiplayerGame()
 	bMultiPlayer = true;
 	bMultiMessages = true;
 	NETsetPlayerConnectionStatus(CONNECTIONSTATUS_NORMAL, NET_ALL_PLAYERS);  // reset disconnect conditions
-	initLoadingScreen(true);
+	// With the Design Bay on screen, the loading screen opens as the title mode changes, with the Design Bay's last
+	// frame as its backdrop
+	const bool keepDesignBay = menuScene_UsesOffscreenPasses();
+	if (!keepDesignBay)
+	{
+		initLoadingScreen(true);
+	}
 	if (NetPlay.isHost)
 	{
 		// This sets the limits to whatever the defaults are for the limiter screen
@@ -5809,7 +5816,7 @@ void startMultiplayerGame()
 
 			auto& controller = ResourceLoadingController::instance();
 			ResourceLoadingController::FramePolicy policy;
-			policy.showLoadingScreen = true;
+			policy.showLoadingScreen = !keepDesignBay;
 			if (!runBlockingResourceLoad(resLoad(controller, "wrf/limiter_data.wrf", 503), policy))
 			{
 				debug(LOG_INFO, "Unable to load limiter_data.");

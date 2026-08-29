@@ -774,6 +774,19 @@ constexpr PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 		SurfaceProvisionMode::Allocate,
 		SurfaceStorageKind::SampledColor2D,
 		SurfaceLifetimePolicy::SwapchainBound),
+	// MenuHandoff - the Design Bay's last frame for the loading screen, in the swapchain's format (so it holds what was
+	// on screen exactly), at the size it was taken. Persistent: a resize stretches it rather than losing it
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MenuHandoff,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::PresentColor,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::MenuHandoffActive,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::Persistent),
 	// TonemapColor: scene mapped to display range, the first display referred surface
 	makeCatalogEntry(
 		PipelineSurfaceUsage::ColorResolve,
@@ -860,7 +873,7 @@ static constexpr bool catalogRowsEquivalentIgnoringHistory(const PipelineSurface
 [[maybe_unused]] static bool catalogRule_allocateRowNeedsStorageKind(size_t) { return false; }
 [[maybe_unused]] static bool catalogRule_wsiRowHasNoStorageKind(size_t) { return false; }
 [[maybe_unused]] static bool catalogRule_gpuUsageMatchesStorageKind(size_t) { return false; }
-[[maybe_unused]] static bool catalogRule_onlyShadowMapIsPersistent(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_onlyShadowMapAndMenuHandoffArePersistent(size_t) { return false; }
 [[maybe_unused]] static bool catalogRule_matchCompanionNeedsPrecedingCompanion(size_t) { return false; }
 [[maybe_unused]] static bool catalogRule_scenePostEffectRowNeedsSceneEffect(size_t) { return false; }
 [[maybe_unused]] static bool catalogRule_contactShadowsRowOwnership(size_t) { return false; }
@@ -869,7 +882,7 @@ static constexpr bool catalogRowsEquivalentIgnoringHistory(const PipelineSurface
 [[maybe_unused]] static bool catalogRule_historyRowNeedsPartner(size_t) { return false; }
 [[maybe_unused]] static bool catalogRule_historyPairRules(size_t) { return false; }
 [[maybe_unused]] static bool catalogRule_nonHistoryRowNamesNoPartner(size_t) { return false; }
-[[maybe_unused]] static bool catalogRule_exactlyOnePersistentRow(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_exactlyTwoPersistentRows(size_t) { return false; }
 
 /// Every catalog rule, evaluated at compile time. Returns false on the first violation;
 /// the static_assert below pins the whole table.
@@ -922,9 +935,10 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 		if (cat.lifetimePolicy == SurfaceLifetimePolicy::Persistent)
 		{
 			++persistentCount;
-			if (static_cast<PipelineSurfaceId>(i) != PipelineSurfaceId::ShadowMap)
+			if (static_cast<PipelineSurfaceId>(i) != PipelineSurfaceId::ShadowMap
+				&& static_cast<PipelineSurfaceId>(i) != PipelineSurfaceId::MenuHandoff)
 			{
-				return catalogRule_onlyShadowMapIsPersistent(i);
+				return catalogRule_onlyShadowMapAndMenuHandoffArePersistent(i);
 			}
 		}
 
@@ -992,7 +1006,7 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 			return catalogRule_nonHistoryRowNamesNoPartner(i);
 		}
 	}
-	return persistentCount == 1 || catalogRule_exactlyOnePersistentRow(persistentCount);
+	return persistentCount == 2 || catalogRule_exactlyTwoPersistentRows(persistentCount);
 }
 
 static_assert(pipelineSurfaceCatalogIsValid(),
@@ -1059,6 +1073,8 @@ bool evalEnablePolicy(const PipelineSurfaceCatalogEntry& cat, const PipelineSurf
 		return inputs.effects.menuReflection;
 	case SurfaceEnablePolicy::MenuSmaaActive:
 		return inputs.effects.menuSmaa;
+	case SurfaceEnablePolicy::MenuHandoffActive:
+		return inputs.effects.menuHandoffWidth > 0u && inputs.effects.menuHandoffHeight > 0u;
 	}
 	ASSERT(false, "Unknown SurfaceEnablePolicy");
 	return false;
@@ -1173,6 +1189,10 @@ void resolveExtent(const PipelineSurfaceCatalogEntry& cat, const PipelineSurface
 	case SurfaceExtentPolicy::MenuShadowDome:
 		width = inputs.effects.menuShadowAtlasSize / 2u;
 		height = inputs.effects.menuShadowAtlasSize;
+		break;
+	case SurfaceExtentPolicy::MenuHandoff:
+		width = inputs.effects.menuHandoffWidth;
+		height = inputs.effects.menuHandoffHeight;
 		break;
 	}
 }

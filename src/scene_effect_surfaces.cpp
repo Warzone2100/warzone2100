@@ -36,6 +36,7 @@
 #include "ssr.h"
 #include "contact_shadows.h"
 #include "titleui/menuscene/menuscene.h"
+#include "titleui/menuscene/menuscene_handoff.h"
 
 #include "lib/framework/frame.h"
 #include "lib/ivis_opengl/gfx_api.h"
@@ -64,6 +65,8 @@ bool applySceneEffectSurfaces()
 	cfg.menuAccum = menuScene_WantsAccumulation();
 	cfg.menuReflection = menuScene_WantsGlossyFloor();
 	cfg.menuSmaa = menuScene_WantsAntiAliasing();
+	cfg.menuHandoffWidth = menuScene_HandoffWidth();
+	cfg.menuHandoffHeight = menuScene_HandoffHeight();
 	pie_SetAdditiveCoreBoost(bloom_pass::additiveCoreBoost());
 	cfg.contactShadows = contactSettings.enabled;
 	cfg.contactShadowsResolution = {contactSettings.generateDivisor, contactSettings.blurDivisor};

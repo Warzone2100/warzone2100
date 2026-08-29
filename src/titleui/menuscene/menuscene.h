@@ -128,6 +128,8 @@ void menuScene_OptionChanged();
 
 /// The Design Bay will show on the title screen (wanted, supported, and the title is where the game is)
 bool menuScene_WillShow();
+/// The Design Bay is the title's backdrop (wanted and supported), wherever the game is
+bool menuScene_Wanted();
 /// Start-up, behind the loading screen: get the Design Bay ready - its catalog, its render path, its surfaces for
 /// the quality in use - and start building its pipelines (menuScene_PrewarmStep). False if it won't show.
 bool menuScene_Prepare();

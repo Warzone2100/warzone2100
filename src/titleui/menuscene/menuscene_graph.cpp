@@ -359,7 +359,10 @@ void menuScene_RegisterPassPipelines(gfx_api::PassPipelineTable& table)
 	table.set(PassId::TitleSceneSmaaWeights, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::SmaaWeightsPSO::prewarm); });
 	table.set(PassId::TitleSceneSmaaBlend, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::SmaaBlendPSO::prewarm); });
 	table.set(PassId::TitleSceneLensFx, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuLensFxPSO::prewarm); });
-	table.set(PassId::TitleSceneComposite, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuCompositePSO::prewarm); });
+	for (PassId id : {PassId::TitleSceneComposite, PassId::TitleSceneHandoff})
+	{
+		table.set(id, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuCompositePSO::prewarm); });
+	}
 	// The title UI over the scene: the frosted glass behind its panels, and what the widgets draw with
 	table.set(PassId::TitleUI, [](const gfx_api::PassPipelineContext&, PrewarmList& out) {
 		out.push_back(&gfx_api::MenuFrostedPSO::prewarm);

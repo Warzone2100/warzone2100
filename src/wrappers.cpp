@@ -54,6 +54,7 @@
 #include "gamestate_replay_seek.h"
 #include "wrappers.h"
 #include "titleui/menuscene/menuscene.h"
+#include "titleui/menuscene/menuscene_handoff.h"
 #include "titleui/titleui.h"
 #include "stdinreader.h"
 #include "multijoin_helpers.h"
@@ -440,6 +441,8 @@ void initLoadingScreen(bool drawbdrop)
 void closeLoadingScreen()
 {
 	loadingScreenSessionActive = false;
+	// (the Design Bay's last frame, if it opened with it)
+	menuScene_EndHandoff();
 
 	loadingStars.clear();
 	loadingStars.shrink_to_fit();

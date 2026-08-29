@@ -557,17 +557,32 @@ PassGraphTopologyBlueprint buildTitleSceneBlueprint(const RenderTopologySnapshot
 			.readFrom(glowSource.value(), AttachmentRole::PrimaryColor);
 	}
 
+	// What the composite reads: the scene, then the glow level and the lens effects when the frame has them
+	auto readCompositeInputs = [&]() {
+		builder.readFrom(incomingColor, AttachmentRole::PrimaryColor);
+		if (glowSource.has_value())
+		{
+			builder.readFrom(glowSource.value(), AttachmentRole::PrimaryColor);
+		}
+		if (lensFx)
+		{
+			builder.readFrom(PassId::TitleSceneLensFx, AttachmentRole::PrimaryColor);
+		}
+	};
+
+	// On the frame before a game loads, the composite also into the surface the loading screen opens with (without the
+	// title UI, which goes as the loading bar comes)
+	if (snapshot.features & RenderFeatures::TitleSceneHandoff)
+	{
+		builder.beginPass(PassId::TitleSceneHandoff, "TitleSceneHandoff")
+			.color(PipelineSurfaceId::MenuHandoff, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget);
+		readCompositeInputs();
+	}
+
 	addSwapchainPassToBuilder(builder, PassId::TitleSceneComposite, "TitleSceneComposite", snapshot.swapchainMsaa,
 		AttachmentLoadOp::Clear, AttachmentLoadOp::Clear);
-	builder.readFrom(incomingColor, AttachmentRole::PrimaryColor);
-	if (glowSource.has_value())
-	{
-		builder.readFrom(glowSource.value(), AttachmentRole::PrimaryColor);
-	}
-	if (lensFx)
-	{
-		builder.readFrom(PassId::TitleSceneLensFx, AttachmentRole::PrimaryColor);
-	}
+	readCompositeInputs();
 
 	addSwapchainPassToBuilder(builder, PassId::TitleUI, "TitleUI", snapshot.swapchainMsaa, AttachmentLoadOp::Load);
 	if (blurOutput.has_value())
@@ -609,13 +624,20 @@ PassGraphTopologyBlueprint buildLoadingBlueprint(const RenderTopologySnapshot& s
 
 	BlueprintBuilder builder;
 
-	if (snapshot.features & RenderFeatures::Backdrop)
+	// The backdrop: the Design Bay's last frame when the title handed it over, else the classic image
+	const bool handoff = (snapshot.features & RenderFeatures::LoadingHandoff) != 0;
+	const bool backdrop = handoff || (snapshot.features & RenderFeatures::Backdrop) != 0;
+	if (backdrop)
 	{
 		addSwapchainPassToBuilder(builder, PassId::LoadingBackdrop, "LoadingBackdrop", snapshot.swapchainMsaa,
 			AttachmentLoadOp::Clear, AttachmentLoadOp::Clear);
+		if (handoff)
+		{
+			builder.readEarlierFrame(PipelineSurfaceId::MenuHandoff);
+		}
 	}
 
-	const AttachmentLoadOp loadingColorLoad = (snapshot.features & RenderFeatures::Backdrop)
+	const AttachmentLoadOp loadingColorLoad = backdrop
 		? AttachmentLoadOp::Load
 		: AttachmentLoadOp::Clear;
 	addSwapchainPassToBuilder(builder, PassId::LoadingScreen, "LoadingScreen", snapshot.swapchainMsaa,

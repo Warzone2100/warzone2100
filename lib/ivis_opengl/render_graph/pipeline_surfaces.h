@@ -116,6 +116,9 @@ struct SceneEffectSurfaces
 	bool menuReflection = false;
 	/// The Design Bay's anti-aliasing (SMAA, with its own edge, weight and output surfaces)
 	bool menuSmaa = false;
+	/// The size of MenuHandoff (the Design Bay's last frame, for the loading screen), fixed when it's taken (0 = none)
+	uint32_t menuHandoffWidth = 0;
+	uint32_t menuHandoffHeight = 0;
 
 	bool operator==(const SceneEffectSurfaces& other) const
 	{
@@ -137,7 +140,9 @@ struct SceneEffectSurfaces
 			&& menuDetail == other.menuDetail
 			&& menuAccum == other.menuAccum
 			&& menuReflection == other.menuReflection
-			&& menuSmaa == other.menuSmaa;
+			&& menuSmaa == other.menuSmaa
+			&& menuHandoffWidth == other.menuHandoffWidth
+			&& menuHandoffHeight == other.menuHandoffHeight;
 	}
 
 	bool enabled(ScenePostEffectId id) const
@@ -314,6 +319,8 @@ enum class PipelineSurfaceId : uint8_t
 	MenuSmaaEdges,
 	MenuSmaaWeights,
 	MenuSmaaColor,
+	/// Design Bay's last frame, kept for the loading screen that follows the title (persistent: it outlives a resize)
+	MenuHandoff,
 	/// Display referred output of the tonemap pass, present only when the scene is HDR.
 	TonemapColor,
 	ShadowMap,
@@ -355,6 +362,8 @@ enum class SurfaceExtentPolicy : uint8_t
 	MenuShadowAtlas,
 	/// `effects.menuShadowAtlasSize` / 2 wide, `effects.menuShadowAtlasSize` high
 	MenuShadowDome,
+	/// `effects.menuHandoffWidth` x `effects.menuHandoffHeight`
+	MenuHandoff,
 };
 
 /// Which stage of a scene effect's blur resolution `MatchSceneDivided` uses.
@@ -503,6 +512,8 @@ enum class SurfaceEnablePolicy : uint8_t
 	MenuReflectionActive,
 	/// The Design Bay anti-aliasing is requested (title screen only).
 	MenuSmaaActive,
+	/// The Design Bay's last frame is kept for the loading screen.
+	MenuHandoffActive,
 };
 
 /// Whether a row is one slot of a temporal history pair.
