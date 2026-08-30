@@ -1165,7 +1165,11 @@ static bool saveGameLoadAfter()
 	{
 		wzGrabMouse();
 	}
-	addMissionTimerInterface();
+	if (!loadedReplay())
+	{
+		// (a replay has no interface until it starts from the title loop)
+		addMissionTimerInterface();
+	}
 
 	// set a flag for the trigger/event system to indicate initialisation is complete
 	gameInitialised = true;
