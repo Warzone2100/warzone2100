@@ -2357,7 +2357,7 @@ int realmain(int argc, char *argv[])
 			{
 				debug(LOG_ERROR, "The campaign mod \"%s\" you have specified doesn't exist!", iterator->c_str());
 				campaign_mods.erase(iterator);
-				rebuildSearchPath(mod_campaign, true);
+				rebuildSearchPath(mod_multiplay, true); // readAIs() needs the multiplayer search path
 			}
 			else
 			{
