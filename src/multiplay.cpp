@@ -2155,7 +2155,8 @@ bool isPlayerMuted(uint32_t sender)
 
 bool isLocalQuickChatOnlyMode()
 {
-	if (!bMultiPlayer || !NetPlay.bComms)
+	// (by network games alone: a player who joins is in the lobby before bMultiPlayer is set)
+	if (!NetPlay.bComms)
 	{
 		return false;
 	}
