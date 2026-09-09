@@ -352,13 +352,13 @@ void displayPlayer(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 				{
 					// show non-exact ping in blind mode
 					const char* pingQualifierStr = "Ok";
-					if (ingame.PingTimes[j] > 350)
-					{
-						pingQualifierStr = "++";
-					}
-					else if (ingame.PingTimes[j] > 1000)
+					if (ingame.PingTimes[j] > 1000)
 					{
 						pingQualifierStr = "+++";
+					}
+					else if (ingame.PingTimes[j] > 350)
+					{
+						pingQualifierStr = "++";
 					}
 					ssprintf(buf, "%s", pingQualifierStr);
 				}
