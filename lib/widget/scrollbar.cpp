@@ -226,8 +226,12 @@ void ScrollBarWidget::setScrollableSize(uint32_t value)
 
 void ScrollBarWidget::setViewSize(uint32_t value)
 {
+	auto moveToBottom = stickToBottom && slider->pos == slider->numStops;
 	viewSize = value;
 	updateSlider();
+	if (moveToBottom) {
+		slider->pos = slider->numStops;
+	}
 }
 
 void ScrollBarWidget::setMinimumSliderSize(uint32_t value)
