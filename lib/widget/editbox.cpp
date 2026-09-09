@@ -127,7 +127,6 @@ void W_EDITBOX::initialise()
 {
 	state = WEDBS_FIXED;
 	printStart = 0;
-	maxStringSize = EB_MAX_STRINGSIZE;
 	fitStringStart();
 }
 
