@@ -61,7 +61,7 @@ static	bool	bWidgetsActive = true;
 static auto psMouseOverWidget = std::weak_ptr<WIDGET>();
 static bool bMouseOverWheelScrollConsumer = false;
 static auto psClickDownWidgetScreen = std::shared_ptr<W_SCREEN>();
-static auto psMouseOverWidgetScreen = std::shared_ptr<W_SCREEN>();
+static auto psMouseOverWidgetScreen = std::weak_ptr<W_SCREEN>();
 static auto psLastRunScreen = std::weak_ptr<W_SCREEN>();
 
 struct WIDGET_KEYSTATE
@@ -195,7 +195,7 @@ void widgReset(void)
 void widgShutDown(void)
 {
 	psClickDownWidgetScreen = nullptr;
-	psMouseOverWidgetScreen = nullptr;
+	psMouseOverWidgetScreen.reset();
 	for (auto& state : widgetKeyCurrentState)
 	{
 		state.reset();
@@ -425,7 +425,7 @@ static bool isScreenARegisteredOverlay(const std::shared_ptr<W_SCREEN> &psScreen
 
 bool isMouseOverScreen(const std::shared_ptr<W_SCREEN>& psScreen)
 {
-	return psMouseOverWidgetScreen == psScreen;
+	return psMouseOverWidgetScreen.lock() == psScreen;
 }
 
 static void findMagnetTargetRecursive(const std::shared_ptr<WIDGET>& psWidget, const WzRect& clipRect, Vector2i screenPos, Vector2f moveDir, float moveMagnitude, int searchRange, float minAlongMotion, bool excludeContainingPoint, optional<WidgetMagnetTarget>& best, float& bestScore)
@@ -519,7 +519,7 @@ std::shared_ptr<W_SCREEN> widgGetLastRunScreen()
 
 std::shared_ptr<W_SCREEN> widgGetMouseOverScreen()
 {
-	return psMouseOverWidgetScreen;
+	return psMouseOverWidgetScreen.lock();
 }
 
 optional<WidgetMagnetTarget> widgFindGamepadCursorMagnetTarget(const std::shared_ptr<W_SCREEN>& baseScreen, Vector2i screenPos, Vector2f moveDir, int searchRange, float minAlongMotion, bool excludeContainingPoint, const std::shared_ptr<W_SCREEN>& onlyScreen)
@@ -547,9 +547,9 @@ optional<WidgetMagnetTarget> widgFindGamepadCursorMagnetTarget(const std::shared
 
 bool isMouseOverScreenOverlayChild(int mx, int my)
 {
-	if (psMouseOverWidgetScreen != nullptr)
+	if (auto mouseOverScreen = psMouseOverWidgetScreen.lock())
 	{
-		return isScreenARegisteredOverlay(psMouseOverWidgetScreen);
+		return isScreenARegisteredOverlay(mouseOverScreen);
 	}
 	bool bMouseIsOverOverlayChild = false;
 	if (auto mouseOverWidget = psMouseOverWidget.lock())
@@ -1478,16 +1478,17 @@ static void widgProcessMouseOver(const std::shared_ptr<WIDGET>& widget, W_CONTEX
 				lockedScreen->lastHighlight = widget;  // Mark that the mouse is over a widget (if we haven't already).
 				widget->highlight(psContext);
 			}
-			if (psMouseOverWidgetScreen != lockedScreen)
+			auto previousScreen = psMouseOverWidgetScreen.lock();
+			if (previousScreen != lockedScreen)
 			{
-				if (psMouseOverWidgetScreen)
+				if (previousScreen)
 				{
 					// ensure the last mouseOverWidgetScreen receives highlightLost event
-					if (auto lockedLastHighlight = psMouseOverWidgetScreen->lastHighlight.lock())
+					if (auto lockedLastHighlight = previousScreen->lastHighlight.lock())
 					{
 						lockedLastHighlight->highlightLost();
 					}
-					psMouseOverWidgetScreen->lastHighlight.reset();
+					previousScreen->lastHighlight.reset();
 				}
 				// update psMouseOverWidgetScreen
 				psMouseOverWidgetScreen = lockedScreen;
@@ -1498,15 +1499,15 @@ static void widgProcessMouseOver(const std::shared_ptr<WIDGET>& widget, W_CONTEX
 			// Note: There are rare exceptions where this can happen, if a WIDGET is doing something funky like drawing widgets it hasn't attached.
 			// (e.g. a dropdown forwarding highlight targeting to its displayed selected item)
 			// Still deliver highlightLost to the prior highlight, so it is not left stuck highlighted
-			if (psMouseOverWidgetScreen)
+			if (auto previousScreen = psMouseOverWidgetScreen.lock())
 			{
-				if (auto lockedLastHighlight = psMouseOverWidgetScreen->lastHighlight.lock())
+				if (auto lockedLastHighlight = previousScreen->lastHighlight.lock())
 				{
 					lockedLastHighlight->highlightLost();
 				}
-				psMouseOverWidgetScreen->lastHighlight.reset();
+				previousScreen->lastHighlight.reset();
 			}
-			psMouseOverWidgetScreen = nullptr;
+			psMouseOverWidgetScreen.reset();
 		}
 	}
 }
@@ -1749,10 +1750,10 @@ static void widgCancelPress(WIDGET_KEY key)
 {
 	auto &state = widgetKeyCurrentState[key];
 	std::vector<std::shared_ptr<WIDGET>> involved = {state.touchPressedWidget.lock(), state.capturedDragWidget};
-	if (psMouseOverWidgetScreen)
+	if (auto mouseOverScreen = psMouseOverWidgetScreen.lock())
 	{
-		involved.push_back(psMouseOverWidgetScreen->lastHighlight.lock());
-		psMouseOverWidgetScreen->lastHighlight.reset();
+		involved.push_back(mouseOverScreen->lastHighlight.lock());
+		mouseOverScreen->lastHighlight.reset();
 	}
 	std::vector<std::shared_ptr<WIDGET>> cancelled;
 	for (const auto &widget : involved)
@@ -1939,15 +1940,15 @@ WidgetTriggers const &widgRunScreen(const std::shared_ptr<W_SCREEN> &psScreen)
 	}
 	else
 	{
-		if (psMouseOverWidgetScreen)
+		if (auto previousScreen = psMouseOverWidgetScreen.lock())
 		{
 			// deliver highlightLost before forgetting the screen, so no
 			// widget is left stuck in its highlighted state
-			if (auto lockedLastHighlight = psMouseOverWidgetScreen->lastHighlight.lock())
+			if (auto lockedLastHighlight = previousScreen->lastHighlight.lock())
 			{
 				lockedLastHighlight->highlightLost();
 			}
-			psMouseOverWidgetScreen->lastHighlight.reset();
+			previousScreen->lastHighlight.reset();
 		}
 		psMouseOverWidgetScreen.reset();
 	}
