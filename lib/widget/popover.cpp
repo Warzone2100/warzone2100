@@ -35,6 +35,8 @@
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/framework/input.h"
 
+#include <algorithm>
+
 PopoverWidget::PopoverWidget()
 { }
 
@@ -63,38 +65,34 @@ std::shared_ptr<PopoverWidget> PopoverWidget::makePopover(const std::shared_ptr<
 
 void PopoverWidget::repositionOnScreenRelativeToParent(const std::shared_ptr<WIDGET>& parent)
 {
+	// (the offset applies before the popover is kept on screen)
+	const int screenW = static_cast<int>(screenWidth);
+	const int screenH = static_cast<int>(screenHeight);
 	int popOverX0 = 0;
 	switch (align)
 	{
 		case Alignment::LeftOfParent:
-		{
-			// (Ideally, with its left aligned with the left side of the "parent" widget, but ensure visibility on-screen)
-			popOverX0 = parent->screenPosX();
-			if (popOverX0 + width() > screenWidth)
-			{
-				popOverX0 = screenWidth - width();
-			}
-		}
-		break;
+			// (Ideally, with its left aligned with the left side of the "parent" widget)
+			popOverX0 = parent->screenPosX() + positionOffset.x;
+			break;
 		case Alignment::RightOfParent:
-		{
-			// (Ideally, with its right aligned with the right side of the "parent" widget, but ensure left side visibility on-screen)
-			int parentX1 = parent->screenPosX() + parent->width();
-			popOverX0 = parentX1 - width();
-			if (popOverX0 < 0)
-			{
-				popOverX0 = 0;
-			}
-		}
-		break;
+			// (Ideally, with its right aligned with the right side of the "parent" widget)
+			popOverX0 = parent->screenPosX() + parent->width() - width() + positionOffset.x;
+			break;
 	}
-	// (Ideally, with its top aligned with the bottom of the "parent" widget, but ensure full visibility on-screen)
-	int popOverY0 = parent->screenPosY() + parent->height();
-	if (popOverY0 + height() > screenHeight)
+	// Ensure full visibility on-screen (or, if it's wider than the screen, its left side's)
+	popOverX0 = std::max(0, std::min(popOverX0, screenW - width()));
+
+	// (Ideally, with its top aligned with the bottom of the "parent" widget)
+	int popOverY0 = parent->screenPosY() + parent->height() + positionOffset.y;
+	if (popOverY0 + height() > screenH)
 	{
-		popOverY0 = screenHeight - height();
+		// It doesn't fit below: above the "parent" widget, if it fits there
+		const int aboveY0 = parent->screenPosY() - positionOffset.y - height();
+		// Otherwise, as low as it fits (or, if it's taller than the screen, at the top)
+		popOverY0 = (aboveY0 >= 0) ? aboveY0 : std::max(0, screenH - height());
 	}
-	move(popOverX0 + positionOffset.x, popOverY0 + positionOffset.y);
+	move(popOverX0, popOverY0);
 }
 
 void PopoverWidget::geometryChanged()
