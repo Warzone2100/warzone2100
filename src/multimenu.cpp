@@ -47,6 +47,7 @@
 #include "lib/gamelib/gtime.h"
 #include "lib/ivis_opengl/piematrix.h"
 #include "levels.h"
+#include "stringrelevance.h"
 #include "objmem.h"		 	//for droid lists.
 #include "component.h"		// for disaplycomponentobj.
 #include "hci.h"			// for wFont def.& intmode.
@@ -334,51 +335,6 @@ static void displayNumPlayersBut(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffse
 	}
 	cache.wzText.setText(buffer, font_regular);
 	cache.wzText.render(x + 2, y + 12, colour);
-}
-
-static int stringRelevance(std::string const &string, std::string const &search)
-{
-	WzString str = WzString::fromUtf8(string).normalized(WzString::NormalizationForm_KD);
-	WzString sea = WzString::fromUtf8(search).normalized(WzString::NormalizationForm_KD);
-	size_t strDim = static_cast<size_t>(str.size()) + 1;
-	size_t seaDim = static_cast<size_t>(sea.size()) + 1;
-
-	if (strDim > 10000 || seaDim > 10000 || strDim * seaDim > 100000)
-	{
-		return 0;
-	}
-
-	std::vector<unsigned> scores(strDim * seaDim);
-	for (int sum = 0; sum <= str.size() + sea.size(); ++sum)
-		for (int iStr = std::max(0, sum - sea.size()); iStr <= std::min(str.size(), sum - 0); ++iStr)
-		{
-			int iSea = sum - iStr;
-			unsigned score = 0;
-			if (iStr > 0 && iSea > 0)
-			{
-				score = (scores[iStr - 1 + (iSea - 1) * strDim] + 1) | 1;
-				WzString::WzUniCodepointRef a = str[iStr - 1], b = sea[iSea - 1];
-				if (a == b)
-				{
-					score += 100;
-				}
-				else if (a.value().caseFolded() == b.value().caseFolded())
-				{
-					score += 80;
-				}
-			}
-			if (iStr > 0)
-			{
-				score = std::max(score, scores[iStr - 1 + iSea * strDim] & ~1);
-			}
-			if (iSea > 0)
-			{
-				score = std::max(score, scores[iStr + (iSea - 1) * strDim] & ~1);
-			}
-			scores[iStr + iSea * strDim] = score;
-		}
-
-	return scores[str.size() + sea.size() * strDim];
 }
 
 void multiMenuScreenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight)
