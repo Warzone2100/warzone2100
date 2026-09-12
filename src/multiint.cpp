@@ -2457,6 +2457,71 @@ void WzMultiplayerOptionsTitleUI::openMapChooser()
 	}
 }
 
+// defined later in this file
+static void updateMapSettings(LEVEL_DATASET *mapData);
+static bool loadMapChallengeAndPlayerSettings(bool forceLoadPlayers = false);
+static void resetPlayerPositions();
+static unsigned int repositionHumanSlots();
+static bool changePosition(UBYTE player, UBYTE position, uint32_t responsibleIdx);
+
+bool WzMultiplayerOptionsTitleUI::applySelectedMap(LEVEL_DATASET *mapData)
+{
+	ASSERT_OR_RETURN(false, mapData != nullptr, "Null mapData");
+
+	if (NetPlay.bComms && NetPlay.isHost)
+	{
+		uint8_t numHumans = NET_numHumanPlayers();
+		if (numHumans > mapData->players)
+		{
+			displayRoomSystemMessage(_("Cannot change to a map with too few slots for all players."));
+			return false;
+		}
+		if (mapData->players < game.maxPlayers)
+		{
+			displayRoomSystemMessage(_("Cannot change to a map with fewer slots."));
+			return false;
+		}
+		if (!canChangeMapOrRandomize())
+		{
+			return false;
+		}
+	}
+
+	uint8_t oldMaxPlayers = game.maxPlayers;
+	updateMapSettings(mapData);
+
+	requestMapPreviewLoad(false);
+	loadMapChallengeAndPlayerSettings();
+	debug(LOG_INFO, "Switching map: %s (builtin: %d)", (!mapData->pName.empty()) ? mapData->pName.c_str() : "n/a", (int)builtInMap);
+
+	//Reset player slots if it's a smaller map.
+	if (NetPlay.isHost && NetPlay.bComms && oldMaxPlayers > game.maxPlayers)
+	{
+		resetPlayerPositions();
+		repositionHumanSlots();
+
+		const std::vector<uint8_t>& humans = NET_getHumanPlayers();
+		size_t playerInc = 0;
+
+		for (uint8_t slotInc = 0; slotInc < game.maxPlayers && playerInc < humans.size(); ++slotInc)
+		{
+			changePosition(humans[playerInc], slotInc, realSelectedPlayer);
+			++playerInc;
+		}
+	}
+
+	addGameOptions();
+
+	if (NetPlay.isHost && NetPlay.bComms)
+	{
+		sendOptions();
+		NETsetLobbyOptField(game.map, NET_LOBBY_OPT_FIELD::MAPNAME);
+	}
+
+	wz_command_interface_output_room_status_json(true);
+	return true;
+}
+
 void WzMultiplayerOptionsTitleUI::closeColourChooser()
 {
 	inlineChooserUp = -1;
@@ -5421,7 +5486,7 @@ static void resetPlayerConfiguration(const bool bShouldResetLocal = false)
 /**
  * Loads challenge and player configurations from level/autohost/test .json-files.
  */
-static bool loadMapChallengeAndPlayerSettings(bool forceLoadPlayers = false)
+static bool loadMapChallengeAndPlayerSettings(bool forceLoadPlayers)
 {
 	char aFileName[256];
 	LEVEL_DATASET* psLevel = levFindDataSet(game.map, &game.hash);
@@ -6838,57 +6903,7 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 						break;
 					}
 
-					if (NetPlay.bComms && NetPlay.isHost)
-					{
-						uint8_t numHumans = NET_numHumanPlayers();
-						if (numHumans > mapData->players)
-						{
-							displayRoomSystemMessage(_("Cannot change to a map with too few slots for all players."));
-							break;
-						}
-						if (mapData->players < game.maxPlayers)
-						{
-							displayRoomSystemMessage(_("Cannot change to a map with fewer slots."));
-							break;
-						}
-						if (!canChangeMapOrRandomize())
-						{
-							break;
-						}
-					}
-
-					uint8_t oldMaxPlayers = game.maxPlayers;
-					updateMapSettings(mapData);
-
-					requestMapPreviewLoad(false);
-					loadMapChallengeAndPlayerSettings();
-					debug(LOG_INFO, "Switching map: %s (builtin: %d)", (!mapData->pName.empty()) ? mapData->pName.c_str() : "n/a", (int)builtInMap);
-
-					//Reset player slots if it's a smaller map.
-					if (NetPlay.isHost && NetPlay.bComms && oldMaxPlayers > game.maxPlayers)
-					{
-						resetPlayerPositions();
-						repositionHumanSlots();
-
-						const std::vector<uint8_t>& humans = NET_getHumanPlayers();
-						size_t playerInc = 0;
-
-						for (uint8_t slotInc = 0; slotInc < game.maxPlayers && playerInc < humans.size(); ++slotInc)
-						{
-							changePosition(humans[playerInc], slotInc, realSelectedPlayer);
-							++playerInc;
-						}
-					}
-
-					addGameOptions();
-
-					if (NetPlay.isHost && NetPlay.bComms)
-					{
-						sendOptions();
-						NETsetLobbyOptField(game.map, NET_LOBBY_OPT_FIELD::MAPNAME);
-					}
-
-					wz_command_interface_output_room_status_json(true);
+					applySelectedMap(mapData);
 				}
 				break;
 			default:

@@ -32,6 +32,7 @@ using nonstd::optional;
 using nonstd::nullopt;
 
 class IntFormAnimated; // forward-declare
+struct LEVEL_DATASET; // forward-declare
 
 class WzMultiplayerOptionsTitleUI : public WzTitleUI
 {
@@ -72,6 +73,12 @@ public:
 	void closeColourChooser();
 
 	void openMapChooser();
+
+	// Applies mapData as the game's map: host-side validation, game.* settings,
+	// preview reload, player-settings reload, slot fixups for smaller maps, lobby
+	// options rebuild, and (host + comms) option broadcast.
+	// Returns false if a host-side validation check rejected the change.
+	bool applySelectedMap(LEVEL_DATASET *mapData);
 
 	void closeAllChoosers();
 
