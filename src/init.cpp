@@ -128,6 +128,7 @@
 #include "titleui/widgets/gamebrowserform.h"
 #include "wzapi.h"
 #include "urlrequest.h"
+#include "mapgencachedb.h"
 
 #include "wzphysfszipioprovider.h"
 #include <wzmaplib/map_package.h>
@@ -1211,6 +1212,7 @@ void systemShutdown()
 
 	// shut down various databases
 	shutdownKnownPlayers();
+	shutdownMapGenCacheDB(); // flushes its writer thread - map browser workers are gone with the title UI
 
 	debug(LOG_MAIN, "shutting down audio subsystems");
 

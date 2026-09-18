@@ -698,8 +698,11 @@ Files: data/base/menuscene/*
        src/hud/pregamescreen.*
        src/input/gamepadbindings.*
        src/input/gamepadcursor.*
+       src/mapbrowserinstalled.*
        src/mapbrowsermodel.*
        src/mapfavorites.*
+       src/mapgencachedb.*
+       src/mapthumbnailworker.*
        src/movebench.*
        src/nethelpers.*
        src/object_lists_types.h
