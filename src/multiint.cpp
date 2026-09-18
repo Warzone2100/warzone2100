@@ -117,6 +117,7 @@
 #include "multigifts.h"
 
 #include "titleui/titleui.h"
+#include "mapbrowserinstalled.h"	// guessMapTilesetType
 
 #include "warzoneconfig.h"
 
@@ -675,7 +676,7 @@ void loadMultiScripts()
 	resForceBaseDir("");
 }
 
-static MAP_TILESET guessMapTilesetType(LEVEL_DATASET *psLevel)
+MAP_TILESET guessMapTilesetType(LEVEL_DATASET *psLevel)
 {
 	unsigned t = 0, c = 0;
 
