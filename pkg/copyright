@@ -702,6 +702,7 @@ Files: data/base/menuscene/*
        src/mapbrowsermodel.*
        src/mapfavorites.*
        src/mapgencachedb.*
+       src/mapsdatabaseclient.*
        src/mapthumbnailworker.*
        src/movebench.*
        src/nethelpers.*
