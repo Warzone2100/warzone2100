@@ -45,6 +45,7 @@ struct CompatCheckIssue
 	{
 		std::unordered_set<TerrainShaderQuality> supportedTerrain = {TerrainShaderQuality::CLASSIC, TerrainShaderQuality::MEDIUM, TerrainShaderQuality::NORMAL_MAPPING};
 		bool multilobby = true;
+		bool mapdb = true;
 	};
 
 	std::string identifier;

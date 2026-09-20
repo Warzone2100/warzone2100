@@ -129,6 +129,7 @@
 #include "wzapi.h"
 #include "urlrequest.h"
 #include "mapgencachedb.h"
+#include "mapsdatabaseclient.h"
 
 #include "wzphysfszipioprovider.h"
 #include <wzmaplib/map_package.h>
@@ -1189,6 +1190,7 @@ void systemShutdown()
 
 	NETclose();
 
+	WzMapsDatabase::cancelAll(); // its callbacks may still fire, as failures, until urlRequestShutdown()
 	urlRequestShutdown(); // MUST come after NETclose(), as hosts need a chance to inform lobby they are gone
 
 	seqReleaseAll();

@@ -127,6 +127,7 @@
 #include <LaunchInfo.h>
 #include <sodium.h>
 #include "updatemanager.h"
+#include "mapsdatabaseclient.h"
 #include "activity.h"
 #include "stdinreader.h"
 #include "gamehistorylogger.h"
@@ -2056,6 +2057,11 @@ static void mainProcessCompatCheckResults(CompatCheckResults results)
 		if (!configFlags.multilobby)
 		{
 			NET_setLobbyDisabled(results.issue.value().infoLink);
+		}
+		// mapdb
+		if (!configFlags.mapdb)
+		{
+			WzMapsDatabase::setDisabled(results.issue.value().infoLink);
 		}
 	});
 }

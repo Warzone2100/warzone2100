@@ -324,6 +324,10 @@ inline void from_json(const nlohmann::json& j, CompatCheckIssue::ConfigFlags& p)
 	{
 		p.multilobby = j["multilobby"].get<bool>();
 	}
+	if (j.contains("mapdb"))
+	{
+		p.mapdb = j["mapdb"].get<bool>();
+	}
 }
 
 static CompatCheckResults createCompatCheckResults(const std::string& compatNoticeIdStr, const std::string& infoLink, const json& compatNotice, const json& notificationInfo, bool validSignature)
