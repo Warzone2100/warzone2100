@@ -1018,6 +1018,14 @@ if(WZ_BUILD_CONSOLE_TEST)
 	target_link_libraries(console_test PRIVATE framework utf8proc)
 endif()
 
+# The map browser's data layer that needs no game state (src/stringrelevance.cpp, src/mapbrowsermodel.cpp, src/mapfavorites.cpp)
+option(WZ_BUILD_MAPBROWSER_TEST "Build the map browser data unit test (tests/mapbrowser_test.cpp)" OFF)
+if(WZ_BUILD_MAPBROWSER_TEST)
+	add_executable(mapbrowser_test "${PROJECT_SOURCE_DIR}/tests/mapbrowser_test.cpp" "${PROJECT_SOURCE_DIR}/src/stringrelevance.cpp" "${PROJECT_SOURCE_DIR}/src/mapbrowsermodel.cpp" "${PROJECT_SOURCE_DIR}/src/mapfavorites.cpp")
+	target_include_directories(mapbrowser_test PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src")
+	target_link_libraries(mapbrowser_test PRIVATE framework utf8proc nlohmann_json optional-lite wzmaplib)
+endif()
+
 # Install base text / info files
 if(CMAKE_SYSTEM_NAME MATCHES "Windows")
 	# Target system is Windows
