@@ -43,6 +43,7 @@ std::string version_getBuildIdentifierReleaseString();
 std::string version_getBuildIdentifierReleaseEnvironment();
 
 std::string version_getHTTPUserAgentString();
+std::string version_getOriginUserAgentString();
 
 #define TAGVER_MAX_QUALIF_LEN 16
 struct TagVer
