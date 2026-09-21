@@ -72,8 +72,6 @@
 #define LOADSAVE_W				610
 #define LOADSAVE_H				215
 
-#define MAX_SAVE_NAME			60
-
 #define LOADSAVE_HGAP			9
 #define LOADSAVE_VGAP			9
 #define LOADSAVE_BANNER_DEPTH	40 		//top banner which displays either load or save
@@ -198,6 +196,140 @@ static std::string getNewSaveGamePathFromMode(LOADSAVE_MODE savemode)
 	}
 
 	return result;
+}
+
+// ////////////////////////////////////////////////////////////////////////////
+// Savegame listing
+
+static TagVer buildTagVerForSaves()
+{
+	auto latestTagResult = version_extractVersionNumberFromTag(version_getLatestTag());
+	ASSERT(latestTagResult.has_value(), "No extractable latest tag?? - Please try re-downloading the latest official source bundle");
+	return latestTagResult.value_or(TagVer());
+}
+
+static void enumerateSavedGamesIn(SAVEGAME_LOC loc, const TagVer& buildTagVer, std::vector<SavedGameEntry>& output)
+{
+	const std::string dirPath = std::string(SaveGameLocToPath[loc]) + "/";
+	WZ_PHYSFS_enumerateFolders(dirPath, [loc, &dirPath, &buildTagVer, &output](const char* dirName) {
+		if (strcmp(dirName, "auto") == 0)
+		{
+			return true; // continue - the autosave folder is its own location
+		}
+		const auto saveInfoFilename = dirPath + dirName + "/save-info.json";
+
+		// avoid spamming stdout if doesn't exist
+		if (!PHYSFS_exists(saveInfoFilename.c_str())) return true;
+
+		const auto saveInfoDataOpt = parseJsonFile(saveInfoFilename.c_str());
+		if (!saveInfoDataOpt.has_value())
+		{
+			return true;
+		}
+		const auto& saveInfoData = saveInfoDataOpt.value();
+		try
+		{
+			// decide what savegames are viewable/loadable
+			// assume that we can safely load games older than current version
+			const auto saveLatestTagArray = saveInfoData.at("latestTagArray").get<std::vector<uint16_t>>();
+			if (saveLatestTagArray.size() != 3)
+			{
+				debug(LOG_ERROR, "not showing savegame '%s', because its version is invalid", saveInfoFilename.c_str());
+				return true;
+			}
+			TagVer saveTagVer(saveLatestTagArray, "");
+			if (!(saveTagVer <= buildTagVer))
+			{
+				debug(LOG_SAVEGAME, "not showing savegame '%s', because version is higher than this game", saveInfoFilename.c_str());
+				return true;
+			}
+			SavedGameEntry entry;
+			entry.loc = loc;
+			entry.name = dirName;
+			entry.epoch = saveInfoData.at("epoch").get<int64_t>();
+			auto challengeIt = saveInfoData.find("challenge");
+			entry.isChallenge = (challengeIt != saveInfoData.end() && challengeIt->is_boolean() && challengeIt->get<bool>());
+			output.push_back(std::move(entry));
+		}
+		catch (const nlohmann::json::exception &e)
+		{
+			// a single broken save-info.json doesn't stop the listing
+			debug(LOG_ERROR, "not showing savegame '%s': %s", saveInfoFilename.c_str(), e.what());
+		}
+		return true;
+	});
+}
+
+static void sortSavedGamesMostRecentFirst(std::vector<SavedGameEntry>& entries)
+{
+	std::stable_sort(entries.begin(), entries.end(), [](const SavedGameEntry& a, const SavedGameEntry& b) { return a.epoch > b.epoch; });
+}
+
+std::vector<SavedGameEntry> enumerateSavedGames(SAVEGAME_LOC loc)
+{
+	std::vector<SavedGameEntry> result;
+	enumerateSavedGamesIn(loc, buildTagVerForSaves(), result);
+	sortSavedGamesMostRecentFirst(result);
+	return result;
+}
+
+std::vector<SavedGameEntry> enumerateSavedGames(bool skirmish, bool includeAutosaves)
+{
+	std::vector<SavedGameEntry> result;
+	const TagVer buildTagVer = buildTagVerForSaves();
+	enumerateSavedGamesIn(skirmish ? SAVEGAME_LOC_SKI : SAVEGAME_LOC_CAM, buildTagVer, result);
+	if (includeAutosaves)
+	{
+		enumerateSavedGamesIn(skirmish ? SAVEGAME_LOC_SKI_AUTO : SAVEGAME_LOC_CAM_AUTO, buildTagVer, result);
+	}
+	sortSavedGamesMostRecentFirst(result);
+	return result;
+}
+
+nonstd::optional<SavedGameEntry> findNewestSavedGame()
+{
+	std::vector<SavedGameEntry> all;
+	const TagVer buildTagVer = buildTagVerForSaves();
+	for (SAVEGAME_LOC loc : {SAVEGAME_LOC_CAM, SAVEGAME_LOC_CAM_AUTO, SAVEGAME_LOC_SKI, SAVEGAME_LOC_SKI_AUTO})
+	{
+		enumerateSavedGamesIn(loc, buildTagVer, all);
+	}
+	if (all.empty())
+	{
+		return nonstd::nullopt;
+	}
+	// the first of equal epochs wins, in the order above (as findLastSave() always did)
+	auto newest = std::max_element(all.begin(), all.end(), [](const SavedGameEntry& a, const SavedGameEntry& b) { return a.epoch < b.epoch; });
+	return *newest;
+}
+
+// The save location the legacy grid lists for a mode (nullopt for replays)
+static nonstd::optional<SAVEGAME_LOC> saveGameLocFromMode(LOADSAVE_MODE savemode)
+{
+	switch (savemode)
+	{
+	case LOAD_FRONTEND_MISSION:
+	case LOAD_INGAME_MISSION:
+	case LOAD_MISSIONEND:
+	case SAVE_MISSIONEND:
+	case SAVE_INGAME_MISSION:
+		return SAVEGAME_LOC_CAM;
+	case LOAD_FRONTEND_SKIRMISH:
+	case LOAD_INGAME_SKIRMISH:
+	case SAVE_INGAME_SKIRMISH:
+		return SAVEGAME_LOC_SKI;
+	case LOAD_FRONTEND_MISSION_AUTO:
+	case LOAD_INGAME_MISSION_AUTO:
+	case LOAD_MISSIONEND_AUTO:
+		return SAVEGAME_LOC_CAM_AUTO;
+	case LOAD_FRONTEND_SKIRMISH_AUTO:
+	case LOAD_INGAME_SKIRMISH_AUTO:
+		return SAVEGAME_LOC_SKI_AUTO;
+	case LOADREPLAY_FRONTEND_SKIRMISH:
+	case LOADREPLAY_FRONTEND_MULTI:
+		return nonstd::nullopt;
+	}
+	return nonstd::nullopt;
 }
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -390,51 +522,13 @@ bool addLoadSave(LOADSAVE_MODE savemode, const char *title)
 	};
 
 	std::vector<SaveGameNamesAndTimes> saveGameNamesAndTimes;
-	auto latestTagResult = version_extractVersionNumberFromTag(version_getLatestTag());
-	ASSERT(latestTagResult.has_value(), "No extractable latest tag?? - Please try re-downloading the latest official source bundle");
-	const TagVer buildTagVer = latestTagResult.value_or(TagVer());
-	WZ_PHYSFS_enumerateFolders(NewSaveGamePath, [NewSaveGamePath, &buildTagVer, &saveGameNamesAndTimes](const char* dirName){
-		if (strcmp(dirName, "auto") == 0)
+	if (auto loc = saveGameLocFromMode(savemode))
+	{
+		for (auto& entry : enumerateSavedGames(loc.value()))
 		{
-			return true; // continue
+			saveGameNamesAndTimes.emplace_back(std::move(entry.name), entry.epoch);
 		}
-		const auto saveInfoFilename = std::string(NewSaveGamePath) + dirName + "/save-info.json";
-
-		// avoid spamming stdout if doesn't exist
-		if (!PHYSFS_exists(saveInfoFilename.c_str())) return true;
-
-		const auto saveInfoDataOpt = parseJsonFile(saveInfoFilename.c_str());
-		if (saveInfoDataOpt.has_value())
-		{
-			try
-			{
-				const auto saveInfoData = saveInfoDataOpt.value();
-				// decide what savegames are viewable/loadable
-				// assume that we can safely load games older than current version
-				const auto saveLatestTagArray = saveInfoData.at("latestTagArray").get<std::vector<uint16_t>>();
-				if (saveLatestTagArray.size() != 3)
-				{
-					debug(LOG_ERROR, "not showing savegame '%s', because its version is invalid", saveInfoFilename.c_str());
-					return true; // continue
-				}
-				TagVer saveTagVer(saveLatestTagArray, "");
-				if (saveTagVer <= buildTagVer)
-				{
-					// looks like loadable
-					saveGameNamesAndTimes.emplace_back(std::string(dirName), saveInfoData.at("epoch").get<int64_t>());
-				}
-				else
-				{
-					debug(LOG_SAVEGAME, "not showing savegame '%s', because version is higher than this game", saveInfoFilename.c_str());
-				}
-			}
-			catch (const nlohmann::json::exception &e)
-			{
-				debug(LOG_ERROR, "not showing savegame '%s': %s", saveInfoFilename.c_str(), e.what());
-			}
-		}
-		return true;
-	});
+	}
 
 	if (bReplay)
 	{
@@ -664,7 +758,7 @@ bool findLastSave()
 	return foundMP | foundCAM;
 }
 
-static WzString suggestSaveName(const char *saveGamePath)
+WzString suggestSaveName(const char *saveGamePath)
 {
 	const WzString levelName = getLevelName();
 	const std::string levelNameStr = levelName.toStdString();

@@ -21,6 +21,13 @@
 #ifndef __INCLUDED_SRC_LOADSAVE_H__
 #define __INCLUDED_SRC_LOADSAVE_H__
 #include "main.h"
+#include "lib/framework/wzstring.h"
+
+#include <nonstd/optional.hpp>
+
+#include <cstdint>
+#include <string>
+#include <vector>
 /***************************************************************************/
 /*
  *	Global Definitions
@@ -45,6 +52,36 @@ enum LOADSAVE_MODE
 	LOAD_FRONTEND_SKIRMISH_AUTO,	// internal use only
 	LOAD_INGAME_SKIRMISH_AUTO,      // internal use only
 };
+
+// The longest savegame name, with the terminating null (removeWildcards() clamps to it)
+#define MAX_SAVE_NAME			60
+
+// A loadable savegame on disk: its folder has a save-info.json, and the game that wrote it isn't newer than this one
+struct SavedGameEntry
+{
+	SAVEGAME_LOC loc = SAVEGAME_LOC_CAM;
+	std::string name;			// the savegame folder name
+	int64_t epoch = 0;			// when it was saved (save-info.json)
+	bool isChallenge = false;	// save-info.json "challenge" (absent in older saves = false)
+
+	bool isAutosave() const { return loc == SAVEGAME_LOC_CAM_AUTO || loc == SAVEGAME_LOC_SKI_AUTO; }
+	bool isSkirmish() const { return loc == SAVEGAME_LOC_SKI || loc == SAVEGAME_LOC_SKI_AUTO; }
+	SaveGamePath_t savePath() const { return SaveGamePath_t{loc, name}; }
+	// The path loading takes (saveGameName, loadGameInit): the legacy ".gam" form the savegame code keys on
+	std::string gamPath() const { return savePath().toPath(SaveGamePath_t::Extension::GAM); }
+	// The savegame's folder (for deleteSaveGame)
+	std::string folderPath() const { return std::string(SaveGameLocToPath[loc]) + "/" + name; }
+};
+
+// The loadable savegames in one location, newest first.
+// Reads one small save-info.json per save, and a broken one skips only that save.
+std::vector<SavedGameEntry> enumerateSavedGames(SAVEGAME_LOC loc);
+
+// Campaign or skirmish savegames, with or without that mode's autosaves, newest first
+std::vector<SavedGameEntry> enumerateSavedGames(bool skirmish, bool includeAutosaves);
+
+// The most recent loadable savegame in any of the four locations
+nonstd::optional<SavedGameEntry> findNewestSavedGame();
 
 /***************************************************************************/
 /*
@@ -78,6 +115,9 @@ bool runLoadSave(bool bResetMissionWidgets);
 bool displayLoadSave();
 
 void removeWildcards(char *pStr);
+
+// Suggests a name for a new save in the given folder, from the current level and not taken by a save there
+WzString suggestSaveName(const char *saveGamePath);
 
 // return whether the save screen was displayed in the mission results screen
 bool saveInMissionRes();

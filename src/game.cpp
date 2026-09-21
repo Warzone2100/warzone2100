@@ -2091,6 +2091,8 @@ static void serializeSaveGameData_json(nlohmann::json &o, nlohmann::json &savein
 	saveinfo["latestTagArray"] = nlohmann::json::array({tag.version[0], tag.version[1], tag.version[2]});
 	const auto epoch  = std::chrono::system_clock::now().time_since_epoch();
 	saveinfo["epoch"] = std::chrono::duration_cast<std::chrono::seconds>(epoch).count();
+	// Lets a save list tell challenge saves apart without opening them (absent in older saves: false)
+	saveinfo["challenge"] = challengeActive;
 	if (saveinfo.contains(saveName))
 	{
 		saveinfo.erase(saveName);
