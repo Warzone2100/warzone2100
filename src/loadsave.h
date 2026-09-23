@@ -83,6 +83,25 @@ std::vector<SavedGameEntry> enumerateSavedGames(bool skirmish, bool includeAutos
 // The most recent loadable savegame in any of the four locations
 nonstd::optional<SavedGameEntry> findNewestSavedGame();
 
+// A replay file in one of the replay folders
+struct ReplayEntry
+{
+	std::string name;			// filename without the .wzrp extension
+	std::string path;			// full PhysFS path
+	int64_t modTime = 0;		// file modification time
+	// Read from the replay's settings preamble (valid when settingsRead)
+	bool settingsRead = false;
+	bool isChallenge = false;	// "challenge" (absent in older replays = false)
+	bool wasHost = false;		// "netplay.isHost", or for older replays whether the recording player held the host slot
+	std::string mapName;
+	std::string versionString;	// the game version that recorded it
+};
+
+// The replays in the skirmish or the multiplayer replay folder, newest first.
+// With readSettings, each file's settings preamble is read too (a small JSON document, not the recording).
+// Without it, no file is opened.
+std::vector<ReplayEntry> enumerateReplays(bool multiplayer, bool readSettings = true);
+
 /***************************************************************************/
 /*
  *	Global Variables

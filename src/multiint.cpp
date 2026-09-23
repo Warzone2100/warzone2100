@@ -8124,8 +8124,12 @@ bool WZGameReplayOptionsHandler::saveOptions(nlohmann::json& object) const
 	// Save `NetPlay.bComms`
 	object["netplay.bComms"] = NetPlay.bComms;
 
-//	// Save `NetPlay.isHost` (but don't load it)
-//	object["netplay.isHost"] = NetPlay.isHost;
+	// Save `NetPlay.isHost` (not loaded: replay lists use it to tell hosted from joined games,
+	// and fall back to selectedPlayer == hostPlayer for replays from before it)
+	object["netplay.isHost"] = NetPlay.isHost;
+
+	// Save whether a challenge is being played (not loaded, as the replay's savegame restores it: replay lists use it)
+	object["challenge"] = challengeActive;
 
 	// multistats
 	auto multiStatsJson = nlohmann::json::array();

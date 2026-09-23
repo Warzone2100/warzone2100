@@ -63,6 +63,9 @@
 #include "game.h"
 #include "campaigninfo.h"
 #include "version.h"
+#include "lib/netplay/netreplay.h"
+
+#include <nlohmann/json.hpp>
 #define totalslots 36			// saves slots
 #define slotsInColumn 12		// # of slots in a column
 #define totalslotspace 64		// guessing 64 max chars for filename.
@@ -303,6 +306,85 @@ nonstd::optional<SavedGameEntry> findNewestSavedGame()
 	return *newest;
 }
 
+// ////////////////////////////////////////////////////////////////////////////
+// Replay listing
+
+static void readReplaySettings(ReplayEntry& entry)
+{
+	nlohmann::json settings;
+	if (!NETreplayLoadSettingsPreamble(entry.path, settings))
+	{
+		return;
+	}
+	try
+	{
+		auto gameOptionsIt = settings.find("gameOptions");
+		if (gameOptionsIt == settings.end() || !gameOptionsIt->is_object())
+		{
+			return;
+		}
+		const auto& gameOptions = *gameOptionsIt;
+		entry.isChallenge = gameOptions.value("challenge", false);
+		if (gameOptions.contains("netplay.isHost"))
+		{
+			entry.wasHost = gameOptions.at("netplay.isHost").get<bool>();
+		}
+		else if (gameOptions.contains("selectedPlayer") && gameOptions.contains("netplay.hostPlayer"))
+		{
+			// replays from before the isHost field: the recording client was
+			// the host if it held the host slot
+			entry.wasHost = gameOptions.at("selectedPlayer").get<uint32_t>() == gameOptions.at("netplay.hostPlayer").get<uint32_t>();
+		}
+		entry.versionString = gameOptions.value("versionString", "");
+		auto gameIt = gameOptions.find("game");
+		if (gameIt != gameOptions.end() && gameIt->is_object())
+		{
+			entry.mapName = gameIt->value("map", "");
+		}
+		entry.settingsRead = true;
+	}
+	catch (const std::exception &e)
+	{
+		debug(LOG_WZ, "Failed to read replay metadata from %s: %s", entry.path.c_str(), e.what());
+		ReplayEntry reset;
+		reset.name = std::move(entry.name);
+		reset.path = std::move(entry.path);
+		reset.modTime = entry.modTime;
+		entry = std::move(reset);
+	}
+}
+
+static std::string replayDirectory(bool multiplayer)
+{
+	return astringf("%s%s/", ReplayPath, multiplayer ? "multiplay" : "skirmish");
+}
+
+std::vector<ReplayEntry> enumerateReplays(bool multiplayer, bool readSettings)
+{
+	const std::string dir = replayDirectory(multiplayer);
+	const size_t extensionLen = strlen(sSaveReplayExtension);
+	std::vector<ReplayEntry> result;
+	WZ_PHYSFS_enumerateFiles(dir.c_str(), [&](const char *file) -> bool {
+		if (!isASavedGamefile(file, sSaveReplayExtension))
+		{
+			return true; // continue
+		}
+		ReplayEntry entry;
+		entry.name = std::string(file, strlen(file) - extensionLen);
+		entry.path = dir + file;
+		entry.modTime = static_cast<int64_t>(WZ_PHYSFS_getLastModTime(entry.path.c_str()));
+		if (readSettings)
+		{
+			readReplaySettings(entry);
+		}
+		result.push_back(std::move(entry));
+		return true;
+	});
+	// most recent first
+	std::stable_sort(result.begin(), result.end(), [](const ReplayEntry& a, const ReplayEntry& b) { return a.modTime > b.modTime; });
+	return result;
+}
+
 // The save location the legacy grid lists for a mode (nullopt for replays)
 static nonstd::optional<SAVEGAME_LOC> saveGameLocFromMode(LOADSAVE_MODE savemode)
 {
@@ -532,39 +614,10 @@ bool addLoadSave(LOADSAVE_MODE savemode, const char *title)
 
 	if (bReplay)
 	{
-		char const *extension = sSaveReplayExtension;
-		size_t extensionLen = strlen(extension);
-		// Note: this is left for backward compatibility reasons.
-		// Previously added old .gam saves. Now it exists to look for replay files.
-		WZ_PHYSFS_enumerateFiles(NewSaveGamePath.c_str(), [NewSaveGamePath, &saveGameNamesAndTimes, extension, extensionLen](const char *i) -> bool {
-			char savefile[256];
-			time_t savetime;
-
-			if (!isASavedGamefile(i, extension))
-			{
-				// If it doesn't, move on to the next filename
-				return true;
-			}
-
-			debug(LOG_SAVE, "We found [%s]", i);
-
-			/* Figure save-time */
-			snprintf(savefile, sizeof(savefile), "%s/%s", NewSaveGamePath.c_str(), i);
-			savetime = WZ_PHYSFS_getLastModTime(savefile);
-
-			size_t lenIWithoutExtension = strlen(i) - extensionLen;
-			std::string fileNameWithoutExtension(i, lenIWithoutExtension);
-			for(auto &el: saveGameNamesAndTimes)
-			{
-				// only add if doesn't exist yet
-				if (el.name.compare(fileNameWithoutExtension) == 0)
-				{
-					return true; // move to next
-				}
-			}
-			saveGameNamesAndTimes.emplace_back(std::move(fileNameWithoutExtension), savetime);
-			return true;
-		});
+		for (auto& entry : enumerateReplays(savemode == LOADREPLAY_FRONTEND_MULTI, /*readSettings=*/false))
+		{
+			saveGameNamesAndTimes.emplace_back(std::move(entry.name), entry.modTime);
+		}
 	}
 
 	// Sort the save games so that the most recent one appears first
