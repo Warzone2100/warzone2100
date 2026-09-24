@@ -752,63 +752,19 @@ void deleteSaveGame(std::string saveGameFolderPath)
 
 SaveGamePath_t lastSavePath;
 bool lastSaveMP;
-static int64_t lastSaveTime;
-
-static bool findLastSaveFrom(SAVEGAME_LOC loc)
-{
-	bool found = false;
-	const char *path = SaveGameLocToPath[loc];
-	debug(LOG_SAVEGAME, "looking for last save in %s", path);
-	const std::string pathToCommonSaveDir = std::string(path);
-	try
-	{
-		WZ_PHYSFS_enumerateFolders(pathToCommonSaveDir, [&found, &pathToCommonSaveDir, loc] (const char * dirName) {
-			if (strcmp(dirName, "auto") == 0)
-			{
-				// skip "auto" folder, it will be iterated on its own
-				return true;
-			}
-			const std::string pathToSaveInfo = pathToCommonSaveDir + + "/" + std::string(dirName) + "/save-info.json";
-			if (PHYSFS_exists(pathToSaveInfo.c_str()))
-			{
-				const auto saveInfoDataOpt = parseJsonFile(pathToSaveInfo.c_str());
-				if (!saveInfoDataOpt.has_value())
-				{
-					debug(LOG_SAVEGAME, "weird directory without save-info.json: %s", dirName);
-					return true;
-				}
-				const auto saveInfo = saveInfoDataOpt.value();
-				const auto epoch = saveInfo.at("epoch").get<int64_t>();
-				if (epoch > lastSaveTime)
-				{
-					lastSaveTime = epoch;
-					found = true;
-					lastSavePath.loc = loc;
-					lastSavePath.gameName = std::string(dirName);
-					debug(LOG_SAVEGAME, "found last saved game: %s%s", pathToCommonSaveDir.c_str(), lastSavePath.gameName.c_str());
-				}
-			}
-			return true;
-		});
-	} catch (nlohmann::json::exception &e)
-	{
-		debug(LOG_ERROR, "find last save failed:%s", e.what());
-		return false;
-	}
-
-	return found;
-}
 
 bool findLastSave()
 {
-	bool foundMP, foundCAM;
-	lastSaveTime = 0;
-	foundCAM = findLastSaveFrom(SAVEGAME_LOC_CAM);
-	foundCAM |= findLastSaveFrom(SAVEGAME_LOC_CAM_AUTO);
-	foundMP = findLastSaveFrom(SAVEGAME_LOC_SKI);
-	foundMP |= findLastSaveFrom(SAVEGAME_LOC_SKI_AUTO);
-	lastSaveMP = foundMP;
-	return foundMP | foundCAM;
+	auto newest = findNewestSavedGame();
+	if (!newest.has_value())
+	{
+		lastSaveMP = false;
+		return false;
+	}
+	lastSavePath = newest->savePath();
+	lastSaveMP = newest->isSkirmish();
+	debug(LOG_SAVEGAME, "found last saved game: %s", newest->gamPath().c_str());
+	return true;
 }
 
 WzString suggestSaveName(const char *saveGamePath)
