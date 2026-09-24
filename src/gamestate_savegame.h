@@ -160,6 +160,10 @@ struct SavegameMetadata
 nlohmann::ordered_json buildMetadataSidecar(const SavegameMetadata &meta);
 SavegameMetadata parseMetadataSidecar(const nlohmann::ordered_json &j);
 
+/// Read only the metadata sidecar of a savegame folder (for save lists). Returns false, quietly, when
+/// the folder has none (saves from before it), and false with a log line when it can't be parsed.
+bool readSavegameMetadata(const std::string &folderPath, SavegameMetadata &outMeta);
+
 // MARK: - Folder container I/O (PHYSFS)
 
 /// Write a savegame folder at folderPath (a PHYSFS write path): the compressed state blob plus

@@ -73,6 +73,13 @@ struct SavedGameEntry
 	std::string folderPath() const { return std::string(SaveGameLocToPath[loc]) + "/" + name; }
 };
 
+namespace gamestate { namespace savegame { struct SavegameMetadata; } }
+
+// The metadata newer saves write next to save-info.json (gamestate-info.json: save type, level, game time,
+// player count, build and the mods it needs), read without opening the save. False for saves from before it.
+// Reads one small file per call.
+bool loadSavedGameMetadata(const SavedGameEntry& entry, gamestate::savegame::SavegameMetadata& outMeta);
+
 // The loadable savegames in one location, newest first.
 // Reads one small save-info.json per save, and a broken one skips only that save.
 std::vector<SavedGameEntry> enumerateSavedGames(SAVEGAME_LOC loc);
