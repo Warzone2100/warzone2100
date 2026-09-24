@@ -1255,6 +1255,31 @@ bool writeSavegameFolder(const std::string &folderPath, SaveType saveType, const
 	return true;
 }
 
+bool readSavegameMetadata(const std::string &folderPath, SavegameMetadata &outMeta)
+{
+	const std::string infoPath = folderPath + "/" + kSidecarFileName;
+	if (!PHYSFS_exists(infoPath.c_str()))
+	{
+		return false;
+	}
+	std::vector<char> infoBuf;
+	if (!loadFileToBufferVector(infoPath.c_str(), infoBuf, false, false))
+	{
+		debug(LOG_SAVEGAME, "Failed to read savegame metadata %s", infoPath.c_str());
+		return false;
+	}
+	try
+	{
+		outMeta = parseMetadataSidecar(nlohmann::ordered_json::parse(infoBuf.begin(), infoBuf.end()));
+	}
+	catch (const std::exception &e)
+	{
+		debug(LOG_SAVEGAME, "Failed to parse savegame metadata %s: %s", infoPath.c_str(), e.what());
+		return false;
+	}
+	return true;
+}
+
 bool readSavegameFolder(const std::string &folderPath, SetupHeaderInfo &outHeader,
                         nlohmann::ordered_json &outGameStateDoc, SavegameMetadata &outMeta)
 {

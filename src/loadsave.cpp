@@ -64,6 +64,7 @@
 #include "campaigninfo.h"
 #include "version.h"
 #include "lib/netplay/netreplay.h"
+#include "gamestate_savegame.h"
 
 #include <nlohmann/json.hpp>
 #define totalslots 36			// saves slots
@@ -383,6 +384,11 @@ std::vector<ReplayEntry> enumerateReplays(bool multiplayer, bool readSettings)
 	// most recent first
 	std::stable_sort(result.begin(), result.end(), [](const ReplayEntry& a, const ReplayEntry& b) { return a.modTime > b.modTime; });
 	return result;
+}
+
+bool loadSavedGameMetadata(const SavedGameEntry& entry, gamestate::savegame::SavegameMetadata& outMeta)
+{
+	return gamestate::savegame::readSavegameMetadata(entry.folderPath(), outMeta);
 }
 
 // The save location the legacy grid lists for a mode (nullopt for replays)
