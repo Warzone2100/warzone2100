@@ -76,7 +76,7 @@ static std::shared_ptr<W_SCREEN> psRequestScreen = nullptr; // Widget screen for
 
 bool		challengesUp = false;		///< True when interface is up and should be run.
 bool		challengeActive = false;	///< Whether we are running a challenge
-std::string challengeName;
+static std::string challengeName;
 WzString challengeFileName;
 
 static void displayLoadBanner(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
@@ -96,6 +96,105 @@ const char* currentChallengeName()
 		return challengeName.c_str();
 	}
 	return nullptr;
+}
+
+void challenge_setActive(const std::string& name, const WzString& filePath)
+{
+	challengeName = name;
+	challengeFileName = filePath;
+	challengeActive = true;
+}
+
+std::vector<ChallengeEntry> enumerateChallenges()
+{
+	std::vector<ChallengeEntry> results;
+	const char *sSearchPath = "challenges";
+	// One read of the scores for the whole listing
+	WzConfig scores(CHALLENGE_SCORES, WzConfig::ReadOnly);
+
+	WZ_PHYSFS_enumerateFiles(sSearchPath, [&](const char *i) -> bool {
+		if (!strstr(i, ".json"))
+		{
+			return true; // continue
+		}
+
+		char sPath[PATH_MAX];
+		ssprintf(sPath, "%s/%s", sSearchPath, i);
+		WzConfig challenge(sPath, WzConfig::ReadOnlyAndRequired);
+		ASSERT(challenge.contains("challenge"), "Invalid challenge file %s - no challenge section!", sPath);
+		if (!challenge.contains("challenge"))
+		{
+			return true; // continue
+		}
+		challenge.beginGroup("challenge");
+		ASSERT(challenge.contains("name"), "Invalid challenge file %s - no name", sPath);
+		ASSERT(challenge.contains("map"), "Invalid challenge file %s - no map", sPath);
+
+		ChallengeEntry entry;
+		entry.name = challenge.value("name", "").toWzString();
+		entry.map = challenge.value("map", "").toWzString();
+		entry.difficulty = challenge.value("difficulty", "").toWzString();
+		entry.description = challenge.value("description", "").toWzString();
+		entry.maxPlayers = challenge.value("maxPlayers", 0).toInt();
+		entry.filePath = WzString::fromUtf8(sPath);
+		challenge.endGroup();
+		if (entry.name.isEmpty() || entry.map.isEmpty())
+		{
+			return true; // continue - skip invalid files
+		}
+
+		// The matchup: the human is player_0, and a slot without "team" is closed (as in loadMapPlayerSettings()).
+		// Count the slots on the human's team (the human and allies) against everyone else.
+		challenge.beginGroup("player_0");
+		int humanTeam = challenge.value("team", -1).toInt();
+		challenge.endGroup();
+		if (humanTeam >= 0)
+		{
+			for (int playerIdx = 0; playerIdx < entry.maxPlayers; ++playerIdx)
+			{
+				challenge.beginGroup("player_" + WzString::number(playerIdx));
+				int slotTeam = challenge.value("team", -1).toInt();
+				challenge.endGroup();
+				if (slotTeam < 0)
+				{
+					continue; // closed slot
+				}
+				if (slotTeam == humanTeam)
+				{
+					entry.alliedSlots++;
+				}
+				else
+				{
+					entry.enemySlots++;
+				}
+			}
+		}
+
+		// High score: scores.json group name = challenge filename without .json
+		WzString scoreGroup = WzString::fromUtf8(i);
+		if (scoreGroup.endsWith(".json"))
+		{
+			scoreGroup.truncate(scoreGroup.length() - 5);
+		}
+		scores.beginGroup(scoreGroup);
+		int seconds = scores.value("seconds", -1).toInt();
+		if (seconds > 0)
+		{
+			entry.hasHighScore = true;
+			entry.highScore.seconds = seconds;
+			entry.highScore.victory = scores.value("victory", false).toBool();
+			entry.highScore.player = scores.value("player", "").toWzString().toStdString();
+		}
+		scores.endGroup();
+
+		results.push_back(std::move(entry));
+		return true; // continue
+	});
+
+	std::stable_sort(results.begin(), results.end(), [](const ChallengeEntry& a, const ChallengeEntry& b) {
+		return a.name.toLower().compare(b.name.toLower()) < 0;
+	});
+	return results;
 }
 
 void updateChallenge(bool gameWon)
@@ -206,8 +305,6 @@ void challengesScreenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight
 //*****************************************************************************************
 bool addChallenges()
 {
-	char			sPath[PATH_MAX];
-	const char *sSearchPath	= "challenges";
 	UDWORD			slotCount;
 	static char		sSlotCaps[totalslots][totalslotspace];
 	static char		sSlotTips[totalslots][totalslotspace];
@@ -311,64 +408,32 @@ bool addChallenges()
 		widgAddButton(psRequestScreen, &sButInit);
 	}
 
-	// fill slots.
+	// fill slots, in file order as always (enumerateChallenges() sorts by name)
+	std::vector<ChallengeEntry> challenges = enumerateChallenges();
+	std::stable_sort(challenges.begin(), challenges.end(), [](const ChallengeEntry& a, const ChallengeEntry& b) {
+		return a.filePath.compare(b.filePath) < 0;
+	});
 	slotCount = 0;
-
-	sstrcpy(sPath, sSearchPath);
-	sstrcat(sPath, "/*.json");
-
-	debug(LOG_SAVE, "Searching \"%s\" for challenges", sPath);
-
-	// add challenges to buttons
-	WZ_PHYSFS_enumerateFiles(sSearchPath, [&](const char *i) -> bool {
-		W_BUTTON *button;
-		WzString name, map, difficulty, highscore, description;
-		bool victory;
-		int seconds;
-
-		// See if this filename contains the extension we're looking for
-		if (!strstr(i, ".json"))
-		{
-			// If it doesn't, move on to the next filename
-			return true; // continue;
-		}
-
-		/* First grab any high score associated with this challenge */
-		sstrcpy(sPath, i);
-		sPath[strlen(sPath) - 5] = '\0';	// remove .json
-		highscore = "no score";
-		WzConfig scores(CHALLENGE_SCORES, WzConfig::ReadOnly);
-		scores.beginGroup(sPath);
-		name = scores.value("player", "NO NAME").toWzString();
-		victory = scores.value("victory", false).toBool();
-		seconds = scores.value("seconds", -1).toInt();
-		if (seconds > 0)
+	for (const auto& entry : challenges)
+	{
+		WzString highscore = "no score";
+		if (entry.hasHighScore)
 		{
 			char psTimeText[sizeof("HH:MM:SS")] = { 0 };
-			struct tm tmp = getUtcTime(static_cast<time_t>(seconds));
+			struct tm tmp = getUtcTime(static_cast<time_t>(entry.highScore.seconds));
 			strftime(psTimeText, sizeof(psTimeText), "%H:%M:%S", &tmp);
-			highscore = WzString::fromUtf8(psTimeText) + " by " + name + " (" + WzString(victory ? "Victory" : "Survived") + ")";
+			WzString player = entry.highScore.player.empty() ? WzString("NO NAME") : WzString::fromUtf8(entry.highScore.player);
+			highscore = WzString::fromUtf8(psTimeText) + " by " + player + " (" + WzString(entry.highScore.victory ? "Victory" : "Survived") + ")";
 		}
-		scores.endGroup();
-		ssprintf(sPath, "%s/%s", sSearchPath, i);
-		WzConfig challenge(sPath, WzConfig::ReadOnlyAndRequired);
-		ASSERT(challenge.contains("challenge"), "Invalid challenge file %s - no challenge section!", sPath);
-		challenge.beginGroup("challenge");
-		ASSERT(challenge.contains("name"), "Invalid challenge file %s - no name", sPath);
-		name = challenge.value("name", "BAD NAME").toWzString();
-		ASSERT(challenge.contains("map"), "Invalid challenge file %s - no map", sPath);
-		map = challenge.value("map", "BAD MAP").toWzString();
-		difficulty = challenge.value("difficulty", "BAD DIFFICULTY").toWzString();
-		description = map + ", " + difficulty + ", " + highscore + ".\n" + challenge.value("description", "").toWzString();
+		WzString difficulty = entry.difficulty.isEmpty() ? WzString("BAD DIFFICULTY") : entry.difficulty;
+		WzString description = entry.map + ", " + difficulty + ", " + highscore + ".\n" + entry.description;
 
-		button = (W_BUTTON *)widgGetFromID(psRequestScreen, CHALLENGE_ENTRY_START + slotCount);
-
-		debug(LOG_SAVE, "We found [%s]", i);
+		W_BUTTON *button = (W_BUTTON *)widgGetFromID(psRequestScreen, CHALLENGE_ENTRY_START + slotCount);
 
 		/* Set the button-text */
-		sstrcpy(sSlotCaps[slotCount], name.toUtf8().c_str());		// store it!
+		sstrcpy(sSlotCaps[slotCount], entry.name.toUtf8().c_str());		// store it!
 		sstrcpy(sSlotTips[slotCount], description.toUtf8().c_str());	// store it, too!
-		sstrcpy(sSlotFile[slotCount], sPath);					// store filename
+		sstrcpy(sSlotFile[slotCount], entry.filePath.toUtf8().c_str());	// store filename
 
 		/* Add button */
 		button->pTip = sSlotTips[slotCount];
@@ -378,11 +443,9 @@ bool addChallenges()
 		slotCount++;		// go to next button...
 		if (slotCount == totalslots)
 		{
-			return false; // break;
+			break;
 		}
-		challenge.endGroup();
-		return true; // continue
-	});
+	}
 
 	challengesUp = true;
 
@@ -429,8 +492,7 @@ bool runChallenges()
 				assert(data != nullptr);
 				assert(data->filename != nullptr);
 				sstrcpy(sRequestResult, data->filename);
-				challengeFileName = sRequestResult;
-				challengeName = psWidget->pText.toStdString();
+				challenge_setActive(psWidget->pText.toStdString(), WzString::fromUtf8(sRequestResult));
 			}
 			else
 			{

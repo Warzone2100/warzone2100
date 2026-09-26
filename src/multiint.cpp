@@ -5498,7 +5498,7 @@ static bool loadMapChallengeAndPlayerSettings(bool forceLoadPlayers)
 	aFileName[std::max<size_t>(strlen(aFileName), 4) - 4] = '\0';
 	sstrcat(aFileName, ".json");
 
-	WzString ininame = challengeActive ? sRequestResult : aFileName;
+	WzString ininame = challengeActive ? challengeFileName : WzString(aFileName);
 	bool warnIfMissing = false;
 	if (getHostLaunch() == HostLaunch::Skirmish)
 	{
