@@ -21,7 +21,43 @@
 #ifndef __INCLUDED_SRC_CHALLENGE_H__
 #define __INCLUDED_SRC_CHALLENGE_H__
 
+#include "lib/framework/wzstring.h"
+
+#include <string>
+#include <vector>
+
 #define CHALLENGE_SCORES "scores.json"
+
+struct ChallengeHighScore
+{
+	std::string player;
+	bool victory = false;
+	int seconds = 0;
+};
+
+struct ChallengeEntry
+{
+	WzString name;
+	WzString map;
+	WzString difficulty;
+	WzString description;
+	WzString filePath;			// PHYSFS path, ex. "challenges/two-faced.json"
+	int maxPlayers = 0;
+	// The matchup, counted from the player_N slots' teams (0 without team data):
+	// the human (player_0) and the allied AI slots, against the rest
+	int alliedSlots = 0;
+	int enemySlots = 0;
+	bool hasHighScore = false;
+	ChallengeHighScore highScore;	// valid when hasHighScore
+
+	bool won() const { return hasHighScore && highScore.victory; }
+};
+
+// Every challenge file with its best score (scores.json), sorted by name (leaving out those without a name or map)
+std::vector<ChallengeEntry> enumerateChallenges();
+
+// Makes a challenge the active one, as selecting it does before its lobby opens (its name, file and challengeActive)
+void challenge_setActive(const std::string& name, const WzString& filePath);
 
 bool addChallenges();
 bool closeChallenges();
