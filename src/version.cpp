@@ -186,6 +186,25 @@ const char *version_getVersionString()
 	return version_string;
 }
 
+const char *version_getBuildIdentifier()
+{
+	if (strlen(vcs_tag))
+	{
+		return vcs_tag;
+	}
+	else if (strlen(vcs_branch_cstr))
+	{
+		return vcs_branch_cstr;
+	}
+	// not a branch or a tag, so we are detached most likely.
+	return VCS_EXTRA;
+}
+
+const char *version_getShortCommitHash()
+{
+	return VCS_SHORT_HASH;
+}
+
 const char *version_getLatestTag()
 {
 	if(strlen(VCS_TAG))
