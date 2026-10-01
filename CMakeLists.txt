@@ -1018,6 +1018,13 @@ if(WZ_BUILD_CONSOLE_TEST)
 	target_link_libraries(console_test PRIVATE framework utf8proc)
 endif()
 
+option(WZ_BUILD_LOBBY_RULES_TEST "Build the lobby rules unit test (tests/multilobbyrules_test.cpp)" OFF)
+if(WZ_BUILD_LOBBY_RULES_TEST)
+	add_executable(multilobbyrules_test "${PROJECT_SOURCE_DIR}/tests/multilobbyrules_test.cpp" "${PROJECT_SOURCE_DIR}/src/multilobbyrules.cpp")
+	target_include_directories(multilobbyrules_test PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src")
+	target_link_libraries(multilobbyrules_test PRIVATE framework)
+endif()
+
 # The map browser's data layer that needs no game state (src/stringrelevance.cpp, src/mapbrowsermodel.cpp, src/mapfavorites.cpp)
 option(WZ_BUILD_MAPBROWSER_TEST "Build the map browser data unit test (tests/mapbrowser_test.cpp)" OFF)
 if(WZ_BUILD_MAPBROWSER_TEST)
