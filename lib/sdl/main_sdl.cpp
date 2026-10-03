@@ -277,6 +277,16 @@ static PinchActiveState pinchActive = PinchActiveState::Inactive;
 static optional<PanGestureDeltaScreenPts> panScreenPointsCumulative = nullopt;
 static bool panActive = false;
 
+// Ends every touch and gesture in progress, without reporting any of them
+static void resetTouchGestureState()
+{
+	touchPoints.clear();
+	pinchScaleCumulative.reset();
+	pinchActive = PinchActiveState::Inactive;
+	panScreenPointsCumulative.reset();
+	panActive = false;
+}
+
 static optional<int> wzQuitExitCode;
 
 bool wzReduceDisplayScalingIfNeeded(int currWidth, int currHeight);
@@ -4199,6 +4209,8 @@ static void handleActiveEvent(SDL_Event *event)
 		case SDL_EVENT_WINDOW_RESIZED :
 		case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED :
 			debug(LOG_WZ, "Window %d resized to %dx%d", event->window.windowID, event->window.data1, event->window.data2);
+			// (a finger's earlier positions are in the old logical size)
+			resetTouchGestureState();
 			{
 				unsigned int oldWindowWidth = windowWidth;
 				unsigned int oldWindowHeight = windowHeight;
@@ -4291,7 +4303,7 @@ static void handleActiveEvent(SDL_Event *event)
 				aKeyState[i].state = KEY_UP;
 				actualKeyState[i].state = KEY_UP;
 			}
-			touchPoints.clear();
+			resetTouchGestureState();
 			wzGamepadResetInputState();
 			break;
 		case SDL_EVENT_WINDOW_CLOSE_REQUESTED :
@@ -4300,6 +4312,7 @@ static void handleActiveEvent(SDL_Event *event)
 			break;
 		case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED :
 		{
+			resetTouchGestureState();
 			SDL_Window *window = SDL_GetWindowFromEvent(event);
 			if (window)
 			{
@@ -4375,6 +4388,9 @@ void wzEventLoopOneFrame(void* arg)
 			inputHandlePinchEvent(&event.pinch);
 			break;
 #endif
+		case SDL_EVENT_WILL_ENTER_BACKGROUND:
+			resetTouchGestureState();
+			break;
 		case SDL_EVENT_GAMEPAD_ADDED:
 		case SDL_EVENT_GAMEPAD_REMOVED:
 		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
