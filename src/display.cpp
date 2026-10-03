@@ -1204,10 +1204,11 @@ void processGestureInput()
 	{
 		if (bPinchToZoomTouchGesture && !fingerInList)
 		{
-			if (pinchScaleUpdate.value() != 1.0f)
+			if (pinchScaleUpdate.value() != 1.0f && pinchScaleUpdate.value() > 0.f)
 			{
+				// The scale is > 1 when the fingers spread ("zoom in"), which means moving the camera closer
 				float startingDistance = viewDistanceAnimation.isActive() ? viewDistanceAnimation.getFinalData() : getViewDistance();
-				float target = std::max<float>(startingDistance, 100.f) * pinchScaleUpdate.value();
+				float target = std::max<float>(startingDistance, 100.f) / pinchScaleUpdate.value();
 
 				target = std::clamp(target, static_cast<float>(MINDISTANCE), static_cast<float>((!NETisReplay()) ? MAXDISTANCE : MAXDISTANCE_REPLAY));
 
