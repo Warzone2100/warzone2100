@@ -179,6 +179,25 @@ std::shared_ptr<WzMultiButton> makeMultiBut(UDWORD id, UDWORD width, UDWORD heig
 AtlasImage mpwidgetGetFrontHighlightImage(AtlasImage image);
 bool changeColour(unsigned player, int col, uint32_t responsibleIdx);
 
+// The lobby's requests. The host applies them at once. A client sends them to the host, whose handler checks them.
+// Screens call them through the checks in multilobbyactions.h.
+bool SendTeamRequest(UBYTE player, UBYTE chosenTeam);
+bool SendPositionRequest(UBYTE player, UBYTE position);
+bool SendFactionRequest(UBYTE player, UBYTE faction);
+bool SendPlayerSlotTypeRequest(uint32_t player, bool isSpectator);
+// Host only: what the AI and difficulty choosers do. Screens call them through the checks in multilobbyactions.h.
+/// Make the slot open (AI_OPEN, for players or, with isSpectatorSlot, for spectators) or closed (AI_CLOSED)
+void multiLobbyHostSetSlotEmpty(uint32_t player, int8_t ai, bool isSpectatorSlot);
+/// Put the AI with index `ai` in the slot
+void multiLobbyHostSetSlotAI(uint32_t player, int8_t ai);
+/// Give every other AI player the slot's AI and difficulty
+void multiLobbyHostCopyAIToOthers(uint32_t player);
+/// Set the slot's AI difficulty
+void multiLobbyHostSetDifficulty(uint32_t player, AIDifficulty difficulty);
+/// Host only: what the /mute and /unmute lobby commands do
+bool multiLobbyHostSetFreeChat(uint32_t player, bool freeChatEnabled);
+void sendRoomChatMessage(char const *text, bool skipLocalDisplay = false);
+
 extern char sPlayer[128];
 extern bool multiintDisableLobbyRefresh; // gamefind
 extern std::string defaultSkirmishAI;

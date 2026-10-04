@@ -255,13 +255,9 @@ static	void	SendFireUp();
 
 static	void	decideWRF();
 
-static bool		SendFactionRequest(UBYTE player, UBYTE faction);
-static bool		SendPositionRequest(UBYTE player, UBYTE chosenPlayer);
-static bool		SendPlayerSlotTypeRequest(uint32_t player, bool isSpectator);
 bool changeReadyStatus(UBYTE player, bool bReady);
 static void stopJoining(std::shared_ptr<WzTitleUI> parent, LOBBY_ERROR_TYPES errorResult);
 
-static void sendRoomChatMessage(char const *text, bool skipLocalDisplay = false);
 
 static bool multiplayLacksEnoughPlayersToAutostart();
 
@@ -1633,6 +1629,65 @@ static void changeAI(uint32_t player, int8_t ai)
 	}
 }
 
+void multiLobbyHostSetSlotEmpty(uint32_t player, int8_t ai, bool isSpectatorSlot)
+{
+	ASSERT_HOST_ONLY(return);
+	ASSERT_OR_RETURN(, ai == AI_OPEN || ai == AI_CLOSED, "Not an empty slot type: %d", static_cast<int>(ai));
+	changeAI(player, ai);
+	NetPlay.players[player].isSpectator = isSpectatorSlot;
+
+	// common code
+	NetPlay.players[player].difficulty = AIDifficulty::DISABLED; // disable AI for this slot
+	NETBroadcastPlayerInfo(player);
+	resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));
+}
+
+void multiLobbyHostSetSlotAI(uint32_t player, int8_t ai)
+{
+	ASSERT_HOST_ONLY(return);
+	NetPlay.players[player].isSpectator = false;
+	changeAI(player, ai);
+	setPlayerName(player, getAIName(player));
+	// Difficulty is preserved when switching open AI slots.
+	if (NetPlay.players[player].difficulty == AIDifficulty::DISABLED)
+	{
+		NetPlay.players[player].difficulty = AIDifficulty::DEFAULT;
+	}
+	NETBroadcastPlayerInfo(player);
+	resetReadyStatus(false);
+}
+
+void multiLobbyHostCopyAIToOthers(uint32_t player)
+{
+	ASSERT_HOST_ONLY(return);
+	ASSERT_OR_RETURN(, player < MAX_PLAYERS, "Invalid player: %" PRIu32, player);
+	bool previousPlayersShouldCheckReadyValue = multiplayPlayersShouldCheckReady();
+	for (int i = 0; i < MAX_PLAYERS; ++i)
+	{
+		// Don't change open/closed slots or humans or spectator-only slots
+		if (NetPlay.players[i].ai >= 0 && i != player && !isHumanPlayer(i) && !isSpectatorOnlySlot(i))
+		{
+			NetPlay.players[i].ai = NetPlay.players[player].ai;
+			NetPlay.players[i].isSpectator = NetPlay.players[player].isSpectator;
+			NetPlay.players[i].difficulty = NetPlay.players[player].difficulty;
+			setPlayerName(i, getAIName(player));
+			NETBroadcastPlayerInfo(i);
+		}
+	}
+	if (ingame.localJoiningInProgress)  // Only if game hasn't actually started yet.
+	{
+		handlePossiblePlayersShouldCheckReadyChange(previousPlayersShouldCheckReadyValue);
+	}
+}
+
+void multiLobbyHostSetDifficulty(uint32_t player, AIDifficulty difficulty)
+{
+	ASSERT_HOST_ONLY(return);
+	NetPlay.players[player].difficulty = difficulty;
+	NETBroadcastPlayerInfo(player);
+	resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));
+}
+
 void WzMultiplayerOptionsTitleUI::openAiChooser(uint32_t player)
 {
 	ASSERT_HOST_ONLY(return);
@@ -2118,8 +2173,6 @@ void WzMultiplayerOptionsTitleUI::updateGameOptions()
 		multiLobbyOptionsForm->callCalcLayout();
 	}
 }
-
-static bool SendTeamRequest(UBYTE player, UBYTE chosenTeam); // forward-declare
 
 void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 {
@@ -2668,7 +2721,7 @@ static bool changeTeam(UBYTE player, UBYTE team, uint32_t responsibleIdx)
 	return true;
 }
 
-static bool SendTeamRequest(UBYTE player, UBYTE chosenTeam)
+bool SendTeamRequest(UBYTE player, UBYTE chosenTeam)
 {
 	if (NetPlay.isHost)			// do or request the change.
 	{
@@ -3127,7 +3180,7 @@ bool changeFaction(unsigned player, FactionID faction, uint32_t responsibleIdx)
 	return true;
 }
 
-static bool SendFactionRequest(UBYTE player, UBYTE faction)
+bool SendFactionRequest(UBYTE player, UBYTE faction)
 {
 	// TODO: needs to be rewritten from scratch
 	ASSERT_OR_RETURN(false, faction <= static_cast<UBYTE>(MAX_FACTION_ID), "Invalid faction: %u", (unsigned int)faction);
@@ -3147,7 +3200,7 @@ static bool SendFactionRequest(UBYTE player, UBYTE faction)
 	return true;
 }
 
-static bool SendPositionRequest(UBYTE player, UBYTE position)
+bool SendPositionRequest(UBYTE player, UBYTE position)
 {
 	if (NetPlay.isHost)			// do or request the change
 	{
@@ -3273,7 +3326,7 @@ bool recvPositionRequest(NETQUEUE queue)
 	return true;
 }
 
-static bool SendPlayerSlotTypeRequest(uint32_t player, bool isSpectator)
+bool SendPlayerSlotTypeRequest(uint32_t player, bool isSpectator)
 {
 	const char* originalPlayerSlotType = (NetPlay.players[player].isSpectator) ? "Spectator" : "Player";
 	const char* desiredPlayerSlotType = (isSpectator) ? "Spectator" : "Player";
@@ -6173,6 +6226,11 @@ public:
 
 static WzHostLobbyOperationsInterface cmdInterface;
 
+bool multiLobbyHostSetFreeChat(uint32_t player, bool freeChatEnabled)
+{
+	return cmdInterface.changeHostChatPermissions(player, freeChatEnabled);
+}
+
 static int getBoundedMinAutostartPlayerCount()
 {
 	int minAutoStartPlayerCount = min_autostart_player_count();
@@ -7763,7 +7821,7 @@ void sendRoomSystemMessageToSingleReceiver(char const *text, uint32_t receiver, 
 	message.enqueue(NETnetQueue(receiver));
 }
 
-static void sendRoomChatMessage(char const *text, bool skipLocalDisplay)
+void sendRoomChatMessage(char const *text, bool skipLocalDisplay)
 {
 	if (NetPlay.bComms)
 	{

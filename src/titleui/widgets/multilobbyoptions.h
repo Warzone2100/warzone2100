@@ -44,4 +44,11 @@ public:
 	virtual void refreshData() = 0;
 };
 
+/// Set a match option as its buttons do, without checking the locks (multilobbyactions.h checks them)
+void multiLobbyApplyScavengers(int value);
+void multiLobbyApplyAlliances(int value);
+void multiLobbyApplyPower(int value);
+void multiLobbyApplyBases(int value);
+void multiLobbyApplyTechLevel(int value);
+
 std::shared_ptr<WzMultiLobbyOptionsWidgetBase> makeWzMultiLobbyOptionsForm(bool isChallenge, const std::shared_ptr<WzMultiplayerOptionsTitleUI>& titleUI);

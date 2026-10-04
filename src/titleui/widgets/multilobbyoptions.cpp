@@ -620,6 +620,93 @@ WzString formatMapName(const WzString& name)
 	return withoutTechlevel + " (" + WzString::number(game.maxPlayers) + "P)";
 }
 
+// MARK: - Applying the match options
+
+// These run whenever an option's buttons choose a value, including when a refresh shows the game's current value,
+// so they don't check the locks. A click is checked by the buttons' can-choose handlers, and other callers go
+// through multilobbyactions.h.
+
+void multiLobbyApplyScavengers(int value)
+{
+	if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
+	{
+		game.scavengers = value;
+		resetReadyStatus(false);
+		if (NetPlay.isHost)
+		{
+			sendOptions();
+		}
+	}
+}
+
+void multiLobbyApplyAlliances(int value)
+{
+	if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
+	{
+		game.alliance = value;
+
+		resetReadyStatus(false);
+		netPlayersUpdated = true;
+
+		if (NetPlay.isHost)
+		{
+			sendOptions();
+
+			NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
+		}
+	}
+}
+
+void multiLobbyApplyPower(int value)
+{
+	if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
+	{
+		game.power = value;
+		resetReadyStatus(false);
+
+		if (NetPlay.isHost)
+		{
+			sendOptions();
+
+			NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
+		}
+	}
+}
+
+void multiLobbyApplyBases(int value)
+{
+	if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
+	{
+		game.base = value;
+
+		resetReadyStatus(false);
+
+		if (NetPlay.isHost)
+		{
+			sendOptions();
+
+			NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
+		}
+	}
+}
+
+void multiLobbyApplyTechLevel(int value)
+{
+	if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
+	{
+		game.techLevel = value;
+
+		resetReadyStatus(false);
+
+		if (NetPlay.isHost)
+		{
+			sendOptions();
+
+			NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
+		}
+	}
+}
+
 // MARK: - WzMultiLobbyOptionsImpl
 
 class WzMultiLobbyOptionsImpl : public WzMultiLobbyOptionsWidgetBase
@@ -1003,15 +1090,7 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 		return !getLockedOptions().scavengers && (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER);
 	});
 	scavengerChoice->addOnChooseHandler([](MultibuttonWidget& widget, int newValue){
-		if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
-		{
-			game.scavengers = newValue;
-			resetReadyStatus(false);
-			if (NetPlay.isHost)
-			{
-				sendOptions();
-			}
-		}
+		multiLobbyApplyScavengers(newValue);
 	});
 	optionsList->addItem(wrapItemForList(scavengerChoice));
 
@@ -1028,20 +1107,7 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 		return !getLockedOptions().alliances && (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER);
 	});
 	allianceChoice->addOnChooseHandler([](MultibuttonWidget& widget, int newValue){
-		if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
-		{
-			game.alliance = newValue;
-
-			resetReadyStatus(false);
-			netPlayersUpdated = true;
-
-			if (NetPlay.isHost)
-			{
-				sendOptions();
-
-				NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
-			}
-		}
+		multiLobbyApplyAlliances(newValue);
 	});
 	optionsList->addItem(wrapItemForList(allianceChoice));
 
@@ -1057,18 +1123,7 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 		return !getLockedOptions().power && (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER);
 	});
 	powerChoice->addOnChooseHandler([](MultibuttonWidget& widget, int newValue){
-		if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
-		{
-			game.power = newValue;
-			resetReadyStatus(false);
-
-			if (NetPlay.isHost)
-			{
-				sendOptions();
-
-				NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
-			}
-		}
+		multiLobbyApplyPower(newValue);
 	});
 	optionsList->addItem(wrapItemForList(powerChoice));
 
@@ -1084,19 +1139,7 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 		return !getLockedOptions().bases && (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER);
 	});
 	baseTypeChoice->addOnChooseHandler([](MultibuttonWidget& widget, int newValue){
-		if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
-		{
-			game.base = newValue;
-
-			resetReadyStatus(false);
-
-			if (NetPlay.isHost)
-			{
-				sendOptions();
-
-				NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
-			}
-		}
+		multiLobbyApplyBases(newValue);
 	});
 	optionsList->addItem(wrapItemForList(baseTypeChoice));
 
@@ -1112,19 +1155,7 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 		technologyChoice->setGeometry(0, 0, technologyChoice->idealWidth(), technologyChoice->idealHeight());
 		technologyChoice->setCanChooseHandler(optionIsHost);
 		technologyChoice->addOnChooseHandler([](MultibuttonWidget& widget, int newValue){
-			if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
-			{
-				game.techLevel = newValue;
-
-				resetReadyStatus(false);
-
-				if (NetPlay.isHost)
-				{
-					sendOptions();
-
-					NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
-				}
-			}
+			multiLobbyApplyTechLevel(newValue);
 		});
 		optionsList->addItem(wrapItemForList(technologyChoice));
 	}
