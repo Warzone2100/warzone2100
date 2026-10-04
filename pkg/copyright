@@ -706,6 +706,7 @@ Files: data/base/menuscene/*
        src/mapsdatabaseclient.*
        src/mapthumbnailworker.*
        src/movebench.*
+       src/multilobbyactions.*
        src/multilobbyrules.*
        src/nethelpers.*
        src/object_lists_types.h
