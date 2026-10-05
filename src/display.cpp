@@ -1257,7 +1257,7 @@ static const float GAMEPAD_CAMERA_PAN_SPEED = 1200.f;
 
 void processGamepadCameraInput()
 {
-	if (InGameOpUp || bDisplayMultiJoiningStatus || !gamepadCanDriveGame())
+	if (InGameOpUp || bDisplayMultiJoiningStatus || !inputCanDriveGame())
 	{
 		return;
 	}

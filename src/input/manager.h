@@ -89,4 +89,7 @@ private:
 	DebugInputManager dbgInputManager = DebugInputManager(MAX_PLAYERS);
 };
 
+// False while something modal (which switches off every key context) has taken input away from the game
+bool inputCanDriveGame();
+
 #endif // __INCLUDED_SRC_INPUT_MANAGER_H__

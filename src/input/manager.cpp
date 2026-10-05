@@ -32,6 +32,7 @@
 #include "mapping.h"
 
 #include "../keybind.h"
+#include "../display.h"     // For gInputManager
 #include "../display3d.h"   // For playerPos
 #include "lib/netplay/nettypes.h"	// For NETisReplay()
 
@@ -363,4 +364,9 @@ nonstd::optional<std::reference_wrapper<const KeyMapping>> InputManager::findCur
 	}
 
 	return nullopt;
+}
+
+bool inputCanDriveGame()
+{
+	return gInputManager.contexts().isActive(InputContext::GAMEPLAY);
 }
