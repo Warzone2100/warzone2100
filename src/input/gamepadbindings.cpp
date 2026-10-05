@@ -38,6 +38,7 @@
 #include "../display.h"		// for gInputManager
 #include "../hci.h"
 #include "context.h"
+#include "manager.h"
 #include "../keybind.h"
 #include "../levels.h"
 #include "../multimenu.h"
@@ -86,14 +87,9 @@ static void updateGroupButton(GAMEPAD_INPUT button, unsigned int baseGroup, Grou
 	}
 }
 
-bool gamepadCanDriveGame()
-{
-	return gInputManager.contexts().isActive(InputContext::GAMEPLAY);
-}
-
 void gamepadProcessBindings()
 {
-	if (!gamepadCanDriveGame())
+	if (!inputCanDriveGame())
 	{
 		return;
 	}
