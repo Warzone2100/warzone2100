@@ -31,6 +31,7 @@
 #include "src/component.h"
 #include "src/clparse.h"
 #include "src/challenge.h"
+#include "src/multilobbyactions.h"
 //#include "lib/widget/widget.h"
 //#include "lib/widget/label.h"
 //#include "lib/widget/button.h"
@@ -494,11 +495,8 @@ void displayPlayer(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 
 static bool canChooseTeamFor(int i)
 {
-	if (isBlindSimpleLobby(game.blindMode) && !NetPlay.isHost)
-	{
-		return false;
-	}
-	return (i == selectedPlayer || isHostOrAdmin());
+	// your own slot, or any slot if you're the host or an admin (only the host in a blind simple lobby)
+	return static_cast<bool>(LobbyRules::canEditSlot(currentLobbyRulesState(), static_cast<uint32_t>(i)));
 }
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -529,15 +527,11 @@ std::shared_ptr<WzPlayerRow> WzPlayerRow::make(uint32_t playerIdx, const std::sh
 	widget->teamButton->addOnClickHandler([playerIdx, titleUI](W_BUTTON& button){
 		auto strongTitleUI = titleUI.lock();
 		ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
-		const auto& locked = getLockedOptions();
-		if ((!locked.teams || !locked.spectators))  // Clicked on a team chooser
+		if (LobbyRules::canOpenTeamMenu(currentLobbyRulesState(), playerIdx))  // Clicked on a team chooser
 		{
-			if (canChooseTeamFor(playerIdx))
-			{
-				widgScheduleTask([strongTitleUI, playerIdx] {
-					strongTitleUI->openTeamChooser(playerIdx);
-				});
-			}
+			widgScheduleTask([strongTitleUI, playerIdx] {
+				strongTitleUI->openTeamChooser(playerIdx);
+			});
 		}
 	});
 
@@ -550,14 +544,11 @@ std::shared_ptr<WzPlayerRow> WzPlayerRow::make(uint32_t playerIdx, const std::sh
 	widget->colorButton->addOnClickHandler([playerIdx, titleUI](W_BUTTON& button){
 		auto strongTitleUI = titleUI.lock();
 		ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
-		if (playerIdx == selectedPlayer || isHostOrAdmin())
+		if (LobbyRules::canChangeColour(currentLobbyRulesState(), playerIdx))
 		{
-			if (!NetPlay.players[playerIdx].isSpectator) // not a spectator
-			{
-				widgScheduleTask([strongTitleUI, playerIdx] {
-					strongTitleUI->openColourChooser(playerIdx);
-				});
-			}
+			widgScheduleTask([strongTitleUI, playerIdx] {
+				strongTitleUI->openColourChooser(playerIdx);
+			});
 		}
 	});
 
@@ -586,70 +577,44 @@ std::shared_ptr<WzPlayerRow> WzPlayerRow::make(uint32_t playerIdx, const std::sh
 	widget->playerInfo->addOnClickHandler([playerIdx, titleUI](W_BUTTON& button){
 		auto strongTitleUI = titleUI.lock();
 		ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
-		const auto& locked = getLockedOptions();
-		if (button.getOnClickButtonPressed() == WKEY_SECONDARY && NetPlay.players[playerIdx].allocated)
+		const bool secondaryClick = button.getOnClickButtonPressed() == WKEY_SECONDARY;
+		const uint32_t player = playerIdx;
+		switch (LobbyRules::playerRowClick(currentLobbyRulesState(), player, secondaryClick))
+		{
+		case LobbyRules::RowClick::CopyPlayerId:
 		{
 			// right-clicking on human players copies the player id to the clipboard
-			if (game.blindMode == BLIND_MODE::NONE || (NetPlay.isHost && NetPlay.hostPlayer >= MAX_PLAYER_SLOTS))
+			const auto& identity = getOutputPlayerIdentity(player);
+			if (!identity.empty())
 			{
-				const auto& identity = getOutputPlayerIdentity(playerIdx);
-				if (!identity.empty())
-				{
-					std::string b64Identity = base64Encode(identity.toBytes(EcKey::Public));
-					wzSetClipboardText(b64Identity.c_str());
-				}
+				std::string b64Identity = base64Encode(identity.toBytes(EcKey::Public));
+				wzSetClipboardText(b64Identity.c_str());
 			}
-			return;
+			break;
 		}
-		if (playerIdx == selectedPlayer || isHostOrAdmin())
-		{
-			uint32_t player = playerIdx;
+		case LobbyRules::RowClick::OpenSlotMenu:
 			// host/admin can move any player, clients can request to move themselves if there are available slots
-			if (((player == selectedPlayer && validPlayerIdxTargetsForPlayerPositionMove(player).size() > 0) ||
-					(NetPlay.players[player].allocated && isHostOrAdmin()))
-				&& !locked.position
-				&& player < MAX_PLAYERS
-				&& !isSpectatorOnlySlot(player)
-				&& (!isBlindSimpleLobby(game.blindMode) || NetPlay.isHost))
+			widgScheduleTask([strongTitleUI, player] {
+				strongTitleUI->openPositionChooser(player);
+			});
+			break;
+		case LobbyRules::RowClick::CopyAIToOthers:
+			// Right clicking distributes selected AI's type and difficulty to all other AIs
+			if (lobbyCopyAIToOthers(player))
 			{
-				widgScheduleTask([strongTitleUI, player] {
-					strongTitleUI->openPositionChooser(player);
+				widgScheduleTask([strongTitleUI] {
+					strongTitleUI->updatePlayers();
+					resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));
 				});
 			}
-			else if (!NetPlay.players[player].allocated && !locked.ai && NetPlay.isHost)
-			{
-				if (button.getOnClickButtonPressed() == WKEY_SECONDARY && player < MAX_PLAYERS)
-				{
-					// Right clicking distributes selected AI's type and difficulty to all other AIs
-					bool previousPlayersShouldCheckReadyValue = multiplayPlayersShouldCheckReady();
-					for (int i = 0; i < MAX_PLAYERS; ++i)
-					{
-						// Don't change open/closed slots or humans or spectator-only slots
-						if (NetPlay.players[i].ai >= 0 && i != player && !isHumanPlayer(i) && !isSpectatorOnlySlot(i))
-						{
-							NetPlay.players[i].ai = NetPlay.players[player].ai;
-							NetPlay.players[i].isSpectator = NetPlay.players[player].isSpectator;
-							NetPlay.players[i].difficulty = NetPlay.players[player].difficulty;
-							setPlayerName(i, getAIName(player));
-							NETBroadcastPlayerInfo(i);
-						}
-					}
-					if (ingame.localJoiningInProgress)  // Only if game hasn't actually started yet.
-					{
-						handlePossiblePlayersShouldCheckReadyChange(previousPlayersShouldCheckReadyValue);
-					}
-					widgScheduleTask([strongTitleUI] {
-						strongTitleUI->updatePlayers();
-						resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));
-					});
-				}
-				else
-				{
-					widgScheduleTask([strongTitleUI, player] {
-						strongTitleUI->openAiChooser(player);
-					});
-				}
-			}
+			break;
+		case LobbyRules::RowClick::OpenAIMenu:
+			widgScheduleTask([strongTitleUI, player] {
+				strongTitleUI->openAiChooser(player);
+			});
+			break;
+		case LobbyRules::RowClick::None:
+			break;
 		}
 	});
 
@@ -675,6 +640,7 @@ void WzPlayerRow::updateState()
 {
 	const auto& aidata = getAIData();
 	const auto& locked = getLockedOptions();
+	const LobbyRules::State rules = currentLobbyRulesState();
 
 	// update team button tooltip
 	if (NetPlay.players[playerIdx].isSpectator)
@@ -695,8 +661,7 @@ void WzPlayerRow::updateState()
 	}
 
 	// hide team button if needed
-	bool trueMultiplayerMode = (bMultiPlayer && NetPlay.bComms) || (!NetPlay.isHost && ingame.localJoiningInProgress);
-	if (!alliancesSetTeamsBeforeGame(game.alliance) && !NetPlay.players[playerIdx].isSpectator && !trueMultiplayerMode)
+	if (!alliancesSetTeamsBeforeGame(game.alliance) && !NetPlay.players[playerIdx].isSpectator && !LobbyRules::isTrueMultiplayerMode(rules))
 	{
 		teamButton->hide();
 	}
@@ -740,7 +705,7 @@ void WzPlayerRow::updateState()
 		}
 		else if (NetPlay.players[playerIdx].ai >= 0)
 		{
-			if (NetPlay.isHost || (!trueMultiplayerMode) || (game.blindMode == BLIND_MODE::NONE) || challengeActive)
+			if (LobbyRules::seesAIDescriptions(rules))
 			{
 				// show AI description. Useful for challenges.
 				if (NetPlay.players[playerIdx].ai < aidata.size())
@@ -750,7 +715,7 @@ void WzPlayerRow::updateState()
 			}
 		}
 	}
-	if (NetPlay.players[playerIdx].allocated && (game.blindMode == BLIND_MODE::NONE || (NetPlay.isHost && NetPlay.hostPlayer >= MAX_PLAYER_SLOTS)))
+	if (NetPlay.players[playerIdx].allocated && LobbyRules::seesTrueIdentities(rules))
 	{
 		const auto& identity = getOutputPlayerIdentity(playerIdx);
 		if (!identity.empty())
@@ -782,7 +747,6 @@ static std::shared_ptr<W_FORM> createReadyButtonContainerForm(int x, int y, int 
 void WzPlayerRow::updateReadyButton()
 {
 	const auto& aidata = getAIData();
-	const auto& locked = getLockedOptions();
 
 	if (!readyButtonContainer)
 	{
@@ -843,8 +807,9 @@ void WzPlayerRow::updateReadyButton()
 			}
 		}
 		bool freshDifficultyButton = (difficultyChooserButton == nullptr);
+		const bool canChangeDifficulty = static_cast<bool>(LobbyRules::canChangeDifficulty(currentLobbyRulesState(), playerIdx));
 		difficultyChooserButton = addMultiBut(*readyButtonContainer, MULTIOP_DIFFICULTY_INIT_START + playerIdx, 6, 4, MULTIOP_READY_WIDTH, MULTIOP_READY_HEIGHT,
-					(NetPlay.isHost && !locked.difficulty) ? _("Click to change difficulty") : tooltip, icon, icon, icon, MAX_PLAYERS, (NetPlay.isHost && !locked.difficulty) ? 255 : 125);
+					(canChangeDifficulty) ? _("Click to change difficulty") : tooltip, icon, icon, icon, MAX_PLAYERS, (canChangeDifficulty) ? 255 : 125);
 		auto player = playerIdx;
 		auto weakTitleUi = parentTitleUI;
 		if (freshDifficultyButton)
@@ -852,8 +817,7 @@ void WzPlayerRow::updateReadyButton()
 			difficultyChooserButton->addOnClickHandler([player, weakTitleUi](W_BUTTON&){
 				auto strongTitleUI = weakTitleUi.lock();
 				ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
-				const auto& locked = getLockedOptions();
-				if (!locked.difficulty && NetPlay.isHost)
+				if (LobbyRules::canChangeDifficulty(currentLobbyRulesState(), player))
 				{
 					widgScheduleTask([strongTitleUI, player] {
 						strongTitleUI->openDifficultyChooser(player);
@@ -919,13 +883,16 @@ void WzPlayerRow::updateReadyButton()
 				auto strongTitleUI = weakTitleUi.lock();
 				ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
 
-				if (player == selectedPlayer
-					&& (!NetPlay.players[player].isSpectator || !NetPlay.players[player].ready || NetPlay.isHost)) // spectators can never toggle off "ready"
+				if (LobbyRules::canToggleReady(currentLobbyRulesState(), player)) // your own box (spectators can never take back Ready)
 				{
-					// Lock the "ready" button (until the request is processed)
-					pButton->setState(WBUT_LOCK);
+					const bool ready = !NetPlay.players[player].ready;
+					if (lobbyActionAllowed(LobbyRules::canSetReady(currentLobbyRulesState(), player, ready), "ready change", player))
+					{
+						// Lock the "ready" button (until the request is processed)
+						pButton->setState(WBUT_LOCK);
 
-					sendReadyRequest(selectedPlayer, !NetPlay.players[player].ready);
+						lobbyRequestReady(player, ready);
+					}
 
 					// if hosting try to start the game if everyone is ready
 					if (NetPlay.isHost && multiplayPlayersReady())
@@ -938,10 +905,11 @@ void WzPlayerRow::updateReadyButton()
 
 				if (NetPlay.isHost && !alliancesSetTeamsBeforeGame(game.alliance))
 				{
-					if (mouseDown(MOUSE_RMB) && player != NetPlay.hostPlayer) // both buttons....
+					if (mouseDown(MOUSE_RMB) && player != NetPlay.hostPlayer // both buttons....
+						&& lobbyActionAllowed(LobbyRules::canKick(currentLobbyRulesState(), player), "kick", player))
 					{
 						sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostKickedPlayer, 0, player);
-						kickPlayer(player, _("The host has kicked you from the game."), ERROR_KICKED, false);
+						lobbyKickPlayer(player, false);
 						resetReadyStatus(true, shouldSkipReadyResetOnPlayerJoinLeaveEvent());		//reset and send notification to all clients
 					}
 				}
