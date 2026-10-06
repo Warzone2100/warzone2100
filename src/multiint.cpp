@@ -127,6 +127,7 @@
 #include "wrappers.h"
 #include "faction.h"
 #include "multilobbycommands.h"
+#include "multilobbyactions.h"
 #include "stdinreader.h"
 #include "urlhelpers.h"
 #include "hci/quickchat.h"
@@ -1397,12 +1398,6 @@ static bool shouldInformOfAdminAction(uint32_t targetPlayerIdx, uint32_t respons
 // ////////////////////////////////////////////////////////////////////////////
 // Colour functions
 
-static bool safeToUseColour(unsigned player, unsigned otherPlayer)
-{
-	// Player wants to take the colour from otherPlayer. May not take from a human otherPlayer, unless we're the host/admin.
-	return player == otherPlayer || isHostOrAdmin() || !isHumanPlayer(otherPlayer);
-}
-
 static int getPlayerTeam(int i)
 {
 	return alliancesSetTeamsBeforeGame(game.alliance) ? NetPlay.players[i].team : i;
@@ -1562,9 +1557,7 @@ void WzMultiplayerOptionsTitleUI::openDifficultyChooser(uint32_t player)
 		auto onClickHandler = [psWeakTitleUI, difficultyIdx, player](W_BUTTON& clickedButton) {
 			auto pStrongPtr = psWeakTitleUI.lock();
 			ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-			NetPlay.players[player].difficulty = difficultyValue[difficultyIdx];
-			NETBroadcastPlayerInfo(player);
-			resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));
+			lobbySetDifficulty(player, difficultyValue[difficultyIdx]);
 			widgScheduleTask([pStrongPtr] {
 				pStrongPtr->closeDifficultyChooser();
 				pStrongPtr->addPlayerBox(true);
@@ -1696,9 +1689,10 @@ void WzMultiplayerOptionsTitleUI::openAiChooser(uint32_t player)
 		return;
 	}
 
-	bool spectatorSlotSupported = spectatorSlotsSupported() && isSpectatorOnlySlot(player);
-	bool openSlotSupported = (NetPlay.bComms) && !isSpectatorOnlySlot(player);
-	bool aiSlotSupported = !isSpectatorOnlySlot(player);
+	const LobbyRules::AISlotChoices choices = LobbyRules::aiSlotChoices(currentLobbyRulesState(), player);
+	bool spectatorSlotSupported = choices.spectator;
+	bool openSlotSupported = choices.open;
+	bool aiSlotSupported = choices.ais;
 
 	auto psWeakTitleUI = std::weak_ptr<WzMultiplayerOptionsTitleUI>(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
 
@@ -1724,29 +1718,19 @@ void WzMultiplayerOptionsTitleUI::openAiChooser(uint32_t player)
 			switch (clickedButton.id)
 			{
 			case MULTIOP_AI_CLOSED:
-				changeAI(player, AI_CLOSED);
-				NetPlay.players[player].isSpectator = false;
+				lobbySetSlotEmpty(player, LobbyEmptySlot::Closed);
 				break;
 			case MULTIOP_AI_OPEN:
-				changeAI(player, AI_OPEN);
-				NetPlay.players[player].isSpectator = false;
+				lobbySetSlotEmpty(player, LobbyEmptySlot::Open);
 				break;
 			case MULTIOP_AI_SPECTATOR:
-				// set slot to open
-				changeAI(player, AI_OPEN);
-				// but also a spectator
-				NetPlay.players[player].isSpectator = true;
+				lobbySetSlotEmpty(player, LobbyEmptySlot::OpenToSpectators);
 				break;
 			default:
 				debug(LOG_ERROR, "Unexpected button id");
 				return;
 				break;
 			}
-
-			// common code
-			NetPlay.players[player].difficulty = AIDifficulty::DISABLED; // disable AI for this slot
-			NETBroadcastPlayerInfo(player);
-			resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));
 		}
 		else
 		{
@@ -1841,16 +1825,7 @@ void WzMultiplayerOptionsTitleUI::openAiChooser(uint32_t player)
 				ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 				if (!NetPlay.players[player].allocated)
 				{
-					NetPlay.players[player].isSpectator = false;
-					changeAI(player, aiIdx);
-					setPlayerName(player, getAIName(player));
-					// Difficulty is preserved when switching open AI slots.
-					if (NetPlay.players[player].difficulty == AIDifficulty::DISABLED)
-					{
-						NetPlay.players[player].difficulty = AIDifficulty::DEFAULT;
-					}
-					NETBroadcastPlayerInfo(player);
-					resetReadyStatus(false);
+					lobbySetSlotAI(player, static_cast<int8_t>(aiIdx));
 				}
 				else
 				{
@@ -1900,7 +1875,7 @@ public:
 			auto strongTitleUI = titleUI.lock();
 			ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
 			// Switch player
-			SendPositionRequest(switcherPlayerIdx, NetPlay.players[selectPositionRow->targetPlayerIdx].position);
+			lobbyRequestSlotMove(switcherPlayerIdx, selectPositionRow->targetPlayerIdx);
 			widgScheduleTask([strongTitleUI] {
 				strongTitleUI->closePositionChooser();
 				strongTitleUI->updatePlayers();
@@ -1964,8 +1939,11 @@ public:
 				ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
 
 				optional<uint32_t> newPlayerIdx = selectPositionRow->targetPlayerIdx;
-				auto result = NETmoveSpectatorToPlayerSlot(switcherPlayerIdx, newPlayerIdx, true);
-				resetReadyStatus(true, isBlindSimpleLobby(game.blindMode));		//reset and send notification to all clients
+				auto result = lobbyHostSwapSpectatorIntoSlot(switcherPlayerIdx, newPlayerIdx);
+				if (result.has_value())
+				{
+					resetReadyStatus(true, isBlindSimpleLobby(game.blindMode));		//reset and send notification to all clients
+				}
 				widgScheduleTask([strongTitleUI] {
 					strongTitleUI->closePlayerSlotSwapChooser();
 					strongTitleUI->updatePlayers();
@@ -2016,17 +1994,9 @@ public:
 
 std::set<uint32_t> validPlayerIdxTargetsForPlayerPositionMove(uint32_t player)
 {
-	std::set<uint32_t> validTargetPlayerIdx;
-	for (uint32_t i = 0; i < game.maxPlayers; i++)
-	{
-		if (player != i
-			&& (isHostOrAdmin() || !isHumanPlayer(i)) // host/admin can move a player to any slot, player can only move to empty slots
-			&& !isSpectatorOnlySlot(i)) // target cannot be a spectator only slot (for player position changes)
-		{
-			validTargetPlayerIdx.insert(i);
-		}
-	}
-	return validTargetPlayerIdx;
+	// host/admin can move a player to any slot, player can only move to empty slots, never to a spectator only slot
+	const auto targets = LobbyRules::slotMoveTargets(currentLobbyRulesState(), player);
+	return std::set<uint32_t>(targets.begin(), targets.end());
 }
 
 class WzPositionChooser : public WIDGET
@@ -2175,29 +2145,23 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 {
 	ASSERT_OR_RETURN(, player < MAX_CONNECTED_PLAYERS, "Invalid player: %" PRIu32 "", player);
 
-	const bool bIsTrueMultiplayerGame = bMultiPlayer && NetPlay.bComms;
+	const LobbyRules::State rules = currentLobbyRulesState();
 
 	UDWORD i;
-	int disallow = allPlayersOnSameTeam(player);
-	if (bIsTrueMultiplayerGame && isHostOrAdmin())
-	{
-		// allow configuration of all teams in true multiplayer mode (by host/admin), even if they would block the game starting
-		// (i.e. even if all players would be configured to be on the same team)
-		disallow = -1;
-	}
-	SpectatorInfo currSpectatorInfo = NETGameGetSpectatorInfo();
+	// the team the player can't join because it would put everyone on one team (-1 if none: the host or an admin
+	// may configure all teams in true multiplayer mode, even if that would block the game starting)
+	int disallow = LobbyRules::blockedTeam(rules, player);
 
 	bool isSpectator = NetPlay.players[player].isSpectator;
-	bool canChangeTeams = !locked.teams && !isSpectator && alliancesSetTeamsBeforeGame(game.alliance);
-	bool canKickPlayer = player != selectedPlayer && NetPlay.bComms && NetPlay.isHost && NetPlay.players[player].allocated;
-	bool canChangeSpectatorStatus = !locked.spectators && NetPlay.bComms && isHumanPlayer(player) && (player != NetPlay.hostPlayer) && (NetPlay.isHost || player == selectedPlayer);
-	bool displayMoveToSpectatorsButton = canChangeSpectatorStatus && !isSpectator && (currSpectatorInfo.availableSpectatorSlots() > 0 || (NetPlay.isHost && NETcanOpenNewSpectatorSlot()));
-	bool displayMoveToPlayersButton = canChangeSpectatorStatus && isSpectator;
-	canChangeSpectatorStatus = canChangeSpectatorStatus && (displayMoveToSpectatorsButton || displayMoveToPlayersButton);
+	bool canChangeTeams = static_cast<bool>(LobbyRules::canChangeTeam(rules, player));
+	bool canKickPlayer = static_cast<bool>(LobbyRules::canKick(rules, player));
+	bool displayMoveToSpectatorsButton = static_cast<bool>(LobbyRules::canMoveToSpectators(rules, player));
+	bool displayMoveToPlayersButton = static_cast<bool>(LobbyRules::canMoveToPlayers(rules, player));
+	bool canChangeSpectatorStatus = displayMoveToSpectatorsButton || displayMoveToPlayersButton;
 
-	if (!canChangeTeams && !canKickPlayer && !canChangeSpectatorStatus)
+	if (!LobbyRules::canOpenTeamMenu(rules, player))
 	{
-		// can't change teams / spectator status because player is a spectator and spectators are locked
+		// nothing to offer (ex. the player is a spectator and spectators are locked)
 		return;
 	}
 
@@ -2233,9 +2197,13 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 				ASSERT(id >= MULTIOP_TEAMCHOOSER
 					   && (id - MULTIOP_TEAMCHOOSER) < MAX_PLAYERS, "processMultiopWidgets: wrong id - MULTIOP_TEAMCHOOSER value (%d)", id - MULTIOP_TEAMCHOOSER);
 
-				resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));		// will reset only locally if not a host
+				const uint32_t team = id - MULTIOP_TEAMCHOOSER;
+				if (lobbyActionAllowed(LobbyRules::canChooseTeam(currentLobbyRulesState(), player, team), "team change", player))
+				{
+					resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));		// will reset only locally if not a host
 
-				SendTeamRequest(player, (UBYTE)id - MULTIOP_TEAMCHOOSER);
+					lobbyRequestTeam(player, team);
+				}
 
 				debug(LOG_WZ, "Changed team for player %d to %d", player, NetPlay.players[player].team);
 
@@ -2274,9 +2242,11 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 			auto pStrongPtr = psWeakTitleUI.lock();
 			ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
-			kickPlayer(player, _("The host has kicked you from the game."), ERROR_KICKED, false);
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostKickedPlayer, 0, player);
-			resetReadyStatus(true);		//reset and send notification to all clients
+			if (lobbyKickPlayer(player, false))
+			{
+				sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostKickedPlayer, 0, player);
+				resetReadyStatus(true);		//reset and send notification to all clients
+			}
 			widgScheduleTask([pStrongPtr] {
 				pStrongPtr->closeTeamChooser();
 			});
@@ -2293,9 +2263,11 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 			auto pStrongPtr = psWeakTitleUI.lock();
 			ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
-			kickPlayer(player, _("The host has banned you from the game."), ERROR_KICKED, true);
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostBannedPlayer, 0, player);
-			resetReadyStatus(true);		//reset and send notification to all clients
+			if (lobbyKickPlayer(player, true))
+			{
+				sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostBannedPlayer, 0, player);
+				resetReadyStatus(true);		//reset and send notification to all clients
+			}
 			widgScheduleTask([pStrongPtr] {
 				pStrongPtr->closeTeamChooser();
 			});
@@ -2326,7 +2298,7 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 
 					std::string playerName = getPlayerName(player, true);
 
-					auto newSpectatorIdx = NETmovePlayerToSpectatorOnlySlot(player, true);
+					auto newSpectatorIdx = lobbyHostMovePlayerToSpectators(player);
 					if (!newSpectatorIdx.has_value())
 					{
 						std::string msg = astringf(_("Failed to move %s to Spectators"), playerName.c_str());
@@ -2348,7 +2320,7 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
 					// Send net message to host asking to be a spectator, as host is responsible for these changes
-					SendPlayerSlotTypeRequest(player, true);
+					lobbyRequestSpectatorMove(player, true);
 					widgScheduleTask([pStrongPtr] {
 						pStrongPtr->closeTeamChooser();
 					});
@@ -2372,7 +2344,7 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
 					// Ask the spectator if they are okay with a move from spectator -> player?
-					SendPlayerSlotTypeRequest(player, false);
+					lobbyRequestSpectatorMove(player, false);
 					widgScheduleTask([pStrongPtr] {
 						pStrongPtr->closeTeamChooser();
 					});
@@ -2387,7 +2359,7 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
 					// Send net message to host asking to be a player, as host is responsible for these changes
-					SendPlayerSlotTypeRequest(player, false);
+					lobbyRequestSpectatorMove(player, false);
 
 					widgScheduleTask([pStrongPtr] {
 						pStrongPtr->closeTeamChooser();
@@ -2426,6 +2398,7 @@ void WzMultiplayerOptionsTitleUI::openColourChooser(uint32_t player)
 	space = std::min(space, 5 * spaceDiv);
 
 	auto psWeakTitleUI = std::weak_ptr<WzMultiplayerOptionsTitleUI>(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
+	const LobbyRules::State colourRules = currentLobbyRulesState();
 
 	for (unsigned i = 0; i < MAX_PLAYERS_IN_GUI; i++)
 	{
@@ -2437,8 +2410,12 @@ void WzMultiplayerOptionsTitleUI::openColourChooser(uint32_t player)
 			STATIC_ASSERT(MULTIOP_COLCHOOSER + MAX_PLAYERS - 1 <= MULTIOP_COLCHOOSER_END);
 			if (id >= MULTIOP_COLCHOOSER && id < MULTIOP_COLCHOOSER + MAX_PLAYERS - 1)  // chose a new colour.
 			{
-				resetReadyStatus(false, true);		// will reset only locally if not a host
-				SendColourRequest(player, id - MULTIOP_COLCHOOSER);
+				const uint32_t colour = id - MULTIOP_COLCHOOSER;
+				if (lobbyActionAllowed(lobbyColourRule(currentLobbyRulesState(), player, colour), "colour change", player))
+				{
+					resetReadyStatus(false, true);		// will reset only locally if not a host
+					lobbyRequestColour(player, colour);
+				}
 				widgScheduleTask([pStrongPtr] {
 					pStrongPtr->closeColourChooser();
 					pStrongPtr->addPlayerBox(true);
@@ -2452,7 +2429,7 @@ void WzMultiplayerOptionsTitleUI::openColourChooser(uint32_t player)
 			getPlayerColourName(i), IMAGE_PLAYERN, IMAGE_PLAYERN_HI, IMAGE_PLAYERN_HI, onClickHandler, getPlayerColour(i)
 		);
 
-		if (!safeToUseColour(selectedPlayer, i))
+		if (!LobbyRules::canTakeColourFrom(colourRules, i))
 		{
 			widgSetButtonState(psInlineChooserOverlayScreen, MULTIOP_COLCHOOSER + getPlayerColour(i), WBUT_DISABLE);
 		}
@@ -2474,9 +2451,12 @@ void WzMultiplayerOptionsTitleUI::openColourChooser(uint32_t player)
 			STATIC_ASSERT(MULTIOP_FACCHOOSER + NUM_FACTIONS - 1 <= MULTIOP_FACCHOOSER_END);
 			if (id >= MULTIOP_FACCHOOSER && id <= MULTIOP_FACCHOOSER + NUM_FACTIONS -1)
 			{
-				resetReadyStatus(false, true);
 				uint8_t idx = id - MULTIOP_FACCHOOSER;
-				SendFactionRequest(player, idx);
+				if (lobbyActionAllowed(LobbyRules::canChangeFaction(currentLobbyRulesState(), player), "faction change", player))
+				{
+					resetReadyStatus(false, true);
+					lobbyRequestFaction(player, idx);
+				}
 				widgScheduleTask([pStrongPtr] {
 					pStrongPtr->closeColourChooser();
 					pStrongPtr->addPlayerBox(true);
@@ -7705,18 +7685,9 @@ static bool multiplayHasOpenPlayerSlot()
 
 bool multiplayPlayersCanCheckReady()
 {
-	if (isBlindSimpleLobby(game.blindMode))
-	{
-		// if in a blind simple lobby, players can always check ready
-		return true;
-	}
-
-	if (locked.readybeforefull && multiplayHasOpenPlayerSlot())
-	{
-		return false;
-	}
-
-	return (allPlayersOnSameTeam(-1) == -1);
+	// Players in a blind simple lobby can always check Ready. Others can't while readybeforefull is locked and a
+	// slot is open, nor while all players are on one team
+	return static_cast<bool>(LobbyRules::canCheckReady(currentLobbyRulesState()));
 }
 
 bool multiplayPlayersShouldCheckReady()
