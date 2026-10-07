@@ -42,6 +42,7 @@
 #include "src/titleui/multiplayer.h"
 #include "src/multistat.h"
 #include "src/multiint.h"
+#include "src/multilobbyactions.h"
 #include "src/multiplay.h"
 #include "src/multivote.h"
 #include "src/multilimit.h"
@@ -931,14 +932,10 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 	std::weak_ptr<WzMultiLobbyOptionsImpl> psWeakMultiLobbyOptions = std::dynamic_pointer_cast<WzMultiLobbyOptionsImpl>(shared_from_this());
 	std::weak_ptr<WzMultiplayerOptionsTitleUI> psWeakTitleUI = titleUI;
 
-	const auto& locked = getLockedOptions();
-
 	lobbyStatusBar = WzMultiLobbyStatusBar::make(isChallenge);
 	attach(lobbyStatusBar);
 
-	auto optionIsHost = [](MultibuttonWidget&, int newValue) -> bool {
-		return (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER);
-	};
+	const LobbyRules::State rules = currentLobbyRulesState();
 
 	auto wrapItemForList = [&](const std::shared_ptr<WIDGET>& widg, WIDGET_DISPLAY displayFunc = nullptr) {
 		auto wrappedWidget = Margin(paddingY, paddingXRight, paddingY, paddingXLeft).wrap(widg);
@@ -1010,7 +1007,7 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 				break;
 		}
 	}
-	if (NetPlay.bComms && ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
+	if (LobbyRules::canChangeOption(rules, LobbyRules::Option::Password))
 	{
 		roomPasswordOptionsButton = addSectionImageButton(roomNameWidget, (NETGameIsLocked()) ? IMAGE_LOCK : IMAGE_UNLOCK, 2);
 		roomPasswordOptionsButton->addOnClickHandler([psWeakMultiLobbyOptions](W_BUTTON&) {
@@ -1024,7 +1021,8 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 	}
 	optionsList->addItem(wrapItemForList(roomNameWidget, displayWrappedMainRoomItem));
 
-	bool hideMapRow = isBlindSimpleLobby(game.blindMode) && !NetPlay.isHost;
+	// a blind simple lobby shows only the host the map, as it shows only the host the other players
+	bool hideMapRow = !LobbyRules::seesOtherPlayers(rules);
 	if (!hideMapRow) {
 		// Add "Map" row
 		auto mapWidget = std::make_shared<LobbyMultiOptionsSectionWidget>();
@@ -1048,7 +1046,7 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 				multiOptionsTitleUI->openMapChooser(); // FUTURE TODO: Replace this with a new map chooser overlay screen
 			});
 		}
-		if (isChallenge || ingame.side == InGameSide::MULTIPLAYER_CLIENT || !titleUI)
+		if (!LobbyRules::canChangeOption(rules, LobbyRules::Option::Map) || !titleUI)
 		{
 			mapChangeButton->setState(WBUT_DISABLE);
 		}
@@ -1084,10 +1082,10 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 	addMultiOptButtonT<ScavType>(scavengerChoice, ULTIMATE_SCAVENGERS, AtlasImage(FrontImages, IMAGE_SCAVENGERS_ULTIMATE_ON), AtlasImage(FrontImages, IMAGE_SCAVENGERS_ULTIMATE_ON_HI), _("Ultimate Scavengers"));
 	addMultiOptButtonT<ScavType>(scavengerChoice, SCAVENGERS, AtlasImage(FrontImages, IMAGE_SCAVENGERS_ON), AtlasImage(FrontImages, IMAGE_SCAVENGERS_ON_HI), _("Scavengers"));
 	addMultiOptButtonT<ScavType>(scavengerChoice, NO_SCAVENGERS, AtlasImage(FrontImages, IMAGE_SCAVENGERS_OFF), AtlasImage(FrontImages, IMAGE_SCAVENGERS_OFF_HI), _("No Scavengers"));
-	scavengerChoice->enable((ingame.side == InGameSide::MULTIPLAYER_CLIENT) || !locked.scavengers);
+	scavengerChoice->enable(LobbyRules::optionShownEnabled(rules, LobbyRules::Option::Scavengers));
 	scavengerChoice->setGeometry(0, 0, scavengerChoice->idealWidth(), scavengerChoice->idealHeight());
 	scavengerChoice->setCanChooseHandler([](MultibuttonWidget&, int newValue) -> bool {
-		return !getLockedOptions().scavengers && (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER);
+		return static_cast<bool>(LobbyRules::canChangeOption(currentLobbyRulesState(), LobbyRules::Option::Scavengers));
 	});
 	scavengerChoice->addOnChooseHandler([](MultibuttonWidget& widget, int newValue){
 		multiLobbyApplyScavengers(newValue);
@@ -1101,10 +1099,10 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 	addMultiOptButtonT<AllianceType>(allianceChoice, ALLIANCES, AtlasImage(FrontImages, IMAGE_ALLI), AtlasImage(FrontImages, IMAGE_ALLI_HI), _("Allow Alliances"));
 	addMultiOptButtonT<AllianceType>(allianceChoice, ALLIANCES_UNSHARED, AtlasImage(FrontImages, IMAGE_ALLI_UNSHARED), AtlasImage(FrontImages, IMAGE_ALLI_UNSHARED_HI), _("Locked Teams, No Shared Research"));
 	addMultiOptButtonT<AllianceType>(allianceChoice, ALLIANCES_TEAMS, AtlasImage(FrontImages, IMAGE_ALLI_TEAMS), AtlasImage(FrontImages, IMAGE_ALLI_TEAMS_HI), _("Locked Teams"));
-	allianceChoice->enable((ingame.side == InGameSide::MULTIPLAYER_CLIENT) || !locked.alliances);
+	allianceChoice->enable(LobbyRules::optionShownEnabled(rules, LobbyRules::Option::Alliances));
 	allianceChoice->setGeometry(0, 0, allianceChoice->idealWidth(), allianceChoice->idealHeight());
 	allianceChoice->setCanChooseHandler([](MultibuttonWidget&, int newValue) -> bool {
-		return !getLockedOptions().alliances && (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER);
+		return static_cast<bool>(LobbyRules::canChangeOption(currentLobbyRulesState(), LobbyRules::Option::Alliances));
 	});
 	allianceChoice->addOnChooseHandler([](MultibuttonWidget& widget, int newValue){
 		multiLobbyApplyAlliances(newValue);
@@ -1117,10 +1115,10 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 	addMultiOptButtonT<PowerSetting>(powerChoice, LEV_LOW, AtlasImage(FrontImages, IMAGE_POWLO), AtlasImage(FrontImages, IMAGE_POWLO_HI), _("Low Power Levels"));
 	addMultiOptButtonT<PowerSetting>(powerChoice, LEV_MED, AtlasImage(FrontImages, IMAGE_POWMED), AtlasImage(FrontImages, IMAGE_POWMED_HI), _("Medium Power Levels"));
 	addMultiOptButtonT<PowerSetting>(powerChoice, LEV_HI, AtlasImage(FrontImages, IMAGE_POWHI), AtlasImage(FrontImages, IMAGE_POWHI_HI), _("High Power Levels"));
-	powerChoice->enable((ingame.side == InGameSide::MULTIPLAYER_CLIENT) || !locked.power);
+	powerChoice->enable(LobbyRules::optionShownEnabled(rules, LobbyRules::Option::Power));
 	powerChoice->setGeometry(0, 0, powerChoice->idealWidth(), powerChoice->idealHeight());
 	powerChoice->setCanChooseHandler([](MultibuttonWidget&, int newValue) -> bool {
-		return !getLockedOptions().power && (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER);
+		return static_cast<bool>(LobbyRules::canChangeOption(currentLobbyRulesState(), LobbyRules::Option::Power));
 	});
 	powerChoice->addOnChooseHandler([](MultibuttonWidget& widget, int newValue){
 		multiLobbyApplyPower(newValue);
@@ -1133,10 +1131,10 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 	addMultiOptButtonT<CampType>(baseTypeChoice, CAMP_CLEAN, AtlasImage(FrontImages, IMAGE_NOBASE), AtlasImage(FrontImages, IMAGE_NOBASE_HI), _("Start with No Bases"));
 	addMultiOptButtonT<CampType>(baseTypeChoice, CAMP_BASE, AtlasImage(FrontImages, IMAGE_SBASE), AtlasImage(FrontImages, IMAGE_SBASE_HI), _("Start with Bases"));
 	addMultiOptButtonT<CampType>(baseTypeChoice, CAMP_WALLS, AtlasImage(FrontImages, IMAGE_LBASE), AtlasImage(FrontImages, IMAGE_LBASE_HI), _("Start with Advanced Bases"));
-	baseTypeChoice->enable((ingame.side == InGameSide::MULTIPLAYER_CLIENT) || !locked.bases);
+	baseTypeChoice->enable(LobbyRules::optionShownEnabled(rules, LobbyRules::Option::Bases));
 	baseTypeChoice->setGeometry(0, 0, baseTypeChoice->idealWidth(), baseTypeChoice->idealHeight());
 	baseTypeChoice->setCanChooseHandler([](MultibuttonWidget&, int newValue) -> bool {
-		return !getLockedOptions().bases && (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER);
+		return static_cast<bool>(LobbyRules::canChangeOption(currentLobbyRulesState(), LobbyRules::Option::Bases));
 	});
 	baseTypeChoice->addOnChooseHandler([](MultibuttonWidget& widget, int newValue){
 		multiLobbyApplyBases(newValue);
@@ -1153,7 +1151,9 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 		addMultiOptButtonT<TechLevel>(technologyChoice, TECH_3, AtlasImage(FrontImages, IMAGE_TECHHI), AtlasImage(FrontImages, IMAGE_TECHHI_HI), _("Technology Level 3"));
 		addMultiOptButtonT<TechLevel>(technologyChoice, TECH_4, AtlasImage(FrontImages, IMAGE_COMPUTER_Y), AtlasImage(FrontImages, IMAGE_COMPUTER_Y_HI), _("Technology Level 4"));
 		technologyChoice->setGeometry(0, 0, technologyChoice->idealWidth(), technologyChoice->idealHeight());
-		technologyChoice->setCanChooseHandler(optionIsHost);
+		technologyChoice->setCanChooseHandler([](MultibuttonWidget&, int newValue) -> bool {
+			return static_cast<bool>(LobbyRules::canChangeOption(currentLobbyRulesState(), LobbyRules::Option::TechLevel));
+		});
 		technologyChoice->addOnChooseHandler([](MultibuttonWidget& widget, int newValue){
 			multiLobbyApplyTechLevel(newValue);
 		});
@@ -1175,7 +1175,7 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 			});
 		});
 	});
-	if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
+	if (LobbyRules::canChangeOption(rules, LobbyRules::Option::StructureLimits))
 	{
 		auto limitsOptionsBut = addSectionImageButton(limitsSection, IMAGE_GEAR, 2);
 		limitsOptionsBut->addOnClickHandler([](W_BUTTON&) {
@@ -1200,8 +1200,6 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 
 void WzMultiLobbyOptionsImpl::setGameOptionStates()
 {
-	const auto& locked = getLockedOptions();
-
 	if (NetPlay.bComms)
 	{
 		gameNameEditBox->setString(game.name);
@@ -1248,10 +1246,11 @@ void WzMultiLobbyOptionsImpl::setGameOptionStates()
 	}
 
 	// Update MultiButtonWidget enabled status
-	scavengerChoice->enable((ingame.side == InGameSide::MULTIPLAYER_CLIENT) || !locked.scavengers);
-	allianceChoice->enable((ingame.side == InGameSide::MULTIPLAYER_CLIENT) || !locked.alliances);
-	powerChoice->enable((ingame.side == InGameSide::MULTIPLAYER_CLIENT) || !locked.power);
-	baseTypeChoice->enable((ingame.side == InGameSide::MULTIPLAYER_CLIENT) || !locked.bases);
+	const LobbyRules::State rules = currentLobbyRulesState();
+	scavengerChoice->enable(LobbyRules::optionShownEnabled(rules, LobbyRules::Option::Scavengers));
+	allianceChoice->enable(LobbyRules::optionShownEnabled(rules, LobbyRules::Option::Alliances));
+	powerChoice->enable(LobbyRules::optionShownEnabled(rules, LobbyRules::Option::Power));
+	baseTypeChoice->enable(LobbyRules::optionShownEnabled(rules, LobbyRules::Option::Bases));
 
 	scavengerChoice->choose(game.scavengers);
 	allianceChoice->choose(game.alliance);
@@ -1414,7 +1413,7 @@ std::shared_ptr<PopoverMenuWidget> WzMultiLobbyOptionsImpl::buildMatchOptionsMen
 
 	auto popoverMenu = PopoverMenuWidget::make();
 
-	if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER && !isChallenge)
+	if (LobbyRules::canChangeOption(currentLobbyRulesState(), LobbyRules::Option::Randomize))
 	{
 		// "Randomize Options"
 		addClickableMenuItem(popoverMenu, _("Randomize Options"), [](WIDGET_KEY) {

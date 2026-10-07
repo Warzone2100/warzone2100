@@ -1229,7 +1229,8 @@ static bool updatePlayerNameBox()
 	ASSERT_OR_RETURN(false, pNameMultiBut != nullptr, "No player name edit button?");
 
 	const bool isInBlindMode = (game.blindMode != BLIND_MODE::NONE);
-	const bool changesAllowed = ingame.hostChatPermissions[selectedPlayer] && !isInBlindMode && !locked.name;
+	const LobbyRules::Result rename = LobbyRules::canRename(currentLobbyRulesState());
+	const bool changesAllowed = static_cast<bool>(rename);
 
 	WzString playerNameTip;
 	if (!isInBlindMode)
@@ -1238,7 +1239,7 @@ static bool updatePlayerNameBox()
 		{
 			playerNameTip = _("Select Player Name");
 		}
-		else if (!ingame.hostChatPermissions[selectedPlayer])
+		else if (rename.reason == LobbyRules::Reason::Muted)
 		{
 			playerNameTip = _("Player Name changes are not allowed when you are muted");
 		}
@@ -1323,7 +1324,7 @@ void WzMultiplayerOptionsTitleUI::addGameOptions()
 	int hostButtonHeight = startHostingButton->idealHeight();
 	startHostingButton->setGeometry(1, optionsForm->height() - hostButtonHeight - 1, optionsForm->width() - 2, hostButtonHeight);
 
-	bool showHostButton = (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER) && (!challengeActive) && !(NetPlay.isHost);
+	bool showHostButton = static_cast<bool>(LobbyRules::canStartHosting(currentLobbyRulesState()));
 	if (showHostButton)
 	{
 		startHostingButton->show();
@@ -2124,7 +2125,7 @@ void WzMultiplayerOptionsTitleUI::updateGameOptions()
 
 	if (startHostingButton)
 	{
-		bool showHostButton = (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER) && (!challengeActive) && !(NetPlay.isHost);
+		bool showHostButton = static_cast<bool>(LobbyRules::canStartHosting(currentLobbyRulesState()));
 		if (showHostButton)
 		{
 			startHostingButton->show();
@@ -4961,7 +4962,7 @@ static void addChatBox(bool preserveOldChat)
 	}
 
 	auto desiredSendMode = ChatBoxWidget::ChatBoxSendMode::ENABLED;
-	if (selectedPlayer >= MAX_CONNECTED_PLAYERS || !ingame.hostChatPermissions[selectedPlayer])
+	if (!LobbyRules::canSendFreeChat(currentLobbyRulesState()))
 	{
 		desiredSendMode = ChatBoxWidget::ChatBoxSendMode::HOSTMSG_ONLY;
 	}
@@ -5789,6 +5790,11 @@ void WzMultiplayerOptionsTitleUI::processMultiopWidgets(UDWORD id)
 	{
 
 	case MULTIOP_PNAME:
+		if (!lobbyActionAllowed(LobbyRules::canRename(currentLobbyRulesState()), "rename", selectedPlayer))
+		{
+			widgSetString(psWScreen, MULTIOP_PNAME, sPlayer);
+			break;
+		}
 		sstrcpy(sPlayer_new, widgGetString(psWScreen, MULTIOP_PNAME));
 
 		// chop to 15 chars..
@@ -6891,6 +6897,10 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 			switch (id)
 			{
 			case MULTIOP_PNAME:
+				if (!lobbyActionAllowed(LobbyRules::canRename(currentLobbyRulesState()), "rename", selectedPlayer))
+				{
+					break;
+				}
 				sstrcpy(sPlayer_new, sTemp.toUtf8().c_str());
 				removeWildcards((char *)sPlayer_new);
 
