@@ -294,6 +294,7 @@ namespace gfx_api
 		nearest_border,
 		anisotropic_repeat,
 		nearest_depth, // nearest_clamped, for a slot that may receive a depth-format texture read as a float
+		bilinear_mip_clamped, // Bilinear within an explicitly chosen mip, clamped to edge (`textureLod` with integer levels).
 	};
 
 	enum class border_color
