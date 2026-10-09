@@ -551,6 +551,12 @@ struct UiClipEntry
 };
 std::vector<UiClipEntry> uiClipStack;
 
+struct UiBoxShapeParams
+{
+	float mode = 0.f;
+	float soften = 0.f;
+};
+
 /// The quad-local clip (x0, y0, x1, y1) and fade lengths for a box at (x0, y0)-(x1, y1), from an explicit clip and the
 /// UI clip in force. False if nothing of it shows
 bool uiBoxClip(float x0, float y0, float x1, float y1, const WzRect *screenClip, glm::vec4 &clipRectLocal, glm::vec4 &clipFade)
@@ -693,12 +699,14 @@ nonstd::optional<WzRect> pie_CurrentUIClip()
 	return uiClipStack.back().rect;
 }
 
-static void pie_DrawUIBoxWithMVP(const glm::mat4& mvp, float w, float h, PIELIGHT from, PIELIGHT to, glm::vec2 gradientDir, float falloffExponent, glm::vec4 cornerRadii, PIELIGHT borderColour, float borderWidth, float edgeSoftness = 1.f, glm::vec4 clipRectLocal = glm::vec4(0.f), glm::vec2 dash = glm::vec2(0.f), glm::vec4 clipFade = glm::vec4(0.f))
+static void pie_DrawUIBoxWithMVP(const glm::mat4& mvp, float w, float h, PIELIGHT from, PIELIGHT to, glm::vec2 gradientDir, float falloffExponent, glm::vec4 cornerRadii, PIELIGHT borderColour, float borderWidth, float edgeSoftness = 1.f, glm::vec4 clipRectLocal = glm::vec4(0.f), glm::vec2 dash = glm::vec2(0.f), UiBoxShapeParams shape = {}, glm::vec4 clipFade = glm::vec4(0.f))
 {
 	gfx_api::constant_buffer_type<SHADER_UI_BOX> constants = { mvp, Vector2f(w, h), gradientDir,
 		pielightToRGBAVec4(from), pielightToRGBAVec4(to), pielightToRGBAVec4(borderColour),
 		cornerRadii, clipRectLocal, std::max(falloffExponent, 0.001f), borderWidth, std::max(edgeSoftness, 1.f),
 		std::max(dash.x, 0.f), std::max(dash.y, 0.f) };
+	constants.shape_mode = shape.mode;
+	constants.shape_soften = shape.soften;
 	constants.clip_fade = clipFade;
 	gfx_api::UIBoxPSO::get().bind();
 	gfx_api::UIBoxPSO::get().bind_constants(constants);
@@ -711,7 +719,7 @@ static void pie_DrawUIBoxWithMVP(const glm::mat4& mvp, float w, float h, PIELIGH
 // x0/y0/x1/y1 - the box's shape is computed for the full rect, then cut at
 // the clip edges (partially visible corners render as truncated arcs).
 // The UI clip in force (pie_PushUIClip) cuts it too, and fades it at its edges.
-static void pie_DrawUIBox(float x0, float y0, float x1, float y1, PIELIGHT from, PIELIGHT to, glm::vec2 gradientDir, float falloffExponent, glm::vec4 cornerRadii, PIELIGHT borderColour, float borderWidth, float edgeSoftness = 1.f, const WzRect* screenClip = nullptr, glm::vec2 dash = glm::vec2(0.f))
+static void pie_DrawUIBox(float x0, float y0, float x1, float y1, PIELIGHT from, PIELIGHT to, glm::vec2 gradientDir, float falloffExponent, glm::vec4 cornerRadii, PIELIGHT borderColour, float borderWidth, float edgeSoftness = 1.f, const WzRect* screenClip = nullptr, glm::vec2 dash = glm::vec2(0.f), UiBoxShapeParams shape = {})
 {
 	if (x0 > x1)
 	{
@@ -734,7 +742,36 @@ static void pie_DrawUIBox(float x0, float y0, float x1, float y1, PIELIGHT from,
 		return;
 	}
 	const auto& mvp = defaultProjectionMatrix() * glm::translate(Vector3f(x0, y0, 0.f)) * glm::scale(glm::vec3(w, h, 1.f));
-	pie_DrawUIBoxWithMVP(mvp, w, h, from, to, gradientDir, falloffExponent, cornerRadii, borderColour, borderWidth, edgeSoftness, clipRectLocal, dash, clipFade);
+	pie_DrawUIBoxWithMVP(mvp, w, h, from, to, gradientDir, falloffExponent, cornerRadii, borderColour, borderWidth, edgeSoftness, clipRectLocal, dash, shape, clipFade);
+}
+
+static void pie_DrawStyledUIBox(float x0, float y0, float x1, float y1, const UiBoxStyle &style, const WzRect *screenClip)
+{
+	glm::vec4 corners = style.corners;
+	if (style.shape == UiBoxShape::HexEnds)
+	{
+		// One point per end (the shader picks a corner per quadrant, so both of an end's corners carry it)
+		const float left = std::max(corners.x, corners.z);
+		const float right = std::max(corners.y, corners.w);
+		corners = glm::vec4(left, right, left, right);
+	}
+	UiBoxShapeParams shape;
+	shape.mode = static_cast<float>(static_cast<uint8_t>(style.shape));
+	shape.soften = (style.shape == UiBoxShape::Rounded) ? 0.f : std::max(style.soften, 0.f);
+	const PIELIGHT bottom = style.fillBottom.value_or(style.fill);
+	const glm::vec2 gradientDir = style.fillBottom.has_value() ? glm::vec2(0.f, 1.f) : glm::vec2(0.f, 0.f);
+	pie_DrawUIBox(x0, y0, x1, y1, style.fill, bottom, gradientDir, 1.f, corners, style.border, style.borderWidth, style.edgeSoftness,
+	              screenClip, glm::vec2(style.dashLength, style.dashGap), shape);
+}
+
+void pie_DrawRoundedBox(float x0, float y0, float x1, float y1, const UiBoxStyle &style)
+{
+	pie_DrawStyledUIBox(x0, y0, x1, y1, style, nullptr);
+}
+
+void pie_DrawRoundedBoxClipped(float x0, float y0, float x1, float y1, const UiBoxStyle &style, const WzRect &clipRect)
+{
+	pie_DrawStyledUIBox(x0, y0, x1, y1, style, &clipRect);
 }
 
 void pie_FillGradientBox(float x0, float y0, float x1, float y1, PIELIGHT from, PIELIGHT to, bool horizontal /*= false*/, float falloffExponent /*= 1.f*/)

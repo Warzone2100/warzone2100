@@ -624,7 +624,7 @@ namespace gfx_api
 	>, notexture, SHADER_RECT>;
 
 	// Styled UI box: gradient fill (with shaped falloff + dithering) and optional
-	// SDF rounded corners / border, all in a single draw over the shared unit quad.
+	// SDF corners (rounded, chamfered or hex ends) / border, all in a single draw over the shared unit quad.
 	// NOTE: layout must match the std140 uniform block in shaders/vk/uibox.{vert,frag}.
 	template<>
 	struct constant_buffer_type<SHADER_UI_BOX>
@@ -642,7 +642,9 @@ namespace gfx_api
 		float edge_softness;		// alpha fade width at the SDF edge, in pixels (1.0 = crisp AA)
 		float dash_length = 0.f;	// border dashes along each straight side, in pixels, 0 = solid border
 		float dash_gap = 0.f;		// least gap between dashes, in pixels
-		float _padding[3] = {};		// std140 alignment of clip_fade
+		float shape_mode = 0.f;		// corner shape (ui_shape.glsl): 0 = rounded, 1 = chamfered, 2 = hex ends
+		float shape_soften = 0.f;	// chamfered and hex ends: how much their corners are rounded, in pixels
+		float _padding = 0.f;		// std140 alignment of clip_fade
 		glm::vec4 clip_fade = glm::vec4(0.f); // fade lengths inside clip_rect's edges, in pixels: (top, bottom, left, right) - 0 = a crisp cut
 	};
 	static_assert(sizeof(constant_buffer_type<SHADER_UI_BOX>) % 16 == 0, "Must match std140 layout size");

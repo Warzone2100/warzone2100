@@ -310,6 +310,40 @@ void pie_DrawGradientRoundedBox(float x0, float y0, float x1, float y1, PIELIGHT
 // reshapes the corners). Draws nothing when the rect is fully outside.
 void pie_DrawRoundedBoxClipped(float x0, float y0, float x1, float y1, PIELIGHT fill, float cornerRadius, PIELIGHT borderColour, float borderWidth, const WzRect& clipRect);
 void pie_DrawGradientRoundedBoxClipped(float x0, float y0, float x1, float y1, PIELIGHT from, PIELIGHT to, bool horizontalGradient, float falloffExponent, const glm::vec4& cornerRadii, PIELIGHT borderColour, float borderWidth, const WzRect& clipRect);
+/// Corner shapes of the styled boxes (shaders/ui_shape.glsl)
+enum class UiBoxShape : uint8_t
+{
+	Rounded = 0,   ///< quarter circles
+	Chamfered = 1, ///< 45 degree cuts, every corner of the result softened (an octagon, for a square)
+	HexEnds = 2,   ///< the left and right ends come to a point (a cut two opposite corners: Chamfered with two zero corners)
+};
+
+/// One styled box: its shape, fill (flat, or a gradient) and border, for pie_DrawRoundedBox
+struct UiBoxStyle
+{
+	UiBoxShape shape = UiBoxShape::Rounded;
+	/// Per corner (topLeft, topRight, bottomLeft, bottomRight), in pixels: the radius (Rounded) or the length of the cut
+	/// along each side (Chamfered). HexEnds uses the larger of each end's two as how far in that end's point starts.
+	/// 0 = a sharp corner (Chamfered and HexEnds still soften it)
+	glm::vec4 corners = glm::vec4(0.f);
+	/// Chamfered and HexEnds: how much every corner is rounded, in pixels
+	float soften = 2.f;
+	PIELIGHT fill = {};
+	/// A vertical gradient from `fill` (top) to this (bottom), if set
+	nonstd::optional<PIELIGHT> fillBottom;
+	PIELIGHT border = {};
+	float borderWidth = 0.f;
+	/// Border dashes along each straight side, in pixels (0 = a solid border), at least dashGap apart
+	float dashLength = 0.f;
+	float dashGap = 0.f;
+	/// Alpha fade width at the edge, in pixels (1 = crisp anti-aliasing)
+	float edgeSoftness = 1.f;
+};
+/// The styled box. Any clip and edge fade set by pie_PushUIClip applies, as with the other boxes here
+void pie_DrawRoundedBox(float x0, float y0, float x1, float y1, const UiBoxStyle &style);
+/// The same, cut at clipRect (screen space)
+void pie_DrawRoundedBoxClipped(float x0, float y0, float x1, float y1, const UiBoxStyle &style, const WzRect &clipRect);
+
 /// Edge fades for a clipped region (ex. a scrolling list's ends): how far in from each edge drawing fades out, in
 /// pixels (0 = a crisp cut)
 struct UiClipFade
@@ -319,7 +353,7 @@ struct UiClipFade
 	float left = 0.f;
 	float right = 0.f;
 };
-/// Clips what is drawn after it - the rounded boxes here, text and images (iV_DrawImage*, WzText) - to `rect` (screen
+/// Clips what is drawn after it - the styled boxes here, text and images (iV_DrawImage*, WzText) - to `rect` (screen
 /// space), fading out over the fade lengths inside its edges, until the matching pie_PopUIClip. Nested clips intersect
 /// (each edge fades as the clip it comes from asks). Other draws are cut at the rect's edges by a scissor rectangle,
 /// without a fade.
