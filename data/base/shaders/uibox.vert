@@ -15,6 +15,9 @@ layout(std140) uniform cbuffer {
 	float edgeSoftness;
 	float dashLength;
 	float dashGap;
+	float shapeMode;
+	float shapeSoften;
+	float shapePadding;
 	vec4 clipFade;
 };
 

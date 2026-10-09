@@ -1,7 +1,7 @@
 #version 450
 
 // Styled UI box: gradient fill with shaped falloff and ordered dithering,
-// plus optional SDF rounded corners and border, in a single pass.
+// plus optional SDF corners (rounded, chamfered or hex ends) and border, in a single pass.
 
 layout(std140, set = 0, binding = 0) uniform cbuffer {
 	mat4 transformationMatrix;
@@ -17,12 +17,17 @@ layout(std140, set = 0, binding = 0) uniform cbuffer {
 	float edgeSoftness;		// alpha fade width at the SDF edge, pixels (1.0 = crisp AA)
 	float dashLength;		// border dashes, pixels along each straight side, 0 = solid border
 	float dashGap;			// least gap between dashes, pixels
+	float shapeMode;		// corner shape (ui_shape.glsl): 0 = rounded, 1 = chamfered, 2 = hex ends
+	float shapeSoften;		// chamfered and hex: how much their corners are rounded, pixels
+	float shapePadding;
 	vec4 clipFade;			// fade lengths inside clipRect's edges, pixels: (top, bottom, left, right) - 0 = a crisp cut
 };
 
 layout(location = 0) in vec2 uv;
 
 layout(location = 0) out vec4 FragColor;
+
+#include "ui_shape.glsl"
 
 // How much of a border fragment a dash covers: along each straight side, whole dashes evenly spaced with a gap at
 // both ends, with the rounded corners whole
@@ -73,14 +78,13 @@ void main()
 	float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
 	fill += vec4((noise - 0.5) * (1.0 / 255.0));
 
-	// Signed distance to a rounded rectangle, in pixels (negative = inside),
-	// with a per-corner radius selected by this fragment's quadrant
+	// Signed distance to the box's shape, in pixels (negative = inside),
+	// with a per-corner size (radius, or cut) selected by this fragment's quadrant
 	// (uv origin is the top-left corner, so p.y < 0 is the top half)
 	vec2 p = uv * size - size * 0.5;
 	float cornerRadius = (p.x < 0.0) ? ((p.y < 0.0) ? cornerRadii.x : cornerRadii.z)
 	                                 : ((p.y < 0.0) ? cornerRadii.y : cornerRadii.w);
-	vec2 q = abs(p) - (size * 0.5 - vec2(cornerRadius, cornerRadius));
-	float dist = length(max(q, vec2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - cornerRadius;
+	float dist = uiShapeDistance(p, size * 0.5, cornerRadius, shapeMode, shapeSoften);
 
 	vec4 shaded = fill;
 	if (borderWidth > 0.0)
@@ -90,7 +94,10 @@ void main()
 		{
 			borderMix *= dashCoverage(p, cornerRadius);
 		}
-		shaded = mix(fill, borderColor, borderMix);
+		// Mixed premultiplied, so a see-through fill's color doesn't bleed into the border's
+		// anti-aliased pixels (a faint white fill would light up the slanted and curved edges)
+		vec4 mixed = mix(vec4(fill.rgb * fill.a, fill.a), vec4(borderColor.rgb * borderColor.a, borderColor.a), borderMix);
+		shaded = (mixed.a > 0.0001) ? vec4(mixed.rgb / mixed.a, mixed.a) : vec4(borderColor.rgb, 0.0);
 	}
 	// Anti-aliased edge - widths > 1px give a soft, blurred-looking rim.
 	// Soft rims are smoothstepped: a linear ramp's start/end derivative
