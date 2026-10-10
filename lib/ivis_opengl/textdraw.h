@@ -54,7 +54,25 @@ enum iV_fonts
 	font_display_4,
 	font_display_5,
 	font_display_6,
+	font_menu_1, // menu text: sized, faced and letter-spaced by iV_BindMenuFont (the menus' skin)
+	font_menu_2,
+	font_menu_3,
+	font_menu_4,
+	font_menu_5,
+	font_menu_6,
+	font_menu_7,
+	font_menu_8,
+	font_menu_9,
+	font_menu_10,
 	font_count
+};
+
+/// The faces a menu text font can be bound to (iV_BindMenuFont)
+enum class iV_MenuFontFace : uint8_t
+{
+	Regular,       ///< DejaVu Sans
+	Bold,          ///< DejaVu Sans Bold
+	CondensedBold, ///< DejaVu Sans Condensed Bold (as the display fonts)
 };
 
 struct WzTextFit
@@ -172,6 +190,9 @@ void iV_UnbindVideoFonts();
 /// Text in it re-renders at the new size. (DejaVu Sans Bold if DejaVu Sans Condensed Bold can't be loaded, CJK text
 /// in the bundled CJK font's bold without the spacing)
 bool iV_BindDisplayFont(iV_fonts fontID, float pointSize, float letterSpacing = 0.f);
+/// Sets the size (in points), face and letter spacing (in ems) of a menu text font (font_menu_1 ... font_menu_10). Text in
+/// it re-renders at the new size. (CJK text takes the bundled CJK font in the face's weight, without the spacing)
+bool iV_BindMenuFont(iV_fonts fontID, float pointSize, iV_MenuFontFace face, float letterSpacing = 0.f);
 
 int iV_GetEllipsisWidth(iV_fonts fontID);
 void iV_DrawEllipsis(iV_fonts fontID, Vector2f position, PIELIGHT colour, float rotation = 0.0f);

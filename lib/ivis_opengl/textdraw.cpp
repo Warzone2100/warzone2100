@@ -1303,11 +1303,13 @@ struct SizedFontSlot
 {
 	int32_t charSize = 0; // 26.6 points
 	float letterSpacing = 0.f; // ems
+	iV_MenuFontFace face = iV_MenuFontFace::CondensedBold; // (menu fonts)
 	std::unique_ptr<FTFace> base;
 	std::unique_ptr<FTFace> cjk;
 };
 static SizedFontSlot videoFontSlots[font_video_4 - font_video_1 + 1];
 static SizedFontSlot displayFontSlots[font_display_6 - font_display_1 + 1];
+static SizedFontSlot menuFontSlots[font_menu_10 - font_menu_1 + 1];
 static bool failedToLoadDisplayFont = false;
 
 static optional<size_t> videoFontSlotIndex(iV_fonts fontID)
@@ -1326,6 +1328,15 @@ static optional<size_t> displayFontSlotIndex(iV_fonts fontID)
 		return nullopt;
 	}
 	return static_cast<size_t>(fontID - font_display_1);
+}
+
+static optional<size_t> menuFontSlotIndex(iV_fonts fontID)
+{
+	if (fontID < font_menu_1 || fontID > font_menu_10)
+	{
+		return nullopt;
+	}
+	return static_cast<size_t>(fontID - font_menu_1);
 }
 
 struct iVFontsHash
@@ -1452,8 +1463,58 @@ static FTFace *getDisplayFontFace(size_t index, hb_script_t script)
 	return slot.base.get();
 }
 
+static FTFace *getMenuFontFace(size_t index, hb_script_t script)
+{
+	SizedFontSlot &slot = menuFontSlots[index];
+	ASSERT_OR_RETURN(nullptr, slot.charSize > 0, "Menu font %zu is not bound", index + 1);
+	uint32_t horizDPI = static_cast<uint32_t>(DEFAULT_DPI * _horizScaleFactor);
+	uint32_t vertDPI = static_cast<uint32_t>(DEFAULT_DPI * _vertScaleFactor);
+	const bool bold = slot.face != iV_MenuFontFace::Regular;
+	try {
+		if (usesCJKFont(script) && initializeCJKFontsIfNeeded())
+		{
+			if (!slot.cjk)
+			{
+				slot.cjk = std::make_unique<FTFace>(getGlobalFTlib().lib, CJK_FONT_PATH, slot.charSize, horizDPI, vertDPI, bold ? 700 : 400);
+			}
+			return slot.cjk.get();
+		}
+		if (!slot.base)
+		{
+			if (slot.face == iV_MenuFontFace::CondensedBold && !failedToLoadDisplayFont)
+			{
+				try {
+					slot.base = std::make_unique<FTFace>(getGlobalFTlib().lib, "fonts/DejaVuSansCondensed-Bold.ttf", slot.charSize, horizDPI, vertDPI);
+				}
+				catch (const std::exception &e) {
+					debug(LOG_WARNING, "Failed to load the display font, using DejaVu Sans Bold:\n%s", e.what());
+					failedToLoadDisplayFont = true;
+				}
+			}
+			if (!slot.base)
+			{
+				slot.base = std::make_unique<FTFace>(getGlobalFTlib().lib, bold ? "fonts/DejaVuSans-Bold.ttf" : "fonts/DejaVuSans.ttf", slot.charSize, horizDPI, vertDPI);
+			}
+			slot.base->letterSpacing = static_cast<int32_t>(std::lround(slot.letterSpacing * static_cast<float>(slot.charSize) * horizDPI / DEFAULT_DPI));
+		}
+	}
+	catch (const std::exception &e) {
+		debug(LOG_ERROR, "Failed to load menu font:\n%s", e.what());
+		return nullptr;
+	}
+	return slot.base.get();
+}
+
 static FTFace &getFTFace(iV_fonts FontID, hb_script_t script)
 {
+	if (auto index = menuFontSlotIndex(FontID))
+	{
+		if (FTFace *face = getMenuFontFace(index.value(), script))
+		{
+			return *face;
+		}
+		FontID = (menuFontSlots[index.value()].face == iV_MenuFontFace::Regular) ? font_regular : font_regular_bold;
+	}
 	if (auto index = videoFontSlotIndex(FontID))
 	{
 		if (FTFace *face = getVideoFontFace(index.value(), script))
@@ -1612,6 +1673,11 @@ void iV_TextShutdown()
 		slot.base.reset();
 		slot.cjk.reset();
 	}
+	for (auto &slot : menuFontSlots)
+	{
+		slot.base.reset();
+		slot.cjk.reset();
+	}
 	delete textureID;
 	textureID = nullptr;
 	fontToEllipsisMap.clear();
@@ -1690,6 +1756,25 @@ bool iV_BindDisplayFont(iV_fonts fontID, float pointSize, float letterSpacing)
 	releaseSizedFontFaces(slot);
 	slot.charSize = charSize;
 	slot.letterSpacing = letterSpacing;
+	fontGeneration[fontID] = ++lastFontGeneration;
+	return true;
+}
+
+bool iV_BindMenuFont(iV_fonts fontID, float pointSize, iV_MenuFontFace face, float letterSpacing)
+{
+	auto index = menuFontSlotIndex(fontID);
+	ASSERT_OR_RETURN(false, index.has_value(), "Not a menu font: %d", static_cast<int>(fontID));
+	ASSERT_OR_RETURN(false, pointSize > 0.f, "Invalid menu font size: %f", pointSize);
+	int32_t charSize = std::max<int32_t>(1, static_cast<int32_t>(std::lround(pointSize * 64.f)));
+	SizedFontSlot &slot = menuFontSlots[index.value()];
+	if (slot.charSize == charSize && slot.letterSpacing == letterSpacing && slot.face == face)
+	{
+		return true;
+	}
+	releaseSizedFontFaces(slot);
+	slot.charSize = charSize;
+	slot.letterSpacing = letterSpacing;
+	slot.face = face;
 	fontGeneration[fontID] = ++lastFontGeneration;
 	return true;
 }
@@ -1871,6 +1956,19 @@ optional<iV_fonts> iV_FontModifyBold(iV_fonts fontID, bool bold)
 			case font_video_4:
 			case font_count:
 				return nullopt;
+
+			case font_menu_1:
+			case font_menu_2:
+			case font_menu_3:
+			case font_menu_4:
+			case font_menu_5:
+			case font_menu_6:
+			case font_menu_7:
+			case font_menu_8:
+			case font_menu_9:
+			case font_menu_10:
+				// (their face is their caller's)
+				return (menuFontSlots[fontID - font_menu_1].face != iV_MenuFontFace::Regular) ? optional<iV_fonts>(fontID) : nullopt;
 		}
 	}
 	else
@@ -1906,6 +2004,18 @@ optional<iV_fonts> iV_FontModifyBold(iV_fonts fontID, bool bold)
 			case font_display_6:
 			case font_count:
 				return nullopt;
+
+			case font_menu_1:
+			case font_menu_2:
+			case font_menu_3:
+			case font_menu_4:
+			case font_menu_5:
+			case font_menu_6:
+			case font_menu_7:
+			case font_menu_8:
+			case font_menu_9:
+			case font_menu_10:
+				return (menuFontSlots[fontID - font_menu_1].face == iV_MenuFontFace::Regular) ? optional<iV_fonts>(fontID) : nullopt;
 		}
 	}
 
@@ -1946,6 +2056,16 @@ optional<iV_fonts> iV_ShrinkFont(iV_fonts fontID)
 		case font_display_4:
 		case font_display_5:
 		case font_display_6:
+		case font_menu_1:
+		case font_menu_2:
+		case font_menu_3:
+		case font_menu_4:
+		case font_menu_5:
+		case font_menu_6:
+		case font_menu_7:
+		case font_menu_8:
+		case font_menu_9:
+		case font_menu_10:
 		case font_count:
 			return nullopt;
 	}
