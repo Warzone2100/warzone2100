@@ -61,6 +61,17 @@ const char *const ALLOWED_ATTRIBUTES[] = {
 	"stroke-miterlimit", "stroke-opacity", "opacity",
 };
 
+/// What trusted images may use besides (gradients, clip paths and blurs, referring to their own elements by url(#id))
+const char *const TRUSTED_ELEMENTS[] = {
+	"defs", "linearGradient", "radialGradient", "stop", "clipPath", "mask", "filter", "feGaussianBlur",
+};
+
+const char *const TRUSTED_ATTRIBUTES[] = {
+	"offset", "stop-color", "stop-opacity", "gradientUnits", "gradientTransform", "spreadMethod", "fx", "fy", "fr",
+	"clip-path", "clip-rule", "clipPathUnits", "mask", "maskUnits", "maskContentUnits", "paint-order", "color",
+	"filter", "filterUnits", "stdDeviation",
+};
+
 template <size_t N>
 bool inList(const char *const (&list)[N], const std::string &name)
 {
@@ -124,6 +135,7 @@ struct Rasterization
 struct VectorImage
 {
 	std::vector<char> data;
+	VectorImageTrust trust = VectorImageTrust::Icon;
 	bool unusable = false;
 	float aspect = 0.f;  ///< (0 until known)
 	std::map<RasterKey, Rasterization> rasterizations;
@@ -239,8 +251,79 @@ nonstd::optional<VectorImageCoverage> coverageOf(const std::string &name, Vector
 	return result;
 }
 
+/// A trusted image in its own colors: straight-alpha RGBA, row by row (nothing if it can't be drawn)
+nonstd::optional<std::vector<uint32_t>> colorsOf(const std::string &name, VectorImage &image, int width, int height)
+{
+	if (!startThorVG())
+	{
+		return nonstd::nullopt;
+	}
+	std::vector<uint32_t> pixels(static_cast<size_t>(width) * height, 0);
+	{
+		std::unique_ptr<tvg::SwCanvas> canvas(tvg::SwCanvas::gen(tvg::EngineOption::None));
+		if (canvas == nullptr
+			|| canvas->target(pixels.data(), static_cast<uint32_t>(width), static_cast<uint32_t>(width), static_cast<uint32_t>(height), tvg::ColorSpace::ABGR8888S) != tvg::Result::Success)
+		{
+			return nonstd::nullopt;
+		}
+		tvg::Picture *picture = loadPicture(name, image);
+		if (picture == nullptr)
+		{
+			return nonstd::nullopt;
+		}
+		picture->size(static_cast<float>(width), static_cast<float>(height));
+		if (canvas->add(picture) != tvg::Result::Success || canvas->draw(true) != tvg::Result::Success || canvas->sync() != tvg::Result::Success)
+		{
+			return nonstd::nullopt;
+		}
+	}
+	return pixels;
+}
+
+int maxPixels(const VectorImage &image)
+{
+	return image.trust == VectorImageTrust::Trusted ? VECTOR_IMAGE_TRUSTED_MAX_PIXELS : VECTOR_IMAGE_MAX_PIXELS;
+}
+
+Rasterization rasterizeColors(const std::string &name, VectorImage &image, int width, int height)
+{
+	Rasterization result;
+	auto pixels = colorsOf(name, image, width, height);
+	if (!pixels.has_value())
+	{
+		return result;
+	}
+	iV_Image bitmap;
+	if (!bitmap.allocate(static_cast<unsigned int>(width), static_cast<unsigned int>(height), 4, false))
+	{
+		return result;
+	}
+	unsigned char *out = bitmap.bmp_w();
+	for (size_t i = 0; i < pixels->size(); ++i)
+	{
+		const uint32_t pixel = (*pixels)[i];
+		out[i * 4 + 0] = static_cast<unsigned char>(pixel & 0xff);
+		out[i * 4 + 1] = static_cast<unsigned char>((pixel >> 8) & 0xff);
+		out[i * 4 + 2] = static_cast<unsigned char>((pixel >> 16) & 0xff);
+		out[i * 4 + 3] = static_cast<unsigned char>(pixel >> 24);
+	}
+	result.texture.reset(gfx_api::context::get().createTextureForCompatibleImageUploads(1, bitmap, "vectorimage::" + name));
+	if (result.texture == nullptr || !result.texture->upload(0, bitmap))
+	{
+		result.texture.reset();
+		return result;
+	}
+	result.width = width;
+	result.height = height;
+	return result;
+}
+
 Rasterization rasterize(const std::string &name, VectorImage &image, int width, int height, float haloPixels)
 {
+	if (image.trust == VectorImageTrust::Trusted)
+	{
+		return rasterizeColors(name, image, width, height);
+	}
 	Rasterization result;
 	auto rasterized = coverageOf(name, image, width, height, haloPixels);
 	if (!rasterized.has_value())
@@ -288,15 +371,18 @@ void dropRasterizations()
 
 }
 
-nonstd::optional<std::string> iV_CheckVectorImage(const char *data, size_t size)
+nonstd::optional<std::string> iV_CheckVectorImage(const char *data, size_t size, VectorImageTrust trust)
 {
+	const bool trusted = trust == VectorImageTrust::Trusted;
+	const size_t maxBytes = trusted ? VECTOR_IMAGE_TRUSTED_MAX_BYTES : VECTOR_IMAGE_MAX_BYTES;
+	const size_t maxElements = trusted ? VECTOR_IMAGE_TRUSTED_MAX_ELEMENTS : VECTOR_IMAGE_MAX_ELEMENTS;
 	if (data == nullptr || size == 0)
 	{
 		return std::string("empty");
 	}
-	if (size > VECTOR_IMAGE_MAX_BYTES)
+	if (size > maxBytes)
 	{
-		return astringf("larger than %zu bytes", VECTOR_IMAGE_MAX_BYTES);
+		return astringf("larger than %zu bytes", maxBytes);
 	}
 	if (std::memchr(data, '\0', size) != nullptr)
 	{
@@ -362,7 +448,7 @@ nonstd::optional<std::string> iV_CheckVectorImage(const char *data, size_t size)
 			++p;
 		}
 		const std::string name(data + nameStart, p - nameStart);
-		if (!inList(ALLOWED_ELEMENTS, name))
+		if (!inList(ALLOWED_ELEMENTS, name) && !(trusted && inList(TRUSTED_ELEMENTS, name)))
 		{
 			return "the element <" + name + ">";
 		}
@@ -392,9 +478,9 @@ nonstd::optional<std::string> iV_CheckVectorImage(const char *data, size_t size)
 			return std::string("a root element other than <svg>");
 		}
 		seenRoot = true;
-		if (++elements > VECTOR_IMAGE_MAX_ELEMENTS)
+		if (++elements > maxElements)
 		{
-			return astringf("more than %zu elements", VECTOR_IMAGE_MAX_ELEMENTS);
+			return astringf("more than %zu elements", maxElements);
 		}
 
 		bool selfClosing = false;
@@ -429,7 +515,7 @@ nonstd::optional<std::string> iV_CheckVectorImage(const char *data, size_t size)
 				++p;
 			}
 			const std::string attribute(data + attributeStart, p - attributeStart);
-			if (!inList(ALLOWED_ATTRIBUTES, attribute))
+			if (!inList(ALLOWED_ATTRIBUTES, attribute) && !(trusted && inList(TRUSTED_ATTRIBUTES, attribute)))
 			{
 				return "the attribute " + attribute;
 			}
@@ -466,9 +552,18 @@ nonstd::optional<std::string> iV_CheckVectorImage(const char *data, size_t size)
 			}
 			std::string value(data + valueStart, p - valueStart);
 			std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			if (value.find("url(") != std::string::npos)
+			for (size_t url = value.find("url("); url != std::string::npos; url = value.find("url(", url + 4))
 			{
-				return std::string("a url() reference");
+				// Trusted images may refer to their own elements, and nothing else
+				size_t ref = url + 4;
+				while (ref < value.size() && isSpace(value[ref]))
+				{
+					++ref;
+				}
+				if (!trusted || ref >= value.size() || value[ref] != '#')
+				{
+					return std::string("a url() reference");
+				}
 			}
 			++p;
 		}
@@ -493,15 +588,16 @@ nonstd::optional<std::string> iV_CheckVectorImage(const char *data, size_t size)
 	return nonstd::nullopt;
 }
 
-bool iV_AddVectorImage(const std::string &name, const char *data, size_t size)
+bool iV_AddVectorImage(const std::string &name, const char *data, size_t size, VectorImageTrust trust)
 {
-	if (auto problem = iV_CheckVectorImage(data, size))
+	if (auto problem = iV_CheckVectorImage(data, size, trust))
 	{
 		debug(LOG_ERROR, "Vector image %s refused: %s", name.c_str(), problem->c_str());
 		return false;
 	}
 	VectorImage &image = images[name];
 	image.data.assign(data, data + size);
+	image.trust = trust;
 	image.unusable = false;
 	image.rasterizations.clear();
 	return true;
@@ -515,7 +611,7 @@ bool iV_HasVectorImage(const std::string &name)
 nonstd::optional<VectorImageCoverage> iV_VectorImageCoverage(const std::string &name, int width, int height, float haloPixels)
 {
 	auto it = images.find(name);
-	if (it == images.end() || it->second.unusable || width < 1 || height < 1 || width > VECTOR_IMAGE_MAX_PIXELS || height > VECTOR_IMAGE_MAX_PIXELS)
+	if (it == images.end() || it->second.unusable || it->second.trust != VectorImageTrust::Icon || width < 1 || height < 1 || width > VECTOR_IMAGE_MAX_PIXELS || height > VECTOR_IMAGE_MAX_PIXELS)
 	{
 		return nonstd::nullopt;
 	}
@@ -566,11 +662,12 @@ const Rasterization *rasterizationFor(const std::string &name, float width, floa
 	VectorImage &image = it->second;
 	const int pixelWidth = static_cast<int>(std::lround(width * scaleX));
 	const int pixelHeight = static_cast<int>(std::lround(height * scaleY));
-	if (pixelWidth < 1 || pixelHeight < 1 || pixelWidth > VECTOR_IMAGE_MAX_PIXELS || pixelHeight > VECTOR_IMAGE_MAX_PIXELS)
+	if (pixelWidth < 1 || pixelHeight < 1 || pixelWidth > maxPixels(image) || pixelHeight > maxPixels(image))
 	{
 		return nullptr;
 	}
-	const float haloPixels = std::min(std::max(haloWidth, 0.f) * std::min(scaleX, scaleY), MAX_HALO_PIXELS);
+	// (Trusted images have no halo: they're drawn in their own colors)
+	const float haloPixels = image.trust == VectorImageTrust::Trusted ? 0.f : std::min(std::max(haloWidth, 0.f) * std::min(scaleX, scaleY), MAX_HALO_PIXELS);
 	const RasterKey key{pixelWidth, pixelHeight, static_cast<int>(std::lround(haloPixels * 16.f))};
 	auto found = image.rasterizations.find(key);
 	if (found == image.rasterizations.end())
