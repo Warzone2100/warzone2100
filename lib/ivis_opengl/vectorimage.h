@@ -32,6 +32,10 @@
  *  The data is checked before ThorVG parses it (iV_CheckVectorImage): a size cap, an element cap, and allowlists of
  *  elements and attributes that leave out everything that refers to other data (images, text, styles, use, links,
  *  url() references, entities).
+ *
+ *  Trusted images (VectorImageTrust::Trusted, ex. the game's logo) may be larger and use more of SVG: gradients,
+ *  clip paths, Gaussian blurs and references to their own elements (url(#id) only). They draw in their own colors.
+ *  Only the game's own data is ever loaded as trusted, and only by callers that need it.
  */
 
 #ifndef __INCLUDED_LIB_IVIS_OPENGL_VECTORIMAGE_H__
@@ -51,12 +55,22 @@ constexpr size_t VECTOR_IMAGE_MAX_BYTES = 16 * 1024;
 constexpr size_t VECTOR_IMAGE_MAX_ELEMENTS = 256;
 /// The largest rasterization, in pixels on either side (larger draws are scaled up from it)
 constexpr int VECTOR_IMAGE_MAX_PIXELS = 512;
+/// The same for trusted images
+constexpr size_t VECTOR_IMAGE_TRUSTED_MAX_BYTES = 256 * 1024;
+constexpr size_t VECTOR_IMAGE_TRUSTED_MAX_ELEMENTS = 4096;
+constexpr int VECTOR_IMAGE_TRUSTED_MAX_PIXELS = 2048;
+
+enum class VectorImageTrust : uint8_t
+{
+	Icon,    ///< one color, small, the basic shapes only
+	Trusted, ///< the game's own artwork (ex. the logo): larger, in its own colors, with gradients and clip paths
+};
 
 /// Why the data can't be used as a vector image, or nothing if it can
-nonstd::optional<std::string> iV_CheckVectorImage(const char *data, size_t size);
+nonstd::optional<std::string> iV_CheckVectorImage(const char *data, size_t size, VectorImageTrust trust = VectorImageTrust::Icon);
 
 /// Keeps a copy of the data as the image `name` if it passes iV_CheckVectorImage. Otherwise logs why and returns false
-bool iV_AddVectorImage(const std::string &name, const char *data, size_t size);
+bool iV_AddVectorImage(const std::string &name, const char *data, size_t size, VectorImageTrust trust = VectorImageTrust::Icon);
 bool iV_HasVectorImage(const std::string &name);
 
 /// An image's coverage (0-255, row by row), for callers that build their own textures (ex. an atlas)
@@ -76,7 +90,8 @@ float iV_VectorImagesScale();
 /// Its own width over its height (from its viewBox), or nothing if there is no such image or ThorVG can't load it
 nonstd::optional<float> iV_VectorImageAspect(const std::string &name);
 
-/// Draws the image into the logical rectangle in one color (only its shape counts, not its own colors).
+/// Draws the image into the logical rectangle in one color (only its shape counts, not its own colors). A trusted image
+/// draws in its own colors, multiplied by `colour` (white: as it is).
 /// With haloWidth > 0, draws the shape grown by that many logical pixels instead: a halo to draw under it.
 /// False if there is no such image or ThorVG can't draw it.
 bool iV_DrawVectorImage(const std::string &name, float x, float y, float width, float height, PIELIGHT colour, float haloWidth = 0.f);
