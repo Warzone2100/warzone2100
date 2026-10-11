@@ -85,6 +85,9 @@ public:
 	size_t numItems() const;
 	int maxItemIdealHeight() const;
 	const Padding& getPadding() const;
+	void setPadding(const Padding &padding);
+	/// Draws the menu's background (instead of its dark fill)
+	void setBackgroundDisplay(const std::function<void (const WzRect &screenRect)> &display);
 
 	std::shared_ptr<PopoverWidget> openMenu(const std::shared_ptr<WIDGET>& parent, PopoverWidget::Alignment align = PopoverWidget::Alignment::LeftOfParent, Vector2i positionOffset = Vector2i(0, 0), const PopoverWidget::OnPopoverCloseHandlerFunc& onCloseHandler = nullptr);
 	void closeMenu();

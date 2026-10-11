@@ -636,6 +636,11 @@ void ScrollableListWidget::setDrawRowLines(bool bEnabled)
 	drawRowLines = bEnabled;
 }
 
+void ScrollableListWidget::setBackgroundDisplay(const std::function<void (const WzRect &screenRect)> &display)
+{
+	backgroundDisplay = display;
+}
+
 void ScrollableListWidget::setBackgroundColor(PIELIGHT const &color)
 {
 	backgroundColor = color;
@@ -665,6 +670,12 @@ void ScrollableListWidget::display(int xOffset, int yOffset)
 {
 	int x0 = x() + xOffset;
 	int y0 = y() + yOffset;
+
+	if (backgroundDisplay)
+	{
+		backgroundDisplay(WzRect(x0, y0, width(), height()));
+		return;
+	}
 
 	if (!backgroundColor.isTransparent())
 	{

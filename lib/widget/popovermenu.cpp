@@ -160,6 +160,16 @@ int PopoverMenuWidget::maxItemIdealHeight() const
 	return maxItemHeight;
 }
 
+void PopoverMenuWidget::setPadding(const Padding &padding)
+{
+	menuList->setPadding(padding);
+}
+
+void PopoverMenuWidget::setBackgroundDisplay(const std::function<void (const WzRect &screenRect)> &display)
+{
+	menuList->setBackgroundDisplay(display);
+}
+
 const Padding& PopoverMenuWidget::getPadding() const
 {
 	return menuList->getPadding();
