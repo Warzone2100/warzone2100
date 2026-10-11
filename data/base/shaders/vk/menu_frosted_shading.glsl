@@ -1,6 +1,7 @@
 // Frosted glass: the blurred backdrop at this pixel's screen position (no flip in GL or Vulkan), tinted, with a rim
 
 #include "menu_common.glsl"
+#include "ui_shape.glsl"
 
 vec4 menuFrosted()
 {
@@ -19,5 +20,14 @@ vec4 menuFrosted()
 	// a faint lighter edge along the top of the panel
 	float topEdge = 1.0 - smoothstep(0.0, 0.035, localUv.y);
 	c += vec3(0.06) * topEdge;
-	return vec4(c, drawable.z);
+	float alpha = drawable.z;
+	if (shape.w > 0.5)
+	{
+		// Cut to the panel's shape (rect is its UI rectangle)
+		vec2 size = rect.zw - rect.xy;
+		vec2 p = localUv * size - size * 0.5;
+		float corner = (p.x < 0.0) ? ((p.y < 0.0) ? corners.x : corners.z) : ((p.y < 0.0) ? corners.y : corners.w);
+		alpha *= clamp(0.5 - uiShapeDistance(p, size * 0.5, corner, shape.x, shape.y), 0.0, 1.0);
+	}
+	return vec4(c, alpha);
 }

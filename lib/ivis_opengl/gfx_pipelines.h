@@ -1678,7 +1678,9 @@ namespace gfx_api
 		glm::vec4 uvScaleClamp; // of the blurred backdrop
 		glm::vec4 drawable;     // xy = 1 / drawable size, z = opacity
 		glm::vec4 tint;         // rgb, a = tint amount
-		glm::vec4 rect;         // reserved
+		glm::vec4 rect;         // the panel's UI rectangle (x0, y0, x1, y1)
+		glm::vec4 shape = glm::vec4(0.f);   // corner shape (shaders/ui_shape.glsl): x = mode, y = soften (px), w = 1 to cut the panel to it
+		glm::vec4 corners = glm::vec4(0.f); // per corner (top left, top right, bottom left, bottom right), px
 	};
 
 	using MenuFrostedPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_ALPHA, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangle_strip, index_type::u16,

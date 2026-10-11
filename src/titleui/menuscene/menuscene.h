@@ -188,6 +188,8 @@ void menuScene_RecordShadowDome();  ///< (split shadow atlas) draw them into the
 void menuScene_RecordScene();       ///< draw into the offscreen scene color
 void menuScene_RecordOverlay();     ///< captions and labels (TitleUI pass, below the widgets)
 
+struct UiBoxStyle;
+
 /// The blurred backdrop for frosted-glass panels
 struct MenuBackdropBlur
 {
@@ -200,6 +202,8 @@ bool menuBackdrop_GetBlur(MenuBackdropBlur& out);
 /// Draws a frosted-glass rectangle (UI coordinates) - a no-op if no blur source is available.
 /// Returns true if drawn.
 bool menuBackdrop_DrawFrostedRect(float x0, float y0, float x1, float y1, PIELIGHT tint, float tintAmount);
+/// The same, cut to a styled box's shape (its shape, corners and soften: see UiBoxStyle in pieblitfunc.h)
+bool menuBackdrop_DrawFrostedShape(float x0, float y0, float x1, float y1, PIELIGHT tint, float tintAmount, const UiBoxStyle& shape);
 
 /// Command-line override for the Menu Background option (not saved)
 void menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE mode);

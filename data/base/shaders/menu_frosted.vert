@@ -9,6 +9,8 @@ layout(std140) uniform cbuffer {
 	vec4 drawable;      // xy = 1 / drawable size, z = blur visibility, w = corner radius (px)
 	vec4 tint;          // rgb, a = tint amount
 	vec4 rect;          // the panel rect in drawable pixels (x0, y0, x1, y1), for the rim highlight
+	vec4 shape;         // corner shape (ui_shape.glsl): x = mode, y = soften (px), w = 1 to cut the panel to it
+	vec4 corners;       // per corner (top left, top right, bottom left, bottom right), px
 };
 
 #if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))
