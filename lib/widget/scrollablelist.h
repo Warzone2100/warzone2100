@@ -66,6 +66,8 @@ public:
 	void setDrawRowLines(bool bEnabled);
 	void setSnapOffset(bool value);
 	void setBackgroundColor(PIELIGHT const &color);
+	/// Draws the background (at the list's screen rectangle) instead of the background and border colors
+	void setBackgroundDisplay(const std::function<void (const WzRect &screenRect)> &display);
 	void setBorderColor(PIELIGHT const &color);
 	void setItemSpacing(uint32_t value);
 	uint32_t getItemSpacing() const { return itemSpacing; }
@@ -166,6 +168,7 @@ private:
 	Padding padding = {0, 0, 0, 0};
 	PIELIGHT backgroundColor;
 	PIELIGHT borderColor;
+	std::function<void (const WzRect &)> backgroundDisplay;
 	uint32_t itemSpacing = 0;
 	int scrollbarWidth = 0;
 	bool expandWidthWhenScrollbarInvisible = true;

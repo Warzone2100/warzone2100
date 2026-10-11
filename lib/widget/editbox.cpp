@@ -791,7 +791,7 @@ void W_EDITBOX::display(int xOffset, int yOffset)
 	displayedText.remove(0, printStart);  // Erase anything there isn't room to display.
 	displayedText.remove(printChars, displayedText.length());
 
-	PIELIGHT displayedTextColor = WZCOL_FORM_TEXT;
+	PIELIGHT displayedTextColor = fixedTextColor.value_or(WZCOL_FORM_TEXT);
 	if (aText.isEmpty() && !placeholderText.isEmpty())
 	{
 		displayCache.wzDisplayedText.setText(placeholderText, FontID);
@@ -826,11 +826,11 @@ void W_EDITBOX::display(int xOffset, int yOffset)
 		if ((state & WEDBS_MASK) == WEDBS_INSERT)
 		{
 			// insert mode
-			iV_Line(cursorX, cursorY + aboveBase, cursorX, cursorY - belowBase, WZCOL_FORM_CURSOR);
+			iV_Line(cursorX, cursorY + aboveBase, cursorX, cursorY - belowBase, fixedCursorColor.value_or(WZCOL_FORM_CURSOR));
 		}
 		else if ((state & WEDBS_MASK) == WEDBS_OVER)
 		{
-			iV_Line(cursorX, cursorY, cursorX + WEDB_CURSORSIZE, cursorY, WZCOL_FORM_CURSOR);
+			iV_Line(cursorX, cursorY, cursorX + WEDB_CURSORSIZE, cursorY, fixedCursorColor.value_or(WZCOL_FORM_CURSOR));
 		}
 	}
 
@@ -842,6 +842,16 @@ void W_EDITBOX::display(int xOffset, int yOffset)
 			iV_Box(x0 - 2, y0 - 2, x1 + 2, y1 + 2, WZCOL_FORM_HILITE);
 		}
 	}
+}
+
+void W_EDITBOX::setTextColor(optional<PIELIGHT> color)
+{
+	fixedTextColor = color;
+}
+
+void W_EDITBOX::setCursorColor(optional<PIELIGHT> color)
+{
+	fixedCursorColor = color;
 }
 
 void W_EDITBOX::setMaxStringSize(int size)

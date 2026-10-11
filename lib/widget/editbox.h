@@ -75,6 +75,9 @@ public:
 	void setString(WzString string) override;
 	void setPlaceholder(WzString value);
 	void setPlaceholderTextColor(optional<PIELIGHT> fixedPlaceholderTextColor);
+	/// The text's and the cursor's colors (instead of the form colors)
+	void setTextColor(optional<PIELIGHT> color);
+	void setCursorColor(optional<PIELIGHT> color);
 	void setMaxStringSize(int size);
 
 	void setTip(std::string string) override;
@@ -125,6 +128,8 @@ private:
 
 	PIELIGHT boxColourFirst, boxColourSecond, boxColourBackground;
 	optional<PIELIGHT> fixedPlaceholderTextColor;
+	optional<PIELIGHT> fixedTextColor;
+	optional<PIELIGHT> fixedCursorColor;
 	EditBoxDisplayCache displayCache;
 	bool suppressAudioCallback = false;
 	OnReturnHandler	onRetHandler = nullptr;
