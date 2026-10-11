@@ -66,6 +66,9 @@ public:
 	virtual void display(int xOffset, int yOffset) override;
 	virtual void geometryChanged() override;
 	void close();
+	/// Whether the square drop shadow is drawn around it (ex. off for contents that are not square). Set it right
+	/// after makePopover(), before the popover opens
+	void setDrawsDropShadow(bool value) { drawsDropShadow = value; }
 
 	virtual int32_t idealWidth() override;
 	virtual int32_t idealHeight() override;
@@ -82,6 +85,7 @@ private:
 	Style style;
 	Alignment align;
 	Vector2i positionOffset;
+	bool drawsDropShadow = true;
 };
 
 #endif // __INCLUDED_LIB_WIDGET_POPOVER_H__
