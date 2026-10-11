@@ -78,6 +78,8 @@ public:
 	/// The text's and the cursor's colors (instead of the form colors)
 	void setTextColor(optional<PIELIGHT> color);
 	void setCursorColor(optional<PIELIGHT> color);
+	/// Shows a dot for each character in place of the text (ex. for a password)
+	void setMasked(bool value);
 	void setMaxStringSize(int size);
 
 	void setTip(std::string string) override;
@@ -125,6 +127,8 @@ private:
 	void fitStringEnd();
 	void setCursorPosPixels(int xPos);
 	void pasteFromClipboard();
+	/// The text as the box shows it
+	WzString shownText() const;
 
 	PIELIGHT boxColourFirst, boxColourSecond, boxColourBackground;
 	optional<PIELIGHT> fixedPlaceholderTextColor;
@@ -132,6 +136,7 @@ private:
 	optional<PIELIGHT> fixedCursorColor;
 	EditBoxDisplayCache displayCache;
 	bool suppressAudioCallback = false;
+	bool masked = false;
 	OnReturnHandler	onRetHandler = nullptr;
 	OnTabHandler onTabHandler = nullptr;
 	OnReturnHandler onEscHandler = nullptr;

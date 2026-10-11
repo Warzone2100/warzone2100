@@ -232,7 +232,7 @@ void W_EDITBOX::fitStringStart()
 	// From QuesoGLC's notes: additional processing like kerning creates strings of text whose dimensions are not directly
 	// related to the simple juxtaposition of individual glyph metrics. For example, the advance width of "VA" isn't the
 	// sum of the advances of "V" and "A" taken separately.
-	WzString tmp = aText;
+	WzString tmp = shownText();
 	tmp.remove(0, printStart);  // Ignore the first printStart characters.
 
 	while (!tmp.isEmpty())
@@ -257,7 +257,7 @@ void W_EDITBOX::fitStringStart()
 /* Calculate how much of the end of a string can fit into the edit box */
 void W_EDITBOX::fitStringEnd()
 {
-	WzString tmp = aText;
+	WzString tmp = shownText();
 
 	printStart = 0;
 
@@ -282,7 +282,7 @@ void W_EDITBOX::fitStringEnd()
 
 void W_EDITBOX::setCursorPosPixels(int xPos)
 {
-	WzString tmp = aText;
+	WzString tmp = shownText();
 	tmp.remove(0, printStart);  // Consider only the visible text.
 	tmp.remove(printChars, tmp.length());
 
@@ -787,7 +787,7 @@ void W_EDITBOX::display(int xOffset, int yOffset)
 	}
 
 	/* If there is more text than will fit into the box, display the bit with the cursor in it */
-	WzString displayedText = aText;
+	WzString displayedText = shownText();
 	displayedText.remove(0, printStart);  // Erase anything there isn't room to display.
 	displayedText.remove(printChars, displayedText.length());
 
@@ -818,7 +818,7 @@ void W_EDITBOX::display(int xOffset, int yOffset)
 	// Display the cursor if editing
 	if (((wzGetTicks() - blinkOffset) / WEDB_BLINKRATE) % 2 == 0)
 	{
-		auto visibleTextBeforeCursor = aText.substr(printStart, insPos - printStart);
+		auto visibleTextBeforeCursor = shownText().substr(printStart, insPos - printStart);
 		displayCache.modeText.setText(visibleTextBeforeCursor, FontID);
 		int cursorX = x0 + WEDB_XGAP + displayCache.modeText.width();
 		int cursorY = fy;
@@ -852,6 +852,26 @@ void W_EDITBOX::setTextColor(optional<PIELIGHT> color)
 void W_EDITBOX::setCursorColor(optional<PIELIGHT> color)
 {
 	fixedCursorColor = color;
+}
+
+void W_EDITBOX::setMasked(bool value)
+{
+	masked = value;
+	fitStringStart();
+}
+
+WzString W_EDITBOX::shownText() const
+{
+	if (!masked)
+	{
+		return aText;
+	}
+	WzString dots;
+	for (int i = 0; i < aText.length(); ++i)
+	{
+		dots.append(WzUniCodepoint::fromUTF32(0x2022));
+	}
+	return dots;
 }
 
 void W_EDITBOX::setMaxStringSize(int size)
