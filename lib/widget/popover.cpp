@@ -123,7 +123,15 @@ void PopoverWidget::open(const std::shared_ptr<WIDGET>& parent)
 		psOverlayScreen->psForm->hide();
 
 		auto newRootFrm = W_FULLSCREENOVERLAY_CLICKFORM::make();
-		newRootFrm->displayFunction = displayChildDropShadows;
+		if (popoverWidget->drawsDropShadow)
+		{
+			newRootFrm->displayFunction = displayChildDropShadows;
+		}
+		else
+		{
+			// (nothing dims the screen under it either, as with the drop shadow)
+			newRootFrm->backgroundColor = pal_RGBA(0, 0, 0, 0);
+		}
 		std::weak_ptr<W_SCREEN> psWeakOverlayScreen(psOverlayScreen);
 		std::weak_ptr<PopoverWidget> pWeakThis(popoverWidget);
 		newRootFrm->onClickedFunc = [psWeakOverlayScreen, pWeakThis]() {

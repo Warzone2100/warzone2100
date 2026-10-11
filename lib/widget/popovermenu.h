@@ -89,6 +89,9 @@ public:
 	/// Draws the menu's background (instead of its dark fill)
 	void setBackgroundDisplay(const std::function<void (const WzRect &screenRect)> &display);
 
+	/// Whether the menu's popover has the square drop shadow (see PopoverWidget::setDrawsDropShadow())
+	void setDrawsDropShadow(bool value) { drawsDropShadow = value; }
+
 	std::shared_ptr<PopoverWidget> openMenu(const std::shared_ptr<WIDGET>& parent, PopoverWidget::Alignment align = PopoverWidget::Alignment::LeftOfParent, Vector2i positionOffset = Vector2i(0, 0), const PopoverWidget::OnPopoverCloseHandlerFunc& onCloseHandler = nullptr);
 	void closeMenu();
 
@@ -104,6 +107,7 @@ private:
 	std::weak_ptr<PopoverWidget> currentPopover;
 	std::shared_ptr<MenuItemWrapper> mouseDownItem;
 	int32_t maxItemHeight = 0;
+	bool drawsDropShadow = true;
 };
 
 #endif // __INCLUDED_LIB_WIDGET_POPOVER_MENU_H__
