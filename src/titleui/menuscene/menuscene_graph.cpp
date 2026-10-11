@@ -227,7 +227,19 @@ bool menuBackdrop_GetBlur(MenuBackdropBlur& out)
 	return true;
 }
 
+static bool drawFrosted(float x0, float y0, float x1, float y1, PIELIGHT tint, float tintAmount, const UiBoxStyle* shape);
+
 bool menuBackdrop_DrawFrostedRect(float x0, float y0, float x1, float y1, PIELIGHT tint, float tintAmount)
+{
+	return drawFrosted(x0, y0, x1, y1, tint, tintAmount, nullptr);
+}
+
+bool menuBackdrop_DrawFrostedShape(float x0, float y0, float x1, float y1, PIELIGHT tint, float tintAmount, const UiBoxStyle& shape)
+{
+	return drawFrosted(x0, y0, x1, y1, tint, tintAmount, &shape);
+}
+
+static bool drawFrosted(float x0, float y0, float x1, float y1, PIELIGHT tint, float tintAmount, const UiBoxStyle* shape)
 {
 	MenuBackdropBlur blur;
 	if (!menuBackdrop_GetBlur(blur) || x1 <= x0 || y1 <= y0)
@@ -246,6 +258,19 @@ bool menuBackdrop_DrawFrostedRect(float x0, float y0, float x1, float y1, PIELIG
 	constants.drawable = glm::vec4(1.f / blur.drawableSize.x, 1.f / blur.drawableSize.y, 1.f, 0.f);
 	constants.tint = glm::vec4(tint.byte.r / 255.f, tint.byte.g / 255.f, tint.byte.b / 255.f, tintAmount);
 	constants.rect = glm::vec4(x0, y0, x1, y1);
+	if (shape != nullptr)
+	{
+		glm::vec4 corners = shape->corners;
+		if (shape->shape == UiBoxShape::HexEnds)
+		{
+			const float left = std::max(corners.x, corners.z);
+			const float right = std::max(corners.y, corners.w);
+			corners = glm::vec4(left, right, left, right);
+		}
+		const float soften = (shape->shape == UiBoxShape::Rounded) ? 0.f : std::max(shape->soften, 0.f);
+		constants.shape = glm::vec4(static_cast<float>(static_cast<uint8_t>(shape->shape)), soften, 0.f, 1.f);
+		constants.corners = corners;
+	}
 	gfx_api::MenuFrostedPSO::get().bind();
 	gfx_api::MenuFrostedPSO::get().bind_constants(constants);
 	gfx_api::MenuFrostedPSO::get().bind_textures(blur.texture);
