@@ -61,6 +61,7 @@
 #include "lib/netplay/netlobby.h"
 #include "hci/groups.h"
 #include "hud/hudsettings.h"
+#include "titleui/menu/menuskin.h"
 
 #include <type_traits>
 
@@ -441,6 +442,7 @@ bool loadConfig()
 	war_setGroupsMenuEnabled(iniGetBool("groupmenu", true).value());
 	setGroupButtonEnabled(war_getGroupsMenuEnabled());
 	hudLoadSettings([&iniGetIntegerOpt](const std::string &key) { return iniGetIntegerOpt(key); });
+	menuLoadSkinSettings([&iniGetIntegerOpt](const std::string &key) { return iniGetIntegerOpt(key); });
 	barMode = static_cast<UWORD>(std::max<int>(BAR_SELECTED, std::min<int>(iniGetInteger("healthBarMode", BAR_SELECTED).value(), BAR_LAST - 1)));
 	war_setOptionsButtonVisibility(iniGetInteger("optionsButtonVisibility", war_getOptionsButtonVisibility()).value());
 	setCameraAccel(iniGetBool("cameraAccel", true).value());
@@ -1115,6 +1117,7 @@ bool saveConfig()
 	iniSetInteger("groupmenu", (int)war_getGroupsMenuEnabled());		// groups menu
 	iniSetInteger("healthBarMode", static_cast<int>(barMode));
 	hudSaveSettings([&iniSetInteger](const std::string &key, int value) { iniSetInteger(key, value); });
+	menuSaveSkinSettings([&iniSetInteger](const std::string &key, int value) { iniSetInteger(key, value); });
 	iniSetInteger("optionsButtonVisibility", (int)war_getOptionsButtonVisibility());
 	iniSetInteger("mouseflip", (int)(getInvertMouseStatus()));	// flipmouse
 	iniSetInteger("nomousewarp", (int)getMouseWarp());		// mouse warp
