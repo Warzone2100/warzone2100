@@ -461,6 +461,7 @@ Files: data/base/images/hud/icons/accuracy.svg
        data/base/images/hud/icons/volume-off.svg
        data/base/images/hud/icons/volume.svg
        data/base/images/hud/icons/weight.svg
+       data/base/images/menu/icons/*
 Copyright: 2020-2026 Paweł Kuna
 License: Expat
 Comment: Tabler Icons (https://tabler.io/icons), some adapted
@@ -737,6 +738,7 @@ Files: data/base/menuscene/*
        src/terrain_surface.*
        src/terrain_surface_math.h
        src/titleui/options/hudoptions.*
+       src/titleui/menu/*
        src/titleui/menuscene/*
        src/titleui/widgets/blindwaitingroom.*
        src/titleui/widgets/optionsform.*
