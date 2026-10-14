@@ -588,6 +588,9 @@ src/text.cpp
 src/texture.cpp
 src/titleui/campaign.cpp
 src/titleui/gamebrowser.cpp
+src/titleui/menu/menudialog.cpp
+src/titleui/menu/menuframe.cpp
+src/titleui/menu/menuwidgets.cpp
 src/titleui/msgbox.cpp
 src/titleui/musicmanagertitleui.cpp
 src/titleui/old.cpp

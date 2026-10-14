@@ -2320,6 +2320,11 @@ float WzText::inkHeight()
 	updateCacheIfNecessary();
 	return (mRenderingVertScaleFactor > 0.f) ? static_cast<float>(inkDimensions.y) / mRenderingVertScaleFactor : 0.f;
 }
+float WzText::inkWidth()
+{
+	updateCacheIfNecessary();
+	return (mRenderingHorizScaleFactor > 0.f) ? static_cast<float>(inkDimensions.x) / mRenderingHorizScaleFactor : 0.f;
+}
 float WzText::inkCenteredX(const WzRect &rect)
 {
 	updateCacheIfNecessary();
@@ -2330,6 +2335,19 @@ float WzText::inkCenteredX(const WzRect &rect)
 	}
 	const float inkX = std::round(centerX * mRenderingHorizScaleFactor - static_cast<float>(inkDimensions.x) / 2.f);
 	return (inkX - static_cast<float>(inkOffsets.x)) / mRenderingHorizScaleFactor;
+}
+
+float WzText::lineCenteredBaseline(const WzRect &rect)
+{
+	updateCacheIfNecessary();
+	if (mRenderingVertScaleFactor <= 0.f)
+	{
+		return static_cast<float>(rect.y() + (rect.height() - lineSize()) / 2 - aboveBase());
+	}
+	// In the display's pixels, from the font's metrics as they are (in points, each is rounded up)
+	const float centerY = (static_cast<float>(rect.y()) + static_cast<float>(rect.height()) / 2.f) * mRenderingVertScaleFactor;
+	const float baseline = std::round(centerY + static_cast<float>(mPixelsAscender + mPixelsDescender) / 2.f);
+	return baseline / mRenderingVertScaleFactor;
 }
 
 void WzText::renderCenteredOnInk(const WzRect &rect, PIELIGHT colour, WzText *aboveBaseline)
@@ -2397,6 +2415,8 @@ void WzText::drawAndCacheText(const WzString& string, iV_fonts fontID)
 	mPtsAboveBase = metricsHeight_PixelsToPoints(-(type->size->metrics.ascender >> 6));
 	mPtsLineSize = metricsHeight_PixelsToPoints((type->size->metrics.ascender - type->size->metrics.descender) >> 6);
 	mPtsBelowBase = metricsHeight_PixelsToPoints(type->size->metrics.descender >> 6);
+	mPixelsAscender = static_cast<int>(type->size->metrics.ascender >> 6);
+	mPixelsDescender = static_cast<int>(type->size->metrics.descender >> 6);
 
 	TextShaper::TextFit fit;
 	DrawTextResult drawResult = getShaper().drawTextToFit(string, fontID, widthPointsToPixels(mMaxWidth), fit);
@@ -2481,6 +2501,8 @@ WzText& WzText::operator=(WzText&& other)
 		mPtsAboveBase = other.mPtsAboveBase;
 		mPtsBelowBase = other.mPtsBelowBase;
 		mPtsLineSize = other.mPtsLineSize;
+		mPixelsAscender = other.mPixelsAscender;
+		mPixelsDescender = other.mPixelsDescender;
 		offsets = other.offsets;
 		dimensions = other.dimensions;
 		inkOffsets = other.inkOffsets;
