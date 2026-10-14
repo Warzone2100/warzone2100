@@ -188,6 +188,10 @@ public:
 
 	// Show a dropdown caret image on the right side of the widget
 	void setDropdownCaretImage(optional<AtlasImage> image, const WzSize& displaySize, const Padding& padding = {});
+	/// Room at the right for a caret that the look draws (in place of an image)
+	void setDropdownCaretSpace(const WzSize& displaySize, const Padding& padding = {});
+	/// The open list's scroll bar: its style, the overlay thumb's look and the bar's width
+	void setListScrollbar(ScrollBarStyle style, const ScrollBarOverlayLook& overlayLook, int width);
 
 	void setDisabled(bool isDisabled);
 	bool getIsDisabled() const;

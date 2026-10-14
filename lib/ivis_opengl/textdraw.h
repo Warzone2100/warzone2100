@@ -106,8 +106,13 @@ public:
 	// The drawn pixels' top, from the baseline, and their height (in points)
 	float inkTop();
 	float inkHeight();
+	/// The drawn pixels' width (in points)
+	float inkWidth();
 	/// The pen position across that centers the drawn pixels in the rectangle (in points), on whole pixels of the display
 	float inkCenteredX(const WzRect &rect);
+	/// The baseline that centers the font's line (its ascent to its descent) in the rectangle (in points), on a whole
+	/// pixel of the display
+	float lineCenteredBaseline(const WzRect &rect);
 	/// With its drawn pixels centered in the rectangle (in points), on whole pixels of the display.
 	/// Vertically, when `aboveBaseline` is given, the height of its drawn pixels above the baseline instead
 	/// (ex. all the digits', so numbers share a baseline)
@@ -135,6 +140,9 @@ private:
 	int mPtsAboveBase = 0;
 	int mPtsBelowBase = 0;
 	int mPtsLineSize = 0;
+	// The font's ascent and descent (in pixels, the descent negative)
+	int mPixelsAscender = 0;
+	int mPixelsDescender = 0;
 	Vector2i offsets = Vector2i(0, 0);
 	Vector2i dimensions = Vector2i(0, 0);
 	// The drawn pixels (the bitmap's can have empty edges), from the pen position like `offsets`

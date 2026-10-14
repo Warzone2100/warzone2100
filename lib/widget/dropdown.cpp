@@ -520,6 +520,20 @@ void DropdownWidget::setDropdownCaretImage(optional<AtlasImage> image, const WzS
 	}
 }
 
+void DropdownWidget::setDropdownCaretSpace(const WzSize& displaySize, const Padding& padding)
+{
+	dropdownCaretImage.reset();
+	dropdownCaretImageSize = displaySize;
+	dropdownCaretImagePadding = padding;
+}
+
+void DropdownWidget::setListScrollbar(ScrollBarStyle barStyle, const ScrollBarOverlayLook& overlayLook, int width)
+{
+	itemsList->setScrollbarStyle(barStyle);
+	itemsList->setScrollbarOverlayLook(overlayLook);
+	itemsList->setScrollbarWidth(width);
+}
+
 void DropdownWidget::setDisabled(bool _isDisabled)
 {
 	isDisabled = _isDisabled;
