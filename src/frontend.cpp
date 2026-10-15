@@ -151,7 +151,7 @@ static void moveToParentRightEdge(WIDGET *widget, int32_t right)
 
 // ////////////////////////////////////////////////////////////////////////////
 // Title Screen
-static void runUpgrdHyperlink()
+void frontendOpenVersionCheck()
 {
 	std::string link = "https://wz2100.net/versioncheck/?ver=";
 	std::string version = version_getVersionString();
@@ -164,17 +164,17 @@ static void runUpgrdHyperlink()
 	openURLInBrowser(link.c_str());
 }
 
-static void runHyperlink()
+void frontendOpenWebsite()
 {
 	openURLInBrowser("https://wz2100.net/");
 }
 
-static void rundonatelink()
+void frontendOpenDonate()
 {
 	openURLInBrowser("http://donations.wz2100.net/");
 }
 
-static void runchatlink()
+void frontendOpenCommunity()
 {
 	openURLInBrowser("https://wz2100.net/webchat/");
 }
@@ -192,7 +192,7 @@ void notifyAboutMissingVideos()
 		notification.tag = VIDEO_TAG;
 		notification.largeIcon = WZ_Notification_Image("images/notifications/exclamation_triangle.png");
 		notification.action = WZ_Notification_Action("Open wz2100.net", [](const WZ_Notification&) {
-			runHyperlink();
+			frontendOpenWebsite();
 		});
 		notification.displayOptions = WZ_Notification_Display_Options::makeIgnorable("campaignVideoNotification", 2);
 
@@ -381,6 +381,67 @@ void runContinue()
 	bMultiPlayer = lastSaveMP;
 }
 
+void frontendContinueLastSave()
+{
+	runContinue();
+	changeTitleMode(LOADSAVEGAME);
+}
+
+void frontendOpenCampaign()
+{
+	ActivityManager::instance().navigateToMenu("Campaign");
+	changeTitleUI(std::make_shared<WzCampaignSelectorTitleUI>(wzTitleUICurrent));
+}
+
+void frontendOpenSkirmish()
+{
+	SPinit(LEVEL_TYPE::SKIRMISH);
+	sstrcpy(game.map, DEFAULTSKIRMISHMAP);
+	game.hash = levGetMapNameHash(game.map);
+	game.maxPlayers = DEFAULTSKIRMISHMAPMAXPLAYERS;
+
+	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
+	changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
+}
+
+void frontendOpenMultiplayer()
+{
+	changeTitleMode(MULTI);
+#if defined(__EMSCRIPTEN__)
+	wzDisplayDialog(Dialog_Information, "Multiplayer requires the native version.", "The web version of Warzone 2100 does not support online multiplayer. Please visit https://wz2100.net to download the native version for your platform.");
+#endif
+}
+
+void frontendOpenOptions()
+{
+	changeTitleUI(std::make_shared<WzOptionsTitleUI>(wzTitleUICurrent));
+}
+
+void frontendPlayIntro()
+{
+	changeTitleMode(SHOWINTRO);
+}
+
+void frontendStartTutorial()
+{
+	SPinit(LEVEL_TYPE::CAMPAIGN);
+	sstrcpy(aLevelName, TUTORIAL_LEVEL);
+	setGroupButtonEnabled(false); // hack to disable the groups UI for the tutorial
+	changeTitleMode(STARTGAME);
+}
+
+void frontendStartFastPlay()
+{
+	SPinit(LEVEL_TYPE::CAMPAIGN);
+	sstrcpy(aLevelName, "FASTPLAY");
+	changeTitleMode(STARTGAME);
+}
+
+void frontendQuit()
+{
+	changeTitleMode(QUIT);
+}
+
 bool runTitleMenu()
 {
 	WidgetTriggers const &triggers = widgRunScreen(psWScreen);
@@ -389,44 +450,40 @@ bool runTitleMenu()
 	switch (id)
 	{
 	case FRONTEND_QUIT:
-		changeTitleMode(QUIT);
+		frontendQuit();
 		break;
 	case FRONTEND_MULTIPLAYER:
-		changeTitleMode(MULTI);
-#if defined(__EMSCRIPTEN__)
-		wzDisplayDialog(Dialog_Information, "Multiplayer requires the native version.", "The web version of Warzone 2100 does not support online multiplayer. Please visit https://wz2100.net to download the native version for your platform.");
-#endif
+		frontendOpenMultiplayer();
 		break;
 	case FRONTEND_SINGLEPLAYER:
 		changeTitleMode(SINGLE);
 		break;
 	case FRONTEND_OPTIONS:
-		changeTitleUI(std::make_shared<WzOptionsTitleUI>(wzTitleUICurrent));
+		frontendOpenOptions();
 		break;
 	case FRONTEND_TUTORIAL:
 		changeTitleMode(TUTORIAL);
 		break;
 	case FRONTEND_PLAYINTRO:
-		changeTitleMode(SHOWINTRO);
+		frontendPlayIntro();
 		break;
 	case FRONTEND_HYPERLINK:
-		runHyperlink();
+		frontendOpenWebsite();
 		break;
 	case FRONTEND_UPGRDLINK:
-		runUpgrdHyperlink();
+		frontendOpenVersionCheck();
 		break;
 	case FRONTEND_DONATELINK:
-		rundonatelink();
+		frontendOpenDonate();
 		break;
 	case FRONTEND_CHATLINK:
-		runchatlink();
+		frontendOpenCommunity();
 		break;
 	case FRONTEND_ABOUT:
 		showAboutScreen();
 		break;
 	case FRONTEND_CONTINUE:
-		runContinue();
-		changeTitleMode(LOADSAVEGAME);
+		frontendContinueLastSave();
 		break;
 
 	default:
@@ -466,16 +523,11 @@ bool runTutorialMenu()
 	switch (id)
 	{
 	case FRONTEND_TUTORIAL:
-		SPinit(LEVEL_TYPE::CAMPAIGN);
-		sstrcpy(aLevelName, TUTORIAL_LEVEL);
-		setGroupButtonEnabled(false); // hack to disable the groups UI for the tutorial
-		changeTitleMode(STARTGAME);
+		frontendStartTutorial();
 		break;
 
 	case FRONTEND_FASTPLAY:
-		SPinit(LEVEL_TYPE::CAMPAIGN);
-		sstrcpy(aLevelName, "FASTPLAY");
-		changeTitleMode(STARTGAME);
+		frontendStartFastPlay();
 		break;
 
 	case FRONTEND_QUIT:
@@ -527,7 +579,7 @@ void startSinglePlayerMenu()
 	}
 }
 
-static void loadOK()
+void frontendLoadRequestedSave()
 {
 	if (strlen(sRequestResult))
 	{
@@ -566,7 +618,7 @@ bool runSinglePlayerMenu()
 	{
 		if (runLoadSave(false)) // check for file name.
 		{
-			loadOK();
+			frontendLoadRequestedSave();
 		}
 	}
 	else if (challengesUp)
@@ -581,8 +633,7 @@ bool runSinglePlayerMenu()
 		switch (id)
 		{
 		case FRONTEND_NEWGAME:
-			ActivityManager::instance().navigateToMenu("Campaign");
-			changeTitleUI(std::make_shared<WzCampaignSelectorTitleUI>(wzTitleUICurrent));
+			frontendOpenCampaign();
 			break;
 
 		case FRONTEND_LOADGAME_MISSION:
@@ -603,13 +654,7 @@ bool runSinglePlayerMenu()
 			break;
 
 		case FRONTEND_SKIRMISH:
-			SPinit(LEVEL_TYPE::SKIRMISH);
-			sstrcpy(game.map, DEFAULTSKIRMISHMAP);
-			game.hash = levGetMapNameHash(game.map);
-			game.maxPlayers = DEFAULTSKIRMISHMAPMAXPLAYERS;
-
-			ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
-			changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
+			frontendOpenSkirmish();
 			break;
 
 		case FRONTEND_QUIT:
@@ -622,7 +667,7 @@ bool runSinglePlayerMenu()
 			break;
 
 		case FRONTEND_HYPERLINK:
-			runHyperlink();
+			frontendOpenWebsite();
 			break;
 
 		default:
@@ -687,7 +732,7 @@ bool runMultiPlayerMenu()
 	{
 		if (runLoadSave(false)) // check for file name.
 		{
-			loadOK();
+			frontendLoadRequestedSave();
 		}
 	}
 	else
