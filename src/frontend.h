@@ -57,6 +57,22 @@ void displaySinglePlayerMenu();
 void displayMultiPlayerMenu();
 void displayTutorialMenu();
 void runContinue();
+
+// The main menu's actions
+void frontendOpenWebsite();				///< wz2100.net
+void frontendOpenDonate();				///< the donations page
+void frontendOpenCommunity();			///< the webchat page (Discord, IRC)
+void frontendOpenVersionCheck();		///< the version check page, for this build
+void frontendOpenCampaign();			///< the campaign selector
+void frontendOpenSkirmish();			///< a new skirmish's setup (the lobby, with the default map)
+void frontendOpenMultiplayer();			///< the multiplayer menu
+void frontendOpenOptions();				///< the options
+void frontendPlayIntro();				///< the intro video (when the videos are installed: seq_hasVideos())
+void frontendStartTutorial();
+void frontendStartFastPlay();
+void frontendContinueLastSave();		///< loads the newest save (after findLastSave() found one)
+void frontendLoadRequestedSave();		///< loads the save the load requester chose (sRequestResult), if any
+void frontendQuit();
 void startTitleMenu();
 void startTutorialMenu();
 void startSinglePlayerMenu();
