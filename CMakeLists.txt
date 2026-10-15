@@ -979,6 +979,13 @@ if(WZ_BUILD_VIRTUAL_KEYBOARD_TEST)
 	target_link_libraries(virtual_keyboard_test PRIVATE framework utf8proc nlohmann_json optional-lite)
 endif()
 
+# Touch gesture recognition (lib/framework/touchgestures.cpp)
+option(WZ_BUILD_TOUCH_GESTURES_TEST "Build the touch gesture recognizer unit test (tests/touchgestures_test.cpp)" OFF)
+if(WZ_BUILD_TOUCH_GESTURES_TEST)
+	add_executable(touchgestures_test "${PROJECT_SOURCE_DIR}/tests/touchgestures_test.cpp" "${PROJECT_SOURCE_DIR}/lib/framework/touchgestures.cpp")
+	target_include_directories(touchgestures_test PRIVATE "${PROJECT_SOURCE_DIR}")
+endif()
+
 # The in-game console's history and layout (src/console_history.cpp, src/hci/ingameconsole_layout.h)
 option(WZ_BUILD_CONSOLE_TEST "Build the in-game console unit test (tests/console_test.cpp)" OFF)
 if(WZ_BUILD_CONSOLE_TEST)
