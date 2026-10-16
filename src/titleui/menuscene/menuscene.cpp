@@ -53,7 +53,9 @@
 #include "lib/ivis_opengl/smaa_luts.h"
 #include "lib/widget/widget.h"
 
+#include "../mainmenu.h"
 #include "../titleui.h"
+#include "../menu/menulayout.h"
 #include "../../challenge.h"
 #include "../../display.h"
 #include "../../display3d_render_internal.h"
@@ -305,6 +307,10 @@ static WzRect legacyBoxRect()
 
 static bool isShowcaseTitleUI()
 {
+	if (std::dynamic_pointer_cast<WzMainMenuTitleUI>(wzTitleUICurrent))
+	{
+		return true;
+	}
 	auto oldTitle = std::dynamic_pointer_cast<WzOldTitleUI>(wzTitleUICurrent);
 	if (!oldTitle)
 	{
@@ -329,6 +335,17 @@ static MenuSceneLayoutHints stubLayoutHints()
 	hints.valid = true;
 	const int w = pie_GetVideoBufferWidth();
 	const int h = pie_GetVideoBufferHeight();
+	if (!wzTitleUICurrent || std::dynamic_pointer_cast<WzMainMenuTitleUI>(wzTitleUICurrent))
+	{
+		// The start-up (and the main menu's first frame, before it says where it is): where the main menu's column
+		// will be, so the bay doesn't move when the menu shows
+		const WzRect panel = mainMenuPanelRect(MenuLayout::current());
+		const int sceneLeft = std::min(panel.right() + panel.x(), w);
+		hints.sceneRect = (w - sceneLeft >= w / 3) ? WzRect(sceneLeft, 0, w - sceneLeft, h) : WzRect(0, 0, w, h);
+		hints.occluders.push_back(panel);
+		hints.focus = MenuSceneLayoutHints::Focus::Showcase;
+		return hints;
+	}
 	const WzRect box = legacyBoxRect();
 
 	// The centered menu: the scene takes the free area to the right of it if there is enough room

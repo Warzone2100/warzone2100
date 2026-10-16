@@ -737,6 +737,8 @@ Files: data/base/menuscene/*
        src/terrain_bake.*
        src/terrain_surface.*
        src/terrain_surface_math.h
+       src/titleui/legacyrequester.*
+       src/titleui/mainmenu.*
        src/titleui/options/hudoptions.*
        src/titleui/menu/*
        src/titleui/menuscene/*
