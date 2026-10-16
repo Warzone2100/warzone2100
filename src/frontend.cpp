@@ -80,6 +80,8 @@
 #include "titleui/campaign.h"
 #include "titleui/optionstitleui.h"
 #include "titleui/gamebrowser.h"
+#include "titleui/legacyrequester.h"
+#include "titleui/mainmenu.h"
 #include "urlhelpers.h"
 #include "game.h"
 #include "notifications.h"
@@ -1329,7 +1331,20 @@ std::shared_ptr<W_SLIDER> addFESlider(UDWORD id, UDWORD parent, UDWORD x, UDWORD
 // Change Mode
 void changeTitleMode(tMode mode)
 {
-	changeTitleUI(std::make_shared<WzOldTitleUI>(mode));
+	switch (mode)
+	{
+	case TITLE:
+		changeTitleUI(std::make_shared<WzMainMenuTitleUI>());
+		return;
+	case SINGLE:
+		// The Single Player menu is gone: its rows are on the main menu. Its requesters still open here (ex. the
+		// challenges, when leaving a challenge's lobby), else this goes on to the main menu
+		changeTitleUI(std::make_shared<WzLegacyRequesterTitleUI>(nullptr, LegacyRequester::None));
+		return;
+	default:
+		changeTitleUI(std::make_shared<WzOldTitleUI>(mode));
+		return;
+	}
 }
 
 // ////////////////////////////////////////////////////////////////////////////
