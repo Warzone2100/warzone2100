@@ -419,9 +419,8 @@ void ScreenFrameCoordinator::presentAndAdvanceRing(ScreenFramePipelineState& sta
 		.setPImageIndices(&_root.currentSwapchainIndex)
 		.setWaitSemaphoreCount(1)
 		.setPWaitSemaphores(&buffering_mechanism::get_swapchain_resources(_root.currentSwapchainIndex).renderFinishedSemaphore);
-	::vk::PresentTimesInfoGOOGLE presentTimesInfo;
-	::vk::PresentTimeGOOGLE presentTime;
-	_root.attachPresentTiming(presentInfo, presentTimesInfo, presentTime);
+	VkRoot::PresentTimingChain presentTimingChain;
+	_root.attachPresentTiming(presentInfo, presentTimingChain);
 
 	::vk::Result presentResult = ::vk::Result::eSuccess;
 	try {
@@ -444,6 +443,17 @@ void ScreenFrameCoordinator::presentAndAdvanceRing(ScreenFramePipelineState& sta
 	}
 	catch (const ::vk::SystemError& e)
 	{
+#if WZ_VK_PRESENT_TIMING_EXT
+		if (e.code().value() == VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT)
+		{
+			// Not expected, since results are read before every present
+			debug(LOG_ERROR, "::vk::Queue::presentKHR: present timing result queue full - no longer using VK_EXT_present_timing");
+			_root.disablePresentTimingEXT();
+			deferSwapchainRecreate(state);
+			advanceRingIfSubmittedDraw(state);
+			return;
+		}
+#endif
 		debug(LOG_FATAL, "::vk::Queue::presentKHR: unhandled error: %s", e.what());
 		handleUnrecoverableError(static_cast<::vk::Result>(e.code().value()));
 	}

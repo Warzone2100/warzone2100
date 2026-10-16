@@ -24,6 +24,13 @@
 #include "vk/vulkan_hpp_include.h"
 #include "vk/wz_vk.h"
 
+// VK_EXT_present_timing needs Vulkan headers 1.4.335+ (older headers build with VK_GOOGLE_display_timing only)
+#if defined(VK_EXT_present_timing) && defined(VK_KHR_present_id2)
+# define WZ_VK_PRESENT_TIMING_EXT 1
+#else
+# define WZ_VK_PRESENT_TIMING_EXT 0
+#endif
+
 #include "lib/framework/frame.h"
 #include "lib/framework/hash_combine.h"
 
@@ -1036,14 +1043,48 @@ private:
 		void onChanged() override;
 	};
 
-	// Presentation timing (VK_GOOGLE_display_timing)
-	bool hasDisplayTiming = false;
-	uint64_t presentIdCounter = 0;          ///< ids handed to the presentation engine (low 32 bits)
+	// Presentation timing: VK_EXT_present_timing where the device, surface and swapchain support it,
+	// otherwise VK_GOOGLE_display_timing, otherwise none (the frame pacer then uses measured times only)
+	enum class PresentTimingMode { None, PresentTimingEXT, DisplayTimingGOOGLE };
+	PresentTimingMode presentTimingMode = PresentTimingMode::None; ///< for the current swapchain
+	bool hasDisplayTiming = false;          ///< VK_GOOGLE_display_timing enabled on the device
+	uint64_t presentIdCounter = 0;          ///< id of the most recent present (GOOGLE only sees the low 32 bits)
 	vk::SwapchainKHR refreshDurationSwapchain; ///< swapchain refreshDurationCachedNs was queried for
-	uint64_t refreshDurationCachedNs = 0;
+	uint64_t refreshDurationCachedNs = 0;      ///< refresh duration of refreshDurationSwapchain
+#if WZ_VK_PRESENT_TIMING_EXT
+	bool hasPresentTimingEXT = false;       ///< VK_EXT_present_timing enabled, with its dependencies and features
+	bool hasSurfaceCapabilities2 = false;   ///< VK_KHR_get_surface_capabilities2 enabled on the instance
+	VkPresentStageFlagsEXT presentTimingStage = 0;  ///< stage queried, the one nearest the display
+	uint64_t presentTimingDomainId = 0;     ///< time domain the results are requested in
+	uint32_t presentTimingQueueSize = 0;    ///< result slots allocated on the swapchain
+	uint32_t presentTimingOutstanding = 0;  ///< presents with a stage query whose results have not been read
+	uint64_t presentTimingPropertiesCounter = 0; ///< last timingPropertiesCounter seen
+	uint64_t refreshDurationCounter = UINT64_MAX; ///< timingPropertiesCounter at the last refresh query
+	bool refreshTimingKnown = false;        ///< the last refresh query returned the swapchain's timing (fixed or variable)
+	std::vector<gfx_api::context::PresentationTiming> presentTimingResults; ///< read but not yet handed out
+	bool queryPresentTimingSurfaceSupport(vk::SwapchainCreateFlagsKHR& flags);
+	void setupPresentTimingSwapchain();
+	void readPastPresentationTimingsEXT();
+#endif
+	void logPresentTimingMode();
 public:
+	/// Storage for the structures attachPresentTiming() chains onto a VkPresentInfoKHR
+	/// (must outlive the present)
+	struct PresentTimingChain
+	{
+		vk::PresentTimesInfoGOOGLE timesGOOGLE;
+		vk::PresentTimeGOOGLE timeGOOGLE;
+#if WZ_VK_PRESENT_TIMING_EXT
+		uint64_t presentId = 0;
+		VkPresentId2KHR presentId2 = {};
+		VkPresentTimingInfoEXT timingInfo = {};
+		VkPresentTimingsInfoEXT timingsInfo = {};
+#endif
+	};
 	/// Chain onto a VkPresentInfoKHR to tag the present for timing feedback (no-op without support)
-	void attachPresentTiming(vk::PresentInfoKHR& presentInfo, vk::PresentTimesInfoGOOGLE& timesInfo, vk::PresentTimeGOOGLE& time);
+	void attachPresentTiming(vk::PresentInfoKHR& presentInfo, PresentTimingChain& chain);
+	/// Stop using VK_EXT_present_timing (after a present failed because its result queue was full)
+	void disablePresentTimingEXT();
 private:
 
 	// GPU frame timing (a ring of timestamp query pairs, read a few frames late)
