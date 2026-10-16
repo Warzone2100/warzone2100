@@ -740,6 +740,7 @@ Files: data/base/menuscene/*
        src/titleui/legacyrequester.*
        src/titleui/mainmenu.*
        src/titleui/options/hudoptions.*
+       src/titleui/options/menuoptions.*
        src/titleui/menu/*
        src/titleui/menuscene/*
        src/titleui/widgets/blindwaitingroom.*
