@@ -191,7 +191,7 @@ endif()
 
 if(WZ_ENABLE_BACKEND_VULKAN)
 	find_package(VulkanHeaders 290) # minimum supported version of the Vulkan headers is 290
-	set(_vulkanheaders_dl_gittag "vulkan-sdk-1.3.296.0")
+	set(_vulkanheaders_dl_gittag "vulkan-sdk-1.4.341.0")
 	if(NOT VulkanHeaders_FOUND AND (NOT WZ_DISABLE_FETCHCONTENT_GIT_CLONE))
 		# Fetch newer Vulkan headers (using FetchContent, which requires CMake 3.11+)
 		include(FetchContent)
