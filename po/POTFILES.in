@@ -602,6 +602,7 @@ src/titleui/options/defaultsoptions.cpp
 src/titleui/options/graphicsoptions.cpp
 src/titleui/options/hudoptions.cpp
 src/titleui/options/interfaceoptions.cpp
+src/titleui/options/menuoptions.cpp
 src/titleui/options/optionsforms.cpp
 src/titleui/options/windowoptions.cpp
 src/titleui/optionstitleui.cpp
