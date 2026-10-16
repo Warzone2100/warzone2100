@@ -165,7 +165,8 @@ enum MOUSE_KEY_CODE
 
 struct MousePress
 {
-	enum Action {None, Press, Release};
+	/// Cancel ends a press without a release: nothing may treat it as a click or the end of a drag
+	enum Action {None, Press, Release, Cancel};
 
 	MousePress(Action action = None, MOUSE_KEY_CODE key = MOUSE_END) : action(action), key(key), pos(0,0) {}
 	bool empty() const

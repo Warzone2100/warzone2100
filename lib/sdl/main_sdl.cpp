@@ -2059,6 +2059,28 @@ void inputSetMouseButton(MOUSE_KEY_CODE mouseKeyCode, bool pressed, Vector2i log
 	}
 }
 
+void inputCancelMouseButton(MOUSE_KEY_CODE mouseKeyCode)
+{
+	switch (aMouseState[mouseKeyCode].state)
+	{
+		case KEY_PRESSED:
+		case KEY_DOWN:
+		case KEY_DRAG:
+		case KEY_DOUBLECLICK:
+			break;
+		default:
+			return;
+	}
+	MousePress mousePress;
+	mousePress.action = MousePress::Cancel;
+	mousePress.key = mouseKeyCode;
+	mousePress.pos = Vector2i(mouseXPos, mouseYPos);
+	mousePresses.push_back(mousePress);
+
+	aMouseState[mouseKeyCode].state = KEY_UP;
+	aMouseState[mouseKeyCode].lastdown = 0;
+}
+
 /*!
  * Handle mouse button events (We can handle up to 5)
  */
