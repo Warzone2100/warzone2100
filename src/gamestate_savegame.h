@@ -155,6 +155,7 @@ struct SavegameMetadata
 	uint32_t playerCount = 0;
 	SaveType saveType = SaveType::Skirmish;
 	std::vector<SavegameMod> mods; // so the menu can warn "needs mod X" before loading
+	std::string previewImage;      // the file name of a screenshot of the game, in the folder (empty if none)
 };
 
 nlohmann::ordered_json buildMetadataSidecar(const SavegameMetadata &meta);
@@ -163,6 +164,10 @@ SavegameMetadata parseMetadataSidecar(const nlohmann::ordered_json &j);
 /// Read only the metadata sidecar of a savegame folder (for save lists). Returns false, quietly, when
 /// the folder has none (saves from before it), and false with a log line when it can't be parsed.
 bool readSavegameMetadata(const std::string &folderPath, SavegameMetadata &outMeta);
+
+/// Add a screenshot of the game (an encoded image) to a savegame folder as fileName, and name it in the sidecar.
+/// Returns false, with a log line, on I/O error or when the folder has no sidecar.
+bool writeSavegamePreviewImage(const std::string &folderPath, const std::string &fileName, const std::vector<unsigned char> &encoded);
 
 // MARK: - Folder container I/O (PHYSFS)
 
