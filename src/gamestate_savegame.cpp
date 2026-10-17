@@ -1191,6 +1191,10 @@ nlohmann::ordered_json buildMetadataSidecar(const SavegameMetadata &meta)
 		jmods.push_back(std::move(jm));
 	}
 	j["mods"] = std::move(jmods);
+	if (!meta.previewImage.empty())
+	{
+		j["previewImage"] = meta.previewImage;
+	}
 	return j;
 }
 
@@ -1220,6 +1224,12 @@ SavegameMetadata parseMetadataSidecar(const nlohmann::ordered_json &j)
 		{
 			meta.mods.push_back(SavegameMod{ jm.value("name", std::string()), jm.value("hash", std::string()) });
 		}
+	}
+	// A plain file name in the folder, never a path out of it
+	const std::string previewImage = j.value("previewImage", std::string());
+	if (!previewImage.empty() && previewImage[0] != '.' && previewImage.find_first_of("/\\:") == std::string::npos)
+	{
+		meta.previewImage = previewImage;
 	}
 	return meta;
 }
@@ -1275,6 +1285,31 @@ bool readSavegameMetadata(const std::string &folderPath, SavegameMetadata &outMe
 	catch (const std::exception &e)
 	{
 		debug(LOG_SAVEGAME, "Failed to parse savegame metadata %s: %s", infoPath.c_str(), e.what());
+		return false;
+	}
+	return true;
+}
+
+bool writeSavegamePreviewImage(const std::string &folderPath, const std::string &fileName, const std::vector<unsigned char> &encoded)
+{
+	SavegameMetadata meta;
+	if (encoded.empty() || !readSavegameMetadata(folderPath, meta))
+	{
+		debug(LOG_ERROR, "No savegame metadata to add the preview image to in %s", folderPath.c_str());
+		return false;
+	}
+	const std::string imagePath = folderPath + "/" + fileName;
+	if (!saveFile(imagePath.c_str(), reinterpret_cast<const char *>(encoded.data()), static_cast<UDWORD>(encoded.size())))
+	{
+		debug(LOG_ERROR, "Failed to write savegame preview image %s", imagePath.c_str());
+		return false;
+	}
+	meta.previewImage = fileName;
+	const std::string infoStr = buildMetadataSidecar(meta).dump(4);
+	const std::string infoPath = folderPath + "/" + kSidecarFileName;
+	if (!saveFile(infoPath.c_str(), infoStr.c_str(), static_cast<UDWORD>(infoStr.size())))
+	{
+		debug(LOG_ERROR, "Failed to write savegame metadata %s", infoPath.c_str());
 		return false;
 	}
 	return true;
