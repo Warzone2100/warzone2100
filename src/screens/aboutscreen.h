@@ -25,13 +25,18 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 /** @file
- *  The About overlay screen
+ *  The About popover
  */
 
 #ifndef __INCLUDED_SRC_SCREENS_ABOUTSCREEN_H__
 #define __INCLUDED_SRC_SCREENS_ABOUTSCREEN_H__
 
-void showAboutScreen();
+#include "lib/framework/geometry.h"
+
+#include <functional>
+
+/// Opens over the control at the anchor's screen rect (or in the middle of the screen)
+void showAboutScreen(const std::function<WzRect ()> &anchor = nullptr);
 void closeAboutScreen();
 
 #endif // __INCLUDED_SRC_SCREENS_ABOUTSCREEN_H__
