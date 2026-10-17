@@ -26,6 +26,7 @@
 #include <nonstd/optional.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 /***************************************************************************/
@@ -108,6 +109,30 @@ struct ReplayEntry
 // With readSettings, each file's settings preamble is read too (a small JSON document, not the recording).
 // Without it, no file is opened.
 std::vector<ReplayEntry> enumerateReplays(bool multiplayer, bool readSettings = true);
+
+// Loading and saving for the menus
+
+/// Where saves of the game being played go (SAVEGAME_LOC_CAM or SAVEGAME_LOC_SKI)
+SAVEGAME_LOC currentGameSaveLocation();
+/// Whether the game being played can be saved now (not in a networked game, the tutorial, a replay, or a campaign
+/// with the autosaves-only tweak)
+bool canSaveCurrentGame();
+/// Whether a save can be loaded in place of the game being played
+bool canLoadDuringCurrentGame();
+/// A save name as the save's folder takes it (unsafe characters replaced, cut to MAX_SAVE_NAME)
+std::string cleanSaveName(const std::string &name);
+/// The name a new save of the game being played is offered (ex. "Beta 3", "Highground 2")
+std::string suggestCurrentGameSaveName();
+/// Saves the game being played as `name` at the next safe point, deleting the saves it replaces just before.
+/// onSaved gets the new save's folder. False (and nothing saved) if the name is blank
+bool saveCurrentGameAs(const std::string &name, const std::vector<SavedGameEntry> &replacing, const std::function<void (const std::string &folderPath)> &onSaved = nullptr);
+/// Loads a save in place of the game being played (in its own mode, which may differ)
+void loadSavedGameInGame(const SavedGameEntry &entry);
+void deleteSavedGame(const SavedGameEntry &entry);
+bool deleteReplay(const ReplayEntry &entry);
+/// The PhysFS folders saves and replays are in (for "Open folder")
+std::string savedGamesFolder(bool skirmish);
+std::string replaysFolder(bool multiplayer);
 
 /***************************************************************************/
 /*

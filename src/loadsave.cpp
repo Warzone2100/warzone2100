@@ -58,6 +58,7 @@
 #include "console.h"
 #include "keybind.h"
 #include "qtscript.h"
+#include "challenge.h"
 #include "clparse.h"
 #include "ingameop.h"
 #include "game.h"
@@ -389,6 +390,123 @@ std::vector<ReplayEntry> enumerateReplays(bool multiplayer, bool readSettings)
 bool loadSavedGameMetadata(const SavedGameEntry& entry, gamestate::savegame::SavegameMetadata& outMeta)
 {
 	return gamestate::savegame::readSavegameMetadata(entry.folderPath(), outMeta);
+}
+
+// ////////////////////////////////////////////////////////////////////////////
+// Loading and saving for the menus
+
+SAVEGAME_LOC currentGameSaveLocation()
+{
+	return bMultiPlayer ? SAVEGAME_LOC_SKI : SAVEGAME_LOC_CAM;
+}
+
+bool canSaveCurrentGame()
+{
+	if ((bMultiPlayer && NetPlay.bComms) || bInTutorial || NETisReplay())
+	{
+		return false;
+	}
+	return bMultiPlayer || !getCamTweakOption_AutosavesOnly();
+}
+
+bool canLoadDuringCurrentGame()
+{
+	return !((bMultiPlayer && NetPlay.bComms) || bInTutorial || NETisReplay());
+}
+
+std::string cleanSaveName(const std::string &name)
+{
+	char buffer[MAX_STR_LENGTH] = {};
+	sstrcpy(buffer, WzString::fromUtf8(name).trimmed().toUtf8().c_str());
+	removeWildcards(buffer);
+	return buffer;
+}
+
+std::string suggestCurrentGameSaveName()
+{
+	const std::string folder = std::string(SaveGameLocToPath[currentGameSaveLocation()]) + "/";
+	return suggestSaveName(folder.c_str()).toStdString();
+}
+
+bool saveCurrentGameAs(const std::string &name, const std::vector<SavedGameEntry> &replacing, const std::function<void (const std::string &folderPath)> &onSaved)
+{
+	if (WzString::fromUtf8(name).trimmed().isEmpty())
+	{
+		return false;
+	}
+	const SavedGameEntry target{currentGameSaveLocation(), cleanSaveName(name), 0, false};
+	const std::string gamPath = target.gamPath();
+	std::vector<std::string> replacedFolders;
+	for (const auto &entry : replacing)
+	{
+		replacedFolders.push_back(entry.folderPath());
+	}
+	// At the next safe point (see gamestate_capture.h). The saves this one replaces are only deleted then, so a
+	// dropped capture keeps them
+	requestGameStateCapture([gamPath, replacedFolders, onSaved, target]() {
+		for (const auto &folder : replacedFolders)
+		{
+			deleteSaveGame(folder);
+		}
+		if (saveGame(gamPath.c_str(), GTYPE_SAVE_MIDMISSION))
+		{
+			std::string message = std::string(_("GAME SAVED: ")) + target.name;
+			addConsoleMessage(message.c_str(), LEFT_JUSTIFY, NOTIFY_MESSAGE);
+			if (onSaved)
+			{
+				onSaved(target.folderPath());
+			}
+		}
+		else
+		{
+			ASSERT(false, "saveGame(\"%s\") failed", gamPath.c_str());
+			addConsoleMessage(_("Could not save game!"), LEFT_JUSTIFY, NOTIFY_MESSAGE);
+			deleteSaveGame(target.folderPath());
+		}
+	});
+	return true;
+}
+
+void loadSavedGameInGame(const SavedGameEntry &entry)
+{
+	// The save's own mode, which may not be the one being played (stopGameLoop() keeps these for LMS_LOADGAME)
+	if (entry.isSkirmish())
+	{
+		SPinit(LEVEL_TYPE::SKIRMISH);
+		bMultiPlayer = true;
+	}
+	else
+	{
+		SPinit(LEVEL_TYPE::CAMPAIGN);
+	}
+	challengeActive = false;
+	sstrcpy(saveGameName, entry.gamPath().c_str());
+	loopMissionState = LMS_LOADGAME;
+}
+
+void deleteSavedGame(const SavedGameEntry &entry)
+{
+	deleteSaveGame(entry.folderPath());
+}
+
+bool deleteReplay(const ReplayEntry &entry)
+{
+	if (PHYSFS_delete(entry.path.c_str()) == 0)
+	{
+		debug(LOG_ERROR, "Could not delete %s: %s", entry.path.c_str(), WZ_PHYSFS_getLastError());
+		return false;
+	}
+	return true;
+}
+
+std::string savedGamesFolder(bool skirmish)
+{
+	return SaveGameLocToPath[skirmish ? SAVEGAME_LOC_SKI : SAVEGAME_LOC_CAM];
+}
+
+std::string replaysFolder(bool multiplayer)
+{
+	return replayDirectory(multiplayer);
 }
 
 // The save location the legacy grid lists for a mode (nullopt for replays)
