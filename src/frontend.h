@@ -48,12 +48,8 @@ extern bool	bLimiterLoaded;
 
 
 void changeTitleMode(tMode mode);
-bool runTitleMenu();
-bool runSinglePlayerMenu();
 bool runMultiPlayerMenu();
 bool runTutorialMenu();
-void displayTitleMenu();
-void displaySinglePlayerMenu();
 void displayMultiPlayerMenu();
 void displayTutorialMenu();
 void runContinue();
@@ -73,9 +69,7 @@ void frontendStartFastPlay();
 void frontendContinueLastSave();		///< loads the newest save (after findLastSave() found one)
 void frontendLoadRequestedSave();		///< loads the save the load requester chose (sRequestResult), if any
 void frontendQuit();
-void startTitleMenu();
 void startTutorialMenu();
-void startSinglePlayerMenu();
 void startMultiPlayerMenu();
 void frontendIsShuttingDown();
 
