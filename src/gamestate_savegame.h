@@ -143,6 +143,16 @@ SetupHeaderInfo parseSavegameContainer(const uint8_t *data, size_t len, nlohmann
 // MARK: - Metadata sidecar (uncompressed, readable without opening the archive)
 
 /// The load-menu-facing metadata stored uncompressed alongside the state blob.
+/// A loaded mod's mod-info.json details, so a save list can name an add-on campaign even when it isn't installed
+struct SavegameCampaignMod
+{
+	std::string file;
+	std::string name;
+	std::string version;
+	std::string author;
+	bool alternateCampaign = false; // an add-on campaign, else a campaign balance mod
+};
+
 struct SavegameMetadata
 {
 	std::string saveName;
@@ -156,6 +166,7 @@ struct SavegameMetadata
 	SaveType saveType = SaveType::Skirmish;
 	std::vector<SavegameMod> mods; // so the menu can warn "needs mod X" before loading
 	std::string previewImage;      // the file name of a screenshot of the game, in the folder (empty if none)
+	std::vector<SavegameCampaignMod> campaignMods; // what the mods with a mod-info.json are called
 };
 
 nlohmann::ordered_json buildMetadataSidecar(const SavegameMetadata &meta);

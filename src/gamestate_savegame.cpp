@@ -59,6 +59,7 @@
 #include "multistat.h"      // loadMultiStats, setMultiStats, getMultiStats
 #include "multiint.h"       // sPlayer, getAIData, readAIs
 #include "modding.h"        // getLoadedMods, setOverrideMods, clearOverrideMods
+#include "modinfo.h"        // loadModInfoFromRealPath
 #include "init.h"           // rebuildSearchPath, buildMapList, searchPathMode
 #include "levels.h"         // levShutDown, levInitialise, levFindDataSet, makeLevLoadDataLoadingTask
 #include "gamedef.h"        // GAME_TYPE, GTYPE_SAVE_START
@@ -1195,6 +1196,24 @@ nlohmann::ordered_json buildMetadataSidecar(const SavegameMetadata &meta)
 	{
 		j["previewImage"] = meta.previewImage;
 	}
+	if (!meta.campaignMods.empty())
+	{
+		nlohmann::ordered_json jcampaignMods = nlohmann::ordered_json::array();
+		for (const SavegameCampaignMod &m : meta.campaignMods)
+		{
+			nlohmann::ordered_json jm = nlohmann::ordered_json::object();
+			jm["file"] = m.file;
+			jm["name"] = m.name;
+			if (!m.version.empty())
+			{
+				jm["version"] = m.version;
+			}
+			jm["author"] = m.author;
+			jm["type"] = m.alternateCampaign ? "alternateCampaign" : "campaignBalanceMod";
+			jcampaignMods.push_back(std::move(jm));
+		}
+		j["campaignMods"] = std::move(jcampaignMods);
+	}
 	return j;
 }
 
@@ -1230,6 +1249,26 @@ SavegameMetadata parseMetadataSidecar(const nlohmann::ordered_json &j)
 	if (!previewImage.empty() && previewImage[0] != '.' && previewImage.find_first_of("/\\:") == std::string::npos)
 	{
 		meta.previewImage = previewImage;
+	}
+	if (j.contains("campaignMods") && j.at("campaignMods").is_array())
+	{
+		for (const nlohmann::ordered_json &jm : j.at("campaignMods"))
+		{
+			if (!jm.is_object() || !jm.contains("file") || !jm.at("file").is_string() || !jm.contains("name") || !jm.at("name").is_string())
+			{
+				continue;
+			}
+			SavegameCampaignMod m;
+			m.file = jm.at("file").get<std::string>();
+			m.name = jm.at("name").get<std::string>();
+			const auto text = [&jm](const char *key) {
+				return (jm.contains(key) && jm.at(key).is_string()) ? jm.at(key).get<std::string>() : std::string();
+			};
+			m.version = text("version");
+			m.author = text("author");
+			m.alternateCampaign = text("type") == "alternateCampaign";
+			meta.campaignMods.push_back(std::move(m));
+		}
 	}
 	return meta;
 }
@@ -1534,6 +1573,37 @@ bool runSavegameContainerSelfTest()
 
 // MARK: - Save side
 
+/// The mod-info.json details of the loaded mods that have one (`mods`: the loaded mods with their hashes)
+static std::vector<SavegameCampaignMod> collectCampaignMods(const std::vector<SavegameMod> &mods)
+{
+	static std::map<std::string, std::optional<SavegameCampaignMod>> read;
+	std::vector<SavegameCampaignMod> result;
+	for (const WzMods::LoadedMod &loaded : getLoadedMods())
+	{
+		auto mod = std::find_if(mods.begin(), mods.end(), [&loaded](const SavegameMod &m) { return m.name == loaded.name; });
+		if (mod == mods.end() || std::any_of(result.begin(), result.end(), [&loaded](const SavegameCampaignMod &m) { return m.file == loaded.name; }))
+		{
+			continue;
+		}
+		const std::string key = loaded.fullRealPath + "\n" + mod->hash;
+		auto it = read.find(key);
+		if (it == read.end())
+		{
+			std::optional<SavegameCampaignMod> info;
+			if (const nonstd::optional<WZModInfo> modInfo = loadModInfoFromRealPath(loaded.fullRealPath))
+			{
+				info = SavegameCampaignMod{ loaded.name, modInfo->name, modInfo->version.value_or(std::string()), modInfo->author, modInfo->type == WzModType::AlternateCampaign };
+			}
+			it = read.emplace(key, std::move(info)).first;
+		}
+		if (it->second.has_value())
+		{
+			result.push_back(it->second.value());
+		}
+	}
+	return result;
+}
+
 // Build the metadata sidecar contents from the current live game state.
 static SavegameMetadata buildLiveSavegameMetadata(const std::string &saveName, SaveType saveType)
 {
@@ -1553,6 +1623,7 @@ static SavegameMetadata buildLiveSavegameMetadata(const std::string &saveName, S
 	meta.playerCount = NetPlay.playercount;
 	meta.saveType = saveType;
 	meta.mods = collectLoadedMods();
+	meta.campaignMods = collectCampaignMods(meta.mods);
 	meta.buildTag = version_getVersionString();
 	// Numeric [major, minor, patch] of the latest release tag, for version comparison (matches the legacy
 	// save-info.json). Zeroed if no tag is extractable.

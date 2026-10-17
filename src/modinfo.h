@@ -110,4 +110,8 @@ public:
 
 optional<WzCampaignModInfo> loadCampaignModInfoFromFile(const std::string& filePath, const std::string& baseDir);
 
+// The name, author, type and version of the mod at a real file system path (a .wz file or a folder), read from
+// its mod-info.json without mounting it, so any thread can call it. None if it has no valid one.
+optional<WZModInfo> loadModInfoFromRealPath(const std::string& realPath);
+
 #endif // __INCLUDED_SRC_MODINFO_H__
