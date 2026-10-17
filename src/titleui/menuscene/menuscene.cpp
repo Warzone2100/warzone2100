@@ -318,8 +318,6 @@ static bool isShowcaseTitleUI()
 	}
 	switch (oldTitle->getMode())
 	{
-	case TITLE:
-	case SINGLE:
 	case TUTORIAL:
 	case MULTI:
 		return !bLoadSaveUp && !challengesUp;
