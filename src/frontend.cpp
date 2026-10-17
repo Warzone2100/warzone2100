@@ -333,6 +333,34 @@ void frontendLoadRequestedSave()
 	}
 }
 
+void frontendLoadSavedGame(const SavedGameEntry &entry)
+{
+	challengeActive = false;
+	challengeFileName = "";
+	if (entry.isSkirmish())
+	{
+		SPinit(LEVEL_TYPE::SKIRMISH);
+		bMultiPlayer = true;
+	}
+	else
+	{
+		SPinit(LEVEL_TYPE::CAMPAIGN);
+	}
+	sstrcpy(saveGameName, entry.gamPath().c_str());
+	changeTitleMode(LOADSAVEGAME);
+}
+
+void frontendLoadReplay(const std::string &path)
+{
+	challengeActive = false;
+	challengeFileName = "";
+	SPinit(LEVEL_TYPE::SKIRMISH);
+	bMultiPlayer = true;
+	game.maxPlayers = DEFAULTSKIRMISHMAPMAXPLAYERS;
+	sstrcpy(saveGameName, path.c_str());
+	changeTitleMode(LOADSAVEGAME);
+}
+
 void SPinit(LEVEL_TYPE gameType)
 {
 	uint8_t playercolor;

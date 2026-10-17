@@ -24,6 +24,10 @@
 #include "lib/widget/widgbase.h"
 #include "levels.h"
 
+#include <string>
+
+struct SavedGameEntry;
+
 // determines which option screen to use. when in GS_TITLE_SCREEN mode.
 enum tMode
 {
@@ -68,6 +72,8 @@ void frontendStartTutorial();
 void frontendStartFastPlay();
 void frontendContinueLastSave();		///< loads the newest save (after findLastSave() found one)
 void frontendLoadRequestedSave();		///< loads the save the load requester chose (sRequestResult), if any
+void frontendLoadSavedGame(const SavedGameEntry &entry);
+void frontendLoadReplay(const std::string &path);	///< plays a replay (a .wzrp file's PhysFS path)
 void frontendQuit();
 void startTutorialMenu();
 void startMultiPlayerMenu();
