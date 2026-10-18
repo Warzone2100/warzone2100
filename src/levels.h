@@ -121,6 +121,9 @@ LoadingTask<> makeLevLoadDataLoadingTask(ResourceLoadingController &controller,
 
 // find the level dataset
 LEVEL_DATASET *levFindDataSet(char const *name, Sha256 const *hash = nullptr);
+/// The level whose map `level` plays on: itself, or for an expand mission the campaign start or change before it in
+/// the level list (nullptr if there's none)
+LEVEL_DATASET *levFindMapDataSet(LEVEL_DATASET *level);
 
 Sha256 levGetFileHash(LEVEL_DATASET *level);
 Sha256 levGetMapNameHash(char const *name);
