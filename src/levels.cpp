@@ -64,6 +64,7 @@
 #include "hud/intel/objectivescard.h"
 #include <wzmaplib/map_package.h>
 
+#include <algorithm>
 #include <unordered_set>
 #include <vector>
 
@@ -195,6 +196,24 @@ LEVEL_DATASET *levFindDataSet(char const *name, Sha256 const *hash)
 		}
 	}
 
+	return nullptr;
+}
+
+LEVEL_DATASET *levFindMapDataSet(LEVEL_DATASET *level)
+{
+	if (level == nullptr || (level->type != LEVEL_TYPE::LDS_EXPAND && level->type != LEVEL_TYPE::LDS_EXPAND_LIMBO))
+	{
+		return level;
+	}
+	auto it = std::find(psLevels.begin(), psLevels.end(), level);
+	while (it != psLevels.begin())
+	{
+		--it;
+		if ((*it)->type == LEVEL_TYPE::LDS_CAMSTART || (*it)->type == LEVEL_TYPE::LDS_CAMCHANGE)
+		{
+			return *it;
+		}
+	}
 	return nullptr;
 }
 
