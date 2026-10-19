@@ -590,6 +590,7 @@ src/titleui/campaign.cpp
 src/titleui/gamebrowser.cpp
 src/titleui/legacyrequester.cpp
 src/titleui/library/librarybrowser.cpp
+src/titleui/library/librarytitleui.cpp
 src/titleui/mainmenu.cpp
 src/titleui/menu/menudialog.cpp
 src/titleui/menu/menuframe.cpp

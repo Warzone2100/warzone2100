@@ -81,6 +81,7 @@
 #include "titleui/optionstitleui.h"
 #include "titleui/gamebrowser.h"
 #include "titleui/legacyrequester.h"
+#include "titleui/library/librarytitleui.h"
 #include "titleui/mainmenu.h"
 #include "urlhelpers.h"
 #include "game.h"
@@ -447,10 +448,7 @@ bool runMultiPlayerMenu()
 			changeTitleUI(std::make_shared<WzGameBrowserTitleUI>(wzTitleUICurrent));
 			break;
 		case FRONTEND_REPLAY:
-			SPinit(LEVEL_TYPE::SKIRMISH);
-			bMultiPlayer = true;
-			game.maxPlayers = DEFAULTSKIRMISHMAPMAXPLAYERS;
-			addLoadSave(LOADREPLAY_FRONTEND_MULTI, _("Load Multiplayer Replay"));  // change mode when loadsave returns
+			changeTitleUI(std::make_shared<WzLibraryTitleUI>(wzTitleUICurrent, LibraryMode::Replays, 2));
 			break;
 
 		case FRONTEND_QUIT:

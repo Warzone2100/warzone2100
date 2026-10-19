@@ -27,9 +27,9 @@
 
 #include "mainmenu.h"
 #include "legacyrequester.h"
+#include "library/librarytitleui.h"
 #include "menu/menulayout.h"
 #include "menu/menulist.h"
-#include "menu/menupopups.h"
 #include "menu/menurow.h"
 #include "menu/menuwidgets.h"
 #include "menuscene/menuscene.h"
@@ -43,7 +43,6 @@
 #include "lib/ivis_opengl/screen.h"
 #include "lib/widget/editbox.h"
 #include "lib/widget/form.h"
-#include "lib/widget/popover.h"
 
 #include "../activity.h"
 #include "../challenge.h"
@@ -293,6 +292,20 @@ std::string formatWhen(int64_t epoch, bool sentence)
 	char date[32] = {};
 	std::strftime(date, sizeof(date), "%Y-%m-%d", &thenTm);
 	return sentence ? astringf(_("saved %s"), date) : std::string(date);
+}
+
+/// Opens Load game (on the newest save's tab) or Replays
+void openLibrary(LibraryMode mode)
+{
+	size_t tab = 0;
+	if (mode == LibraryMode::Load)
+	{
+		if (auto newest = findNewestSavedGame())
+		{
+			tab = newest->isChallenge ? 2 : (newest->isSkirmish() ? 1 : 0);
+		}
+	}
+	changeTitleUI(std::make_shared<WzLibraryTitleUI>(wzTitleUICurrent, mode, tab));
 }
 
 // MARK: - The menu's data
@@ -944,9 +957,6 @@ public:
 	}
 	void moveHighlight(int direction, bool fromKeys);
 	bool highlightNamed(const std::string &name);
-	/// The keys for the chooser popover, if it is open. (Before the screen runs: the popover's overlay takes the
-	/// input buffer when it runs)
-	void handleChooserKeys();
 
 private:
 	std::shared_ptr<MainMenuRow> addRow(const std::string &name, const WzString &title, MenuIcon icon, const WzString &hint, const std::function<void ()> &action);
@@ -957,15 +967,6 @@ private:
 	void setLit(int index, bool fromKeys);
 	void updateDividers();
 	void handleInput();
-	void openLoadMenu(const std::shared_ptr<WIDGET> &anchor);
-	void openReplayMenu(const std::shared_ptr<WIDGET> &anchor);
-	struct ChooserItem
-	{
-		WzString label;
-		MenuIcon icon;
-		LegacyRequester requester;
-	};
-	void openChooser(const std::shared_ptr<WIDGET> &anchor, const std::vector<ChooserItem> &choices);
 	void publishHints();
 	WzRect panelRect() const { return panel; }
 
@@ -1002,12 +1003,6 @@ private:
 	int laidOutWidth = -1;
 	int laidOutHeight = -1;
 	uint32_t updateCheckedAt = 0;
-
-	bool activatingByKeys = false; ///< (while Enter or Space opens the highlighted part)
-	/// The popover that asks which kind of save or replay (Load game, Replays), and its items: it has no keys of its own
-	std::weak_ptr<PopoverWidget> chooser;
-	std::shared_ptr<PopoverMenuWidget> chooserMenu;
-	std::vector<std::shared_ptr<MenuPopupItem>> chooserItems;
 };
 
 void MainMenuForm::addNav(MainMenuNav *nav)
@@ -1130,17 +1125,7 @@ void MainMenuForm::build()
 		{
 			hint += (i == 0 ? " \xC2\xB7 " : ", ") + kinds[i];
 		}
-		std::weak_ptr<MainMenuForm> weakSelf = std::static_pointer_cast<MainMenuForm>(shared_from_this());
-		auto row = addRow("row:load", WzString::fromUtf8(_("Load game")), MenuIcon::Load, WzString::fromUtf8(hint), nullptr);
-		std::weak_ptr<MainMenuRow> weakRow = row;
-		row->setOnClick([weakSelf, weakRow](MenuControl &) {
-			auto self = weakSelf.lock();
-			auto anchor = weakRow.lock();
-			if (self && anchor)
-			{
-				self->openLoadMenu(anchor);
-			}
-		});
+		addRow("row:load", WzString::fromUtf8(_("Load game")), MenuIcon::Load, WzString::fromUtf8(hint), []() { openLibrary(LibraryMode::Load); });
 	}
 	{
 		const size_t replays = data.skirmishReplays + data.multiplayerReplays;
@@ -1155,17 +1140,7 @@ void MainMenuForm::build()
 		{
 			hint += std::string(" \xC2\xB7 ") + (data.skirmishReplays > 0 ? _("Skirmish") : _("Multiplayer"));
 		}
-		std::weak_ptr<MainMenuForm> weakSelf = std::static_pointer_cast<MainMenuForm>(shared_from_this());
-		auto row = addRow("row:replays", WzString::fromUtf8(_("Replays")), MenuIcon::Replay, WzString::fromUtf8(hint), nullptr);
-		std::weak_ptr<MainMenuRow> weakRow = row;
-		row->setOnClick([weakSelf, weakRow](MenuControl &) {
-			auto self = weakSelf.lock();
-			auto anchor = weakRow.lock();
-			if (self && anchor)
-			{
-				self->openReplayMenu(anchor);
-			}
-		});
+		addRow("row:replays", WzString::fromUtf8(_("Replays")), MenuIcon::Replay, WzString::fromUtf8(hint), []() { openLibrary(LibraryMode::Replays); });
 	}
 	addRow("row:tutorial", WzString::fromUtf8(_("Tutorial")), MenuIcon::Tutorial, WzString::fromUtf8(_("Learn to build, research and fight")), []() { changeTitleMode(TUTORIAL); });
 	if (compact)
@@ -1587,103 +1562,6 @@ bool MainMenuForm::highlightNamed(const std::string &name)
 	return false;
 }
 
-static void openLegacyRequester(LegacyRequester requester)
-{
-	schedule([requester]() {
-		changeTitleUI(std::make_shared<WzLegacyRequesterTitleUI>(wzTitleUICurrent, requester));
-	});
-}
-
-void MainMenuForm::openLoadMenu(const std::shared_ptr<WIDGET> &anchor)
-{
-	const size_t campaign = data.campaignSaves;
-	const size_t skirmish = data.skirmishSaves + data.challengeSaves;
-	if (campaign == 0 || skirmish == 0)
-	{
-		openLegacyRequester(skirmish > 0 ? LegacyRequester::LoadSkirmish : LegacyRequester::LoadCampaign);
-		return;
-	}
-	openChooser(anchor, {
-		{WzString::fromUtf8(astringf("%s (%zu)", _("Campaign"), campaign)), MenuIcon::Campaign, LegacyRequester::LoadCampaign},
-		{WzString::fromUtf8(astringf("%s (%zu)", _("Skirmish"), skirmish)), MenuIcon::Skirmish, LegacyRequester::LoadSkirmish},
-	});
-}
-
-void MainMenuForm::openReplayMenu(const std::shared_ptr<WIDGET> &anchor)
-{
-	if (data.skirmishReplays == 0 || data.multiplayerReplays == 0)
-	{
-		openLegacyRequester(data.multiplayerReplays > 0 ? LegacyRequester::MultiplayerReplay : LegacyRequester::SkirmishReplay);
-		return;
-	}
-	openChooser(anchor, {
-		{WzString::fromUtf8(astringf("%s (%zu)", _("Skirmish"), data.skirmishReplays)), MenuIcon::Skirmish, LegacyRequester::SkirmishReplay},
-		{WzString::fromUtf8(astringf("%s (%zu)", _("Multiplayer"), data.multiplayerReplays)), MenuIcon::Multiplayer, LegacyRequester::MultiplayerReplay},
-	});
-}
-
-void MainMenuForm::openChooser(const std::shared_ptr<WIDGET> &anchor, const std::vector<ChooserItem> &choices)
-{
-	chooserMenu = menuMakePopoverMenu();
-	chooserItems.clear();
-	for (const auto &choice : choices)
-	{
-		auto item = MenuPopupItem::make(choice.label, choice.icon);
-		const LegacyRequester requester = choice.requester;
-		item->setOnClick([requester]() { openLegacyRequester(requester); });
-		menuAddPopoverItem(*chooserMenu, item);
-		chooserItems.push_back(item);
-	}
-	// (opened with the keys: the first item is the keys' choice. With the pointer, none until a key is pressed)
-	if (activatingByKeys && !chooserItems.empty())
-	{
-		chooserItems.front()->setKeyLit(true);
-	}
-	chooser = chooserMenu->openMenu(anchor, PopoverWidget::Alignment::RightOfParent, Vector2i(0, 2));
-}
-
-/// Up and Down (Tab, the D-pad) move the chooser's highlight, Enter or Space picks. (Esc, and a click outside, close
-/// it: the popover does that)
-void MainMenuForm::handleChooserKeys()
-{
-	auto popover = chooser.lock();
-	if (!popover || !chooserMenu || chooserItems.empty() || W_EDITBOX::currentEditBox() != nullptr)
-	{
-		if (!popover)
-		{
-			chooserMenu.reset();
-			chooserItems.clear();
-		}
-		return;
-	}
-	int current = -1;
-	for (size_t i = 0; i < chooserItems.size(); ++i)
-	{
-		if (chooserItems[i]->isKeyLit())
-		{
-			current = static_cast<int>(i);
-		}
-	}
-	const int count = static_cast<int>(chooserItems.size());
-	const bool up = keyPressed(KEY_UPARROW) || gamepadButtonPressed(GPAD_BTN_DPAD_UP) || (keyPressed(KEY_TAB) && (keyDown(KEY_LSHIFT) || keyDown(KEY_RSHIFT)));
-	const bool down = keyPressed(KEY_DOWNARROW) || gamepadButtonPressed(GPAD_BTN_DPAD_DOWN) || (keyPressed(KEY_TAB) && !keyDown(KEY_LSHIFT) && !keyDown(KEY_RSHIFT));
-	if (up || down)
-	{
-		const int next = (current < 0) ? (down ? 0 : count - 1) : (current + (down ? 1 : -1) + count) % count;
-		for (int i = 0; i < count; ++i)
-		{
-			chooserItems[static_cast<size_t>(i)]->setKeyLit(i == next);
-		}
-	}
-	else if (current >= 0 && (keyPressed(KEY_RETURN) || keyPressed(KEY_KPENTER) || keyPressed(KEY_SPACE)))
-	{
-		inputLoseFocus();
-		auto item = chooserItems[static_cast<size_t>(current)];
-		chooserMenu->closeMenu();
-		item->activate();
-	}
-}
-
 void MainMenuForm::handleInput()
 {
 	// The pointer: moving it (or clicking) hands the highlight back to it, and the highlight then follows it
@@ -1716,7 +1594,7 @@ void MainMenuForm::handleInput()
 	{
 		return;
 	}
-	if (!chooser.expired() || menuOverlayOpen())
+	if (menuOverlayOpen())
 	{
 		return;
 	}
@@ -1744,9 +1622,7 @@ void MainMenuForm::handleInput()
 	else if (lit >= 0 && (keyPressed(KEY_RETURN) || keyPressed(KEY_KPENTER) || keyPressed(KEY_SPACE)))
 	{
 		inputLoseFocus();
-		activatingByKeys = true;
 		navs[static_cast<size_t>(lit)]->control().activate();
-		activatingByKeys = false;
 	}
 }
 
@@ -1941,10 +1817,6 @@ void WzMainMenuTitleUI::start()
 TITLECODE WzMainMenuTitleUI::run()
 {
 	screen_disableMapPreview();
-	if (form)
-	{
-		form->handleChooserKeys();
-	}
 	widgRunScreen(screen);
 	return TITLECODE_CONTINUE;
 }
