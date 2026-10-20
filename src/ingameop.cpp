@@ -57,6 +57,7 @@
 #include "screens/guidescreen.h"
 #include "screens/ingameopscreen.h"
 #include "screens/spectatorgameoverscreen.h"
+#include "titleui/library/ingamelibrary.h"
 #include "titleui/options/optionsforms.h"
 
 bool hostQuitConfirmation = true;
@@ -532,20 +533,14 @@ void intProcessInGameOptions(UDWORD id)
 //		}
 //		break;
 	case INTINGAMEOP_LOAD_MISSION:
-		intCloseInGameOptions(true, false);
-		addLoadSave(LOAD_INGAME_MISSION, _("Load Campaign Saved Game"));	// change mode when loadsave returns
-		break;
 	case INTINGAMEOP_LOAD_SKIRMISH:
 		intCloseInGameOptions(true, false);
-		addLoadSave(LOAD_INGAME_SKIRMISH, _("Load Skirmish Saved Game"));	// change mode when loadsave returns
+		inGameLibraryShow(LibraryMode::Load, InGameLibraryFrom::EscMenu);
 		break;
 	case INTINGAMEOP_SAVE_MISSION:
-		intCloseInGameOptions(true, false);
-		addLoadSave(SAVE_INGAME_MISSION, _("Save Campaign Game"));
-		break;
 	case INTINGAMEOP_SAVE_SKIRMISH:
 		intCloseInGameOptions(true, false);
-		addLoadSave(SAVE_INGAME_SKIRMISH, _("Save Skirmish Game"));
+		inGameLibraryShow(LibraryMode::Save, InGameLibraryFrom::EscMenu);
 		break;
 
 	default:
