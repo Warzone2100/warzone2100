@@ -138,6 +138,7 @@ protected:
 	void geometryChanged() override;
 	void released(W_CONTEXT *psContext, WIDGET_KEY key) override;
 	void highlightLost() override;
+	void pressCancelled(WIDGET_KEY key) override;
 
 	bool capturesMouseDrag(WIDGET_KEY key) override { return key == WKEY_PRIMARY; }
 	void mouseDragged(WIDGET_KEY key, W_CONTEXT *start, W_CONTEXT *current) override;

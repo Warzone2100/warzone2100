@@ -1747,6 +1747,12 @@ void WzResearchTreeCanvas::highlightLost()
 	}
 }
 
+void WzResearchTreeCanvas::pressCancelled(WIDGET_KEY)
+{
+	m_dragMoved = false;
+	highlightLost();
+}
+
 // The triggers zoom, left out and right in - as they do to the camera in-game
 void WzResearchTreeCanvas::applyGamepadZoom()
 {
