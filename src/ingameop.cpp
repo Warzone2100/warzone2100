@@ -52,11 +52,13 @@
 #include "radar.h"
 #include "seqdisp.h"
 #include "campaigninfo.h"
+#include "challenge.h"
 #include "hci/groups.h"
 #include "screens/netpregamescreen.h"
 #include "screens/guidescreen.h"
 #include "screens/ingameopscreen.h"
 #include "screens/spectatorgameoverscreen.h"
+#include "titleui/ingamemenu.h"
 #include "titleui/library/ingamelibrary.h"
 #include "titleui/options/optionsforms.h"
 
@@ -142,6 +144,89 @@ static bool addHostQuitOptions()
 
 // ////////////////////////////////////////////////////////////////////////////
 
+static bool startIGOptionsMenu();
+
+/// What the Esc menu shows and does, for the game being played
+static InGameMenuSpec inGameMenuSpec()
+{
+	const bool realMultiplayer = bMultiPlayer && NetPlay.bComms;
+	InGameMenuSpec spec;
+	if (NETisReplay())
+	{
+		spec.eyebrow = WzString::fromUtf8(_("Replay"));
+	}
+	else if (realMultiplayer)
+	{
+		spec.eyebrow = WzString::fromUtf8(_("Multiplayer"));
+	}
+	else if (challengeActive)
+	{
+		spec.eyebrow = WzString::fromUtf8(_("Challenge"));
+	}
+	else if (bMultiPlayer)
+	{
+		spec.eyebrow = WzString::fromUtf8(_("Skirmish"));
+	}
+	else
+	{
+		spec.eyebrow = WzString::fromUtf8(bInTutorial ? _("Tutorial") : _("Campaign"));
+	}
+	// (a networked game goes on behind the menu)
+	spec.title = WzString::fromUtf8(gamePaused() ? _("Paused") : _("Game menu"));
+	spec.guide = hasGameGuideTopics();
+	spec.save = canSaveCurrentGame();
+	spec.load = canLoadDuringCurrentGame();
+	spec.hostQuit = NetPlay.isHost && realMultiplayer;
+	if (spec.hostQuit)
+	{
+		if (hostQuitConfirmation)
+		{
+			spec.quitTitle = WzString::fromUtf8(_("End the game for everyone?"));
+			spec.quitMessage = WzString::fromUtf8(_("You're the host. If you quit, the game ends for everyone!"));
+		}
+	}
+	else
+	{
+		spec.quitTitle = WzString::fromUtf8(_("Quit to the main menu?"));
+		if (NETisReplay())
+		{
+			spec.quitMessage = WzString::fromUtf8(_("The replay stops."));
+		}
+		else if (realMultiplayer)
+		{
+			spec.quitMessage = WzString::fromUtf8(_("You leave the game."));
+		}
+		else
+		{
+			spec.quitMessage = WzString::fromUtf8(_("Any unsaved progress will be lost."));
+		}
+	}
+	spec.onResume = []() { intCloseInGameOptions(false, true); };
+	spec.onGuide = []() {
+		intCloseInGameOptions(false, false);
+		showGuideScreen([]() {
+			if (psWScreen != nullptr)
+			{
+				resetMissionWidgets();
+			}
+		}, true);
+	};
+	spec.onSave = []() {
+		intCloseInGameOptions(true, false);
+		inGameLibraryShow(LibraryMode::Save, InGameLibraryFrom::EscMenu);
+	};
+	spec.onLoad = []() {
+		intCloseInGameOptions(true, false);
+		inGameLibraryShow(LibraryMode::Load, InGameLibraryFrom::EscMenu);
+	};
+	spec.onOptions = []() {
+		intCloseInGameOptions(false, false);
+		startIGOptionsMenu();
+	};
+	spec.onQuit = []() { intRequestQuitToMainMenu(); };
+	return spec;
+}
+
 static bool _intAddInGameOptions()
 {
 	audio_StopAll();
@@ -152,9 +237,14 @@ static bool _intAddInGameOptions()
 	setWidgetsStatus(true);
 
 	//if already open, then close!
-	if (widgGetFromID(psWScreen, INTINGAMEOP))
+	if (inGameMenuShown())
 	{
 		intCloseInGameOptions(false, true);
+		return true;
+	}
+	// (Load game and Save game go back to the menu themselves)
+	if (inGameLibraryShown())
+	{
 		return true;
 	}
 
@@ -172,69 +262,7 @@ static bool _intAddInGameOptions()
 		kf_TogglePauseMode();
 	}
 
-	auto const &parent = psWScreen->psForm;
-
-	// add form
-	auto ingameOp = std::make_shared<IntFormAnimated>();
-	parent->attach(ingameOp);
-	ingameOp->id = INTINGAMEOP;
-
-	int row = 1;
-	// add 'resume'
-	addIGTextButton(INTINGAMEOP_RESUME, INTINGAMEOP_1_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP_OP_W, _("Resume Game"), OPALIGN);
-	row++;
-
-	if (hasGameGuideTopics())
-	{
-		// add "View Guide"
-		addIGTextButton(INTINGAMEOP_OPENGAMEGUIDE, INTINGAMEOP_1_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP_OP_W, _("View Guide"), OPALIGN);
-		row++;
-	}
-
-	// add 'options'
-	addIGTextButton(INTINGAMEOP_OPTIONS, INTINGAMEOP_1_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP_OP_W, _("Options"), OPALIGN);
-	row++;
-
-	if (!((bMultiPlayer && NetPlay.bComms) || bInTutorial || NETisReplay()))
-	{
-		if (bMultiPlayer)
-		{
-			// add 'load'
-			addIGTextButton(INTINGAMEOP_LOAD_SKIRMISH, INTINGAMEOP_1_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP_OP_W, _("Load Game"), OPALIGN);
-			row++;
-			// add 'save'
-			addIGTextButton(INTINGAMEOP_SAVE_SKIRMISH, INTINGAMEOP_1_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP_OP_W, _("Save Game"), OPALIGN);
-			row++;
-		}
-		else
-		{
-			// add 'load'
-			addIGTextButton(INTINGAMEOP_LOAD_MISSION, INTINGAMEOP_1_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP_OP_W, _("Load Game"), OPALIGN);
-			row++;
-			if (!getCamTweakOption_AutosavesOnly())
-			{
-				// add 'save'
-				addIGTextButton(INTINGAMEOP_SAVE_MISSION, INTINGAMEOP_1_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP_OP_W, _("Save Game"), OPALIGN);
-				row++;
-			}
-		}
-	}
-
-	// add 'quit' text
-	if (NetPlay.isHost && bMultiPlayer && NetPlay.bComms)
-	{
-		addIGTextButton(hostQuitConfirmation ? INTINGAMEOP_HOSTQUIT : INTINGAMEOP_QUIT, INTINGAMEOP_1_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP_OP_W, _("Host Quit"), OPALIGN);
-	}
-	else
-	{
-		addIGTextButton(INTINGAMEOP_CONFIRM_QUIT, INTINGAMEOP_1_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP_OP_W, _("Quit"), OPALIGN);
-	}
-
-	// calculate layout
-	int lines = row;
-	ingameOp->setCalcLayout([lines](WIDGET *psWidget){
-		psWidget->setGeometry(INTINGAMEOP_X, INTINGAMEOPAUTO_Y(lines), INTINGAMEOP_W, INTINGAMEOPAUTO_H(lines));
-	});
+	inGameMenuShow(inGameMenuSpec());
 
 	intMode		= INT_INGAMEOP;			// change interface mode.
 	InGameOpUp	= true;					// inform interface.
@@ -390,6 +418,7 @@ void intCloseInGameOptionsNoAnim()
 		widgDelete(psWScreen, INTINGAMEPOPUP);
 	}
 	widgDelete(psWScreen, INTINGAMEOP);
+	inGameMenuClose();
 	InGameOpUp = false;
 
 	ProcessOptionFinished();
@@ -406,6 +435,11 @@ bool intCloseInGameOptions(bool bPutUpLoadSave, bool bResetMissionWidgets)
 		widgDelete(psWScreen, INTINGAMEPOPUP);
 	}
 
+	if (inGameMenuShown())
+	{
+		inGameMenuClose();
+		InGameOpUp = false;
+	}
 	if (bPutUpLoadSave)
 	{
 		WIDGET *widg = widgGetFromID(psWScreen, INTINGAMEOP);
@@ -457,6 +491,7 @@ void intReopenMenuWithoutUnPausing()
 		widgDelete(psWScreen, INTINGAMEPOPUP);
 	}
 	widgDelete(psWScreen, INTINGAMEOP);
+	inGameMenuClose();
 	intAddInGameOptions();
 }
 
