@@ -588,6 +588,7 @@ src/text.cpp
 src/texture.cpp
 src/titleui/campaign.cpp
 src/titleui/gamebrowser.cpp
+src/titleui/ingamemenu.cpp
 src/titleui/legacyrequester.cpp
 src/titleui/library/ingamelibrary.cpp
 src/titleui/library/librarybrowser.cpp

@@ -59,6 +59,7 @@
 #include "hci.h"
 #include "ordersource.h"
 #include "ingameop.h"
+#include "titleui/ingamemenu.h"
 #include "intdisplay.h"
 #include "intelmap.h"
 #include "intorder.h"
@@ -732,6 +733,7 @@ bool intInitialise()
 void interfaceShutDown()
 {
 	intRemoveIntelMapNoAnim(); // always call to ensure overlay screen is destroyed
+	inGameMenuClose(); // (its own overlay screen)
 
 	destroyReplayControllerOverlay();
 
