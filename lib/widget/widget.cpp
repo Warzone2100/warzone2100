@@ -1670,6 +1670,31 @@ void WIDGET::processMouseDragEvent(const W_CONTEXT &sContext, WIDGET_KEY wkey, W
 	}
 }
 
+// Ends a press without activating anything: the pressed widget, and a widget that captured the drag, get
+// pressCancelled() rather than a release
+static void widgCancelPress(WIDGET_KEY key)
+{
+	auto &state = widgetKeyCurrentState[key];
+	std::vector<std::shared_ptr<WIDGET>> involved = {state.touchPressedWidget.lock(), state.capturedDragWidget};
+	if (psMouseOverWidgetScreen)
+	{
+		involved.push_back(psMouseOverWidgetScreen->lastHighlight.lock());
+		psMouseOverWidgetScreen->lastHighlight.reset();
+	}
+	std::vector<std::shared_ptr<WIDGET>> cancelled;
+	for (const auto &widget : involved)
+	{
+		if (widget && std::find(cancelled.begin(), cancelled.end(), widget) == cancelled.end())
+		{
+			widget->pressCancelled(key);
+			cancelled.push_back(widget);
+		}
+	}
+	state.capturedDragWidget.reset();
+	psClickDownWidgetScreen.reset();
+	state.reset();
+}
+
 /* Execute a set of widgets for one cycle.
  * Returns a list of activated widgets.
  */
@@ -1708,6 +1733,7 @@ WidgetTriggers const &widgRunScreen(const std::shared_ptr<W_SCREEN> &psScreen)
 			{
 			case MousePress::Press: pressed = true; break;
 			case MousePress::Release: pressed = false; break;
+			case MousePress::Cancel: widgCancelPress(wkey); continue;
 			default: continue;
 			}
 
