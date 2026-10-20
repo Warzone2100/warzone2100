@@ -103,6 +103,7 @@
 #include "hud/intel/intelmodel.h"
 #include "lib/framework/loading_task.h"
 #include "hud/hudlayout.h"
+#include "titleui/library/ingamelibrary.h"
 
 #define		IDMISSIONRES_TXT		11004
 #define		IDMISSIONRES_LOAD		11005
@@ -2906,11 +2907,10 @@ void intProcessMissionResult(UDWORD id)
 	switch (id)
 	{
 	case IDMISSIONRES_LOAD:
-		// throw up some filerequester
-		addLoadSave(LOAD_MISSIONEND, _("Load Saved Game"));
+		inGameLibraryShow(LibraryMode::Load, InGameLibraryFrom::MissionResults);
 		break;
 	case IDMISSIONRES_SAVE:
-		addLoadSave(SAVE_MISSIONEND, _("Save Game"));
+		inGameLibraryShow(LibraryMode::Save, InGameLibraryFrom::MissionResults);
 		if (widgGetFromID(psWScreen, IDMISSIONRES_QUIT) == nullptr)
 		{
 			//Add Quit Button now save has been pressed

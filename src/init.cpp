@@ -125,6 +125,7 @@
 #include "version.h"
 #include "hci/teamstrategy.h"
 #include "screens/guidescreen.h"
+#include "titleui/library/ingamelibrary.h"
 #include "titleui/widgets/gamebrowserform.h"
 #include "wzapi.h"
 #include "urlrequest.h"
@@ -1187,6 +1188,7 @@ void systemShutdown()
 	{
 		closeLoadSaveOnShutdown(); // TODO: Ideally this would not be required here (refactor loadsave.cpp / frontend.cpp?)
 	}
+	inGameLibraryClose();
 
 	NETclose();
 
@@ -1404,6 +1406,7 @@ bool frontendShutdown()
 	{
 		closeLoadSaveOnShutdown(); // TODO: Ideally this would not be required here (refactor loadsave.cpp / frontend.cpp?)
 	}
+	inGameLibraryClose();
 	interfaceShutDown();
 	shutdownGameGuide();
 
