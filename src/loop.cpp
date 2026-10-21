@@ -290,22 +290,7 @@ static GAMECODE renderLoop()
 
 		if (!bLoadSaveUp)
 		{
-			WidgetTriggers const &triggers = widgRunScreen(psWScreen);		// always run the screen, so overlays can process input
-
-			if (InGameOpUp || intHelpOverlayIsUp())		// ingame options menu up, run it!
-			{
-				unsigned widgval = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
-
-				intProcessInGameOptions(widgval);
-				if (widgval == INTINGAMEOP_QUIT)
-				{
-					if (gamePaused())
-					{
-						kf_TogglePauseMode();
-					}
-					intRetVal = INT_QUIT;
-				}
-			}
+			widgRunScreen(psWScreen);		// always run the screen, so overlays can process input
 		}
 		else if (runLoadSave(true) && strlen(sRequestResult))
 		{

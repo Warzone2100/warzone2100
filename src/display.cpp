@@ -2872,8 +2872,7 @@ static void dealWithLMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, const Cl
 	STRUCTURE			*psStructure;
 
 	/* Don't process if in game options are on screen */
-	if ((radarVisible() && CoordInRadar(at.screen().x, at.screen().y)) ||
-	    InGameOpUp == true || widgGetFromID(psWScreen, INTINGAMEOP))
+	if ((radarVisible() && CoordInRadar(at.screen().x, at.screen().y)) || InGameOpUp == true)
 	{
 		return;
 	}
@@ -3042,7 +3041,7 @@ static void dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, const Cl
 	DROID				*psDroid;
 	STRUCTURE			*psStructure;
 
-	if ((radarVisible() && CoordInRadar(at.screen().x, at.screen().y)) || InGameOpUp == true || widgGetFromID(psWScreen, INTINGAMEOP))
+	if ((radarVisible() && CoordInRadar(at.screen().x, at.screen().y)) || InGameOpUp == true)
 	{
 		return;
 	}
