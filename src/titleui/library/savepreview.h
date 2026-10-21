@@ -28,6 +28,7 @@
 #ifndef __INCLUDED_SRC_TITLEUI_LIBRARY_SAVEPREVIEW_H__
 #define __INCLUDED_SRC_TITLEUI_LIBRARY_SAVEPREVIEW_H__
 
+#include <functional>
 #include <string>
 
 /**
@@ -46,6 +47,11 @@ void savePreviewCaptureGame();
 void savePreviewWrite(const std::string &folderPath);
 /// Drop the kept screenshot
 void savePreviewForget();
+/// Writes a screenshot into a save's folder (once it's ready, if it isn't yet)
+using SavePreviewWriter = std::function<void (const std::string &folderPath)>;
+/// Take a screenshot of the game from the next frame drawn, for a save not yet written (ex. an autosave), apart from
+/// the kept one
+SavePreviewWriter savePreviewCaptureForSave();
 /// Whether a screenshot is kept and ready to write (for tests)
 bool savePreviewReady();
 
