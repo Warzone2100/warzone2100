@@ -44,7 +44,7 @@ enum class InGameLibraryFrom : uint8_t
 /// Opens Load game or Save game (LibraryMode::Load or LibraryMode::Save)
 void inGameLibraryShow(LibraryMode mode, InGameLibraryFrom from);
 bool inGameLibraryShown();
-/// Closes it at once, leaving the pause as it is (shutting down)
+/// Closes it at once, leaving the pause as it is, and drops the screenshot kept for a save (shutting down)
 void inGameLibraryClose();
 /// The browser it shows (for tests)
 std::shared_ptr<LibraryBrowser> inGameLibraryBrowser();

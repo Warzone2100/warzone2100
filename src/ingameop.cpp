@@ -60,6 +60,7 @@
 #include "screens/spectatorgameoverscreen.h"
 #include "titleui/ingamemenu.h"
 #include "titleui/library/ingamelibrary.h"
+#include "titleui/library/savepreview.h"
 #include "titleui/options/optionsforms.h"
 
 bool hostQuitConfirmation = true;
@@ -262,7 +263,13 @@ static bool _intAddInGameOptions()
 		kf_TogglePauseMode();
 	}
 
-	inGameMenuShow(inGameMenuSpec());
+	const InGameMenuSpec spec = inGameMenuSpec();
+	if (spec.save)
+	{
+		// (from the frame drawn now: the menu shows from the next one)
+		savePreviewCaptureGame();
+	}
+	inGameMenuShow(spec);
 
 	intMode		= INT_INGAMEOP;			// change interface mode.
 	InGameOpUp	= true;					// inform interface.

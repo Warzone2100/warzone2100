@@ -61,6 +61,7 @@ struct InGameMenuSpec
 	std::function<void ()> onQuit;
 };
 
+/// Shows the menu over the game, from the next frame on (the frame drawn now is still the game's alone)
 void inGameMenuShow(const InGameMenuSpec &spec);
 void inGameMenuClose();
 bool inGameMenuShown();

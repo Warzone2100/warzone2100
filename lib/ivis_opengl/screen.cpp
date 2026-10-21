@@ -69,6 +69,7 @@ static bool		bBackDrop = false;
 static char		screendump_filename[PATH_MAX];
 static bool		screendump_required = false;
 static bool		screendump_quiet = false;
+static std::function<void (std::unique_ptr<iV_Image>)> screencapture_callback;
 
 static GFX *backdropGfx = nullptr;
 static bool backdropIsMapPreview = false;
@@ -568,6 +569,18 @@ void screenDoDumpToDiskIfRequired()
 {
 //	iV_Image image = { 0, 0, 8, nullptr };
 
+	if (screencapture_callback)
+	{
+		auto callback = std::move(screencapture_callback);
+		screencapture_callback = nullptr;
+		if (!gfx_api::context::get().getScreenshot(callback))
+		{
+			debug(LOG_3D, "Failed to read the frame back");
+			callback(nullptr);
+		}
+		// NOTE: Only one read back a frame, as a backend may not take more
+		return;
+	}
 	if (!screendump_required)
 	{
 		return;
@@ -662,6 +675,15 @@ void screenDumpToFile(const char *filename)
 	sstrcpy(screendump_filename, filename);
 	screendump_required = true;
 	screendump_quiet = true;
+}
+
+void screenCaptureNextFrame(const std::function<void (std::unique_ptr<iV_Image>)> &callback)
+{
+	if (screencapture_callback)
+	{
+		screencapture_callback(nullptr);
+	}
+	screencapture_callback = callback;
 }
 
 void screen_FlipIfBackDropTransition()
