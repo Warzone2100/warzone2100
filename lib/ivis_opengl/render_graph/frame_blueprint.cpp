@@ -76,20 +76,37 @@ PassId appendBloomPasses(BlueprintBuilder& builder, PassId incomingColor)
 	return previous;
 }
 
+/// Particle effects over whichever pass last wrote the scene color (SceneTransparent only exists with a post effect),
+/// depth-tested against the single-sample prepass depth
+PassId appendParticlePasses(BlueprintBuilder& builder, PipelineSurfaceId incomingColorSurface)
+{
+	builder.beginPass(PassId::ParticleFullRes, "ParticleFullRes")
+		.color(incomingColorSurface, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+		.depth(PipelineSurfaceId::ScenePrepassDepth, AttachmentLoadOp::Load, AttachmentStoreOp::Invalidate)
+		.viewport(ViewportRule::SceneColorTarget);
+	return PassId::ParticleFullRes;
+}
+
 struct SceneReferredPasses
 {
 	PassId color;                ///< the new incoming color pass
 	std::optional<PassId> bloom; ///< the pass leaving the bloom for the tonemap to add, if bloom is on
 };
 
-/// Adds the passes on the scene-referred color, between the transparents (and post effects) and the tonemap
+/// Adds the passes on the scene-referred color, between the transparents (and post effects) and the tonemap.
+/// `particlesOnto` is the surface the particles are drawn onto, or none where there are none to draw (the title scene).
 SceneReferredPasses appendSceneReferredPasses(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot,
-	PassId incomingColor)
+	PassId incomingColor, std::optional<PipelineSurfaceId> particlesOnto)
 {
 	SceneReferredPasses result {incomingColor, std::nullopt};
+	// Particles first, so bright particles bloom too
+	if (snapshot.sceneEffects.particles && particlesOnto.has_value())
+	{
+		result.color = appendParticlePasses(builder, particlesOnto.value());
+	}
 	if (snapshot.sceneEffects.bloom && (snapshot.features & RenderFeatures::HdrScene))
 	{
-		result.bloom = appendBloomPasses(builder, incomingColor);
+		result.bloom = appendBloomPasses(builder, result.color);
 	}
 	return result;
 }
@@ -285,7 +302,7 @@ PassGraphTopologyBlueprint buildInGameBlueprint(const RenderTopologySnapshot& sn
 		incomingColor = PassId::SceneTransparent;
 	}
 
-	const SceneReferredPasses sceneReferred = appendSceneReferredPasses(builder, snapshot, incomingColor);
+	const SceneReferredPasses sceneReferred = appendSceneReferredPasses(builder, snapshot, incomingColor, incomingColorSurface);
 	incomingColor = sceneReferred.color;
 
 	// Everything above is scene referred, and the tonemap brings it to display range before presentation
@@ -496,7 +513,7 @@ PassGraphTopologyBlueprint buildTitleSceneBlueprint(const RenderTopologySnapshot
 
 	if (snapshot.features & RenderFeatures::HdrScene)
 	{
-		const SceneReferredPasses sceneReferred = appendSceneReferredPasses(builder, snapshot, incomingColor);
+		const SceneReferredPasses sceneReferred = appendSceneReferredPasses(builder, snapshot, incomingColor, std::nullopt);
 		builder.beginPass(PassId::SceneTonemap, "SceneTonemap")
 			.color(PipelineSurfaceId::TonemapColor, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
 			.viewport(ViewportRule::SceneColorTarget)

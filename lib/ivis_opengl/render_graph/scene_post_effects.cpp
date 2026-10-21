@@ -178,6 +178,11 @@ PrepassNeed prepassNeeds(const RenderTopologySnapshot& snapshot)
 		needs = needs | PrepassNeed::Depth;
 	}
 	needs = needs | snapshot.sceneEffects.contactPrepassNeed();
+	if (snapshot.sceneEffects.particles)
+	{
+		// The particle pass depth-tests against the single-sample prepass depth (whatever the scene's MSAA)
+		needs = needs | PrepassNeed::Depth;
+	}
 	return needs;
 }
 
@@ -185,7 +190,7 @@ PrepassNeed prepassNeeds(const SceneEffectSurfaces& cfg)
 {
 	// Keep surface allocation in lockstep with the in-game blueprint requirement above.
 	PrepassNeed needs = unionPrepassNeeds([&](ScenePostEffectId id) { return cfg.enabled(id); });
-	if (anyScenePostEffectEnabled(cfg))
+	if (anyScenePostEffectEnabled(cfg) || cfg.particles)
 	{
 		needs = needs | PrepassNeed::Depth;
 	}

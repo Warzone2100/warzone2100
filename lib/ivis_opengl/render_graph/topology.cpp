@@ -59,7 +59,8 @@ uint64_t RenderTopologySnapshot::topologyHash() const
 		sceneEffects.menuDetail ? 1u : 0u,
 		sceneEffects.menuAccum ? 1u : 0u,
 		sceneEffects.menuReflection ? 1u : 0u,
-		sceneEffects.menuSmaa ? 1u : 0u);
+		sceneEffects.menuSmaa ? 1u : 0u,
+		sceneEffects.particles ? 1u : 0u);
 	return static_cast<uint64_t>(h);
 }
 
