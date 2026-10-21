@@ -66,6 +66,7 @@
 #include "version.h"
 #include "lib/netplay/netreplay.h"
 #include "gamestate_savegame.h"
+#include "titleui/library/savepreview.h"
 
 #include <nlohmann/json.hpp>
 #define totalslots 36			// saves slots
@@ -1364,7 +1365,7 @@ static void freeAutoSaveSlot(SAVEGAME_LOC loc)
 	deleteSaveGame_classic(savefile);
 }
 
-static bool doAutoSave()
+static bool doAutoSave(const SavePreviewWriter &writePreview)
 {
 	if (levelChangePending())
 	{
@@ -1391,6 +1392,7 @@ static bool doAutoSave()
 	snprintf(savefile, sizeof(savefile), "%s/%s_%s.gam", dir, suggestedName.c_str(), savedate);
 	if (saveGame(savefile, GTYPE_SAVE_MIDMISSION, true))
 	{
+		writePreview(savegameWithoutExtension(savefile));
 		console(_("AutoSave %s"), savegameWithoutExtension(savefile));
 		return true;
 	}
@@ -1425,11 +1427,12 @@ bool autoSave(bool force)
 		return false;
 	}
 
+	SavePreviewWriter writePreview = savePreviewCaptureForSave();
 	console(_("AutoSaving..."));
 	// queue for next main loop run, so we have a chance to render the "AutoSaving..." message before a potential delay while autosaving
-	wzAsyncExecOnMainThread([]() {
+	wzAsyncExecOnMainThread([writePreview]() {
 		ASSERT_OR_RETURN(, gameInitialised, "Skipping autosave - game no longer initialized");
-		requestGameStateCapture([]() { doAutoSave(); });  // at the next safe point (see gamestate_capture.h)
+		requestGameStateCapture([writePreview]() { doAutoSave(writePreview); });  // at the next safe point (see gamestate_capture.h)
 	});
 
 	return true; // autosave queued

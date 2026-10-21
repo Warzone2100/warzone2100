@@ -161,6 +161,43 @@ void savePreviewForget()
 	waitingFolder.clear();
 }
 
+SavePreviewWriter savePreviewCaptureForSave()
+{
+	struct Shot
+	{
+		bool ready = false;
+		std::vector<unsigned char> png;
+		std::string folder;
+	};
+	auto shot = std::make_shared<Shot>();
+	SavePreviewWriter writePreview = [shot](const std::string &folderPath) {
+		shot->folder = folderPath;
+		if (shot->ready && !shot->png.empty())
+		{
+			gamestate::savegame::writeSavegamePreviewImage(folderPath, PREVIEW_FILE, shot->png);
+		}
+	};
+	screenCaptureNextFrame([shot](std::unique_ptr<iV_Image> frame) {
+		if (!frame || frame->width() == 0 || frame->height() == 0)
+		{
+			return;
+		}
+		std::shared_ptr<iV_Image> image(std::move(frame));
+		std::thread([shot, image]() {
+			auto png = std::make_shared<std::vector<unsigned char>>(encodePreview(*image));
+			wzAsyncExecOnMainThread([shot, png]() {
+				shot->ready = true;
+				shot->png = std::move(*png);
+				if (!shot->folder.empty() && !shot->png.empty())
+				{
+					gamestate::savegame::writeSavegamePreviewImage(shot->folder, PREVIEW_FILE, shot->png);
+				}
+			});
+		}).detach();
+	});
+	return writePreview;
+}
+
 bool savePreviewReady()
 {
 	return !capturing && !encoded.empty();
