@@ -1179,7 +1179,7 @@ INT_RETVAL intRunWidgets()
 	if (quitToMainMenuRequested)
 	{
 		quitToMainMenuRequested = false;
-		intCloseInGameOptions(false, false);
+		intCloseInGameOptions(false);
 		intResetScreen(false);
 		quitting = true;
 	}
@@ -1383,9 +1383,8 @@ INT_RETVAL intRunWidgets()
 
 		/* Catch the quit button here */
 		case IDMISSIONRES_QUIT:			// mission quit
-		case INTINGAMEOP_QUIT:			// esc quit confirm
 		case IDOPT_QUIT:						// options screen quit
-			intCloseInGameOptions(false, false);
+			intCloseInGameOptions(false);
 			intResetScreen(false);
 			quitting = true;
 			break;
@@ -1410,7 +1409,7 @@ INT_RETVAL intRunWidgets()
 				intProcessMissionResult(retID);
 				break;
 			case INT_INGAMEOP:
-				intProcessInGameOptions(retID);
+				// (the Esc menu is a screen of its own)
 				break;
 			case INT_MULTIMENU:
 				// no-op here
