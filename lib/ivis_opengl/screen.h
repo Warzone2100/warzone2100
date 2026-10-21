@@ -36,6 +36,9 @@
 #include "lib/framework/types.h"
 #include "lib/framework/vector.h"
 
+#include <functional>
+#include <memory>
+
 class iV_Image;
 
 /* ------------------------------------------------------------------------------------------- */
@@ -59,6 +62,10 @@ void screen_Display();
 void screenDumpToDisk(const char *path, const char *level);
 /// Save a screenshot of the next frame to the given file (in the write directory), replacing it
 void screenDumpToFile(const char *filename);
+/// Read the next frame back once it's drawn and hand it to the callback on the main thread, maybe a few frames later.
+/// The callback gets null, or isn't called, if the frame can't be read. A screenshot to disk asked for the same frame
+/// waits for the one after.
+void screenCaptureNextFrame(const std::function<void (std::unique_ptr<iV_Image>)> &callback);
 
 extern bool wz_texture_compression;
 extern bool uses_gfx_debug;

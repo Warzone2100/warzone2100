@@ -30,6 +30,7 @@
 #include "menu/menulayout.h"
 #include "menu/menuwidgets.h"
 
+#include "lib/framework/frame.h"
 #include "lib/framework/input.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/ivis_opengl/piestate.h"
@@ -82,6 +83,45 @@ static int buttonGap(const MenuMetrics &m)
 
 static std::shared_ptr<W_SCREEN> menuScreen;
 static std::weak_ptr<InGameMenuPanel> menuPanel;
+
+/// Shows the menu from the frame after the one it was asked in, so the frame drawn then doesn't have it (ex. for a
+/// save's screenshot). Until then the scrim is clear and the panel hidden, though the scrim already takes the input.
+class InGameMenuReveal : public WIDGET
+{
+public:
+	InGameMenuReveal(const std::shared_ptr<W_FULLSCREENOVERLAY_CLICKFORM> &scrim, const std::shared_ptr<InGameMenuPanel> &panel, PIELIGHT scrimColour)
+		: scrim(scrim), panel(panel), scrimColour(scrimColour), askedInFrame(frameGetFrameNumber())
+	{
+	}
+
+	void run(W_CONTEXT *) override
+	{
+		if (shown || frameGetFrameNumber() == askedInFrame)
+		{
+			return;
+		}
+		shown = true;
+		if (auto form = scrim.lock())
+		{
+			form->backgroundColor = scrimColour;
+		}
+		if (auto menu = panel.lock())
+		{
+			menu->show();
+		}
+	}
+
+	void display(int, int) override
+	{
+	}
+
+private:
+	std::weak_ptr<W_FULLSCREENOVERLAY_CLICKFORM> scrim;
+	std::weak_ptr<InGameMenuPanel> panel;
+	PIELIGHT scrimColour;
+	UDWORD askedInFrame;
+	bool shown = false;
+};
 
 /// Runs an action after the widgets have run (it closes the menu)
 static std::function<void ()> later(const std::function<void ()> &action)
@@ -295,12 +335,14 @@ void inGameMenuShow(const InGameMenuSpec &spec)
 	// (lighter than a dialog's: the paused game shows)
 	PIELIGHT scrimColour = currentMenuSkin().colors().scrim;
 	scrimColour.byte.a = static_cast<uint8_t>(scrimColour.byte.a / 2);
-	scrim->backgroundColor = scrimColour;
+	scrim->backgroundColor = pal_RGBA(0, 0, 0, 0);
 	scrim->setCalcLayout([](WIDGET *psWidget) {
 		psWidget->setGeometry(0, 0, static_cast<int>(pie_GetVideoBufferWidth()), static_cast<int>(pie_GetVideoBufferHeight()));
 	});
 	menuScreen->psForm->attach(scrim);
 	auto panel = std::make_shared<InGameMenuPanel>();
+	panel->hide();
+	scrim->attach(std::make_shared<InGameMenuReveal>(scrim, panel, scrimColour));
 	// (the panel runs before the scrim, which then clears the input: the game's keys don't act behind it)
 	scrim->attach(panel);
 	panel->initialize(spec);

@@ -26,6 +26,7 @@
 */
 
 #include "ingamelibrary.h"
+#include "savepreview.h"
 
 #include "lib/framework/input.h"
 #include "lib/framework/wzapp.h"
@@ -131,9 +132,22 @@ static void goBack()
 	unpauseIfNeeded();
 }
 
+/// Closes it at once, leaving the pause as it is (and the Esc menu's screenshot of the game, for a save made next)
+static void closeLibrary()
+{
+	if (libraryScreen)
+	{
+		widgRemoveOverlayScreen(libraryScreen);
+		libraryScreen.reset();
+		InGameOpUp = false;
+	}
+	stoppedGameTime = false;
+	setPauseStates = false;
+}
+
 void inGameLibraryShow(LibraryMode mode, InGameLibraryFrom from)
 {
-	inGameLibraryClose();
+	closeLibrary();
 	openedFrom = from;
 	openedAt = wzGetTicks();
 
@@ -148,11 +162,12 @@ void inGameLibraryShow(LibraryMode mode, InGameLibraryFrom from)
 		unpauseIfNeeded();
 		loadSavedGameInGame(entry);
 	};
-	spec.onSave = [](const std::string &name, const std::vector<SavedGameEntry> &replacing) {
+	spec.onSave = [from](const std::string &name, const std::vector<SavedGameEntry> &replacing) {
 		removeScreen();
 		// (the game is saved at its next safe point, so it must be running)
 		unpauseIfNeeded();
-		saveCurrentGameAs(name, replacing);
+		// (the Esc menu took a screenshot of the game as it opened, the mission results have none)
+		saveCurrentGameAs(name, replacing, from == InGameLibraryFrom::EscMenu ? savePreviewWrite : nullptr);
 	};
 
 	libraryScreen = W_SCREEN::make();
@@ -180,14 +195,8 @@ bool inGameLibraryShown()
 
 void inGameLibraryClose()
 {
-	if (libraryScreen)
-	{
-		widgRemoveOverlayScreen(libraryScreen);
-		libraryScreen.reset();
-		InGameOpUp = false;
-	}
-	stoppedGameTime = false;
-	setPauseStates = false;
+	closeLibrary();
+	savePreviewForget();
 }
 
 std::shared_ptr<LibraryBrowser> inGameLibraryBrowser()
