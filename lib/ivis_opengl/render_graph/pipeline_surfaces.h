@@ -120,6 +120,9 @@ struct SceneEffectSurfaces
 	uint32_t menuHandoffWidth = 0;
 	uint32_t menuHandoffHeight = 0;
 
+	/// GPU particle effects: needs the prepass depth, adds a pass before bloom and the tonemap
+	bool particles = false;
+
 	bool operator==(const SceneEffectSurfaces& other) const
 	{
 		return ssao == other.ssao
@@ -142,7 +145,8 @@ struct SceneEffectSurfaces
 			&& menuReflection == other.menuReflection
 			&& menuSmaa == other.menuSmaa
 			&& menuHandoffWidth == other.menuHandoffWidth
-			&& menuHandoffHeight == other.menuHandoffHeight;
+			&& menuHandoffHeight == other.menuHandoffHeight
+			&& particles == other.particles;
 	}
 
 	bool enabled(ScenePostEffectId id) const

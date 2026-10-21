@@ -180,6 +180,7 @@ static const char* passIdName(PassId id)
 	case PassId::ScenePrepass: return "ScenePrepass";
 	case PassId::ScenePass: return "ScenePass";
 	case PassId::SceneTransparent: return "SceneTransparent";
+	case PassId::ParticleFullRes: return "ParticleFullRes";
 	case PassId::SceneTonemap: return "SceneTonemap";
 	case PassId::BloomDownsample0: return "BloomDownsample0";
 	case PassId::BloomDownsample1: return "BloomDownsample1";
@@ -1167,6 +1168,41 @@ int main()
 		snapshot.features |= RenderFeatures::HdrScene | RenderFeatures::Smaa;
 		expectInGame("hdr-bloom-smaa", snapshot, withBloom({PassId::ScenePass},
 			{PassId::SceneTonemap, PassId::SmaaEdges, PassId::SmaaWeights, PassId::SmaaBlend}));
+	}
+
+	{
+		// Particles alone need the prepass (they depth-test against its depth), but no transparent split:
+		// the classic transparents draw in ScenePass, which still puts them before the particles
+		RenderTopologySnapshot snapshot = inGameBase();
+		snapshot.sceneEffects.particles = true;
+		expectInGame("particles-only", snapshot, {
+			PassId::ScenePrepass, PassId::ScenePass, PassId::ParticleFullRes, PassId::SceneBlit});
+	}
+
+	{
+		// Particles draw into the floating point scene, before it is tonemapped
+		RenderTopologySnapshot snapshot = inGameBase();
+		snapshot.sceneEffects.fog = true;
+		snapshot.sceneEffects.particles = true;
+		snapshot.features |= RenderFeatures::HdrScene;
+		expectInGame("hdr-fog-particles", snapshot, {
+			PassId::ScenePrepass, PassId::ScenePass, PassId::FogApply,
+			PassId::SceneTransparent, PassId::ParticleFullRes, PassId::SceneTonemap, PassId::SceneBlit});
+	}
+
+	{
+		// Particles before bloom
+		RenderTopologySnapshot snapshot = inGameBase();
+		snapshot.sceneEffects.particles = true;
+		snapshot.sceneEffects.bloom = true;
+		snapshot.features |= RenderFeatures::HdrScene;
+		expectInGame("hdr-particles-bloom", snapshot, withBloom({PassId::ScenePrepass, PassId::ScenePass,
+			PassId::ParticleFullRes}, {PassId::SceneTonemap, PassId::SceneBlit}));
+
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectColor("hdr-particles-bloom", blueprint, PassId::BloomDownsample0, gfx_api::PipelineSurfaceId::BloomMip0,
+			gfx_api::AttachmentLoadOp::DontCare);
+		expectReads("hdr-particles-bloom", blueprint, PassId::BloomDownsample0, {{PassId::ParticleFullRes}});
 	}
 
 	{
