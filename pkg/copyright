@@ -741,6 +741,7 @@ Files: data/base/menuscene/*
        src/titleui/legacyrequester.*
        src/titleui/library/*
        src/titleui/mainmenu.*
+       src/titleui/mapthumbnailcache.*
        src/titleui/options/hudoptions.*
        src/titleui/options/menuoptions.*
        src/titleui/menu/*
