@@ -325,15 +325,6 @@ void displayTutorialMenu()
 
 // ////////////////////////////////////////////////////////////////////////////
 // Single Player Menu
-void frontendLoadRequestedSave()
-{
-	if (strlen(sRequestResult))
-	{
-		sstrcpy(saveGameName, sRequestResult);
-		changeTitleMode(LOADSAVEGAME);
-	}
-}
-
 void frontendLoadSavedGame(const SavedGameEntry &entry)
 {
 	challengeActive = false;
@@ -415,53 +406,43 @@ void startMultiPlayerMenu()
 
 bool runMultiPlayerMenu()
 {
-	if (bLoadSaveUp)
+	WidgetTriggers const &triggers = widgRunScreen(psWScreen);
+	unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
+
+	switch (id)
 	{
-		if (runLoadSave(false)) // check for file name.
-		{
-			frontendLoadRequestedSave();
-		}
+	case FRONTEND_HOST:
+		// First of all, make sure we've reset any prior networking state
+		NETshutdown();
+		// don't pretend we are running a network game. Really do it!
+		NetPlay.bComms = true; // use network = true
+		ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
+		bMultiPlayer = true;
+		bMultiMessages = true;
+		NETinit(war_getHostConnectionProvider());
+		NETinitPortMapping();
+		game.type = LEVEL_TYPE::SKIRMISH;		// needed?
+		changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
+		break;
+	case FRONTEND_JOIN:
+		// Don't call `NETinit()` just yet.
+		// It will be called automatically during join attempts.
+		changeTitleUI(std::make_shared<WzGameBrowserTitleUI>(wzTitleUICurrent));
+		break;
+	case FRONTEND_REPLAY:
+		changeTitleUI(std::make_shared<WzLibraryTitleUI>(wzTitleUICurrent, LibraryMode::Replays, 2));
+		break;
+
+	case FRONTEND_QUIT:
+		changeTitleMode(TITLE);
+		break;
+	default:
+		break;
 	}
-	else
+
+	if (CancelPressed())
 	{
-		WidgetTriggers const &triggers = widgRunScreen(psWScreen);
-		unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
-
-		switch (id)
-		{
-		case FRONTEND_HOST:
-			// First of all, make sure we've reset any prior networking state
-			NETshutdown();
-			// don't pretend we are running a network game. Really do it!
-			NetPlay.bComms = true; // use network = true
-			ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
-			bMultiPlayer = true;
-			bMultiMessages = true;
-			NETinit(war_getHostConnectionProvider());
-			NETinitPortMapping();
-			game.type = LEVEL_TYPE::SKIRMISH;		// needed?
-			changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
-			break;
-		case FRONTEND_JOIN:
-			// Don't call `NETinit()` just yet.
-			// It will be called automatically during join attempts.
-			changeTitleUI(std::make_shared<WzGameBrowserTitleUI>(wzTitleUICurrent));
-			break;
-		case FRONTEND_REPLAY:
-			changeTitleUI(std::make_shared<WzLibraryTitleUI>(wzTitleUICurrent, LibraryMode::Replays, 2));
-			break;
-
-		case FRONTEND_QUIT:
-			changeTitleMode(TITLE);
-			break;
-		default:
-			break;
-		}
-
-		if (CancelPressed())
-		{
-			changeTitleMode(TITLE);
-		}
+		changeTitleMode(TITLE);
 	}
 
 	return true;
@@ -469,14 +450,7 @@ bool runMultiPlayerMenu()
 
 void displayMultiPlayerMenu()
 {
-	if (!bLoadSaveUp)
-	{
-		widgDisplayScreen(psWScreen);		// show the widgets currently running
-	}
-	else if (bLoadSaveUp)					// if save/load screen is up
-	{
-		displayLoadSave();
-	}
+	widgDisplayScreen(psWScreen);		// show the widgets currently running
 }
 
 std::vector<unsigned int> availableDisplayScalesSorted()

@@ -35,25 +35,6 @@
  */
 /***************************************************************************/
 
-enum LOADSAVE_MODE
-{
-	LOAD_FRONTEND_MISSION,
-	LOAD_MISSIONEND,
-	LOAD_INGAME_MISSION,
-	LOAD_FRONTEND_SKIRMISH,
-	LOAD_INGAME_SKIRMISH,
-	SAVE_MISSIONEND,
-	SAVE_INGAME_MISSION,
-	SAVE_INGAME_SKIRMISH,
-	LOADREPLAY_FRONTEND_SKIRMISH,
-	LOADREPLAY_FRONTEND_MULTI,
-	LOAD_FRONTEND_MISSION_AUTO = 16,// internal use only
-	LOAD_MISSIONEND_AUTO,		// internal use only
-	LOAD_INGAME_MISSION_AUTO,	// internal use only
-	LOAD_FRONTEND_SKIRMISH_AUTO,	// internal use only
-	LOAD_INGAME_SKIRMISH_AUTO,      // internal use only
-};
-
 // The longest savegame name, with the terminating null (removeWildcards() clamps to it)
 #define MAX_SAVE_NAME			60
 
@@ -140,15 +121,12 @@ std::string replaysFolder(bool multiplayer);
  */
 /***************************************************************************/
 
-extern bool bLoadSaveUp;							// true when interface is up and should be run.
 //the name of the save game to load from the front end
 extern char saveGameName[256];
 extern SaveGamePath_t lastSavePath;
 extern bool lastSaveMP;
 extern char sRequestResult[PATH_MAX];
-extern bool bRequestLoad;
 extern bool autosaveEnabled;
-extern bool bRequestLoadReplay;
 
 /***************************************************************************/
 /*
@@ -159,27 +137,13 @@ extern bool bRequestLoadReplay;
 void drawBlueBox(UDWORD x, UDWORD y, UDWORD w, UDWORD h);
 void drawBlueBoxInset(UDWORD x, UDWORD y, UDWORD w, UDWORD h);
 
-bool addLoadSave(LOADSAVE_MODE mode, const char *title);
-bool closeLoadSave(bool goBack = false);
-bool closeLoadSaveOnShutdown();
-bool runLoadSave(bool bResetMissionWidgets);
-bool displayLoadSave();
-
 void removeWildcards(char *pStr);
 
 // Suggests a name for a new save in the given folder, from the current level and not taken by a save there
 WzString suggestSaveName(const char *saveGamePath);
 
-// return whether the save screen was displayed in the mission results screen
-bool saveInMissionRes();
-
-// return whether the save screen was displayed in the middle of a mission
-bool saveMidMission();
-
 void deleteSaveGame_classic(const char *fileName);
 void deleteSaveGame(std::string saveGameFolderPath);
-
-void loadSaveScreenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight);
 
 bool findLastSave();
 

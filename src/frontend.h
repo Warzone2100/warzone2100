@@ -71,7 +71,6 @@ void frontendPlayIntro();				///< the intro video (when the videos are installed
 void frontendStartTutorial();
 void frontendStartFastPlay();
 void frontendContinueLastSave();		///< loads the newest save (after findLastSave() found one)
-void frontendLoadRequestedSave();		///< loads the save the load requester chose (sRequestResult), if any
 void frontendLoadSavedGame(const SavedGameEntry &entry);
 void frontendLoadReplay(const std::string &path);	///< plays a replay (a .wzrp file's PhysFS path)
 void frontendQuit();

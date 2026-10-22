@@ -29,8 +29,8 @@
 #define __INCLUDED_SRC_TITLEUI_LEGACYREQUESTER_H__
 
 /**
- * The old load, replay and challenge requesters, shown on their own until their new screens replace them (the
- * Single Player menu used to host them). When one closes without starting anything, the main menu comes back.
+ * The old challenge requester, shown on its own until its new screen replaces it (the Single Player menu used to
+ * host it). When it closes without starting anything, the main menu comes back.
  */
 
 #include "titleui.h"
@@ -40,10 +40,6 @@
 enum class LegacyRequester : uint8_t
 {
 	None,              ///< whichever one is opened after this screen starts (ex. the challenges, from the lobby)
-	LoadCampaign,
-	LoadSkirmish,
-	SkirmishReplay,
-	MultiplayerReplay,
 	Challenges,
 };
 

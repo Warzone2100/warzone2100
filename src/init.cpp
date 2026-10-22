@@ -1184,10 +1184,6 @@ void systemShutdown()
 	// as their holders are being shut down too (uiobjectrefs.h).
 	setUiObjectRefsEnabled(false);
 
-	if (bLoadSaveUp)
-	{
-		closeLoadSaveOnShutdown(); // TODO: Ideally this would not be required here (refactor loadsave.cpp / frontend.cpp?)
-	}
 	inGameLibraryClose();
 
 	NETclose();
@@ -1401,10 +1397,6 @@ bool frontendShutdown()
 	if (challengesUp)
 	{
 		closeChallenges(); // TODO: Ideally this would not be required here (refactor challenge.cpp / frontend.cpp?)
-	}
-	if (bLoadSaveUp)
-	{
-		closeLoadSaveOnShutdown(); // TODO: Ideally this would not be required here (refactor loadsave.cpp / frontend.cpp?)
 	}
 	inGameLibraryClose();
 	interfaceShutDown();

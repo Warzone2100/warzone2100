@@ -33,7 +33,6 @@
 #include "../challenge.h"
 #include "../configuration.h"
 #include "../frontend.h"
-#include "../loadsave.h"
 #include "../multiplay.h"
 
 WzLegacyRequesterTitleUI::WzLegacyRequesterTitleUI(std::shared_ptr<WzTitleUI> returnTo, LegacyRequester requester)
@@ -57,26 +56,6 @@ void WzLegacyRequesterTitleUI::start()
 	{
 	case LegacyRequester::None:
 		break;
-	case LegacyRequester::LoadCampaign:
-		SPinit(LEVEL_TYPE::CAMPAIGN);
-		addLoadSave(LOAD_FRONTEND_MISSION, _("Load Campaign Saved Game"));
-		break;
-	case LegacyRequester::LoadSkirmish:
-		SPinit(LEVEL_TYPE::SKIRMISH);
-		bMultiPlayer = true;
-		addLoadSave(LOAD_FRONTEND_SKIRMISH, _("Load Skirmish Saved Game"));
-		break;
-	case LegacyRequester::SkirmishReplay:
-		SPinit(LEVEL_TYPE::SKIRMISH);
-		bMultiPlayer = true;
-		addLoadSave(LOADREPLAY_FRONTEND_SKIRMISH, _("Load Skirmish Replay"));
-		break;
-	case LegacyRequester::MultiplayerReplay:
-		SPinit(LEVEL_TYPE::SKIRMISH);
-		bMultiPlayer = true;
-		game.maxPlayers = DEFAULTSKIRMISHMAPMAXPLAYERS;
-		addLoadSave(LOADREPLAY_FRONTEND_MULTI, _("Load Multiplayer Replay"));
-		break;
 	case LegacyRequester::Challenges:
 		SPinit(LEVEL_TYPE::SKIRMISH);
 		addChallenges();
@@ -99,18 +78,11 @@ void WzLegacyRequesterTitleUI::goBack()
 TITLECODE WzLegacyRequesterTitleUI::run()
 {
 	auto self = shared_from_this(); // (a choice may replace this screen)
-	if (bLoadSaveUp)
-	{
-		if (runLoadSave(false))
-		{
-			frontendLoadRequestedSave();
-		}
-	}
-	else if (challengesUp)
+	if (challengesUp)
 	{
 		runChallenges();
 	}
-	if (!bLoadSaveUp && !challengesUp && wzTitleUICurrent == self)
+	if (!challengesUp && wzTitleUICurrent == self)
 	{
 		// Closed without starting anything
 		goBack();
@@ -120,11 +92,7 @@ TITLECODE WzLegacyRequesterTitleUI::run()
 
 void WzLegacyRequesterTitleUI::render()
 {
-	if (bLoadSaveUp)
-	{
-		displayLoadSave();
-	}
-	else if (challengesUp)
+	if (challengesUp)
 	{
 		displayChallenges();
 	}
