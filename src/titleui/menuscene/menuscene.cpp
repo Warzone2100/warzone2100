@@ -320,7 +320,7 @@ static bool isShowcaseTitleUI()
 	{
 	case TUTORIAL:
 	case MULTI:
-		return !bLoadSaveUp && !challengesUp;
+		return !challengesUp;
 	default:
 		return false;
 	}

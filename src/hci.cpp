@@ -1184,42 +1184,6 @@ INT_RETVAL intRunWidgets()
 		quitting = true;
 	}
 
-	if (bLoadSaveUp && runLoadSave(true) && strlen(sRequestResult) > 0)
-	{
-		if (bRequestLoad)
-		{
-			loopMissionState = LMS_LOADGAME;
-			sstrcpy(saveGameName, sRequestResult);
-		}
-		else
-		{
-			// NOTE: this mission-results save path is currently unreachable (FUTURE TODO: remove)
-			// GTYPE_SAVE_START is deprecated, so use MIDMISSION
-			// At the next safe point (see gamestate_capture.h)
-			std::string path = sRequestResult;
-			requestGameStateCapture([path]() {
-				if (saveGame(path.c_str(), GTYPE_SAVE_MIDMISSION))
-				{
-					char msg[256] = {'\0'};
-
-					sstrcpy(msg, _("GAME SAVED: "));
-					sstrcat(msg, savegameWithoutExtension(saveGameName));
-					addConsoleMessage(msg, LEFT_JUSTIFY, NOTIFY_MESSAGE);
-
-					if (widgGetFromID(psWScreen, IDMISSIONRES_SAVE))
-					{
-						widgDelete(psWScreen, IDMISSIONRES_SAVE);
-					}
-				}
-				else
-				{
-					ASSERT(false, "intRunWidgets: saveGame Failed");
-					deleteSaveGame_classic(path.c_str());
-				}
-			});
-		}
-	}
-
 	if (MissionResUp)
 	{
 		intRunMissionResult();
@@ -1229,13 +1193,10 @@ INT_RETVAL intRunWidgets()
 
 	/* Run the current set of widgets */
 	std::vector<unsigned> retIDs;
-	if (!bLoadSaveUp)
+	WidgetTriggers const &triggers = widgRunScreen(psWScreen);
+	for (const auto &trigger: triggers)
 	{
-		WidgetTriggers const &triggers = widgRunScreen(psWScreen);
-		for (const auto &trigger: triggers)
-		{
-			retIDs.push_back(trigger.widget->id);
-		}
+		retIDs.push_back(trigger.widget->id);
 	}
 
 	/* Run any periodic update functions */
@@ -1808,11 +1769,6 @@ void intDisplayWidgets()
 
 	inGameConsoleKeepOnTop(hudResultsRoot());
 	widgDisplayScreen(psWScreen);
-
-	if (bLoadSaveUp)
-	{
-		displayLoadSave();
-	}
 }
 
 void intShowWidgetHelp()

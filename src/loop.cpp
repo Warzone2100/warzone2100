@@ -175,28 +175,6 @@ static void resetVideoSkipStates()
 	videoTimeSkipState.canSkip = false;
 }
 
-// A save from the in-game save menu, at the next safe point (see gamestate_capture.h):
-// now, unless a networked game is waiting for a player's messages for the next tick.
-static void saveGameFromMenu(const std::string &path)
-{
-	requestGameStateCapture([path]() {
-		char msgbuffer[256] = {'\0'};
-		if (saveGame(path.c_str(), GTYPE_SAVE_MIDMISSION))
-		{
-			sstrcpy(msgbuffer, _("GAME SAVED: "));
-			sstrcat(msgbuffer, savegameWithoutExtension(path.c_str()));
-			addConsoleMessage(msgbuffer, LEFT_JUSTIFY, NOTIFY_MESSAGE);
-		}
-		else
-		{
-			ASSERT(false, "saveGame(\"%s\") failed", path.c_str());
-			sstrcpy(msgbuffer, _("Could not save game!"));
-			addConsoleMessage(msgbuffer, LEFT_JUSTIFY, NOTIFY_MESSAGE);
-			deleteSaveGame_classic(path.c_str());
-		}
-	});
-}
-
 static GAMECODE renderLoop()
 {
 	WZ_PROFILE_SCOPE(renderLoop);
@@ -288,36 +266,7 @@ static GAMECODE renderLoop()
 			displayRenderLoop();
 		}
 
-		if (!bLoadSaveUp)
-		{
-			widgRunScreen(psWScreen);		// always run the screen, so overlays can process input
-		}
-		else if (runLoadSave(true) && strlen(sRequestResult))
-		{
-			debug(LOG_NEVER, "Returned %s", sRequestResult);
-			if (bRequestLoad)
-			{
-				loopMissionState = LMS_LOADGAME;
-				sstrcpy(saveGameName, sRequestResult);
-			}
-			else
-			{
-				if (saveInMissionRes())
-				{
-					// NOTE: this mission-results save path is currently unreachable (FUTURE TODO: remove)
-					// GTYPE_SAVE_START is deprecated, so use MIDMISSION
-					saveGameFromMenu(sRequestResult);
-				}
-				else if (bMultiPlayer || saveMidMission())
-				{
-					saveGameFromMenu(sRequestResult); //mid mission from [esc] menu
-				}
-				else
-				{
-					ASSERT(false, "Attempt to save game with incorrect load/save mode");
-				}
-			}
-		}
+		widgRunScreen(psWScreen);		// always run the screen, so overlays can process input
 	}
 
 	/* Check for quit */
