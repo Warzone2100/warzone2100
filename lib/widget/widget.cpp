@@ -1076,6 +1076,38 @@ bool isMouseOverSomeWidget(const std::shared_ptr<W_SCREEN> &psScreen)
 	return false;
 }
 
+// The widget the pointer would be over at a point (global coordinates): on an overlay screen, or else on psScreen
+static std::shared_ptr<WIDGET> widgetUnderPoint(const std::shared_ptr<W_SCREEN> &psScreen, int x, int y)
+{
+	std::shared_ptr<WIDGET> target;
+	forEachOverlayScreen([&target, x, y](const OverlayScreen& overlay) -> bool
+	{
+		W_CONTEXT context = W_CONTEXT::ZeroContext();
+		context.mx = x;
+		context.my = y;
+		target = overlay.psScreen->psForm->findMouseTargetRecursive(&context, WKEY_NONE, true);
+		return !target;
+	});
+	if (!target && psScreen != nullptr && psScreen->psForm != nullptr)
+	{
+		W_CONTEXT context = W_CONTEXT::ZeroContext();
+		context.mx = x;
+		context.my = y;
+		target = psScreen->psForm->findMouseTargetRecursive(&context, WKEY_NONE, true);
+	}
+	return target;
+}
+
+bool widgPointerHitTest(const std::shared_ptr<W_SCREEN> &psScreen, int x, int y)
+{
+	const std::shared_ptr<WIDGET> target = widgetUnderPoint(psScreen, x, y);
+	if (!target || !target->visible() || target->transparentToMouse())
+	{
+		return false;
+	}
+	return psScreen == nullptr || target != psScreen->psForm;
+}
+
 /* Return the user data for a widget */
 void *widgGetUserData(const std::shared_ptr<W_SCREEN> &psScreen, UDWORD id)
 {
