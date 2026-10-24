@@ -338,8 +338,6 @@ bool lobbyNameChangeRequestAllowed(uint32_t sender);
 #define MULTIOP_EDITBOXW		201
 #define	MULTIOP_EDITBOXH		30
 
-#define MULTIOP_SEARCHBOXH		15
-
 #define	MULTIOP_BLUEFORMW		231
 
 #define	MROW1					6
@@ -352,7 +350,6 @@ bool lobbyNameChangeRequestAllowed(uint32_t sender);
 
 #define MULTIOP_PNAME_ICON		10252
 #define MULTIOP_PNAME			10253
-#define MULTIOP_MAP				10259
 
 #define MULTIOP_REFRESH			10275
 

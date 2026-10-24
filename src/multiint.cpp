@@ -5840,7 +5840,7 @@ void WzMultiplayerOptionsTitleUI::processMultiopWidgets(UDWORD id)
 		widgDelete(psWScreen, MULTIOP_PLAYERS);
 		widgDelete(psWScreen, FRONTEND_SIDETEXT2);					// del text too,
 
-		addMultiRequest(MultiPlayersPath, ".sta2", MULTIOP_PNAME, 0);
+		addMultiRequest(MultiPlayersPath, ".sta2", MULTIOP_PNAME);
 		break;
 
 	case MULTIOP_CHATEDIT:
@@ -6888,17 +6888,15 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 		return TITLECODE_CONTINUE; // shortcut everything after this in headless mode
 	}
 
-	/* Map or player selection is open */
+	/* Player selection is open */
 	if (multiRequestUp)
 	{
 		WidgetTriggers const &triggers = widgRunScreen(psRScreen);
 		unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
 
-		LEVEL_DATASET *mapData = nullptr;
-		bool isHoverPreview = false;
 		WzString sTemp;
 		char sPlayer_new[128] = {'\0'};
-		if (runMultiRequester(id, &id, &sTemp, &mapData, &isHoverPreview))
+		if (runMultiRequester(id, &id, &sTemp))
 		{
 			switch (id)
 			{
@@ -6930,48 +6928,13 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 					debug(LOG_ERROR, "Failed to load or create player profile: %s", sPlayer_new);
 				}
 				break;
-			case MULTIOP_MAP:
-				{
-					if (isHoverPreview)
-					{
-						char oldGameMap[128];
-
-						sstrcpy(oldGameMap, game.map);
-						Sha256 oldGameHash = game.hash;
-						uint8_t oldMaxPlayers = game.maxPlayers;
-						bool oldGameIsMapMod = game.isMapMod;
-						bool oldGameIsRandom = game.isRandom;
-
-						sstrcpy(game.map, mapData->pName.c_str());
-						game.hash = levGetFileHash(mapData);
-						game.maxPlayers = mapData->players;
-						game.isMapMod = CheckForMod(mapData->realFileName);
-						game.isRandom = CheckForRandom(mapData->realFileName, mapData->apDataFiles[0].c_str());
-						requestMapPreviewLoad(false, mapData->pName, game.hash);
-
-						/* Change game info to match the previous selection if hover preview was displayed */
-						sstrcpy(game.map, oldGameMap);
-						game.hash = oldGameHash;
-						game.maxPlayers = oldMaxPlayers;
-						game.isMapMod = oldGameIsMapMod;
-						game.isRandom = oldGameIsRandom;
-						break;
-					}
-
-					applySelectedMap(mapData);
-				}
-				break;
 			default:
-				requestMapPreviewLoad(false);  // Restore the preview of the old map.
 				break;
 			}
-			if (!isHoverPreview)
-			{
-				addPlayerBox(ingame.side != InGameSide::HOST_OR_SINGLEPLAYER);
-			}
+			addPlayerBox(ingame.side != InGameSide::HOST_OR_SINGLEPLAYER);
 		}
 	}
-	/* Map/Player selection (multi-requester) is closed */
+	/* Player selection (multi-requester) is closed */
 	else
 	{
 		if (hideTime != 0)
