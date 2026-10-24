@@ -116,6 +116,7 @@
 #include "multilimit.h"
 #include "multigifts.h"
 
+#include "titleui/mapbrowser.h"
 #include "titleui/titleui.h"
 #include "mapbrowserinstalled.h"	// guessMapTilesetType
 
@@ -2478,18 +2479,20 @@ void WzMultiplayerOptionsTitleUI::openColourChooser(uint32_t player)
 
 void WzMultiplayerOptionsTitleUI::openMapChooser()
 {
-	widgDelete(psWScreen, MULTIOP_PLAYERS);
-	widgDelete(psWScreen, FRONTEND_SIDETEXT2);					// del text too,
-
-	debug(LOG_WZ, "openMapChooser: %s.wrf", MultiCustomMapsPath);
-	addMultiRequest(MultiCustomMapsPath, ".wrf", MULTIOP_MAP, current_numplayers);
-
-	if (NetPlay.isHost && NetPlay.bComms)
-	{
-		sendOptions();
-
-		NETsetLobbyOptField(game.map, NET_LOBBY_OPT_FIELD::MAPNAME);
-	}
+	std::weak_ptr<WzMultiplayerOptionsTitleUI> weakSelf = std::static_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this());
+	MapBrowserRequest request;
+	request.context = WzString::fromUtf8(NetPlay.bComms ? _("Multiplayer") : _("Skirmish"));
+	request.currentMap = game.map;
+	request.onSelect = [weakSelf](LEVEL_DATASET *level) {
+		auto self = weakSelf.lock();
+		if (!self || !self->applySelectedMap(level))
+		{
+			return false;
+		}
+		self->addPlayerBox(ingame.side != InGameSide::HOST_OR_SINGLEPLAYER);
+		return true;
+	};
+	mapBrowserOpen(request, psWScreen);
 }
 
 // defined later in this file

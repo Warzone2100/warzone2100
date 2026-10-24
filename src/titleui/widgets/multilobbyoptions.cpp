@@ -1043,7 +1043,7 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 			mapChangeButton->addOnClickHandler([psWeakTitleUI](W_BUTTON&) {
 				auto multiOptionsTitleUI = psWeakTitleUI.lock();
 				ASSERT_OR_RETURN(, multiOptionsTitleUI != nullptr, "Null title UI?");
-				multiOptionsTitleUI->openMapChooser(); // FUTURE TODO: Replace this with a new map chooser overlay screen
+				multiOptionsTitleUI->openMapChooser();
 			});
 		}
 		if (!LobbyRules::canChangeOption(rules, LobbyRules::Option::Map) || !titleUI)
