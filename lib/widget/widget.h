@@ -248,6 +248,9 @@ bool isMouseOverScreenOverlayChild(int mx, int my); // global mouse coordinates 
 bool isMouseClickDownOnScreenOverlayChild();
 bool isMouseOverWheelScrollConsumingWidget(); // reflects the most recent widgRunScreen call
 bool isMouseOverSomeWidget(const std::shared_ptr<W_SCREEN> &psScreen);
+/// Whether a widget that takes pointer input is at the point (global coordinates), on an overlay screen or on
+/// psScreen (not counting its root form). The same rules as the pointer's hover, without changing it.
+bool widgPointerHitTest(const std::shared_ptr<W_SCREEN> &psScreen, int x, int y);
 void widgScheduleTask(std::function<void ()> f);
 
 // The base screen most recently passed to widgRunScreen - i.e. the screen
