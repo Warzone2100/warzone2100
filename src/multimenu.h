@@ -31,13 +31,13 @@
 #include <string>
 
 // requester
-void addMultiRequest(const char *searchDir, const char *fileExtension, UDWORD id, UBYTE numPlayers, std::string const &searchString = std::string());
+void addMultiRequest(const char *searchDir, const char *fileExtension, UDWORD id);
 void closeMultiRequester();
 
 extern bool multiRequestUp;
 extern std::shared_ptr<W_SCREEN> psRScreen; // requester stuff.
 
-bool runMultiRequester(UDWORD id, UDWORD *mode, WzString *chosen, LEVEL_DATASET **chosenValue, bool *isHoverPreview);
+bool runMultiRequester(UDWORD id, UDWORD *mode, WzString *chosen);
 void displayRequestOption(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
 
 // multimenu
