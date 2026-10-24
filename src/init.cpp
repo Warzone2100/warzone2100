@@ -51,6 +51,7 @@
 
 #include "init.h"
 #include "titleui/menuscene/menuscene.h"
+#include "titleui/mapbrowser.h"
 
 #include "input/manager.h"
 #include "input/gamepadcursor.h"
@@ -1188,6 +1189,7 @@ void systemShutdown()
 
 	NETclose();
 
+	mapBrowserShutdown();
 	WzMapsDatabase::cancelAll(); // its callbacks may still fire, as failures, until urlRequestShutdown()
 	urlRequestShutdown(); // MUST come after NETclose(), as hosts need a chance to inform lobby they are gone
 

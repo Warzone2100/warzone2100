@@ -594,6 +594,7 @@ src/titleui/library/ingamelibrary.cpp
 src/titleui/library/librarybrowser.cpp
 src/titleui/library/librarytitleui.cpp
 src/titleui/mainmenu.cpp
+src/titleui/mapbrowser.cpp
 src/titleui/mapbrowserwidgets.cpp
 src/titleui/menu/menudialog.cpp
 src/titleui/menu/menuframe.cpp
