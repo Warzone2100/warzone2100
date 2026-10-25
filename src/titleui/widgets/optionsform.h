@@ -37,6 +37,7 @@
 #include "lib/widget/form.h"
 #include "lib/widget/table.h"
 #include "lib/widget/popover.h"
+#include "../menu/menuwidgets.h"
 #include <vector>
 #include <memory>
 
@@ -61,6 +62,12 @@ public:
 	virtual void addEndingCapturedEditingHandler(std::function<void(WIDGET&)> handler) { }
 	virtual optional<OptionChoiceHelpDescription> getHelpDescriptionForCurrentValue() { return nullopt; }
 	virtual optional<std::vector<OptionChoiceHelpDescription>> getHelpDescriptions() { return nullopt; }
+	/// A key while its row has the keyboard focus: true if it took it
+	virtual bool handleMenuKey(MenuKey key) { return false; }
+	/// The text Search settings matches, besides the option's name (ex. the bound keys)
+	virtual WzString searchableText() { return WzString(); }
+	/// Draw through the menu skin (OptionsForm::setMenuStyled)
+	virtual void setMenuStyled(bool value) { }
 };
 
 // OptionsSlider
@@ -82,6 +89,8 @@ public:
 	void update(bool force) override;
 	void informAvailable(bool isAvailable) override;
 	void addOnChangeHandler(std::function<void(WIDGET&)> handler) override;
+	bool handleMenuKey(MenuKey key) override;
+	void setMenuStyled(bool value) override;
 
 	int32_t currentValue() const;
 
@@ -106,6 +115,9 @@ private:
 	bool isTruncated = false;
 	CurrentValueFunc currentValFunc;
 	OnChangeValueFunc onChangeValueFunc;
+	std::shared_ptr<MenuSlider> menuSlider;
+	MenuText menuValueText{MenuFont::SmallBold};
+	std::vector<std::function<void(WIDGET&)>> onChangeHandlers;
 	int32_t minValue = 0;
 	int32_t maxValue = 0;
 	uint32_t totalRange = 0;
@@ -133,9 +145,13 @@ public:
 	void update(bool force) override;
 	void informAvailable(bool isAvailable) override;
 	void addOnChangeHandler(std::function<void(WIDGET&)> handler) override;
+	bool handleMenuKey(MenuKey key) override;
+	void setMenuStyled(bool value) override { menuStyled = value; }
 
 private:
 	WzCachedText wzText;
+	MenuText menuLabel{MenuFont::BodyBold};
+	bool menuStyled = false;
 	iV_fonts FontID = font_regular;
 	PIELIGHT bindingColor = WZCOL_FORM_TEXT;
 	PIELIGHT highlightBackgroundColor;
@@ -164,6 +180,8 @@ public:
 	void setPadding(int horizontal, int vertical);
 	void setTextAlignment(WzTextAlignment align);
 	void setHighlightBackgroundColor(PIELIGHT color);
+	/// Draw through the menu skin, in a font role
+	void setMenuStyled(bool value, MenuFont role = MenuFont::Body);
 
 	int32_t idealWidth() override;
 	int32_t idealHeight() override;
@@ -180,9 +198,12 @@ protected:
 private:
 	void recalcIconDrawSize();
 	WzSize scaleIconSizeFor(optional<int> width, optional<int> height);
+	void displayMenuStyled(int xOffset, int yOffset);
 private:
 	WzString text;
 	WzCachedText wzText;
+	MenuText menuText;
+	bool menuStyled = false;
 	iV_fonts FontID;
 	const AtlasImageDef *icon = nullptr;
 	int iconDrawWidth = 0;
@@ -223,6 +244,9 @@ public:
 	WzOptionsDropdownWidget();
 	void setTextAlignment(WzTextAlignment align);
 	void setCurrentChoicePadding(int horizontal, int vertical);
+	/// Draw as the menu skin's field, with its list and items in the skin's look
+	void setDropdownMenuStyled(bool value);
+	bool isDropdownMenuStyled() const { return menuStyled; }
 
 	std::shared_ptr<WIDGET> findMouseTargetRecursive(W_CONTEXT *psContext, WIDGET_KEY key, bool wasPressed) override;
 	void display(int xOffset, int yOffset) override;
@@ -246,6 +270,7 @@ private:
 	int currentChoicePaddingY = 8;
 	int32_t paddingLeft = 4;
 	bool isHighlighted = false;
+	bool menuStyled = false;
 };
 
 // A unique option choice
@@ -340,6 +365,7 @@ public:
 			auto strongSelf = std::static_pointer_cast<OptionsDropdown<T>>(widget.shared_from_this());
 			ASSERT_OR_RETURN(false, newIndex < strongSelf->current.choices.size(), "Invalid index");
 			if (strongSelf->current.choices[newIndex].disabled) { return false; }
+			if (newIndex == strongSelf->current.currentIdx) { return true; }
 			auto result = strongSelf->onSelectFunc(strongSelf->current.choices[newIndex].value);
 			if (result)
 			{
@@ -414,6 +440,36 @@ public:
 		return OptionChoiceHelpDescription{option.displayName, option.helpDescription};
 	}
 
+	void setMenuStyled(bool value) override
+	{
+		if (value == isDropdownMenuStyled())
+		{
+			return;
+		}
+		setDropdownMenuStyled(value);
+		populateWithCurrentItems();
+	}
+
+	bool handleMenuKey(MenuKey key) override
+	{
+		if (key == MenuKey::Activate && !getIsDisabled())
+		{
+			open();
+			return true;
+		}
+		return false;
+	}
+
+	WzString searchableText() override
+	{
+		auto currIndex = getSelectedIndex();
+		if (!currIndex.has_value() || currIndex.value() >= current.choices.size())
+		{
+			return WzString();
+		}
+		return current.choices[currIndex.value()].displayName;
+	}
+
 	optional<std::vector<OptionChoiceHelpDescription>> getHelpDescriptions() override
 	{
 		std::vector<OptionChoiceHelpDescription> result;
@@ -437,6 +493,10 @@ private:
 		for (const auto& option : current.choices)
 		{
 			auto item = WzOptionsChoiceWidget::make(font_regular);
+			if (isDropdownMenuStyled())
+			{
+				item->setMenuStyled(true);
+			}
 			item->setString(option.displayName);
 			item->setIcon(option.icon);
 			item->setDisabled(option.disabled);
@@ -480,17 +540,21 @@ public:
 public:
 	OptionInfo& addAvailabilityCondition(const OptionAvailabilityCondition& condition);
 	OptionInfo& setRequiresRestart(bool restartRequired);
+	/// A tag after the option's name (ex. "Performance"), untranslated
+	OptionInfo& addTag(const WzString& untranslatedLabel, MenuTone tone = MenuTone::Muted);
 	WzString getTranslatedDisplayName() const;
 	WzString getTranslatedHelpDescription() const;
 	bool isAvailable() const;
 	std::vector<AvailabilityResult> getAvailabilityResults() const;
 	bool requiresRestart() const;
+	const std::vector<std::pair<WzString, MenuTone>>& getTags() const { return tags; }
 public:
 	WzString optionId;
 private:
 	WzString displayName;
 	WzString helpDescription;
 	std::vector<OptionAvailabilityCondition> availabilityConditions;
+	std::vector<std::pair<WzString, MenuTone>> tags;
 	bool bRequiresRestart = false;
 };
 
@@ -516,6 +580,29 @@ public:
 private:
 	WzString displayName;
 	WzString helpDescription;
+};
+
+/// A row of an OptionsForm, for tests
+struct OptionsFormRowGeometry
+{
+	std::string kind;          ///< "section" or "option"
+	std::string id;            ///< the section's or option's id
+	std::string text;          ///< the name shown
+	WzRect rect;               ///< on the screen
+	WzRect controlRect;        ///< the option's control, on the screen
+	int32_t controlIdealWidth = 0;
+	bool shown = true;         ///< not hidden by a search
+	bool locked = false;       ///< the option is unavailable (its row shows why)
+	bool stacked = false;      ///< the control is under the text (no room beside it)
+};
+
+/// The option an OptionsForm's help is about (OptionsForm::menuHelpTarget)
+struct OptionsHelpTarget
+{
+	const OptionInfo *info = nullptr;
+	std::shared_ptr<OptionValueChangerInterface> changer;
+	WzRect rowRect;       ///< the option's row, on the screen
+	bool rowShown = true; ///< the row is at least partly in the list's view (not scrolled away)
 };
 
 // OptionsForm displays a list of changeable options.
@@ -548,12 +635,35 @@ public:
 
 	bool jumpToSectionId(const WzString& sectionId);
 	bool jumpToOptionId(const WzString& optionId);
+	/// Scrolls an option's row into view, without flashing it, and gives it (ex. to focus it, for tests)
+	std::shared_ptr<MenuControl> revealOptionRow(const WzString& optionId);
 
 	size_t numSections() const;
 	std::vector<OptionsSection> getSectionInfos() const;
+	/// The section at the top of the list as it's scrolled (empty if none)
+	WzString currentSectionId();
+
+	/// Shows only the options whose name, description or value matches all the words (and the sections they're in),
+	/// or everything for an empty filter. Returns how many options match
+	size_t setSearchFilter(const WzString& filter);
+	/// How many options match a filter, without applying it
+	size_t countSearchMatches(const WzString& filter);
+	/// The list's rows, for tests
+	const std::shared_ptr<ScrollableListWidget>& getOptionsList() const { return optionsList; }
+	std::vector<OptionsFormRowGeometry> describeRows();
 
 	void setMaxListWidth(int32_t maxListWidth);
 	void setRefreshOptionsOnScreenSizeChange(bool enabled);
+	/// Closes the help popover of the option under the pointer, if open (ex. when the form is hidden)
+	void closeHelpPopover();
+	/// Draw the rows and their controls through the menu skin
+	void setMenuStyled(bool value);
+	bool isMenuStyled() const { return menuStyled; }
+	/// In the menu style: the rows show only their names and controls, with no help popover, and the screen shows the
+	/// help of menuHelpTarget() (ex. the Options screen's help card). Call before setMenuStyled
+	void setMenuHelpOutside(bool value);
+	/// The option under the pointer or the one with the keyboard focus, whichever moved last, if any
+	optional<OptionsHelpTarget> menuHelpTarget();
 
 	// WIDGET overrides
 	int32_t idealWidth() override;
@@ -570,11 +680,11 @@ private:
 	void handleOptionValueChanged(const WzString& optionId);
 	void refreshOptionsInternal(const std::unordered_set<WzString>& except);
 	void openHelpPopover(const OptionInfo& optionInfo, const std::vector<OptionChoiceHelpDescription>& choiceHelpDescriptions, const std::shared_ptr<WIDGET>& parent);
-	void closeHelpPopover();
 	void handleStartedRowEditing(const WzString& optionId);
 	void handleEndedRowEditing(const WzString& optionId);
 	void handleMouseIsOverRow(const std::shared_ptr<WIDGET>& rowWidget);
 	bool jumpToItemIdx(size_t idx, bool flash);
+	void measureRows(bool force);
 private:
 	struct OptionDetails
 	{
@@ -584,6 +694,8 @@ private:
 		size_t idxInOptionsList;
 	};
 	std::unordered_map<WzString, OptionDetails> optionDetailsMap; // maps optionId -> option info and widgets
+	bool optionMatches(const OptionDetails& details, const std::vector<WzString>& words);
+	bool sectionNameMatches(const std::shared_ptr<WIDGET>& sectionRow, const std::vector<WzString>& words);
 
 	struct SectionDetails
 	{
@@ -606,6 +718,15 @@ private:
 
 	int32_t maxListWidth = 0;
 	bool refreshOptionsOnScreenSizeChange = false;
+	WzString searchFilter;
+	bool menuStyled = false;
+	bool menuHelpOutside = false;
+	/// For menuHelpTarget: the rows last pointed at and focused (only compared), and whether the focus moved last
+	const WIDGET* helpHoveredRow = nullptr;
+	const WIDGET* helpFocusedRow = nullptr;
+	bool helpFollowsFocus = false;
+	int32_t measuredRowsWidth = -1;
+	uint32_t measuredSkinGeneration = UINT32_MAX;
 
 	bool isInRefreshOptionsInternal = false;
 };
@@ -615,9 +736,10 @@ class WzHelpPopoverWidget : public WIDGET
 {
 protected:
 	WzHelpPopoverWidget();
-	bool initialize(const OptionInfo& optionInfo, const std::vector<OptionChoiceHelpDescription>& choiceHelpDescriptions, int32_t paragraphWidth, iV_fonts baseFontId);
+	bool initialize(const OptionInfo& optionInfo, const std::vector<OptionChoiceHelpDescription>& choiceHelpDescriptions, int32_t paragraphWidth, iV_fonts baseFontId, bool menuStyled);
 public:
-	static std::shared_ptr<WzHelpPopoverWidget> make(const OptionInfo& optionInfo, const std::vector<OptionChoiceHelpDescription>& choiceHelpDescriptions, int32_t paragraphWidth, iV_fonts baseFontId = font_small);
+	/// menuStyled: in the menu skin's fonts, colors and dialog frame
+	static std::shared_ptr<WzHelpPopoverWidget> make(const OptionInfo& optionInfo, const std::vector<OptionChoiceHelpDescription>& choiceHelpDescriptions, int32_t paragraphWidth, iV_fonts baseFontId = font_small, bool menuStyled = false);
 	int32_t idealWidth() override;
 	int32_t idealHeight() override;
 protected:
@@ -625,5 +747,6 @@ protected:
 	void geometryChanged() override;
 private:
 	std::shared_ptr<Paragraph> paragraph;
-	const int32_t outerPadding = 10;
+	int32_t outerPadding = 10;
+	bool menuStyled = false;
 };

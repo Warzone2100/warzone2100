@@ -749,7 +749,9 @@ Files: data/base/menuscene/*
        src/titleui/menu/*
        src/titleui/menuscene/*
        src/titleui/widgets/blindwaitingroom.*
+       src/titleui/widgets/optionsbrowserparts.*
        src/titleui/widgets/optionsform.*
+       src/titleui/widgets/optionspickers.*
        src/tonemap_pass.*
        src/uiobjectrefs.*
        src/urlhelpers.cpp
