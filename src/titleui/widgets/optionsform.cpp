@@ -44,6 +44,9 @@
 #include "src/multiplay.h"
 #include "src/main.h"
 #include "src/intimage.h"
+#include "../menu/menupopups.h"
+#include "../menu/menulayout.h"
+#include "optionspickers.h"
 
 // MARK: OptionsSlider
 
@@ -145,12 +148,58 @@ void OptionsSlider::cacheIdealTextSize()
 	cachedIdealTextLineSize = iV_GetTextLineSize(FontID);
 }
 
+void OptionsSlider::setMenuStyled(bool value)
+{
+	if (value == (menuSlider != nullptr))
+	{
+		return;
+	}
+	if (!value)
+	{
+		detach(menuSlider);
+		menuSlider.reset();
+		sliderWidget->show();
+		return;
+	}
+	sliderWidget->hide();
+	menuSlider = MenuSlider::make(sliderWidget->pos, static_cast<int>(sliderWidget->numStops) + 1);
+	auto weakSelf = std::weak_ptr<OptionsSlider>(std::static_pointer_cast<OptionsSlider>(shared_from_this()));
+	menuSlider->setOnChange([weakSelf](MenuSlider &, int value) {
+		auto strongSelf = weakSelf.lock();
+		ASSERT_OR_RETURN(, strongSelf != nullptr, "Null parent");
+		strongSelf->sliderWidget->pos = static_cast<UWORD>(value);
+		strongSelf->handleSliderPosChanged();
+		for (const auto& handler : strongSelf->onChangeHandlers)
+		{
+			handler(*strongSelf);
+		}
+	});
+	menuSlider->setDisabled(isDisabled);
+	attach(menuSlider);
+	geometryChanged();
+}
+
+bool OptionsSlider::handleMenuKey(MenuKey key)
+{
+	return menuSlider && menuSlider->handleKey(key);
+}
+
 void OptionsSlider::display(int xOffset, int yOffset)
 {
 	int x0 = x() + xOffset;
 	int y0 = y() + yOffset;
 	int w = width();
 	int h = height();
+
+	if (menuSlider)
+	{
+		// The value at the right of the slider
+		MenuSkin &skin = currentMenuSkin();
+		menuValueText.setText(text);
+		const int textW = std::max(cachedIdealTextWidth, menuValueText.naturalWidth(skin));
+		menuValueText.drawRight(skin, WzRect(x0 + w - textW, y0, textW, h), isDisabled ? skin.colors().label : skin.colors().text);
+		return;
+	}
 
 	bool isHighlight = false;
 
@@ -217,6 +266,17 @@ void OptionsSlider::geometryChanged()
 		return;
 	}
 
+	if (menuSlider)
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const MenuMetrics &m = skin.metrics();
+		const int textW = std::max(cachedIdealTextWidth, menuValueText.naturalWidth(skin));
+		const int sliderW = std::max(0, w - textW - m.gap);
+		const int sliderH = std::min(h, std::max(m.sliderKnob + 4, menuSlider->idealHeight()));
+		menuSlider->setGeometry(0, (h - sliderH) / 2, sliderW, sliderH);
+		return;
+	}
+
 	int sliderX0 = horizontalPadding;
 	int sliderY0 = (h - sliderWidget->height()) / 2;
 	int maxSliderWidth = w - (horizontalPadding * 2);
@@ -226,11 +286,22 @@ void OptionsSlider::geometryChanged()
 
 int32_t OptionsSlider::idealWidth()
 {
+	if (menuSlider)
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const MenuMetrics &m = skin.metrics();
+		menuValueText.setText(text);
+		return m.sliderWidth + m.gap + std::max(cachedIdealTextWidth, menuValueText.naturalWidth(skin));
+	}
 	return horizontalPadding + cachedIdealSliderWidth + horizontalPadding + cachedIdealTextWidth + horizontalPadding;
 }
 
 int32_t OptionsSlider::idealHeight()
 {
+	if (menuSlider)
+	{
+		return currentMenuSkin().metrics().stepperHeight;
+	}
 	return (outerPaddingY * 2) + iV_GetTextLineSize(font_regular);
 }
 
@@ -242,16 +313,26 @@ void OptionsSlider::update(bool force)
 	}
 
 	sliderWidget->pos = (currentValFunc() - minValue) / stepValue;
+	if (menuSlider)
+	{
+		menuSlider->setValue(sliderWidget->pos);
+	}
+	updateSliderValueText();
 }
 
 void OptionsSlider::informAvailable(bool isAvailable)
 {
-	// TODO: Set disabled flag so display can disable the slider appearance?
+	isDisabled = !isAvailable;
+	if (menuSlider)
+	{
+		menuSlider->setDisabled(isDisabled);
+	}
 }
 
 void OptionsSlider::addOnChangeHandler(std::function<void(WIDGET&)> handler)
 {
 	sliderWidget->addOnChange(handler);
+	onChangeHandlers.push_back(handler);
 }
 
 // MARK: -
@@ -288,8 +369,50 @@ std::shared_ptr<WIDGET> WzOptionsDropdownWidget::findMouseTargetRecursive(W_CONT
 	return WIDGET::findMouseTargetRecursive(psContext, key, wasPressed);
 }
 
+void WzOptionsDropdownWidget::setDropdownMenuStyled(bool value)
+{
+	menuStyled = value;
+	if (menuStyled)
+	{
+		menuStyleDropdown(*this);
+		const MenuMetrics &m = currentMenuSkin().metrics();
+		currentChoicePaddingX = m.fieldPadX;
+		currentChoicePaddingY = 0;
+	}
+	if (currentOptionChoiceDisplayWidg)
+	{
+		currentOptionChoiceDisplayWidg->setMenuStyled(menuStyled, MenuFont::SmallBold);
+		currentOptionChoiceDisplayWidg->setPadding(currentChoicePaddingX, currentChoicePaddingY);
+		updateCurrentChoiceDisplayWidgetGeometry();
+	}
+}
+
 void WzOptionsDropdownWidget::display(int xOffset, int yOffset)
 {
+	if (menuStyled)
+	{
+		// The skin's field around the current choice, and its chevron
+		MenuSkin &skin = currentMenuSkin();
+		const MenuMetrics &m = skin.metrics();
+		int x0 = xOffset + x();
+		int fieldW = width();
+		if ((style & WLAB_ALIGNRIGHT) && currentOptionChoiceDisplayWidg)
+		{
+			fieldW = std::min(width(), calculateCurrentUsedWidth());
+			x0 += width() - fieldW;
+		}
+		const int fieldH = std::min(height(), m.fieldHeight);
+		const WzRect rect(x0, yOffset + y() + (height() - fieldH) / 2, fieldW, fieldH);
+		MenuState state;
+		state.hover = isHighlighted && !getIsDisabled();
+		state.selected = isOpen();
+		state.disabled = getIsDisabled();
+		skin.drawField(rect, state);
+		const int size = m.chevronSize;
+		skin.drawIcon(isOpen() ? MenuIcon::ChevronUp : MenuIcon::ChevronDown, WzRect(rect.right() - m.fieldPadX - size, rect.y() + (rect.height() - size) / 2, size, size), getIsDisabled() ? skin.colors().label : skin.colors().text2);
+		return;
+	}
+
 	if (isOpen() || isHighlighted)
 	{
 		drawOpenedHighlight(xOffset, yOffset);
@@ -396,6 +519,10 @@ void WzOptionsDropdownWidget::onSelectedItemChanged()
 	if (!currentOptionChoiceDisplayWidg)
 	{
 		currentOptionChoiceDisplayWidg = WzOptionsChoiceWidget::make(font_regular_bold);
+		if (menuStyled)
+		{
+			currentOptionChoiceDisplayWidg->setMenuStyled(true, MenuFont::SmallBold);
+		}
 		currentOptionChoiceDisplayWidg->setPadding(currentChoicePaddingX, currentChoicePaddingY);
 		currentOptionChoiceDisplayWidg->setTransparentToMouse(true);
 		currentOptionChoiceDisplayWidg->setHighlightBackgroundColor(pal_RGBA(0,0,0,0));
@@ -435,6 +562,11 @@ void WzOptionsDropdownWidget::updateCurrentChoiceDisplayWidgetGeometry()
 			itemX0 = 0;
 		}
 		int itemY0 = (height() - itemHeight) / 2;
+		if (menuStyled)
+		{
+			itemHeight = std::min(height(), itemHeight);
+			itemY0 = (height() - itemHeight) / 2;
+		}
 		currentOptionChoiceDisplayWidg->setGeometry(itemX0, itemY0, itemWidth, itemHeight);
 	}
 }
@@ -446,6 +578,11 @@ int32_t WzOptionsDropdownWidget::idealWidth()
 
 int32_t WzOptionsDropdownWidget::idealHeight()
 {
+	if (menuStyled)
+	{
+		// (as tall as a chip, to sit with the segments and switches in the rows)
+		return currentMenuSkin().metrics().chipHeight;
+	}
 	return std::max<int32_t>((currentOptionChoiceDisplayWidg) ? currentOptionChoiceDisplayWidg->idealHeight() : 0, DropdownWidget::idealHeight());
 }
 
@@ -510,8 +647,31 @@ WzSize WzOptionsChoiceWidget::scaleIconSizeFor(optional<int> width, optional<int
 	return result;
 }
 
+void WzOptionsChoiceWidget::setMenuStyled(bool value, MenuFont role)
+{
+	menuStyled = value;
+	menuText.setRole(role);
+	menuText.setText(text);
+	if (menuStyled)
+	{
+		const MenuMetrics &m = currentMenuSkin().metrics();
+		horizontalPadding = m.fieldPadX;
+		verticalPadding = 0;
+	}
+}
+
 int32_t WzOptionsChoiceWidget::idealWidth()
 {
+	if (menuStyled)
+	{
+		MenuSkin &skin = currentMenuSkin();
+		int result = (horizontalPadding * 2) + menuText.naturalWidth(skin);
+		if (icon)
+		{
+			result += skin.metrics().smallIconSize + iconPaddingAfter;
+		}
+		return result;
+	}
 	int result = (horizontalPadding * 2) + wzText.getTextWidth();
 	if (icon)
 	{
@@ -522,12 +682,18 @@ int32_t WzOptionsChoiceWidget::idealWidth()
 
 int32_t WzOptionsChoiceWidget::idealHeight()
 {
+	if (menuStyled)
+	{
+		const MenuMetrics &m = currentMenuSkin().metrics();
+		return std::max(m.fieldHeight, m.minTouchHeight) + (verticalPadding * 2);
+	}
 	return (verticalPadding * 2) + wzText.getTextLineSize();
 }
 
 void WzOptionsChoiceWidget::setString(WzString string)
 {
 	text = string;
+	menuText.setText(string);
 	wzText.setText(string, FontID); // any time the string is changed, set wzText to the desired string & FontID, so we can calculate the ideal width + height
 }
 
@@ -570,6 +736,10 @@ void WzOptionsChoiceWidget::setHighlightBackgroundColor(PIELIGHT color)
 
 std::string WzOptionsChoiceWidget::getTip()
 {
+	if (menuStyled)
+	{
+		return menuText.truncated() ? text.toUtf8() : std::string();
+	}
 	if (!isTruncated) {
 		return "";
 	}
@@ -611,8 +781,52 @@ void WzOptionsChoiceWidget::screenSizeDidChange(int oldWidth, int oldHeight, int
 	wzText.resetCachedDimensions();
 }
 
+void WzOptionsChoiceWidget::displayMenuStyled(int xOffset, int yOffset)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const WzRect rect(x() + xOffset, y() + yOffset, width(), height());
+	MenuState state;
+	state.hover = !isDisabled && (isHighlighted || forceDisplayHighlight);
+	state.disabled = isDisabled;
+	// (a dropdown's look draws the item's hover and selection)
+	int textX0 = rect.x() + horizontalPadding;
+	int textW = rect.width() - horizontalPadding * 2;
+	if (icon)
+	{
+		const int size = m.smallIconSize;
+		const int iconW = std::max(1, static_cast<int>(icon->Width) * size / std::max(1, static_cast<int>(icon->Height)));
+		int iconX0 = textX0;
+		if (style & WLAB_ALIGNRIGHT)
+		{
+			iconX0 = rect.right() - horizontalPadding - std::min(textW, menuText.naturalWidth(skin)) - iconW - iconPaddingAfter;
+		}
+		else
+		{
+			textX0 += iconW + iconPaddingAfter;
+		}
+		textW -= iconW + iconPaddingAfter;
+		iV_DrawImage2(icon, iconX0, rect.y() + (rect.height() - size) / 2, iconW, size);
+	}
+	const PIELIGHT colour = isDisabled ? skin.colors().label : skin.rowTextColor(state);
+	const WzRect textRect(textX0, rect.y(), std::max(0, textW), rect.height());
+	if (style & WLAB_ALIGNRIGHT)
+	{
+		menuText.drawRight(skin, textRect, colour);
+	}
+	else
+	{
+		menuText.drawLeft(skin, textRect, colour);
+	}
+}
+
 void WzOptionsChoiceWidget::display(int xOffset, int yOffset)
 {
+	if (menuStyled)
+	{
+		displayMenuStyled(xOffset, yOffset);
+		return;
+	}
 	int x0 = x() + xOffset;
 	int y0 = y() + yOffset;
 	int w = width();
@@ -809,6 +1023,12 @@ OptionInfo& OptionInfo::setRequiresRestart(bool val)
 	return *this;
 }
 
+OptionInfo& OptionInfo::addTag(const WzString& untranslatedLabel, MenuTone tone)
+{
+	tags.push_back({untranslatedLabel, tone});
+	return *this;
+}
+
 WzString OptionInfo::getTranslatedDisplayName() const
 {
 	if (displayName.isEmpty()) { return {}; }
@@ -900,6 +1120,8 @@ public:
 
 	void enable(bool value = true);
 	void disable();
+	/// In the menu style, a disabled changer draws its own disabled look (no overlay)
+	void setMenuStyled(bool value) { menuStyled = value; }
 
 	std::shared_ptr<WIDGET> getOptionValueChangerWidget() const { return optionValueChangerWidget; };
 
@@ -909,6 +1131,7 @@ protected:
 	void geometryChanged() override;
 private:
 	std::shared_ptr<WIDGET> optionValueChangerWidget;
+	bool menuStyled = false;
 };
 
 std::shared_ptr<OptionsValueChangerWidgetWrapper> OptionsValueChangerWidgetWrapper::wrap(const std::shared_ptr<WIDGET>& optionValueChangerWidget)
@@ -970,7 +1193,7 @@ void OptionsValueChangerWidgetWrapper::displayRecursive(WidgetGraphicsContext co
 		}
 
 		bool widgetIsClipped = !context.clipContains(geometry());
-		if (!widgetIsClipped)
+		if (!widgetIsClipped && !menuStyled)
 		{
 			// "over-draw" with the disabled color over the contained changer widget
 			int x0 = context.getXOffset() + x();
@@ -996,10 +1219,26 @@ void OptionsValueChangerWidgetWrapper::disable()
 
 // MARK: - Options Row Widgets
 
-class OptionsRowWidgetBase: public WIDGET
+class OptionsRowWidgetBase: public MenuControl
 {
 public:
 	virtual void setIsHighlighted(bool val) = 0;
+	/// The row's height at a width, in the menu style
+	virtual int32_t menuHeightForWidth(int32_t w) { return idealHeight(); }
+	virtual void setMenuStyled(bool value) { menuStyled = value; }
+	/// In the menu style: the row shows only its name and control, and its help shows outside the list
+	/// (OptionsForm::setMenuHelpOutside)
+	void setMenuHelpOutside(bool value) { menuHelpOutside = value; }
+	bool focusable() const override { return false; }
+	// (only an option row's control takes clicks, so the gamepad's cursor snaps to it rather than to the row)
+	bool isGamepadCursorMagnetTarget() const override { return false; }
+	void clicked(W_CONTEXT *, WIDGET_KEY) override { }
+	void released(W_CONTEXT *, WIDGET_KEY) override { }
+	void highlight(W_CONTEXT *) override { }
+	void highlightLost() override { }
+protected:
+	bool menuStyled = false;
+	bool menuHelpOutside = false;
 };
 
 class OptionsPaddingRow: public OptionsRowWidgetBase
@@ -1011,6 +1250,7 @@ public:
 
 	int32_t idealWidth() override;
 	int32_t idealHeight() override;
+	int32_t menuHeightForWidth(int32_t) override { return 0; }
 protected:
 	void display(int xOffset, int yOffset) override;
 private:
@@ -1051,39 +1291,47 @@ void OptionsPaddingRow::display(int xOffset, int yOffset)
 class OptionsSectionRow: public OptionsRowWidgetBase
 {
 public:
-	static std::shared_ptr<OptionsSectionRow> make(const WzString& sectionName);
+	static std::shared_ptr<OptionsSectionRow> make(const WzString& sectionName, const WzString& sectionDescription = WzString());
 
 	void setIsHighlighted(bool val) override;
 	void setShowBottomBorder(bool show) { showBottomBorder = show; }
-	void setSectionName(const WzString& sectionName);
+	void setSectionName(const WzString& sectionName, const WzString& sectionDescription = WzString());
+	/// No space above it (the first row in the list)
+	void setIsFirst(bool value) { isFirst = value; }
 
 	int32_t idealWidth() override;
 	int32_t idealHeight() override;
+	int32_t menuHeightForWidth(int32_t w) override;
 	void geometryChanged() override;
 
 	void flashHighlight();
 protected:
 	void display(int xOffset, int yOffset) override;
 private:
+	void displayMenuStyled(int xOffset, int yOffset);
+	int32_t menuTopGap() const;
 	std::shared_ptr<W_LABEL> m_labelWidget;
+	MenuText menuLabel{MenuFont::Eyebrow};
+	MenuText menuDescription{MenuFont::RowSub};
 	bool showBottomBorder = false;
+	bool isFirst = false;
 	optional<uint32_t> flashHighlightStart = nullopt;
 	const int32_t outerPaddingX = 1;
 	const int32_t outerPaddingY = 8;
 	const int32_t innerPaddingX = 4;
 };
 
-std::shared_ptr<OptionsSectionRow> OptionsSectionRow::make(const WzString& sectionName)
+std::shared_ptr<OptionsSectionRow> OptionsSectionRow::make(const WzString& sectionName, const WzString& sectionDescription)
 {
 	class make_shared_enabler: public OptionsSectionRow {};
 	auto result = std::make_shared<make_shared_enabler>();
 
 	result->m_labelWidget = std::make_shared<W_LABEL>();
 	result->m_labelWidget->setFont(font_regular_bold, WZCOL_TEXT_MEDIUM);
-	result->m_labelWidget->setString(sectionName);
 	result->m_labelWidget->setTextAlignment(WLAB_ALIGNLEFT);
-	result->m_labelWidget->setGeometry(0, 0, result->m_labelWidget->idealWidth(), result->m_labelWidget->idealHeight());
 	result->attach(result->m_labelWidget);
+	result->setSectionName(sectionName, sectionDescription);
+	result->m_labelWidget->setGeometry(0, 0, result->m_labelWidget->idealWidth(), result->m_labelWidget->idealHeight());
 
 	result->setGeometry(0, 0, result->idealWidth(), result->idealHeight());
 
@@ -1095,9 +1343,11 @@ void OptionsSectionRow::setIsHighlighted(bool)
 	// no-op
 }
 
-void OptionsSectionRow::setSectionName(const WzString& sectionName)
+void OptionsSectionRow::setSectionName(const WzString& sectionName, const WzString& sectionDescription)
 {
 	m_labelWidget->setString(sectionName);
+	menuLabel.setText(sectionName.toUpper());
+	menuDescription.setText(sectionDescription);
 }
 
 int32_t OptionsSectionRow::idealWidth()
@@ -1110,13 +1360,72 @@ int32_t OptionsSectionRow::idealHeight()
 	return (outerPaddingY * 2) + m_labelWidget->idealHeight();
 }
 
+int32_t OptionsSectionRow::menuTopGap() const
+{
+	const MenuMetrics &m = currentMenuSkin().metrics();
+	return isFirst ? m.sectionGap / 2 : m.sectionGap + m.gap;
+}
+
+int32_t OptionsSectionRow::menuHeightForWidth(int32_t)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	int32_t h = menuTopGap() + menuLabel.lineSize(skin) + m.gap / 2;
+	if (!menuDescription.empty() && skin.size() != MenuSize::Compact && !menuHelpOutside)
+	{
+		h += menuDescription.lineSize(skin);
+	}
+	return h + m.gap / 2;
+}
+
 void OptionsSectionRow::geometryChanged()
 {
 	m_labelWidget->setGeometry(outerPaddingX + innerPaddingX, outerPaddingY, width() - (outerPaddingX * 2) - (innerPaddingX * 2), height() - (outerPaddingY * 2));
+	m_labelWidget->show(!menuStyled);
+}
+
+void OptionsSectionRow::displayMenuStyled(int xOffset, int yOffset)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const int x0 = xOffset + x();
+	const int y0 = yOffset + y();
+	if (flashHighlightStart.has_value())
+	{
+		auto delta = realTime - flashHighlightStart.value();
+		if (delta < 500)
+		{
+			PIELIGHT flashColor = skin.colors().accent;
+			flashColor.byte.a = static_cast<uint8_t>(90 - static_cast<int>((float(delta) / 500.f) * 90));
+			pie_UniTransBoxFill(x0, y0 + menuTopGap() / 2, x0 + width(), y0 + height(), flashColor);
+		}
+		else
+		{
+			flashHighlightStart.reset();
+		}
+	}
+	const int textX0 = x0 + m.rowPadX;
+	const int textW = width() - 2 * m.rowPadX;
+	int lineY = y0 + menuTopGap();
+	const int labelH = menuLabel.lineSize(skin);
+	menuLabel.drawLeft(skin, WzRect(textX0, lineY, textW, labelH), skin.colors().label);
+	lineY += labelH + m.gap / 2;
+	if (!menuDescription.empty() && skin.size() != MenuSize::Compact && !menuHelpOutside)
+	{
+		menuDescription.drawLeft(skin, WzRect(textX0, lineY, textW, menuDescription.lineSize(skin)), skin.colors().text2);
+	}
+	// The line under the title, at the top of the section's first row, as the lines between the rows
+	skin.drawDivider(x0 + m.rowPadX, x0 + width() - m.rowPadX, y0 + height() - 1);
 }
 
 void OptionsSectionRow::display(int xOffset, int yOffset)
 {
+	if (menuStyled)
+	{
+		displayMenuStyled(xOffset, yOffset);
+		return;
+	}
+
 	int x0 = xOffset + x();
 	int y0 = yOffset + y();
 	int x1 = x0 + width();
@@ -1162,18 +1471,38 @@ class OptionRow: public OptionsRowWidgetBase
 protected:
 	OptionRow() { }
 public:
-	static std::shared_ptr<OptionRow> make(const WzString& optionId, const std::shared_ptr<WzOptionsLabelWidget>& labelWidget, const std::shared_ptr<OptionsValueChangerWidgetWrapper>& wrappedOptionValueChangerWidget, int16_t indentLevel = 0);
+	static std::shared_ptr<OptionRow> make(const OptionInfo& optionInfo, const std::shared_ptr<WzOptionsLabelWidget>& labelWidget, const std::shared_ptr<OptionsValueChangerWidgetWrapper>& wrappedOptionValueChangerWidget, int16_t indentLevel = 0);
 
 	void setParentOptionsForm(const std::shared_ptr<OptionsForm>& parentOptionsForm);
 	void setIsHighlighted(bool val) override;
+	void setMenuStyled(bool value) override
+	{
+		OptionsRowWidgetBase::setMenuStyled(value);
+		m_wrappedOptionValueChangerWidget->setMenuStyled(value);
+	}
 	void setShowBottomBorder(bool show) { showBottomBorder = show; }
 	void flashHighlight();
+	/// Updates the name, tags, description and locked reason from the option (after a language change, or a change
+	/// of its availability)
+	void updateMenuTexts(const OptionInfo& optionInfo);
+	/// Whether the description was cut to fit (the help popover then shows it whole)
+	bool menuDescriptionTruncated() const { return descriptionTruncated; }
 
 	int32_t idealWidth() override;
 	int32_t idealHeight() override;
+	int32_t menuHeightForWidth(int32_t w) override;
 	void geometryChanged() override;
 
+	bool focusable() const override { return menuStyled && (style & WIDG_HIDDEN) == 0; }
+	bool handleKey(MenuKey key) override;
+	void released(W_CONTEXT *psContext, WIDGET_KEY key) override;
+	MenuShapeKind focusShape() const override { return MenuShapeKind::Row; }
+	std::string getTip() override;
+
 	const WzString& optionId() const { return m_optionId; }
+	const WzString& menuTitleText() const { return menuTitle.getText(); }
+	bool isMenuStacked() { return menuStacked(width()); }
+	bool isAvailable() const { return available; }
 	std::shared_ptr<WzOptionsLabelWidget> getLabelWidget() const { return m_labelWidget; }
 	std::shared_ptr<OptionsValueChangerWidgetWrapper> getWrappedOptionValueChangerWidget() const { return m_wrappedOptionValueChangerWidget; }
 
@@ -1181,6 +1510,14 @@ protected:
 	void display(int xOffset, int yOffset) override;
 private:
 	inline int32_t leftIndent() { return static_cast<int32_t>(m_indentLevel) * indentPaddingPerLevel; }
+	void displayMenuStyled(int xOffset, int yOffset);
+	void layOutMenuStyled();
+	/// Lays out the description for a text width (cached by width and skin)
+	void layOutDescription(int32_t textWidth);
+	int32_t menuTextBlockHeight();
+	int32_t menuTagsWidth();
+	bool menuStacked(int32_t w);
+	int32_t menuPadY() const;
 private:
 	WzString m_optionId;
 	std::shared_ptr<WzOptionsLabelWidget> m_labelWidget;
@@ -1195,13 +1532,24 @@ private:
 	const int32_t innerPaddingX = 6;
 	const int32_t indentPaddingPerLevel = 10;
 	const int32_t minimumLabelWidth = 100;
+
+	// Menu style
+	MenuText menuTitle{MenuFont::BodyBold};
+	std::vector<std::pair<MenuText, MenuTone>> menuTags;
+	WzString description;
+	WzString lockedReason;
+	bool available = true;
+	std::vector<std::unique_ptr<WzText>> descriptionLines;
+	int32_t descriptionWidth = -1;
+	uint32_t descriptionGeneration = UINT32_MAX;
+	bool descriptionTruncated = false;
 };
 
-std::shared_ptr<OptionRow> OptionRow::make(const WzString& optionId, const std::shared_ptr<WzOptionsLabelWidget>& labelWidget, const std::shared_ptr<OptionsValueChangerWidgetWrapper>& wrappedOptionValueChangerWidget, int16_t indentLevel)
+std::shared_ptr<OptionRow> OptionRow::make(const OptionInfo& optionInfo, const std::shared_ptr<WzOptionsLabelWidget>& labelWidget, const std::shared_ptr<OptionsValueChangerWidgetWrapper>& wrappedOptionValueChangerWidget, int16_t indentLevel)
 {
 	class make_shared_enabler: public OptionRow {};
 	auto result = std::make_shared<make_shared_enabler>();
-	result->m_optionId = optionId;
+	result->m_optionId = optionInfo.optionId;
 	result->m_indentLevel = indentLevel;
 
 	result->m_labelWidget = labelWidget;
@@ -1210,7 +1558,45 @@ std::shared_ptr<OptionRow> OptionRow::make(const WzString& optionId, const std::
 	result->m_wrappedOptionValueChangerWidget = wrappedOptionValueChangerWidget;
 	result->attach(result->m_wrappedOptionValueChangerWidget);
 
+	result->updateMenuTexts(optionInfo);
+
 	return result;
+}
+
+void OptionRow::updateMenuTexts(const OptionInfo& optionInfo)
+{
+	menuTitle.setText(optionInfo.getTranslatedDisplayName());
+	menuTags.clear();
+	if (optionInfo.requiresRestart())
+	{
+		menuTags.push_back({MenuText(MenuFont::Badge), MenuTone::Muted});
+		menuTags.back().first.setText(_("Restart"));
+	}
+	for (const auto& tag : optionInfo.getTags())
+	{
+		menuTags.push_back({MenuText(MenuFont::Badge), tag.second});
+		menuTags.back().first.setText(gettext(tag.first.toUtf8().c_str()));
+	}
+	const WzString newDescription = optionInfo.getTranslatedHelpDescription();
+	WzString newLockedReason;
+	available = true;
+	for (const auto& result : optionInfo.getAvailabilityResults())
+	{
+		if (!result.available)
+		{
+			available = false;
+			if (newLockedReason.isEmpty())
+			{
+				newLockedReason = result.localizedUnavailabilityReason;
+			}
+		}
+	}
+	if (newDescription != description || newLockedReason != lockedReason)
+	{
+		description = newDescription;
+		lockedReason = newLockedReason;
+		descriptionWidth = -1;
+	}
 }
 
 int32_t OptionRow::idealWidth()
@@ -1223,6 +1609,145 @@ int32_t OptionRow::idealHeight()
 	return (outerPaddingY * 2) + std::max<int32_t>(m_labelWidget->idealHeight(), m_wrappedOptionValueChangerWidget->idealHeight()) + (showBottomBorder ? 1 : 0);
 }
 
+int32_t OptionRow::menuPadY() const
+{
+	const MenuMetrics &m = currentMenuSkin().metrics();
+	return std::max(4, m.segmentPadY + 2);
+}
+
+int32_t OptionRow::menuTagsWidth()
+{
+	MenuSkin &skin = currentMenuSkin();
+	int32_t result = 0;
+	for (auto& tag : menuTags)
+	{
+		result += skin.metrics().gap / 2 + MenuBadge::sizeFor(tag.first, skin).width();
+	}
+	if (!available && menuHelpOutside)
+	{
+		result += skin.metrics().gap / 2 + skin.metrics().smallIconSize * 3 / 4;
+	}
+	return result;
+}
+
+bool OptionRow::menuStacked(int32_t w)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const int32_t textRoom = w - 2 * m.rowPadX - leftIndent() - m.rowGap - m_wrappedOptionValueChangerWidget->idealWidth();
+	int32_t wanted = std::min(menuTitle.naturalWidth(skin) + menuTagsWidth(), static_cast<int32_t>(150 * m.scale));
+	if (!description.isEmpty() && available && skin.size() != MenuSize::Compact && !menuHelpOutside)
+	{
+		// Room for the description to read in its two lines
+		const int32_t naturalDescriptionWidth = static_cast<int32_t>(iV_GetTextWidth(description, skin.font(MenuFont::RowSub)));
+		wanted = std::max(wanted, std::min(naturalDescriptionWidth, static_cast<int32_t>(220 * m.scale)));
+	}
+	return textRoom < wanted;
+}
+
+void OptionRow::layOutDescription(int32_t textWidth)
+{
+	MenuSkin &skin = currentMenuSkin();
+	if (textWidth == descriptionWidth && skin.generation() == descriptionGeneration)
+	{
+		return;
+	}
+	descriptionWidth = textWidth;
+	descriptionGeneration = skin.generation();
+	descriptionLines.clear();
+	descriptionTruncated = false;
+	const bool compact = skin.size() == MenuSize::Compact;
+	// Locked: the game's reason, in place of the description (one line in the Compact layout)
+	const WzString& text = !available && !lockedReason.isEmpty() ? lockedReason : description;
+	if (menuHelpOutside || text.isEmpty() || textWidth <= 0 || (compact && available))
+	{
+		descriptionTruncated = !text.isEmpty() && available && !menuHelpOutside;
+		return;
+	}
+	const iV_fonts font = skin.font(MenuFont::RowSub);
+	const size_t maxLines = compact ? 1 : 2;
+	int32_t lineWidth = textWidth;
+	if (!available)
+	{
+		// (room for the lock icon)
+		lineWidth -= skin.metrics().smallIconSize * 3 / 4 + skin.metrics().gap / 2;
+	}
+	auto laidOut = wzLayoutTextLines(text, font, static_cast<unsigned int>(std::max(1, lineWidth)));
+	for (size_t i = 0; i < laidOut.size() && i < maxLines; ++i)
+	{
+		const bool last = (i + 1 == maxLines) && laidOut.size() > maxLines;
+		WzString joined;
+		// The last line takes the rest of the text, cut with an ellipsis (the help popover shows it whole)
+		for (size_t j = i; j < (last ? laidOut.size() : i + 1); ++j)
+		{
+			if (j > i)
+			{
+				// (the layout drops the space where it breaks a line)
+				joined.append(" ");
+			}
+			for (const auto& fragment : laidOut[j])
+			{
+				joined.append(fragment.text);
+			}
+		}
+		auto line = std::make_unique<WzText>();
+		line->setText(joined, font, static_cast<int>(lineWidth));
+		descriptionTruncated = descriptionTruncated || last;
+		descriptionLines.push_back(std::move(line));
+	}
+}
+
+int32_t OptionRow::menuTextBlockHeight()
+{
+	MenuSkin &skin = currentMenuSkin();
+	int32_t h = menuTitle.lineSize(skin);
+	if (!descriptionLines.empty())
+	{
+		h += 2 + static_cast<int32_t>(descriptionLines.size()) * iV_GetTextLineSize(skin.font(MenuFont::RowSub));
+	}
+	return h;
+}
+
+int32_t OptionRow::menuHeightForWidth(int32_t w)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const bool stacked = menuStacked(w);
+	const int32_t textW = w - 2 * m.rowPadX - leftIndent() - (stacked ? 0 : m.rowGap + m_wrappedOptionValueChangerWidget->idealWidth());
+	layOutDescription(textW);
+	const int32_t padY = menuPadY();
+	const int32_t controlH = m_wrappedOptionValueChangerWidget->idealHeight();
+	int32_t h = stacked ? padY + menuTextBlockHeight() + m.gap / 2 + controlH + padY : std::max(menuTextBlockHeight(), controlH) + 2 * padY;
+	int32_t minimum = std::max(m.rowHeight, static_cast<int32_t>(std::lround(56.f * m.scale)));
+	if (skin.size() == MenuSize::Compact)
+	{
+		minimum = std::max(m.minTouchHeight, m.rowHeightOneLine);
+	}
+	else if (menuHelpOutside || descriptionLines.empty())
+	{
+		// (one line: the name and the control)
+		minimum = std::max(m.minTouchHeight, static_cast<int32_t>(std::lround(42.f * m.scale)));
+	}
+	return std::max(h, minimum);
+}
+
+void OptionRow::layOutMenuStyled()
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const int32_t w = width();
+	const int32_t h = height();
+	m_labelWidget->hide();
+	const bool stacked = menuStacked(w);
+	const int32_t textW = w - 2 * m.rowPadX - leftIndent() - (stacked ? 0 : m.rowGap + m_wrappedOptionValueChangerWidget->idealWidth());
+	layOutDescription(textW);
+	const int32_t controlW = std::min(m_wrappedOptionValueChangerWidget->idealWidth(), w - 2 * m.rowPadX);
+	const int32_t controlH = std::min(m_wrappedOptionValueChangerWidget->idealHeight(), h);
+	const int32_t controlX0 = w - m.rowPadX - controlW;
+	const int32_t controlY0 = stacked ? h - menuPadY() - controlH : (h - controlH) / 2;
+	m_wrappedOptionValueChangerWidget->setGeometry(controlX0, controlY0, controlW, controlH);
+}
+
 void OptionRow::geometryChanged()
 {
 	int32_t w = width();
@@ -1232,6 +1757,13 @@ void OptionRow::geometryChanged()
 	{
 		return;
 	}
+
+	if (menuStyled)
+	{
+		layOutMenuStyled();
+		return;
+	}
+	m_labelWidget->show();
 
 	int32_t leftIndentWidth = leftIndent();
 	int32_t availableWidthForWidgets = w - (outerPaddingX * 2) - leftIndentWidth - innerPaddingX;
@@ -1272,8 +1804,97 @@ void OptionRow::geometryChanged()
 	m_wrappedOptionValueChangerWidget->setGeometry(valueChangerX0, valueChangerY0, valueChangerWidth, valueChangerHeight);
 }
 
+void OptionRow::displayMenuStyled(int xOffset, int yOffset)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const WzRect rect(xOffset + x(), yOffset + y(), width(), height());
+	MenuState state;
+	state.hover = isHighlighted && !focused;
+	state.selected = focused;
+	// (the line under the row stays while the pointer is over it, so the rows keep their edges)
+	skin.drawRow(rect, state, !focused);
+
+	if (flashHighlightStart.has_value())
+	{
+		auto delta = realTime - flashHighlightStart.value();
+		if (delta < 500)
+		{
+			PIELIGHT flashColor = skin.colors().accent;
+			flashColor.byte.a = static_cast<uint8_t>(90 - static_cast<int>((float(delta) / 500.f) * 90));
+			pie_UniTransBoxFill(rect.left(), rect.top(), rect.right(), rect.bottom(), flashColor);
+		}
+		else
+		{
+			flashHighlightStart.reset();
+		}
+	}
+
+	const bool stacked = menuStacked(rect.width());
+	const int32_t textX0 = rect.x() + m.rowPadX + leftIndent();
+	const int32_t textW = rect.width() - 2 * m.rowPadX - leftIndent() - (stacked ? 0 : m.rowGap + m_wrappedOptionValueChangerWidget->idealWidth());
+	layOutDescription(textW);
+	const int32_t blockH = menuTextBlockHeight();
+	const int32_t padY = menuPadY();
+	int32_t lineY = stacked ? rect.y() + padY : rect.y() + (rect.height() - blockH) / 2;
+
+	// Name, then its tags
+	const int32_t titleH = menuTitle.lineSize(skin);
+	const int32_t tagsW = menuTagsWidth();
+	const int32_t titleW = std::min(menuTitle.naturalWidth(skin), std::max(0, textW - tagsW));
+	MenuState titleState;
+	titleState.hover = state.hover;
+	PIELIGHT titleColour = available ? skin.rowTextColor(titleState) : skin.colors().text2;
+	menuTitle.drawLeft(skin, WzRect(textX0, lineY, titleW, titleH), titleColour);
+	int32_t tagX = textX0 + titleW;
+	for (auto& tag : menuTags)
+	{
+		tagX += m.gap / 2;
+		const WzSize size = MenuBadge::sizeFor(tag.first, skin);
+		if (tagX + size.width() > textX0 + textW)
+		{
+			break;
+		}
+		MenuBadge::draw(tag.first, tag.second, WzRect(tagX, lineY + (titleH - size.height()) / 2, size.width(), size.height()), skin);
+		tagX += size.width();
+	}
+	if (!available && menuHelpOutside)
+	{
+		// Locked: a lock after the name (the help card says why)
+		const int32_t size = m.smallIconSize * 3 / 4;
+		tagX += m.gap / 2;
+		skin.drawIcon(MenuIcon::Lock, WzRect(tagX, lineY + (titleH - size) / 2, size, size), skin.colors().label);
+	}
+	lineY += titleH + 2;
+
+	// The description, or the reason it's locked
+	if (!descriptionLines.empty())
+	{
+		const int32_t lineH = iV_GetTextLineSize(skin.font(MenuFont::RowSub));
+		int32_t lineX0 = textX0;
+		if (!available)
+		{
+			const int32_t size = m.smallIconSize * 3 / 4;
+			skin.drawIcon(MenuIcon::Lock, WzRect(textX0, lineY + (lineH - size) / 2, size, size), skin.colors().label);
+			lineX0 += size + m.gap / 2;
+		}
+		const PIELIGHT colour = available ? skin.colors().text2 : skin.colors().label;
+		for (auto& line : descriptionLines)
+		{
+			line->render(static_cast<float>(lineX0), static_cast<float>(lineY - line->aboveBase()), colour);
+			lineY += lineH;
+		}
+	}
+}
+
 void OptionRow::display(int xOffset, int yOffset)
 {
+	if (menuStyled)
+	{
+		displayMenuStyled(xOffset, yOffset);
+		return;
+	}
+
 	int x0 = xOffset + x();
 	int y0 = yOffset + y();
 	int x1 = x0 + width();
@@ -1312,6 +1933,43 @@ void OptionRow::display(int xOffset, int yOffset)
 		lineColor.byte.a = (lineColor.byte.a / 2);
 		pie_UniTransBoxFill(bottomBorderX0, bottomBorderY0, bottomBorderX1, bottomBorderY1, lineColor);
 	}
+}
+
+bool OptionRow::handleKey(MenuKey key)
+{
+	if (!available)
+	{
+		return false;
+	}
+	auto changer = std::dynamic_pointer_cast<OptionValueChangerInterface>(m_wrappedOptionValueChangerWidget->getOptionValueChangerWidget());
+	if (changer && changer->handleMenuKey(key))
+	{
+		return true;
+	}
+	return false;
+}
+
+void OptionRow::released(W_CONTEXT *, WIDGET_KEY key)
+{
+	// A click beside a toggle flips it, as a click on it would
+	if (key != WKEY_PRIMARY || !available)
+	{
+		return;
+	}
+	auto toggle = std::dynamic_pointer_cast<OptionsToggleSwitch>(m_wrappedOptionValueChangerWidget->getOptionValueChangerWidget());
+	if (toggle)
+	{
+		toggle->handleMenuKey(MenuKey::Activate);
+	}
+}
+
+std::string OptionRow::getTip()
+{
+	if (menuStyled && menuTitle.truncated())
+	{
+		return menuTitle.getText().toUtf8();
+	}
+	return std::string();
 }
 
 void OptionRow::setParentOptionsForm(const std::shared_ptr<OptionsForm>& parentOptionsForm)
@@ -1372,11 +2030,11 @@ int32_t OptionsForm::idealHeight()
 
 // MARK: WzHelpPopoverWidget
 
-std::shared_ptr<WzHelpPopoverWidget> WzHelpPopoverWidget::make(const OptionInfo& optionInfo, const std::vector<OptionChoiceHelpDescription>& choiceHelpDescriptions, int32_t paragraphWidth, iV_fonts baseFontId)
+std::shared_ptr<WzHelpPopoverWidget> WzHelpPopoverWidget::make(const OptionInfo& optionInfo, const std::vector<OptionChoiceHelpDescription>& choiceHelpDescriptions, int32_t paragraphWidth, iV_fonts baseFontId, bool menuStyled)
 {
 	class make_shared_enabler : public WzHelpPopoverWidget { };
 	auto result = std::make_shared<make_shared_enabler>();
-	if (!result->initialize(optionInfo, choiceHelpDescriptions, paragraphWidth, baseFontId))
+	if (!result->initialize(optionInfo, choiceHelpDescriptions, paragraphWidth, baseFontId, menuStyled))
 	{
 		return nullptr;
 	}
@@ -1387,10 +2045,21 @@ std::shared_ptr<WzHelpPopoverWidget> WzHelpPopoverWidget::make(const OptionInfo&
 WzHelpPopoverWidget::WzHelpPopoverWidget()
 { }
 
-bool WzHelpPopoverWidget::initialize(const OptionInfo& optionInfo, const std::vector<OptionChoiceHelpDescription>& choiceHelpDescriptions, int32_t paragraphWidth, iV_fonts baseFontId)
+bool WzHelpPopoverWidget::initialize(const OptionInfo& optionInfo, const std::vector<OptionChoiceHelpDescription>& choiceHelpDescriptions, int32_t paragraphWidth, iV_fonts baseFontId, bool menuStyled_)
 {
+	menuStyled = menuStyled_;
 	auto baseFont = iV_FontModifyBold(baseFontId, false).value_or(baseFontId);
 	auto baseFontBold = iV_FontModifyBold(baseFontId, true).value_or(baseFontId);
+	PIELIGHT textColor = WZCOL_TEXT_BRIGHT;
+	if (menuStyled)
+	{
+		const MenuSkin& skin = currentMenuSkin();
+		baseFont = skin.font(MenuFont::Body);
+		baseFontBold = skin.font(MenuFont::BodyBold);
+		textColor = skin.colors().text;
+		// (a popover's padding and line spacing)
+		outerPadding = static_cast<int32_t>(std::lround(13.f * skin.metrics().scale));
+	}
 
 	auto availabilityResults = optionInfo.getAvailabilityResults();
 	bool optionIsAvailable = std::all_of(availabilityResults.begin(), availabilityResults.end(), [](const OptionInfo::AvailabilityResult& result) -> bool {
@@ -1400,11 +2069,11 @@ bool WzHelpPopoverWidget::initialize(const OptionInfo& optionInfo, const std::ve
 	// Build description paragraph
 	paragraph = std::make_shared<Paragraph>();
 	bool wroteALine = false;
-	paragraph->setLineSpacing(1);
+	paragraph->setLineSpacing(menuStyled ? static_cast<uint32_t>(menuLineSpacing(baseFont)) : 1);
 
 	// Add general option info text description
 	paragraph->setFont(baseFont);
-	paragraph->setFontColour(WZCOL_TEXT_BRIGHT);
+	paragraph->setFontColour(textColor);
 	WzString optionHelpDescription = optionInfo.getTranslatedHelpDescription();
 	if (!optionHelpDescription.isEmpty())
 	{
@@ -1501,6 +2170,11 @@ void WzHelpPopoverWidget::display(int xOffset, int yOffset)
 {
 	int x0 = xOffset + x();
 	int y0 = yOffset + y();
+	if (menuStyled)
+	{
+		currentMenuSkin().drawDialogFrame(WzRect(x0, y0, width(), height()), MenuShapeKind::Card);
+		return;
+	}
 	// display background
 	pie_UniTransBoxFill(x0, y0, x0 + width(), y0 + height(), pal_RGBA(20, 20, 20, 200));
 }
@@ -1520,15 +2194,38 @@ void OptionsForm::openHelpPopover(const OptionInfo& optionInfo, const std::vecto
 	closeHelpPopover();
 
 	int32_t paragraphWidth = std::min<int32_t>(240, std::max<int32_t>(width() - 100, 240));
-	auto helpWidget = WzHelpPopoverWidget::make(optionInfo, choiceHelpDescriptions, paragraphWidth);
+	if (menuStyled)
+	{
+		paragraphWidth = static_cast<int32_t>(std::lround(300.f * currentMenuSkin().metrics().scale));
+	}
+	auto helpWidget = WzHelpPopoverWidget::make(optionInfo, choiceHelpDescriptions, paragraphWidth, font_small, menuStyled);
 	if (!helpWidget)
 	{
 		// nothing to display
 		return;
 	}
+	if (menuStyled)
+	{
+		// On a short screen, wider and so shorter, to fit under the control
+		const int32_t margin = currentMenuSkin().metrics().screenMargin;
+		const int32_t roomBelow = static_cast<int32_t>(screenHeight) - (parent->screenPosY() + parent->height()) - margin;
+		const int32_t widest = static_cast<int32_t>(screenWidth) - 2 * margin;
+		while (helpWidget->height() > roomBelow && paragraphWidth < widest)
+		{
+			paragraphWidth = std::min(widest, paragraphWidth * 3 / 2);
+			auto wider = WzHelpPopoverWidget::make(optionInfo, choiceHelpDescriptions, paragraphWidth, font_small, menuStyled);
+			if (!wider)
+			{
+				break;
+			}
+			helpWidget = wider;
+		}
+	}
 
 	// Then open a popover with the paragraph as the widget
-	currentHelpPopoverWidget = PopoverWidget::makePopover(parent, helpWidget, PopoverWidget::Style::NonInteractive, PopoverWidget::Alignment::RightOfParent, Vector2i(0, 10));
+	currentHelpPopoverWidget = PopoverWidget::makePopover(parent, helpWidget, PopoverWidget::Style::NonInteractive, PopoverWidget::Alignment::RightOfParent, Vector2i(0, menuStyled ? 0 : 10));
+	// (the menu skin's card draws its shadow)
+	currentHelpPopoverWidget->setDrawsDropShadow(!menuStyled);
 }
 
 void OptionsForm::closeHelpPopover()
@@ -1612,6 +2309,17 @@ bool OptionsForm::jumpToOptionId(const WzString& optionId)
 	return true;
 }
 
+std::shared_ptr<MenuControl> OptionsForm::revealOptionRow(const WzString& optionId)
+{
+	auto it = optionDetailsMap.find(optionId);
+	if (it == optionDetailsMap.end())
+	{
+		return nullptr;
+	}
+	jumpToItemIdx(it->second.idxInOptionsList, false);
+	return std::dynamic_pointer_cast<MenuControl>(optionsList->getItemAtIdx(it->second.idxInOptionsList));
+}
+
 size_t OptionsForm::numSections() const
 {
 	return optionDetailsMap.size();
@@ -1661,11 +2369,17 @@ void OptionsForm::addSection(const OptionsSection& optionsSection, bool bottomBo
 	if (optionsList->numItems() > 0)
 	{
 		// Add "padding" row above the section row
-		optionsList->addItem(OptionsPaddingRow::make(20));
+		auto paddingRow = OptionsPaddingRow::make(20);
+		paddingRow->show(!menuStyled);
+		optionsList->addItem(paddingRow);
 	}
 
-	auto optionsSectionWidget = OptionsSectionRow::make(optionsSection.getTranslatedDisplayName());
+	auto optionsSectionWidget = OptionsSectionRow::make(optionsSection.getTranslatedDisplayName(), optionsSection.getTranslatedHelpDescription());
 	optionsSectionWidget->setShowBottomBorder(bottomBorder);
+	optionsSectionWidget->setMenuStyled(menuStyled);
+	optionsSectionWidget->setMenuHelpOutside(menuHelpOutside);
+	optionsSectionWidget->setIsFirst(sectionDetailsMap.empty());
+	measuredRowsWidth = -1;
 
 	// Store mapping
 	auto insertResult = sectionDetailsMap.insert({optionsSection.sectionId(), {optionsSection, optionsSectionWidget, 0}});
@@ -1733,8 +2447,16 @@ void OptionsForm::addOptionInternal(const OptionInfo& optionInfo, const std::sha
 	ASSERT_OR_RETURN(, insertResult.second, "Option id already added to OptionsForm: %s", optionInfo.optionId.toUtf8().c_str());
 
 	// Add both widgets to an OptionRow, insert into list
-	auto row = OptionRow::make(optionInfo.optionId, optionLabelWidget, wrappedOptionValueChangerWidget, indentLevel);
+	auto row = OptionRow::make(optionInfo, optionLabelWidget, wrappedOptionValueChangerWidget, indentLevel);
+	row->setParentOptionsForm(std::dynamic_pointer_cast<OptionsForm>(shared_from_this()));
+	if (menuStyled)
+	{
+		pOptionValueChangerInterface->setMenuStyled(true);
+		row->setMenuStyled(true);
+	}
+	row->setMenuHelpOutside(menuHelpOutside);
 	row->setGeometry(0, 0, row->idealWidth(), row->idealHeight());
+	measuredRowsWidth = -1;
 	if (bottomBorder)
 	{
 		row->setShowBottomBorder(true);
@@ -1762,6 +2484,8 @@ std::shared_ptr<WIDGET> OptionsForm::findMouseTargetRecursive(W_CONTEXT *psConte
 
 void OptionsForm::run(W_CONTEXT *psContext)
 {
+	measureRows(false);
+
 	std::shared_ptr<WIDGET> currentHoverWidget = nullptr;
 	if (capturedEditingRowWidget)
 	{
@@ -1798,10 +2522,393 @@ void OptionsForm::geometryChanged()
 	int32_t w = width();
 	int32_t h = height();
 
-	int32_t listHeight = std::min<int32_t>(optionsList->idealHeight(), h);
 	uint32_t listPaddingX = (maxListWidth > 0 && maxListWidth < w) ? static_cast<uint32_t>((w - maxListWidth) / 2) : 0;
 	optionsList->setPadding(Padding{0, listPaddingX, 0, listPaddingX});
+	if (menuStyled)
+	{
+		// The rows' heights depend on the width, so they're measured before the list lays them out
+		optionsList->setGeometry(0, 0, w, h);
+		measureRows(false);
+		return;
+	}
+	int32_t listHeight = std::min<int32_t>(optionsList->idealHeight(), h);
 	optionsList->setGeometry(0, 0, w, listHeight);
+}
+
+void OptionsForm::setMenuHelpOutside(bool value)
+{
+	if (menuHelpOutside == value)
+	{
+		return;
+	}
+	menuHelpOutside = value;
+	closeHelpPopover();
+	for (const auto& item : optionsList->getItems())
+	{
+		if (auto row = std::dynamic_pointer_cast<OptionsRowWidgetBase>(item))
+		{
+			row->setMenuHelpOutside(menuHelpOutside);
+		}
+	}
+	measuredRowsWidth = -1;
+}
+
+optional<OptionsHelpTarget> OptionsForm::menuHelpTarget()
+{
+	// The row under the pointer or the one with the keyboard focus, whichever moved last
+	std::shared_ptr<OptionRow> hovered = std::dynamic_pointer_cast<OptionRow>(priorMouseOverRowWidget);
+	if (hovered && !hovered->visible())
+	{
+		hovered.reset();
+	}
+	std::shared_ptr<OptionRow> focused;
+	for (const auto& item : optionsList->getItems())
+	{
+		auto candidate = std::dynamic_pointer_cast<OptionRow>(item);
+		if (candidate && candidate->isFocused() && candidate->visible())
+		{
+			focused = candidate;
+			break;
+		}
+	}
+	if (hovered.get() != helpHoveredRow)
+	{
+		helpHoveredRow = hovered.get();
+		helpFollowsFocus = false;
+	}
+	if (focused.get() != helpFocusedRow)
+	{
+		helpFocusedRow = focused.get();
+		helpFollowsFocus = focused != nullptr;
+	}
+	std::shared_ptr<OptionRow> row = (helpFollowsFocus || !hovered) ? focused : hovered;
+	if (!row)
+	{
+		return nullopt;
+	}
+	auto it = optionDetailsMap.find(row->optionId());
+	if (it == optionDetailsMap.end())
+	{
+		return nullopt;
+	}
+	OptionsHelpTarget result;
+	result.info = &it->second.info;
+	result.changer = std::dynamic_pointer_cast<OptionValueChangerInterface>(row->getWrappedOptionValueChangerWidget()->getOptionValueChangerWidget());
+	result.rowRect = WzRect(row->screenPosX(), row->screenPosY(), row->width(), row->height());
+	const WzRect listRect(optionsList->screenPosX(), optionsList->screenPosY(), optionsList->width(), optionsList->height());
+	result.rowShown = result.rowRect.bottom() > listRect.top() && result.rowRect.top() < listRect.bottom();
+	return result;
+}
+
+void OptionsForm::setMenuStyled(bool value)
+{
+	if (menuStyled == value)
+	{
+		return;
+	}
+	menuStyled = value;
+	bool first = true;
+	for (const auto& item : optionsList->getItems())
+	{
+		if (auto paddingRow = std::dynamic_pointer_cast<OptionsPaddingRow>(item))
+		{
+			paddingRow->show(!menuStyled);
+			continue;
+		}
+		if (auto row = std::dynamic_pointer_cast<OptionsRowWidgetBase>(item))
+		{
+			row->setMenuStyled(menuStyled);
+		}
+		if (auto sectionRow = std::dynamic_pointer_cast<OptionsSectionRow>(item))
+		{
+			sectionRow->setIsFirst(first);
+		}
+		first = false;
+	}
+	for (auto& i : optionDetailsMap)
+	{
+		auto wrapper = std::static_pointer_cast<OptionsValueChangerWidgetWrapper>(i.second.optionValueChangerWidgetWrapper);
+		if (auto changer = std::dynamic_pointer_cast<OptionValueChangerInterface>(wrapper->getOptionValueChangerWidget()))
+		{
+			changer->setMenuStyled(menuStyled);
+		}
+		if (auto row = std::dynamic_pointer_cast<OptionRow>(optionsList->getItemAtIdx(i.second.idxInOptionsList)))
+		{
+			row->updateMenuTexts(i.second.info);
+			row->geometryChanged();
+		}
+	}
+	measuredRowsWidth = -1;
+	measuredSkinGeneration = UINT32_MAX;
+	geometryChanged();
+}
+
+void OptionsForm::measureRows(bool force)
+{
+	if (!menuStyled)
+	{
+		return;
+	}
+	MenuSkin& skin = currentMenuSkin();
+	if (skin.generation() != measuredSkinGeneration)
+	{
+		// The list scrolls in the skin's way (see MenuFadeScrollList)
+		const MenuMetrics& m = skin.metrics();
+		const ScrollBarStyle barStyle = skin.scrollbarStyle();
+		optionsList->setScrollbarStyle(barStyle);
+		if (barStyle == ScrollBarStyle::Overlay)
+		{
+			optionsList->setScrollbarOverlayLook(skin.scrollbarOverlayLook());
+			optionsList->setScrollbarWidth(m.scrollbarHitWidth);
+		}
+		else
+		{
+			optionsList->setScrollbarWidth(std::max(8, static_cast<int>(std::lround(12.f * m.scale))));
+		}
+		if (skin.fadesListEdges())
+		{
+			optionsList->setEdgeFades(static_cast<float>(m.fadeTop), static_cast<float>(m.fadeBottom));
+		}
+		else
+		{
+			optionsList->setEdgeFades(0.f, 0.f);
+		}
+		optionsList->setBackgroundColor(pal_RGBA(0, 0, 0, 0));
+		force = true;
+	}
+	const Padding& padding = optionsList->getPadding();
+	int32_t rowWidth = optionsList->width() - static_cast<int32_t>(padding.left + padding.right);
+	if (skin.scrollbarStyle() != ScrollBarStyle::Overlay)
+	{
+		rowWidth -= optionsList->getScrollbarWidth();
+	}
+	rowWidth = std::max<int32_t>(rowWidth, 0);
+	if (!force && rowWidth == measuredRowsWidth)
+	{
+		return;
+	}
+	measuredRowsWidth = rowWidth;
+	measuredSkinGeneration = skin.generation();
+	for (const auto& item : optionsList->getItems())
+	{
+		auto row = std::dynamic_pointer_cast<OptionsRowWidgetBase>(item);
+		if (!row)
+		{
+			continue;
+		}
+		// (set the width first: a row lays out its control for its width)
+		row->setGeometry(row->x(), row->y(), rowWidth, row->height());
+		row->setGeometry(row->x(), row->y(), rowWidth, row->menuHeightForWidth(rowWidth));
+	}
+	optionsList->setLayoutDirty();
+}
+
+WzString OptionsForm::currentSectionId()
+{
+	const int32_t top = static_cast<int32_t>(optionsList->getScrollPosition());
+	WzString result;
+	for (const auto& sectionId : orderedSectionIds)
+	{
+		auto it = sectionDetailsMap.find(sectionId);
+		if (it == sectionDetailsMap.end() || !it->second.optionSectionWidget->visible())
+		{
+			continue;
+		}
+		if (result.isEmpty() || it->second.optionSectionWidget->y() <= top + 1)
+		{
+			result = sectionId;
+		}
+		else
+		{
+			break;
+		}
+	}
+	// At the end of the list, the last section is the one being read
+	const int32_t listViewHeight = static_cast<int32_t>(optionsList->calculateListViewHeight());
+	if (!orderedSectionIds.empty() && optionsList->idealHeight() > listViewHeight
+		&& top >= optionsList->idealHeight() - listViewHeight - 1)
+	{
+		for (auto it = orderedSectionIds.rbegin(); it != orderedSectionIds.rend(); ++it)
+		{
+			auto details = sectionDetailsMap.find(*it);
+			if (details != sectionDetailsMap.end() && details->second.optionSectionWidget->visible())
+			{
+				return *it;
+			}
+		}
+	}
+	return result;
+}
+
+static std::vector<WzString> searchWords(const WzString& filter)
+{
+	std::vector<WzString> words;
+	for (const auto& word : filter.toLower().split(" "))
+	{
+		WzString trimmed = word.trimmed();
+		if (!trimmed.isEmpty())
+		{
+			words.push_back(trimmed);
+		}
+	}
+	return words;
+}
+
+static bool textMatchesAllWords(const WzString& text, const std::vector<WzString>& words)
+{
+	const WzString lower = text.toLower();
+	return std::all_of(words.begin(), words.end(), [&lower](const WzString& word) { return lower.contains(word); });
+}
+
+bool OptionsForm::optionMatches(const OptionDetails& details, const std::vector<WzString>& words)
+{
+	WzString text = details.info.getTranslatedDisplayName();
+	text.append(" ");
+	text.append(details.info.getTranslatedHelpDescription());
+	for (const auto& tag : details.info.getTags())
+	{
+		text.append(" ");
+		text.append(gettext(tag.first.toUtf8().c_str()));
+	}
+	auto wrapper = std::static_pointer_cast<OptionsValueChangerWidgetWrapper>(details.optionValueChangerWidgetWrapper);
+	if (auto changer = std::dynamic_pointer_cast<OptionValueChangerInterface>(wrapper->getOptionValueChangerWidget()))
+	{
+		text.append(" ");
+		text.append(changer->searchableText());
+	}
+	return textMatchesAllWords(text, words);
+}
+
+/// Calls onOption for each option row with whether it matches (all of a section's rows match when the section's
+/// name does), and onSection for each section row with whether any of its rows match
+template <typename SectionNameFunc, typename MatchFunc, typename OptionFunc, typename SectionFunc>
+static void forEachSearchResult(const std::vector<std::shared_ptr<WIDGET>>& items, bool emptyFilter, SectionNameFunc&& sectionNameMatches, MatchFunc&& optionMatches, OptionFunc&& onOption, SectionFunc&& onSection)
+{
+	std::shared_ptr<WIDGET> sectionRow;
+	bool sectionMatches = false;
+	bool anyInSection = false;
+	for (const auto& item : items)
+	{
+		if (std::dynamic_pointer_cast<OptionsSectionRow>(item))
+		{
+			if (sectionRow)
+			{
+				onSection(sectionRow, anyInSection);
+			}
+			sectionRow = item;
+			sectionMatches = !emptyFilter && sectionNameMatches(item);
+			anyInSection = false;
+			continue;
+		}
+		auto optionRow = std::dynamic_pointer_cast<OptionRow>(item);
+		if (!optionRow)
+		{
+			continue;
+		}
+		const bool match = emptyFilter || sectionMatches || optionMatches(*optionRow);
+		anyInSection = anyInSection || match;
+		onOption(*optionRow, match);
+	}
+	if (sectionRow)
+	{
+		onSection(sectionRow, anyInSection);
+	}
+}
+
+size_t OptionsForm::countSearchMatches(const WzString& filter)
+{
+	const auto words = searchWords(filter);
+	size_t count = 0;
+	forEachSearchResult(optionsList->getItems(), words.empty(),
+		[&](const std::shared_ptr<WIDGET>& sectionRow) { return sectionNameMatches(sectionRow, words); },
+		[&](OptionRow& row) {
+			auto it = optionDetailsMap.find(row.optionId());
+			return it != optionDetailsMap.end() && optionMatches(it->second, words);
+		},
+		[&](OptionRow&, bool match) { count += match ? 1 : 0; },
+		[](const std::shared_ptr<WIDGET>&, bool) { });
+	return count;
+}
+
+size_t OptionsForm::setSearchFilter(const WzString& filter)
+{
+	searchFilter = filter;
+	const auto words = searchWords(filter);
+	size_t count = 0;
+	bool first = true;
+	forEachSearchResult(optionsList->getItems(), words.empty(),
+		[&](const std::shared_ptr<WIDGET>& sectionRow) { return sectionNameMatches(sectionRow, words); },
+		[&](OptionRow& row) {
+			auto it = optionDetailsMap.find(row.optionId());
+			return it != optionDetailsMap.end() && optionMatches(it->second, words);
+		},
+		[&](OptionRow& row, bool match) {
+			row.show(match);
+			count += match ? 1 : 0;
+		},
+		[&](const std::shared_ptr<WIDGET>& sectionRow, bool anyMatch) {
+			sectionRow->show(anyMatch);
+			if (anyMatch)
+			{
+				std::static_pointer_cast<OptionsSectionRow>(sectionRow)->setIsFirst(first);
+				first = false;
+			}
+		});
+	optionsList->setLayoutDirty();
+	optionsList->setScrollPosition(0);
+	return count;
+}
+
+bool OptionsForm::sectionNameMatches(const std::shared_ptr<WIDGET>& sectionRow, const std::vector<WzString>& words)
+{
+	for (const auto& i : sectionDetailsMap)
+	{
+		if (i.second.optionSectionWidget == sectionRow)
+		{
+			return textMatchesAllWords(i.second.info.getTranslatedDisplayName(), words);
+		}
+	}
+	return false;
+}
+
+std::vector<OptionsFormRowGeometry> OptionsForm::describeRows()
+{
+	std::vector<OptionsFormRowGeometry> rows;
+	for (const auto& item : optionsList->getItems())
+	{
+		OptionsFormRowGeometry row;
+		row.rect = item->screenGeometry();
+		row.shown = item->visible();
+		if (auto optionRow = std::dynamic_pointer_cast<OptionRow>(item))
+		{
+			row.kind = "option";
+			row.id = optionRow->optionId().toUtf8();
+			row.text = optionRow->menuTitleText().toUtf8();
+			const auto& control = optionRow->getWrappedOptionValueChangerWidget();
+			row.controlRect = control->screenGeometry();
+			row.controlIdealWidth = control->idealWidth();
+			row.locked = !optionRow->isAvailable();
+			row.stacked = optionRow->isMenuStacked();
+		}
+		else if (std::dynamic_pointer_cast<OptionsSectionRow>(item))
+		{
+			row.kind = "section";
+			for (const auto& i : sectionDetailsMap)
+			{
+				if (i.second.optionSectionWidget == item)
+				{
+					row.id = i.first.toUtf8();
+					row.text = i.second.info.getTranslatedDisplayName().toUtf8();
+				}
+			}
+		}
+		else
+		{
+			continue;
+		}
+		rows.push_back(row);
+	}
+	return rows;
 }
 
 void OptionsForm::screenSizeDidChange(int oldWidth, int oldHeight, int newWidth, int newHeight)
@@ -1852,7 +2959,24 @@ void OptionsForm::handleMouseIsOverRow(const std::shared_ptr<WIDGET>& rowWidget)
 						choiceHelpDescriptions = std::move(optHelpDescriptions.value());
 					}
 				}
-				openHelpPopover(it->second.info, choiceHelpDescriptions, wrappedOptionValueChangerWidget);
+				// In the menu style the row shows the description, the restart badge and the locked reason, so the
+				// popover is only for what doesn't fit: the choices' descriptions, or a cut description
+				bool hasChoiceHelp = std::any_of(choiceHelpDescriptions.begin(), choiceHelpDescriptions.end(), [](const OptionChoiceHelpDescription& desc) {
+					return !desc.helpDescription.isEmpty();
+				});
+				if (menuHelpOutside)
+				{
+					// (the screen shows the help)
+					closeHelpPopover();
+				}
+				else if (!menuStyled || hasChoiceHelp || psOptionRowWidget->menuDescriptionTruncated())
+				{
+					openHelpPopover(it->second.info, choiceHelpDescriptions, wrappedOptionValueChangerWidget);
+				}
+				else
+				{
+					closeHelpPopover();
+				}
 			}
 			else
 			{
@@ -1903,7 +3027,17 @@ void OptionsForm::refreshOptionsInternal(const std::unordered_set<WzString>& exc
 			auto pSectionRow = std::dynamic_pointer_cast<OptionsSectionRow>(i.second.optionSectionWidget);
 			if (pSectionRow)
 			{
-				pSectionRow->setSectionName(i.second.info.getTranslatedDisplayName());
+				pSectionRow->setSectionName(i.second.info.getTranslatedDisplayName(), i.second.info.getTranslatedHelpDescription());
+			}
+		}
+		if (menuStyled)
+		{
+			for (auto& i : optionDetailsMap)
+			{
+				if (auto row = std::dynamic_pointer_cast<OptionRow>(optionsList->getItemAtIdx(i.second.idxInOptionsList)))
+				{
+					row->updateMenuTexts(i.second.info);
+				}
 			}
 		}
 	}
@@ -1922,13 +3056,24 @@ void OptionsForm::refreshOptionsInternal(const std::unordered_set<WzString>& exc
 		bool isAvailable = i.second.info.isAvailable();
 		auto wrappedOptionValueChangerWidget = std::static_pointer_cast<OptionsValueChangerWidgetWrapper>(i.second.optionValueChangerWidgetWrapper);
 		auto pOptionValueChangerInterface = std::dynamic_pointer_cast<OptionValueChangerInterface>(wrappedOptionValueChangerWidget->getOptionValueChangerWidget());
+		// (an update may change the control's width, ex. a choice added or removed: its row is laid out again)
+		const int32_t priorControlWidth = wrappedOptionValueChangerWidget->idealWidth();
 		if (pOptionValueChangerInterface)
 		{
 			pOptionValueChangerInterface->update(forceUpdate);
 			pOptionValueChangerInterface->informAvailable(isAvailable);
 		}
 		wrappedOptionValueChangerWidget->enable(isAvailable);
-		if (changedTranslationLocale)
+		const bool controlWidthChanged = wrappedOptionValueChangerWidget->idealWidth() != priorControlWidth;
+		if (menuStyled)
+		{
+			// (the locked reason shows in the row)
+			if (auto row = std::dynamic_pointer_cast<OptionRow>(optionsList->getItemAtIdx(i.second.idxInOptionsList)))
+			{
+				row->updateMenuTexts(i.second.info);
+			}
+		}
+		if (changedTranslationLocale || controlWidthChanged)
 		{
 			auto row = std::dynamic_pointer_cast<OptionRow>(optionsList->getItemAtIdx(i.second.idxInOptionsList));
 			if (row)
@@ -1938,6 +3083,7 @@ void OptionsForm::refreshOptionsInternal(const std::unordered_set<WzString>& exc
 		}
 	}
 	isInRefreshOptionsInternal = false;
+	measuredRowsWidth = -1;
 }
 
 void OptionsForm::refreshOptions(bool forceRowLayoutUpdates /*= false*/)
@@ -1992,7 +3138,15 @@ void OptionsForm::refreshOptionAvailability()
 		{
 			pOptionValueChangerInterface->informAvailable(isAvailable);
 		}
+		if (menuStyled)
+		{
+			if (auto row = std::dynamic_pointer_cast<OptionRow>(optionsList->getItemAtIdx(i.second.idxInOptionsList)))
+			{
+				row->updateMenuTexts(i.second.info);
+			}
+		}
 	}
+	measuredRowsWidth = -1;
 }
 
 // MARK: - OptionsButton
@@ -2035,6 +3189,22 @@ void OptionsButton::display(int xOffset, int yOffset)
 	int y0 = y() + yOffset;
 	int w = width();
 	int h = height();
+
+	if (menuStyled)
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const int buttonH = std::min(h, skin.metrics().buttonHeight);
+		const WzRect rect(x0, y0 + (h - buttonH) / 2, w, buttonH);
+		MenuState buttonState;
+		buttonState.hover = (getState() & WBUT_HIGHLIGHT) != 0;
+		buttonState.pressed = (getState() & (WBUT_DOWN | WBUT_LOCK | WBUT_CLICKLOCK)) != 0;
+		buttonState.disabled = (getState() & WBUT_DISABLE) != 0;
+		skin.drawButton(rect, MenuButtonKind::Secondary, buttonState);
+		menuLabel.setText(pText);
+		const int padX = skin.metrics().buttonPadX;
+		menuLabel.drawCentered(skin, WzRect(rect.x() + padX, rect.y(), rect.width() - 2 * padX, rect.height()), skin.buttonTextColor(MenuButtonKind::Secondary, buttonState));
+		return;
+	}
 
 	bool isDown = (getState() & (WBUT_DOWN | WBUT_LOCK | WBUT_CLICKLOCK)) != 0;
 	bool isDisabled = (getState() & WBUT_DISABLE) != 0;
@@ -2128,12 +3298,33 @@ void OptionsButton::geometryChanged()
 
 int32_t OptionsButton::idealWidth()
 {
+	if (menuStyled)
+	{
+		MenuSkin &skin = currentMenuSkin();
+		menuLabel.setText(pText);
+		return menuLabel.centeredWidth(skin) + 2 * skin.metrics().buttonPadX;
+	}
 	return (horizontalPadding * 2) + cachedIdealTextWidth;
 }
 
 int32_t OptionsButton::idealHeight()
 {
+	if (menuStyled)
+	{
+		return currentMenuSkin().metrics().buttonHeight;
+	}
 	return (verticalPadding * 2) + iV_GetTextLineSize(FontID);
+}
+
+bool OptionsButton::handleMenuKey(MenuKey key)
+{
+	if (key == MenuKey::Activate && (getState() & WBUT_DISABLE) == 0)
+	{
+		clicked(nullptr, WKEY_PRIMARY);
+		released(nullptr, WKEY_PRIMARY);
+		return true;
+	}
+	return false;
 }
 
 void OptionsButton::update(bool force)

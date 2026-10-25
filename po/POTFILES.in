@@ -621,6 +621,7 @@ src/titleui/widgets/infobutton.cpp
 src/titleui/widgets/lobbyplayerboxtabs.cpp
 src/titleui/widgets/lobbyplayerrow.cpp
 src/titleui/widgets/multilobbyoptions.cpp
+src/titleui/widgets/optionsbrowserparts.cpp
 src/titleui/widgets/optionsform.cpp
 src/titleui/widgets/starthostingbutton.cpp
 src/titleui/widgets/titleformwrapper.cpp
