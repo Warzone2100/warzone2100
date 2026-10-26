@@ -23,6 +23,10 @@
  */
 
 #include "optionsforms.h"
+#include "../widgets/optionspickers.h"
+#include "../menu/menuskin.h"
+#include "lib/ivis_opengl/pieblitfunc.h"
+#include "lib/ivis_opengl/piepalette.h"
 
 #include "../../warzoneconfig.h"
 #include "lib/ivis_opengl/bitimage.h"
@@ -37,197 +41,75 @@
 
 // MARK: -
 
-class PlayerColorOptionsSelector : public WIDGET, public OptionValueChangerInterface
+/// Draws a unit color's flag: the game's flag sprite in the Classic skin, a simple flag in the Modern one, or a question
+/// mark for Random (`randomMark`, which the picker owns, so that its texture goes with the picker)
+static void drawUnitColorFlag(const WzRect& rect, optional<unsigned> tc, const MenuState& state, MenuText& randomMark)
 {
-protected:
-	PlayerColorOptionsSelector() {}
-public:
-	typedef std::function<optional<unsigned>()> GetCurrentValueFunc;
-	typedef std::function<bool (optional<unsigned> tc)> OnSelectColorFunc; // note: return true if able to select item, false if a failure
-public:
-	static std::shared_ptr<PlayerColorOptionsSelector> make(GetCurrentValueFunc getCurrVal, OnSelectColorFunc onSelect);
-
-	void addColor(optional<unsigned> tc);
-
-	void display(int xOffset, int yOffset) override;
-	void geometryChanged() override;
-	int32_t idealWidth() override;
-	int32_t idealHeight() override;
-	int32_t heightRequiredForWidth(int32_t w);
-
-	void update(bool force) override;
-	void informAvailable(bool isAvailable) override;
-	void addOnChangeHandler(std::function<void(WIDGET&)> handler) override;
-
-private:
-	void updateSelectedItem(optional<unsigned> tc);
-	int32_t rowsRequiredForInnerWidth(int32_t w);
-	int32_t innerHeightRequiredForNumRows(int32_t rows);
-	void handleColorPressed(optional<unsigned> tc);
-	unsigned optTcToMultiButTc(optional<unsigned> tc);
-
-private:
-	GetCurrentValueFunc getCurrentValueFunc;
-	OnSelectColorFunc onSelectFunc;
-	std::vector<std::function<void(WIDGET&)>> onChangeHandlers;
-	std::vector<std::shared_ptr<WzMultiButton>> colorButtons;
-	int32_t buttonWidth = 0;
-	int32_t buttonHeight = 0;
-	int32_t buttonMargin = 5;
-	const int32_t outerPaddingX = 8;
-	const int32_t outerPaddingY = 5;
-};
-
-std::shared_ptr<PlayerColorOptionsSelector> PlayerColorOptionsSelector::make(GetCurrentValueFunc getCurrVal, OnSelectColorFunc onSelect)
-{
-	class make_shared_enabler : public PlayerColorOptionsSelector { };
-	auto result = std::make_shared<make_shared_enabler>();
-	result->getCurrentValueFunc = getCurrVal;
-	result->onSelectFunc = onSelect;
-	result->buttonWidth = iV_GetImageWidth(FrontImages, IMAGE_PLAYERN);
-	result->buttonHeight = iV_GetImageHeight(FrontImages, IMAGE_PLAYERN);
-	return result;
-}
-
-unsigned PlayerColorOptionsSelector::optTcToMultiButTc(optional<unsigned> tc)
-{
-	return tc.value_or(MAX_PLAYERS + 1);
-}
-
-void PlayerColorOptionsSelector::addColor(optional<unsigned> tc)
-{
-	auto button = makeMultiBut(0, buttonWidth, buttonHeight, nullptr, IMAGE_PLAYERN, IMAGE_PLAYERX, true, optTcToMultiButTc(tc));
-	attach(button);
-	auto weakSelf = std::weak_ptr<PlayerColorOptionsSelector>(std::dynamic_pointer_cast<PlayerColorOptionsSelector>(shared_from_this()));
-	button->addOnClickHandler([weakSelf, tc](W_BUTTON&) {
-		auto strongSelf = weakSelf.lock();
-		ASSERT_OR_RETURN(, strongSelf != nullptr, "Parent gone?");
-		strongSelf->handleColorPressed(tc);
-	});
-	colorButtons.push_back(button);
-	updateSelectedItem(getCurrentValueFunc());
-}
-
-void PlayerColorOptionsSelector::display(int xOffset, int yOffset)
-{
-	// no-op
-}
-
-void PlayerColorOptionsSelector::geometryChanged()
-{
-	int w = width();
-	int h = height();
-
-	if (w == 0 || h == 0)
+	MenuSkin& skin = currentMenuSkin();
+	if (!tc.has_value())
 	{
+		randomMark.drawCentered(skin, rect, state.disabled ? skin.colors().label : skin.colors().text);
 		return;
 	}
-
-	int availableWidth = w - (outerPaddingX * 2);
-	int availableHeight = h - (outerPaddingY * 2);
-
-	int rowsRequired = rowsRequiredForInnerWidth(w);
-	int neededHeight = innerHeightRequiredForNumRows(rowsRequired);
-
-	int buttonX0 = 0; // TODO: Right-align everything?
-	int buttonY0 = std::max<int>(0, (availableHeight - neededHeight) / 2);
-	for (const auto& b : colorButtons)
+	const PIELIGHT colour = pal_GetTeamColour(static_cast<int>(tc.value()));
+	if (skin.id() == MenuSkinId::Classic)
 	{
-		b->setGeometry(outerPaddingX + buttonX0, outerPaddingY + buttonY0, buttonWidth, buttonHeight);
-		buttonX0 += buttonWidth + buttonMargin;
-		if (buttonX0 + buttonWidth > availableWidth)
+		const int w = iV_GetImageWidth(FrontImages, IMAGE_PLAYERN);
+		const int h = iV_GetImageHeight(FrontImages, IMAGE_PLAYERN);
+		iV_DrawImageTc(FrontImages, IMAGE_PLAYERN, IMAGE_PLAYERN + 1, rect.x() + (rect.width() - w) / 2, rect.y() + (rect.height() - h) / 2, colour);
+		return;
+	}
+	// A steel pole with a ball on top, and the flag in the color
+	const float size = static_cast<float>(std::min(rect.width(), rect.height()));
+	const float x0 = static_cast<float>(rect.x()) + (static_cast<float>(rect.width()) - size) / 2.f;
+	const float y0 = static_cast<float>(rect.y()) + (static_cast<float>(rect.height()) - size) / 2.f;
+	const PIELIGHT steel = pal_RGBA(196, 204, 214, 255);
+	const float poleW = std::max(1.5f, size * 0.09f);
+	const float poleX = x0 + size * 0.22f;
+	UiBoxStyle pole;
+	pole.fill = steel;
+	pie_DrawRoundedBox(poleX, y0 + size * 0.12f, poleX + poleW, y0 + size * 0.96f, pole);
+	UiBoxStyle ball;
+	const float ballD = poleW * 1.8f;
+	ball.corners = glm::vec4(ballD / 2.f);
+	ball.fill = steel;
+	pie_DrawRoundedBox(poleX + poleW / 2.f - ballD / 2.f, y0 + size * 0.04f, poleX + poleW / 2.f + ballD / 2.f, y0 + size * 0.04f + ballD, ball);
+	UiBoxStyle flag;
+	flag.corners = glm::vec4(0.f, size * 0.12f, 0.f, size * 0.12f);
+	flag.fill = colour;
+	// (a light edge on the dark colors, which would vanish on the panel)
+	const int luma = (299 * colour.byte.r + 587 * colour.byte.g + 114 * colour.byte.b) / 1000;
+	flag.border = luma < 64 ? pal_RGBA(255, 255, 255, 120) : pal_RGBA(0, 0, 0, 110);
+	flag.borderWidth = 1.f;
+	pie_DrawRoundedBox(poleX + poleW, y0 + size * 0.16f, x0 + size * 0.86f, y0 + size * 0.58f, flag);
+}
+
+/// The unit color choices: the colors, and Random for none
+static std::shared_ptr<OptionsPicker<optional<unsigned>>> makeUnitColorPicker(const std::vector<optional<unsigned>>& colours, const std::function<optional<unsigned>()>& getCurrent, const std::function<bool (optional<unsigned>)>& onSelect)
+{
+	auto picker = OptionsPicker<optional<unsigned>>::make(OptionsPickerWidget::Style::Strip,
+		[colours, getCurrent]() {
+			OptionChoices<optional<unsigned>> result;
+			for (const auto& tc : colours)
+			{
+				result.choices.push_back({ tc.has_value() ? WzString::fromUtf8(getColourName(static_cast<int>(tc.value()))) : WzString(_("Random")), "", tc });
+			}
+			result.setCurrentIdxForValue(getCurrent());
+			return result;
+		},
+		[onSelect](const auto& newValue) -> bool {
+			return onSelect(newValue);
+		}, true
+	);
+	auto randomMark = std::make_shared<MenuText>(MenuFont::BodyBold);
+	randomMark->setText("?");
+	picker->setDrawChoice([colours, randomMark](const WzRect& rect, size_t index, const MenuState& state) {
+		if (index < colours.size())
 		{
-			buttonY0 += buttonHeight + buttonMargin;
-			buttonX0 = 0;
+			drawUnitColorFlag(rect, colours[index], state, *randomMark);
 		}
-	}
-}
-
-int32_t PlayerColorOptionsSelector::idealWidth()
-{
-	return (outerPaddingX * 2) + 157;
-}
-
-int32_t PlayerColorOptionsSelector::idealHeight()
-{
-	return (outerPaddingY * 2) + heightRequiredForWidth(157);
-}
-
-int32_t PlayerColorOptionsSelector::rowsRequiredForInnerWidth(int32_t w)
-{
-	int32_t totalRequiredWidthForButtons = 0;
-	if (colorButtons.size())
-	{
-		totalRequiredWidthForButtons = (buttonWidth * colorButtons.size()) + (buttonMargin * (colorButtons.size() - 1));
-	}
-	return ((totalRequiredWidthForButtons - 1) / w) + 1;
-}
-
-int32_t PlayerColorOptionsSelector::innerHeightRequiredForNumRows(int32_t rows)
-{
-	int32_t result = (rows * buttonHeight);
-	if (rows > 1)
-	{
-		result += (rows - 1) * buttonMargin;
-	}
-	return result;
-}
-
-int32_t PlayerColorOptionsSelector::heightRequiredForWidth(int32_t w)
-{
-	return innerHeightRequiredForNumRows(rowsRequiredForInnerWidth(w));
-}
-
-void PlayerColorOptionsSelector::updateSelectedItem(optional<unsigned> tc)
-{
-	for (const auto& b : colorButtons)
-	{
-		b->setState((b->tc == optTcToMultiButTc(tc)) ? WBUT_LOCK : 0);
-	}
-}
-
-void PlayerColorOptionsSelector::handleColorPressed(optional<unsigned> tc)
-{
-	if (tc == getCurrentValueFunc())
-	{
-		return;
-	}
-
-	if (!onSelectFunc(tc))
-	{
-		return;
-	}
-	updateSelectedItem(tc);
-
-	for (const auto& onChangeFunc : onChangeHandlers)
-	{
-		onChangeFunc(*this);
-	}
-}
-
-void PlayerColorOptionsSelector::update(bool force)
-{
-	updateSelectedItem(getCurrentValueFunc());
-}
-
-void PlayerColorOptionsSelector::informAvailable(bool isAvailable)
-{
-	// future todo: could disable the buttons
-}
-
-void PlayerColorOptionsSelector::addOnChangeHandler(std::function<void(WIDGET&)> handler)
-{
-	onChangeHandlers.push_back(handler);
-}
-
-// MARK: -
-
-OptionInfo::AvailabilityResult IsLobbyIPv6Enabled(const OptionInfo&)
-{
-	OptionInfo::AvailabilityResult result;
-	result.available = !war_getLobbyDisableIPv6();
-	result.localizedUnavailabilityReason = _("Only useful if Enable IPv6 is On.");
-	return result;
+	});
+	return picker;
 }
 
 // MARK: -
@@ -318,10 +200,11 @@ std::shared_ptr<OptionsForm> makeDefaultsOptionsForm()
 	// Campaign:
 	result->addSection(OptionsSection(N_("Campaign"), ""), true);
 	{
-		auto optionInfo = OptionInfo("defaults.campaign.unitColor", N_("Unit Color"), "");
+		auto optionInfo = OptionInfo("defaults.campaign.unitColor", N_("Unit Color"), N_("Your color when playing the campaign. (More limited options, as some are reserved for the campaign's AI players.)"));
 		// Valid colors for SP are 0, 4-7. (Some are reserved for AI players.)
 		std::vector<unsigned> validSPColors = {0, 4, 5, 6, 7};
-		auto valueChanger = PlayerColorOptionsSelector::make(
+		std::vector<optional<unsigned>> colours(validSPColors.begin(), validSPColors.end());
+		auto valueChanger = makeUnitColorPicker(colours,
 			[validSPColors]() -> optional<unsigned> {
 				auto currValue = war_GetSPcolor();
 				if (std::find(validSPColors.begin(), validSPColors.end(), currValue) == validSPColors.end())
@@ -336,15 +219,11 @@ std::shared_ptr<OptionsForm> makeDefaultsOptionsForm()
 				return true;
 			}
 		);
-		for (auto tc : validSPColors)
-		{
-			valueChanger->addColor(tc);
-		}
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
 		auto optionInfo = OptionInfo("defaults.campaign.difficultyLevel", N_("Difficulty Level"), "");
-		auto valueChanger = OptionsDropdown<DIFFICULTY_LEVEL>::make(
+		auto valueChanger = OptionsPicker<DIFFICULTY_LEVEL>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<DIFFICULTY_LEVEL> result;
 				std::vector<DIFFICULTY_LEVEL> availableDifficultyLevels = { DL_SUPER_EASY, DL_EASY, DL_NORMAL, DL_HARD, DL_INSANE };
@@ -363,11 +242,16 @@ std::shared_ptr<OptionsForm> makeDefaultsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 
-	// Multiplayer:
-	result->addSection(OptionsSection(N_("Multiplayer"), ""), true);
+	// Skirmish & Multiplayer:
+	result->addSection(OptionsSection(N_("Skirmish & Multiplayer"), ""), true);
 	{
-		auto optionInfo = OptionInfo("defaults.multiplayer.unitColor", N_("Unit Color"), "");
-		auto valueChanger = PlayerColorOptionsSelector::make(
+		auto optionInfo = OptionInfo("defaults.multiplayer.unitColor", N_("Unit Color"), N_("Your default color choice when you start a skirmish or join a game (if it's available)."));
+		std::vector<optional<unsigned>> colours = {nullopt};
+		for (unsigned tc = 0; tc < MAX_PLAYERS_IN_GUI; ++tc)
+		{
+			colours.push_back(tc);
+		}
+		auto valueChanger = makeUnitColorPicker(colours,
 			[]() -> optional<unsigned> {
 				auto currValue = war_getMPcolour();
 				if (currValue < 0)
@@ -381,15 +265,10 @@ std::shared_ptr<OptionsForm> makeDefaultsOptionsForm()
 				return true;
 			}
 		);
-		valueChanger->addColor(nullopt);
-		for (unsigned tc = 0; tc < MAX_PLAYERS_IN_GUI; ++tc)
-		{
-			valueChanger->addColor(tc);
-		}
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("defaults.multiplayer.defaultAI", N_("Default AI"), "");
+		auto optionInfo = OptionInfo("defaults.multiplayer.defaultAI", N_("Default AI"), N_("The default AI that fills AI slots in skirmish, and when you host."));
 		optionInfo.setRequiresRestart(true);
 		auto valueChanger = OptionsDropdown<WzString>::make(
 			[]() {
@@ -406,169 +285,6 @@ std::shared_ptr<OptionsForm> makeDefaultsOptionsForm()
 				setDefaultSkirmishAI(newValue.toUtf8());
 				return true;
 			}, true
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-
-	// Lobby Options:
-	result->addSection(OptionsSection(N_("Lobby Options"), ""), true);
-	{
-		auto optionInfo = OptionInfo("defaults.lobby.enableipv6", N_("Enable IPv6"), N_("Whether to list and try connecting via IPv6 (if available)."));
-		auto valueChanger = OptionsDropdown<bool>::make(
-			[]() {
-				OptionChoices<bool> result;
-				result.choices = {
-					{ _("Off"), _("Disable connecting via IPv6, and listing IPv6-only games. Only recommended if your system has issues with IPv6 connectivity."), false },
-					{ _("On"), _("Enable IPv6. If your system supports it, this is the recommended option."), true },
-				};
-				result.setCurrentIdxForValue(!war_getLobbyDisableIPv6());
-				return result;
-			},
-			[](const auto& newValue) -> bool {
-				war_setLobbyDisableIPv6(!newValue);
-				return true;
-			}, false
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-	{
-		auto optionInfo = OptionInfo("defaults.lobby.preferipv6", N_("Prefer IPv6 over IPv4"), N_("Prefer connecting via IPv6 over IPv4 when a game is available via both."));
-		optionInfo.addAvailabilityCondition(IsLobbyIPv6Enabled);
-		auto valueChanger = OptionsDropdown<bool>::make(
-			[]() {
-				OptionChoices<bool> result;
-				result.choices = {
-					{ _("Off"), "", false },
-					{ _("On"), "", true },
-				};
-				result.setCurrentIdxForValue(NETgetJoinPreferenceIPv6());
-				return result;
-			},
-			[](const auto& newValue) -> bool {
-				NETsetJoinPreferenceIPv6(newValue);
-				return true;
-			}, true
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-
-	// Hosting Options:
-	result->addSection(OptionsSection(N_("Hosting Options"), ""), true);
-	{
-		auto optionInfo = OptionInfo("defaults.hosting.portMapping", N_("Port Mapping"), N_("Use PCP, NAT-PMP, or UPnP to help configure your router / firewall to allow connections while hosting."));
-		auto valueChanger = OptionsDropdown<bool>::make(
-			[]() {
-				OptionChoices<bool> result;
-				result.choices = {
-					{ _("Off"), "", false },
-					{ _("On"), "", true },
-				};
-				result.setCurrentIdxForValue(NetPlay.isPortMappingEnabled);
-				return result;
-			},
-			[](const auto& newValue) -> bool {
-				NetPlay.isPortMappingEnabled = newValue;
-				return true;
-			}, false
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-	{
-		auto optionInfo = OptionInfo("defaults.hosting.chat", N_("Chat"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
-			[]() {
-				OptionChoices<bool> result;
-				result.choices = {
-					{ _("Quick Chat Only"), "", false },
-					{ _("Allow All"), "", true },
-				};
-				result.setCurrentIdxForValue(NETgetDefaultMPHostFreeChatPreference());
-				return result;
-			},
-			[](const auto& newValue) -> bool {
-				NETsetDefaultMPHostFreeChatPreference(newValue);
-				return true;
-			}, false
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-	{
-		auto optionInfo = OptionInfo("defaults.hosting.inactivityTimeout", N_("Inactivity Timeout"), "");
-		optionInfo.addAvailabilityCondition(IsNotInGame);
-		auto valueChanger = OptionsDropdown<uint32_t>::make(
-			makeInactivityTimeoutOptionsDropdownPopulateFunc(),
-			[](const auto& newValue) -> bool {
-				war_setMPInactivityMinutes(newValue);
-				game.inactivityMinutes = war_getMPInactivityMinutes();
-				return true;
-			}, false
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-	{
-		auto optionInfo = OptionInfo("defaults.hosting.lagKick", N_("Lag Kick"), "");
-		auto valueChanger = OptionsDropdown<int>::make(
-			makeLagKickOptionsDropdownPopulateFunc(),
-			[](const auto& newValue) -> bool {
-				war_setAutoLagKickSeconds(newValue);
-				return true;
-			}, false
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-	{
-		auto optionInfo = OptionInfo("defaults.hosting.spectatorSlots", N_("Spectator Slots"), "");
-		optionInfo.addAvailabilityCondition(IsNotInGame);
-		auto valueChanger = OptionsDropdown<uint32_t>::make(
-			[]() {
-				OptionChoices<uint32_t> result;
-				result.choices = {
-					{ _("None"), "", 0 }
-				};
-				for (uint32_t openSpectatorSlots = 1; openSpectatorSlots <= MAX_SPECTATOR_SLOTS; openSpectatorSlots++)
-				{
-					result.choices.push_back({ WzString::number(openSpectatorSlots), "", openSpectatorSlots });
-				}
-				result.setCurrentIdxForValue(war_getMPopenSpectatorSlots());
-				return result;
-			},
-			[](const auto& newValue) -> bool {
-				war_setMPopenSpectatorSlots(newValue);
-				return true;
-			}, false
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-	{
-		auto optionInfo = OptionInfo("defaults.hosting.onPlayerLeave", N_("On Player Leave"), "");
-		optionInfo.addAvailabilityCondition(IsNotInGame);
-		auto valueChanger = OptionsDropdown<PLAYER_LEAVE_MODE>::make(
-			[]() {
-				OptionChoices<PLAYER_LEAVE_MODE> result;
-				result.choices = {
-					{ _("Distribute to Team"), "", PLAYER_LEAVE_MODE::SPLIT_WITH_TEAM },
-					{ _("Destroy (Classic)"), "", PLAYER_LEAVE_MODE::DESTROY_RESOURCES },
-				};
-				result.setCurrentIdxForValue(war_getMPPlayerLeaveMode());
-				return result;
-			},
-			[](const auto& newValue) -> bool {
-				war_setMPPlayerLeaveMode(newValue);
-				return true;
-			}, false
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-	{
-		auto optionInfo = OptionInfo("defaults.hosting.gameTimeLimit", N_("Game Time Limit"), "");
-		optionInfo.addAvailabilityCondition(IsNotInGame);
-		auto valueChanger = OptionsDropdown<uint32_t>::make(
-			makeGameTimeLimitOptionsDropdownPopulateFunc(),
-			[](const auto& newValue) -> bool {
-				war_setMPGameTimeLimitMinutes(newValue);
-				game.gameTimeLimitMinutes = war_getMPGameTimeLimitMinutes();
-				return true;
-			}, false
 		);
 		result->addOption(optionInfo, valueChanger, true);
 	}

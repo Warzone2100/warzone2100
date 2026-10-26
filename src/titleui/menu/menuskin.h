@@ -95,8 +95,10 @@ struct MenuSkinSettings
 	/// For testing: Wide panels at the left over the Design Bay, the bay framed to their right
 	/// (instead of centered, the bay dimmed behind). See MenuLayout::panelRect
 	bool wideAtLeft = false;
+	/// For testing: the panel nearly opaque behind the Options list, out to the panel's right edge
+	bool listBackdrop = false;
 
-	bool operator==(const MenuSkinSettings &other) const { return skin == other.skin && corners == other.corners && wideAtLeft == other.wideAtLeft; }
+	bool operator==(const MenuSkinSettings &other) const { return skin == other.skin && corners == other.corners && wideAtLeft == other.wideAtLeft && listBackdrop == other.listBackdrop; }
 	bool operator!=(const MenuSkinSettings &other) const { return !(*this == other); }
 };
 

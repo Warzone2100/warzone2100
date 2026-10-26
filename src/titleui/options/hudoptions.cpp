@@ -31,15 +31,17 @@
 
 #include "hudoptions.h"
 #include "optionsforms.h"
+#include "../widgets/optionspickers.h"
 
 #include "../../hud/hudsettings.h"
+#include "../../hud/hudskin.h"
 
 void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 {
 	form->addSection(OptionsSection(N_("HUD"), N_("The look of the in-game interface, and optional additions.")), true);
 	{
 		auto optionInfo = OptionInfo("interface.hud.preset", N_("HUD Preset"), "");
-		auto valueChanger = OptionsDropdown<HudPreset>::make(
+		auto valueChanger = OptionsPicker<HudPreset>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<HudPreset> result;
 				result.choices = {
@@ -63,7 +65,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 	}
 	{
 		auto optionInfo = OptionInfo("interface.hud.skin", N_("HUD Skin"), N_("The HUD appearance."));
-		auto valueChanger = OptionsDropdown<HudSkinId>::make(
+		auto valueChanger = OptionsPicker<HudSkinId>::make(OptionsPickerWidget::Style::Tiles,
 			[]() {
 				OptionChoices<HudSkinId> result;
 				result.choices = {
@@ -78,11 +80,14 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 				return true;
 			}, true
 		);
+		valueChanger->setDrawChoice([](const WzRect& rect, size_t index, const MenuState&) {
+			optionsDrawSkinSketch(rect, index == 0 ? OptionsSkinSketch::HudClassic : OptionsSkinSketch::HudModern, hudAccentColor(hudSettings().accent));
+		});
 		form->addOption(optionInfo, valueChanger, true);
 	}
 	{
 		auto optionInfo = OptionInfo("interface.hud.tooltips", N_("Tooltips"), N_("What shows when the pointer rests on a button."));
-		auto valueChanger = OptionsDropdown<HudTooltips>::make(
+		auto valueChanger = OptionsPicker<HudTooltips>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<HudTooltips> result;
 				result.choices = {
@@ -103,7 +108,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 	}
 	{
 		auto optionInfo = OptionInfo("interface.hud.tooltipDelay", N_("Tooltip Delay"), N_("How long the pointer rests on something before its tooltip shows."));
-		auto valueChanger = OptionsDropdown<uint32_t>::make(
+		auto valueChanger = OptionsPicker<uint32_t>::make(OptionsPickerWidget::Style::Stepper,
 			[]() {
 				OptionChoices<uint32_t> result;
 				result.choices = {
@@ -126,7 +131,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 	}
 	{
 		auto optionInfo = OptionInfo("interface.hud.layout", N_("HUD Layout"), N_("How the in-game panels are arranged."));
-		auto valueChanger = OptionsDropdown<HudLayoutChoice>::make(
+		auto valueChanger = OptionsPicker<HudLayoutChoice>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<HudLayoutChoice> result;
 				result.choices = {
@@ -148,7 +153,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 	}
 	{
 		auto optionInfo = OptionInfo("interface.hud.reticule", N_("Reticule"), N_("The buttons at the bottom left that open the build, manufacture, research, design, intelligence and commander panels."));
-		auto valueChanger = OptionsDropdown<HudReticuleChoice>::make(
+		auto valueChanger = OptionsPicker<HudReticuleChoice>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<HudReticuleChoice> result;
 				result.choices = {
@@ -170,7 +175,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 	}
 	{
 		auto optionInfo = OptionInfo("interface.hud.largerTouchTargets", N_("Larger Touch Targets"), N_("Taller buttons in the panels' headers, for fingers on a touchscreen. In the Compact layout, they're gathered in one menu button."));
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -234,7 +239,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 	}
 	{
 		auto optionInfo = OptionInfo("interface.hud.longPressDelay", N_("Touch Long-Press"), N_("On a touchscreen: how long to hold for a long-press, in the 3D view and, with the Modern skin, on a button for its details and other actions. A shorter press is a tap."));
-		auto valueChanger = OptionsDropdown<uint32_t>::make(
+		auto valueChanger = OptionsPicker<uint32_t>::make(OptionsPickerWidget::Style::Stepper,
 			[]() {
 				OptionChoices<uint32_t> result;
 				result.choices = {
@@ -262,7 +267,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 		if (module == HudModuleId::Objectives)
 		{
 			// (Whether the card shows is one of the Objectives option's choices)
-			auto valueChanger = OptionsDropdown<HudObjectivesShow>::make(
+			auto valueChanger = OptionsPicker<HudObjectivesShow>::make(OptionsPickerWidget::Style::Segments,
 				[]() {
 					OptionChoices<HudObjectivesShow> result;
 					result.choices = {
@@ -281,7 +286,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 			form->addOption(optionInfo, valueChanger, true);
 			continue;
 		}
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[module]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -300,7 +305,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 	}
 	{
 		auto optionInfo = OptionInfo("interface.hud.textOutline", N_("Text Outline"), N_("An outline around text drawn over the battlefield, to keep it readable."));
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -320,52 +325,8 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 		form->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("interface.hud.accent", N_("Accent Color"), N_("The Modern skin's color for selected and active things. Its panels take a tint of the same hue (see Panel Tint)."));
-		auto valueChanger = OptionsDropdown<HudAccent>::make(
-			[]() {
-				OptionChoices<HudAccent> result;
-				for (size_t i = 0; i < HUD_ACCENT_COUNT; ++i)
-				{
-					const auto accent = static_cast<HudAccent>(i);
-					result.choices.push_back({ gettext(hudAccentNameMsgid(accent)), "", accent });
-				}
-				result.setCurrentIdxForValue(hudSettings().accent);
-				return result;
-			},
-			[](const auto& newValue) -> bool {
-				HudSettings settings = hudSettings();
-				settings.accent = newValue;
-				hudSetSettings(settings);
-				return true;
-			}, true
-		);
-		form->addOption(optionInfo, valueChanger, true);
-	}
-	{
-		auto optionInfo = OptionInfo("interface.hud.panelTint", N_("Panel Tint"), N_("How much of the accent color's hue the Modern skin's panels take."));
-		auto valueChanger = OptionsDropdown<HudPanelTint>::make(
-			[]() {
-				OptionChoices<HudPanelTint> result;
-				result.choices = {
-					{ _("Full"), "", HudPanelTint::Full },
-					{ _("Subtle"), "", HudPanelTint::Subtle },
-					{ _("None"), "", HudPanelTint::None },
-				};
-				result.setCurrentIdxForValue(hudSettings().panelTint);
-				return result;
-			},
-			[](const auto& newValue) -> bool {
-				HudSettings settings = hudSettings();
-				settings.panelTint = newValue;
-				hudSetSettings(settings);
-				return true;
-			}, true
-		);
-		form->addOption(optionInfo, valueChanger, true);
-	}
-	{
 		auto optionInfo = OptionInfo("interface.hud.reduceMotion", N_("Reduce Motion"), N_("No panel animations and no pulsing: flashing buttons get a steady highlight instead."));
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -386,7 +347,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 	}
 	{
 		auto optionInfo = OptionInfo("interface.hud.rememberFilters", N_("Remember Filters"), N_("Keep the panels' filters and search when a panel is opened again, for the rest of the game."));
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -407,7 +368,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 	}
 	{
 		auto optionInfo = OptionInfo("interface.hud.toasts", N_("Notices"), N_("In the campaign, with the Modern skin: a notice at the top of the screen when a research report or a briefing arrives, with a View button to open it."));
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -425,5 +386,56 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 			}, true
 		);
 		form->addOption(optionInfo, valueChanger, true);
+	}
+}
+
+void addAccentOptions(const std::shared_ptr<OptionsForm> &form)
+{
+	{
+		auto optionInfo = OptionInfo("interface.hud.accent", N_("Accent Color"), N_("The Modern skin's color for selected and active things. Its panels take a tint of the same hue (see Panel Tint)."));
+		auto valueChanger = OptionsPicker<HudAccent>::make(OptionsPickerWidget::Style::Swatches,
+			[]() {
+				OptionChoices<HudAccent> result;
+				for (size_t i = 0; i < HUD_ACCENT_COUNT; ++i)
+				{
+					const auto accent = static_cast<HudAccent>(i);
+					result.choices.push_back({ gettext(hudAccentNameMsgid(accent)), "", accent });
+				}
+				result.setCurrentIdxForValue(hudSettings().accent);
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				HudSettings settings = hudSettings();
+				settings.accent = newValue;
+				hudSetSettings(settings);
+				return true;
+			}, true
+		);
+		valueChanger->setSwatchColor([](size_t index) {
+			return hudAccentColor(static_cast<HudAccent>(index));
+		});
+		form->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		auto optionInfo = OptionInfo("interface.hud.panelTint", N_("Panel Tint"), N_("How much of the accent color's hue the Modern skin's panels take."));
+		auto valueChanger = OptionsPicker<HudPanelTint>::make(OptionsPickerWidget::Style::Segments,
+			[]() {
+				OptionChoices<HudPanelTint> result;
+				result.choices = {
+					{ _("Full"), "", HudPanelTint::Full },
+					{ _("Subtle"), "", HudPanelTint::Subtle },
+					{ _("None"), "", HudPanelTint::None },
+				};
+				result.setCurrentIdxForValue(hudSettings().panelTint);
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				HudSettings settings = hudSettings();
+				settings.panelTint = newValue;
+				hudSetSettings(settings);
+				return true;
+			}, true
+		);
+		form->addOption(optionInfo, valueChanger, true, 1);
 	}
 }

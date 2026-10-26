@@ -36,7 +36,8 @@
 
 class OptionsForm;
 
-/// Adds the Menus section (the menus' skin and corners, the logo, the main menu's subtitles) to the Interface form
+/// Adds the Menus section (the menus' skin and corners, the menu background, the logo, the main menu's subtitles) to
+/// the Interface form
 void addMenuOptions(const std::shared_ptr<OptionsForm> &form);
 
 #endif // __INCLUDED_SRC_TITLEUI_OPTIONS_MENUOPTIONS_H__

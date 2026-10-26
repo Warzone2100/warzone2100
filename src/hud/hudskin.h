@@ -370,6 +370,9 @@ public:
 	virtual void releaseCaches() {}
 };
 
+/// An accent's color, as the Modern skin draws it (for the options screen's swatches)
+PIELIGHT hudAccentColor(HudAccent accent);
+
 /// The skin to draw with now: the chosen one in a game, Classic everywhere else (the title screens)
 HudSkin &currentHudSkin();
 

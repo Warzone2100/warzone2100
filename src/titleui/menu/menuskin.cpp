@@ -377,6 +377,10 @@ void menuLoadSkinSettings(const std::function<nonstd::optional<int> (const std::
 	{
 		settings.wideAtLeft = value.value() != 0;
 	}
+	if (auto value = getInteger("menuListBackdrop"))
+	{
+		settings.listBackdrop = value.value() != 0;
+	}
 	currentSettings = settings;
 }
 
@@ -385,6 +389,7 @@ void menuSaveSkinSettings(const std::function<void (const std::string &key, int 
 	setInteger("menuSkin", static_cast<int>(currentSettings.skin));
 	setInteger("menuCorners", currentSettings.corners == MenuCorners::Rounded ? 1 : 0);
 	setInteger("menuWideAtLeft", currentSettings.wideAtLeft ? 1 : 0);
+	setInteger("menuListBackdrop", currentSettings.listBackdrop ? 1 : 0);
 }
 
 MenuSkin &currentMenuSkin()
