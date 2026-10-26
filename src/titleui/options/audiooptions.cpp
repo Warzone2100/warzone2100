@@ -23,6 +23,7 @@
  */
 
 #include "optionsforms.h"
+#include "../widgets/optionspickers.h"
 
 #include "../../warzoneconfig.h"
 #include "lib/sound/mixer.h"
@@ -108,7 +109,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 	{
 		auto optionInfo = OptionInfo("audio.hrtf", N_("HRTF"), N_("HRTF can enable enhanced spatialization when used with headphones or some stereo output."));
 		optionInfo.addAvailabilityCondition(HRTFSupported);
-		auto valueChanger = OptionsDropdown<HRTFMode>::make(
+		auto valueChanger = OptionsPicker<HRTFMode>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<HRTFMode> result;
 				// note: sound_GetHRTFMode() returns the current actual status (and never auto, even if the request was "auto")
@@ -160,7 +161,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 	}
 	{
 		auto optionInfo = OptionInfo("interface.video.subtitles", N_("Subtitles"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -197,7 +198,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 	result->addSection(OptionsSection(N_("Audio Cues"), ""), true);
 	{
 		auto optionInfo = OptionInfo("audio.cues.groupReporting", N_("Group Reporting"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {

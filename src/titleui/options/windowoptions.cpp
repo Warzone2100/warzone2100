@@ -23,6 +23,7 @@
  */
 
 #include "optionsforms.h"
+#include "../widgets/optionspickers.h"
 
 #include "../../warzoneconfig.h"
 #include "lib/framework/wzapp.h"
@@ -194,7 +195,7 @@ std::shared_ptr<OptionsForm> makeWindowOptionsForm()
 	result->addSection(OptionsSection(N_("Window"), ""), true);
 	{
 		auto optionInfo = OptionInfo("window.mode", N_("Window Mode"), "");
-		auto valueChanger = OptionsDropdown<WINDOW_MODE>::make(
+		auto valueChanger = OptionsPicker<WINDOW_MODE>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<WINDOW_MODE> result;
 				result.choices = {
@@ -255,7 +256,7 @@ std::shared_ptr<OptionsForm> makeWindowOptionsForm()
 	result->addSection(OptionsSection(N_("Behaviors"), ""), true);
 	{
 		auto optionInfo = OptionInfo("window.minimizeOnFocusLoss", N_("Minimize on Focus Loss"), N_("Whether the window should auto-minimize on focus loss"));
-		auto valueChanger = OptionsDropdown<MinimizeOnFocusLossBehavior>::make(
+		auto valueChanger = OptionsPicker<MinimizeOnFocusLossBehavior>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<MinimizeOnFocusLossBehavior> result;
 				result.choices = {

@@ -2931,37 +2931,43 @@ static bool recvBeacon(NETQUEUE queue)
 	return addBeaconBlip(locX, locY, receiver, sender, beaconReceiveMsg[sender]);
 }
 
+static const char *const playerColourNames[] =
+{
+	N_("Green"),
+	N_("Orange"),
+	N_("Grey"),
+	N_("Black"),
+	N_("Red"),
+	N_("Blue"),
+	N_("Pink"),
+	N_("Cyan"),
+	N_("Yellow"),
+	N_("Purple"),
+	N_("White"),
+	N_("Bright blue"),
+	N_("Neon green"),
+	N_("Infrared"),
+	N_("Ultraviolet"),
+	N_("Brown"),
+};
+STATIC_ASSERT(MAX_PLAYERS <= ARRAY_SIZE(playerColourNames));
+
 const char *getPlayerColourName(int player)
 {
-	static const char *playerColors[] =
-	{
-		N_("Green"),
-		N_("Orange"),
-		N_("Grey"),
-		N_("Black"),
-		N_("Red"),
-		N_("Blue"),
-		N_("Pink"),
-		N_("Cyan"),
-		N_("Yellow"),
-		N_("Purple"),
-		N_("White"),
-		N_("Bright blue"),
-		N_("Neon green"),
-		N_("Infrared"),
-		N_("Ultraviolet"),
-		N_("Brown"),
-	};
-	STATIC_ASSERT(MAX_PLAYERS <= ARRAY_SIZE(playerColors));
+	ASSERT(player < ARRAY_SIZE(playerColourNames), "player number (%d) exceeds maximum (%lu)", player, (unsigned long) ARRAY_SIZE(playerColourNames));
 
-	ASSERT(player < ARRAY_SIZE(playerColors), "player number (%d) exceeds maximum (%lu)", player, (unsigned long) ARRAY_SIZE(playerColors));
-
-	if (player >= ARRAY_SIZE(playerColors))
+	if (player >= ARRAY_SIZE(playerColourNames))
 	{
 		return "";
 	}
 
-	return gettext(playerColors[getPlayerColour(player)]);
+	return getColourName(getPlayerColour(player));
+}
+
+const char *getColourName(int colour)
+{
+	ASSERT_OR_RETURN("", colour >= 0 && colour < static_cast<int>(ARRAY_SIZE(playerColourNames)), "colour (%d) out of range", colour);
+	return gettext(playerColourNames[colour]);
 }
 
 bool shouldSkipReadyResetOnPlayerJoinLeaveEvent()
