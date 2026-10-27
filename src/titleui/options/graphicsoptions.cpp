@@ -137,7 +137,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Terrain:
 	result->addSection(OptionsSection(N_("Terrain"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.terrainAppearance", N_("Terrain Appearance"), "");
+		auto optionInfo = OptionInfo("gfx.terrainAppearance", N_("Terrain Appearance"), N_("Choose the appearance of terrain."));
 		auto valueChanger = OptionsDropdown<TerrainShaderQuality>::make(
 			[]() {
 				OptionChoices<TerrainShaderQuality> result;
@@ -223,7 +223,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Shadows:
 	result->addSection(OptionsSection(N_("Shadows"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.drawShadows", N_("Draw Shadows"), "");
+		auto optionInfo = OptionInfo("gfx.drawShadows", N_("Draw Shadows"), N_("Whether to draw shadows."));
 		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
@@ -365,7 +365,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Lighting:
 	result->addSection(OptionsSection(N_("Lighting"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.pointLights", N_("Point Lights"), "");
+		auto optionInfo = OptionInfo("gfx.pointLights", N_("Point Lights"), N_("How point lights are rendered in the game."));
 		optionInfo.addAvailabilityCondition(IsNotInGame);
 		optionInfo.addAvailabilityCondition(PerPixelLightingAvailable);
 		auto valueChanger = OptionsPicker<bool>::make(OptionsPickerWidget::Style::Segments,
@@ -492,7 +492,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Effects:
 	result->addSection(OptionsSection(N_("Effects"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.fog", N_("Fog"), "");
+		auto optionInfo = OptionInfo("gfx.fog", N_("Fog"), N_("Enables an atmospheric fog effect that increases over distance."));
 		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
@@ -567,7 +567,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("gfx.screenShake", N_("Screen Shake"), "");
+		auto optionInfo = OptionInfo("gfx.screenShake", N_("Screen Shake"), N_("The screen shakes for certain large explosions and large structure destructions."));
 		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
@@ -668,7 +668,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Advanced:
 	result->addSection(OptionsSection(N_("Advanced"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.backend", N_("Graphics Backend"), "");
+		auto optionInfo = OptionInfo("gfx.backend", N_("Graphics Backend"), N_("The graphics backend used by the game for rendering."));
 		optionInfo.addAvailabilityCondition(IsNotInGame);
 		optionInfo.setRequiresRestart(true);
 		auto valueChanger = OptionsDropdown<video_backend>::make(
@@ -677,7 +677,19 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 				OptionChoices<video_backend> result;
 				for (const auto& backend : availableBackends)
 				{
-					result.choices.push_back({ WzString::fromUtf8(to_display_string(backend)), "", backend });
+					WzString description;
+					switch (backend)
+					{
+					case video_backend::vulkan:
+						description = _("Modern graphics API, supporting all features and effects. If your system supports it, this should usually be your first choice.");
+						break;
+					case video_backend::opengl:
+						description = _("An older graphics API that may work better on older graphics hardware or systems that don't support Vulkan. Supports most features and effects.");
+						break;
+					default:
+						break;
+					}
+					result.choices.push_back({ WzString::fromUtf8(to_display_string(backend)), description, backend });
 				}
 				auto currValue = war_getGfxBackend();
 				if (!result.setCurrentIdxForValue(currValue))
@@ -790,7 +802,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true, 1);
 	}
 	{
-		auto optionInfo = OptionInfo("gfx.antialiasing", N_("Antialiasing"), "");
+		auto optionInfo = OptionInfo("gfx.antialiasing", N_("Antialiasing"), N_("MSAA (Multisample Anti-Aliasing). Smooths jagged edges at the cost of performance."));
 		optionInfo.addAvailabilityCondition(IsNotInGame);
 		optionInfo.setRequiresRestart(true);
 		auto valueChanger = OptionsPicker<int>::make(OptionsPickerWidget::Style::Stepper,
@@ -847,7 +859,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("gfx.vsync", N_("Vertical Sync"), "");
+		auto optionInfo = OptionInfo("gfx.vsync", N_("Vertical Sync"), N_("Vertical Sync (V-Sync) synchronizes the game's frame rate with your monitor's refresh rate to eliminate screen tearing, and avoid wasted GPU cycles."));
 		auto valueChanger = OptionsPicker<gfx_api::context::swap_interval_mode>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<gfx_api::context::swap_interval_mode> result;

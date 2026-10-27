@@ -1347,7 +1347,7 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 	// Mouse:
 	result->addSection(OptionsSection(N_("Mouse"), ""), true);
 	{
-		auto optionInfo = OptionInfo("controls.mouse.rightClickOrders", N_("Right-Click Orders"), N_("By default, Warzone 2100 uses left-click for both selection and ordering / targeting. If you prefer modern RTS mouse input, set this to On. If you are using a trackpad or touch input, you may want to set this to Off."));
+		auto optionInfo = OptionInfo("controls.mouse.rightClickOrders", N_("Right-Click Orders"), N_("Classic Warzone 2100 configuration uses left-click for both selection and ordering / targeting.\n\nIf you prefer modern RTS mouse input, set this to On. If you are using a trackpad or touch input, you may want to set this to Off."));
 		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
@@ -1366,14 +1366,14 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("controls.mouse.trapCursor", N_("Trap Cursor"), "");
+		auto optionInfo = OptionInfo("controls.mouse.trapCursor", N_("Trap Cursor"), N_("Confine the cursor to the game window during gameplay (when the window has focus)."));
 		auto valueChanger = OptionsPicker<TrapCursorMode>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<TrapCursorMode> result;
 				result.choices = {
 					{ _("Off"), "", TrapCursorMode::Disabled },
 					{ _("On"), "", TrapCursorMode::Enabled },
-					{ _("Auto"), "", TrapCursorMode::Automatic },
+					{ _("Auto"), _("If in fullscreen mode or maximized, trap the cursor during gameplay."), TrapCursorMode::Automatic },
 				};
 				result.setCurrentIdxForValue(war_GetTrapCursor());
 				return result;
@@ -1405,7 +1405,7 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("controls.mouse.cursorSize", N_("Cursor Size"), "");
+		auto optionInfo = OptionInfo("controls.mouse.cursorSize", N_("Cursor Size"), N_("Adjust the in-game cursor size."));
 		auto valueChanger = OptionsPicker<unsigned int>::make(OptionsPickerWidget::Style::Stepper,
 			[]() {
 				OptionChoices<unsigned int> result;
