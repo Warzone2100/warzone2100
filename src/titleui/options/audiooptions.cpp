@@ -74,7 +74,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 	// Volume:
 	result->addSection(OptionsSection(N_("Volume"), ""), true);
 	{
-		auto optionInfo = OptionInfo("audio.voiceVol", N_("Voice Volume"), "");
+		auto optionInfo = OptionInfo("audio.voiceVol", N_("Voice Volume"), N_("The volume level used for intel messages, research messages, video sequences, and other audio cues."));
 		auto valueChanger = OptionsSlider::make(0, AUDIO_VOL_MAX, 1,
 			[]() { return static_cast<int32_t>(sound_GetUIVolume() * 100.0f); },
 			[](int32_t newValue) {
@@ -84,7 +84,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("audio.fxVol", N_("FX Volume"), "");
+		auto optionInfo = OptionInfo("audio.fxVol", N_("FX Volume"), N_("The volume level used for in-game sound effects."));
 		auto valueChanger = OptionsSlider::make(0, AUDIO_VOL_MAX, 1,
 			[]() { return static_cast<int32_t>(sound_GetEffectsVolume() * 100.0f); },
 			[](int32_t newValue) {
@@ -94,7 +94,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("audio.musicVol", N_("Music Volume"), "");
+		auto optionInfo = OptionInfo("audio.musicVol", N_("Music Volume"), N_("The volume level used for music."));
 		auto valueChanger = OptionsSlider::make(0, AUDIO_VOL_MAX, 1,
 			[]() { return static_cast<int32_t>(sound_GetMusicVolume() * 100.0f); },
 			[](int32_t newValue) {
@@ -160,7 +160,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("interface.video.subtitles", N_("Subtitles"), "");
+		auto optionInfo = OptionInfo("interface.video.subtitles", N_("Subtitles"), N_("Whether to display subtitles for video sequences."));
 		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
@@ -197,7 +197,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 	// Audio Cues:
 	result->addSection(OptionsSection(N_("Audio Cues"), ""), true);
 	{
-		auto optionInfo = OptionInfo("audio.cues.groupReporting", N_("Group Reporting"), "");
+		auto optionInfo = OptionInfo("audio.cues.groupReporting", N_("Group Reporting"), N_("An audio cue that plays when a group is selected."));
 		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
