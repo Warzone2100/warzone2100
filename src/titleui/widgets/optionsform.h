@@ -619,6 +619,8 @@ public:
 	virtual ~OptionsForm();
 
 	void addSection(const OptionsSection& optionsSection, bool bottomBorder = false);
+	/// Adds a widget across the list, between the rows (ex. the Gamepad page's controller card). It hides while searching
+	void addCard(const std::shared_ptr<WIDGET>& card);
 
 	// Add an option to the options form, along with an associated widget used to change its value
 	template<typename T>
