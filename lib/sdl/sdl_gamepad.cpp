@@ -680,6 +680,30 @@ bool gamepadHasRumble()
 	return pad != nullptr && pad->hasRumble;
 }
 
+GamepadPowerInfo gamepadPowerInfo()
+{
+	GamepadPowerInfo info;
+	SDL_Gamepad* pad = displayGamepadHandle();
+	if (!pad)
+	{
+		return info;
+	}
+	int percent = -1;
+	switch (SDL_GetGamepadPowerInfo(pad, &percent))
+	{
+	case SDL_POWERSTATE_ON_BATTERY: info.state = GamepadPowerState::OnBattery; break;
+	case SDL_POWERSTATE_NO_BATTERY: info.state = GamepadPowerState::Wired; break;
+	case SDL_POWERSTATE_CHARGING: info.state = GamepadPowerState::Charging; break;
+	case SDL_POWERSTATE_CHARGED: info.state = GamepadPowerState::Charged; break;
+	default: break;
+	}
+	if (info.state != GamepadPowerState::Wired && percent >= 0)
+	{
+		info.percent = std::min(percent, 100);
+	}
+	return info;
+}
+
 void gamepadRumble(float lowFrequencyStrength, float highFrequencyStrength, unsigned int durationMs)
 {
 	if (!war_GetGamepadRumble() || !gamepadIsActiveInput)
