@@ -1286,6 +1286,47 @@ void OptionsPaddingRow::display(int xOffset, int yOffset)
 	// no-op
 }
 
+/// A card row's room at its left and right: its card lines up with the rows' dividers
+static int32_t optionsCardInsetX()
+{
+	return currentMenuSkin().metrics().rowPadX;
+}
+
+// MARK: OptionsCardRow
+
+/// A widget across the list, between the rows (see OptionsForm::addCard())
+class OptionsCardRow: public OptionsRowWidgetBase
+{
+public:
+	static std::shared_ptr<OptionsCardRow> make(const std::shared_ptr<WIDGET>& card);
+
+	void setIsHighlighted(bool) override { }
+	int32_t idealWidth() override { return card->idealWidth() + 2 * optionsCardInsetX(); }
+	int32_t idealHeight() override { return card->idealHeight() + bottomGap(); }
+	int32_t menuHeightForWidth(int32_t) override { return idealHeight(); }
+protected:
+	void geometryChanged() override;
+	void display(int, int) override { }
+private:
+	static int32_t bottomGap() { return currentMenuSkin().metrics().gap; }
+	std::shared_ptr<WIDGET> card;
+};
+
+std::shared_ptr<OptionsCardRow> OptionsCardRow::make(const std::shared_ptr<WIDGET>& card)
+{
+	class make_shared_enabler: public OptionsCardRow {};
+	auto result = std::make_shared<make_shared_enabler>();
+	result->card = card;
+	result->attach(card);
+	result->setGeometry(0, 0, result->idealWidth(), result->idealHeight());
+	return result;
+}
+
+void OptionsCardRow::geometryChanged()
+{
+	card->setGeometry(optionsCardInsetX(), 0, std::max(0, width() - 2 * optionsCardInsetX()), std::max(0, height() - bottomGap()));
+}
+
 // MARK: OptionsSectionRow
 
 class OptionsSectionRow: public OptionsRowWidgetBase
@@ -2391,6 +2432,12 @@ void OptionsForm::addSection(const OptionsSection& optionsSection, bool bottomBo
 	insertResult.first->second.idxInOptionsList = itemListIdx;
 }
 
+void OptionsForm::addCard(const std::shared_ptr<WIDGET>& card)
+{
+	optionsList->addItem(OptionsCardRow::make(card));
+	measuredRowsWidth = -1;
+}
+
 static WzString getOptionInfoTranslatedDisplayName(const OptionInfo& optionInfo)
 {
 	WzString result = optionInfo.getTranslatedDisplayName();
@@ -2854,6 +2901,13 @@ size_t OptionsForm::setSearchFilter(const WzString& filter)
 				first = false;
 			}
 		});
+	for (const auto& item : optionsList->getItems())
+	{
+		if (std::dynamic_pointer_cast<OptionsCardRow>(item))
+		{
+			item->show(words.empty());
+		}
+	}
 	optionsList->setLayoutDirty();
 	optionsList->setScrollPosition(0);
 	return count;
@@ -2889,6 +2943,10 @@ std::vector<OptionsFormRowGeometry> OptionsForm::describeRows()
 			row.controlIdealWidth = control->idealWidth();
 			row.locked = !optionRow->isAvailable();
 			row.stacked = optionRow->isMenuStacked();
+		}
+		else if (std::dynamic_pointer_cast<OptionsCardRow>(item))
+		{
+			row.kind = "card";
 		}
 		else if (std::dynamic_pointer_cast<OptionsSectionRow>(item))
 		{

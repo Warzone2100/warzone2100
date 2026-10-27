@@ -25,11 +25,15 @@
 #include "optionsforms.h"
 #include "../widgets/optionspickers.h"
 #include "../widgets/optionsbrowserparts.h"
+#include "../menu/menuwidgets.h"
+
+#include <cmath>
 
 #include "../../warzoneconfig.h"
 #include "../../keybind.h"
 #include "../../display.h"
 #include "../../screens/gamepadlayoutscreen.h"
+#include "../../vectorimageloader.h"
 #include "lib/framework/wzapp.h"
 #include "lib/framework/gamepad_input.h"
 #include "lib/widget/virtualkeyboard.h"
@@ -1705,11 +1709,188 @@ static OptionInfo::AvailabilityResult GamepadSupportsRumble(const OptionInfo&)
 	return result;
 }
 
+// MARK: - The controller card
+
+/// The Gamepad page's card: the connected controller, its battery and vibration, and a button that shows its layout
+class GamepadControllerCard : public WIDGET
+{
+public:
+	static std::shared_ptr<GamepadControllerCard> make();
+
+	int32_t idealWidth() override;
+	int32_t idealHeight() override;
+protected:
+	void run(W_CONTEXT *psContext) override;
+	void display(int xOffset, int yOffset) override;
+	void geometryChanged() override;
+private:
+	void refresh();
+	/// A size from the design, in UI pixels
+	static int32_t design(float px);
+	static WzSize iconSize();
+	int32_t textHeight();
+
+	MenuText name{MenuFont::RowValue};
+	MenuText status{MenuFont::Small};
+	std::shared_ptr<MenuButton> layoutButton;
+	bool connected = false;
+	uint32_t lastRefresh = 0;
+};
+
+std::shared_ptr<GamepadControllerCard> GamepadControllerCard::make()
+{
+	auto card = std::make_shared<GamepadControllerCard>();
+	card->layoutButton = MenuButton::make(_("Controller Layout"), MenuButtonKind::Secondary, MenuIcon::Grid);
+	card->layoutButton->setOnClick([](MenuControl&) {
+		showGamepadLayoutScreen();
+	});
+	card->attach(card->layoutButton);
+	card->refresh();
+	return card;
+}
+
+void GamepadControllerCard::refresh()
+{
+	lastRefresh = wzGetTicks();
+	connected = gamepadIsConnected();
+	layoutButton->setDisabled(!connected);
+	if (!connected)
+	{
+		name.setText(_("No controller connected"));
+		status.setText(_("Plug in or pair a controller to use it."));
+		return;
+	}
+	const char* deviceName = gamepadDeviceName();
+	name.setText((deviceName != nullptr && *deviceName != '\0') ? WzString::fromUtf8(deviceName) : WzString::fromUtf8(_("Controller")));
+	std::vector<std::string> parts = {_("Connected")};
+	const GamepadPowerInfo power = gamepadPowerInfo();
+	switch (power.state)
+	{
+	case GamepadPowerState::OnBattery:
+		if (power.percent >= 0)
+		{
+			parts.push_back(astringf(_("battery %d%%"), power.percent));
+		}
+		break;
+	case GamepadPowerState::Charging:
+		parts.push_back((power.percent >= 0) ? astringf(_("charging %d%%"), power.percent) : std::string(_("charging")));
+		break;
+	case GamepadPowerState::Charged:
+		parts.push_back(_("charged"));
+		break;
+	case GamepadPowerState::Wired:
+		parts.push_back(_("wired"));
+		break;
+	case GamepadPowerState::Unknown:
+		break;
+	}
+	if (gamepadHasRumble())
+	{
+		parts.push_back(_("vibration supported"));
+	}
+	std::string line;
+	for (const auto& part : parts)
+	{
+		line += line.empty() ? part : " \xC2\xB7 " + part;
+	}
+	status.setText(WzString::fromUtf8(line));
+}
+
+int32_t GamepadControllerCard::design(float px)
+{
+	return std::max(1, static_cast<int32_t>(std::lround(px * currentMenuSkin().metrics().scale)));
+}
+
+WzSize GamepadControllerCard::iconSize()
+{
+	// (the controller is drawn 3:2, as wide as two of the rows' icons and more)
+	return WzSize(design(48.f), design(32.f));
+}
+
+int32_t GamepadControllerCard::textHeight()
+{
+	MenuSkin& skin = currentMenuSkin();
+	return name.lineSize(skin) + design(2.f) + status.lineSize(skin);
+}
+
+void GamepadControllerCard::run(W_CONTEXT *)
+{
+	// (the battery changes slowly, and a connection change shows within a second)
+	if (wzGetTicks() - lastRefresh >= 1000 || connected != gamepadIsConnected())
+	{
+		refresh();
+	}
+}
+
+int32_t GamepadControllerCard::idealWidth()
+{
+	MenuSkin& skin = currentMenuSkin();
+	const MenuMetrics& m = skin.metrics();
+	return 2 * m.rowPadX + iconSize().width() + m.rowGap + std::max(name.naturalWidth(skin), status.naturalWidth(skin)) + m.rowGap + layoutButton->idealWidth();
+}
+
+int32_t GamepadControllerCard::idealHeight()
+{
+	// (as the design: 10 above and below the tallest of the icon, the text and the button)
+	return 2 * design(10.f) + std::max({textHeight(), iconSize().height(), layoutButton->idealHeight()});
+}
+
+void GamepadControllerCard::geometryChanged()
+{
+	const int h = std::min(layoutButton->idealHeight(), height());
+	const int w = layoutButton->idealWidth();
+	layoutButton->setGeometry(width() - currentMenuSkin().metrics().rowPadX - w, (height() - h) / 2, w, h);
+}
+
+void GamepadControllerCard::display(int xOffset, int yOffset)
+{
+	MenuSkin& skin = currentMenuSkin();
+	const MenuMetrics& m = skin.metrics();
+	const MenuColors& c = skin.colors();
+	const WzRect rect(xOffset + x(), yOffset + y(), width(), height());
+	if (skin.id() == MenuSkinId::Classic)
+	{
+		skin.drawCard(rect, MenuState());
+	}
+	else
+	{
+		// A touch lighter than the panel, so it stands apart from the rows under it
+		skin.drawCard(rect, pal_RGBA(255, 255, 255, 8), c.divider);
+	}
+	const WzSize icon = iconSize();
+	const int iconX = rect.x() + m.rowPadX;
+	const int iconY = rect.y() + (rect.height() - icon.height()) / 2;
+	if (!drawGameVectorImage("images/menu/controller.svg", static_cast<float>(iconX), static_cast<float>(iconY), static_cast<float>(icon.width()), static_cast<float>(icon.height()), connected ? c.accent : c.label, 0.f, true))
+	{
+		const int side = icon.height();
+		skin.drawIcon(MenuIcon::Gamepad, WzRect(iconX + (icon.width() - side) / 2, iconY, side, side), connected ? c.accent : c.label);
+	}
+	const int textX = iconX + icon.width() + m.rowGap;
+	const int textRight = xOffset + layoutButton->x() - m.rowGap;
+	const int nameH = name.lineSize(skin);
+	const int statusH = status.lineSize(skin);
+	const int top = rect.y() + (rect.height() - textHeight()) / 2;
+	name.drawLeft(skin, WzRect(textX, top, std::max(0, textRight - textX), nameH), connected ? c.text : c.text2);
+	// A dot, green while connected
+	const int statusY = top + nameH + design(2.f);
+	const int dot = design(7.f);
+	const int dotY = statusY + (statusH - dot) / 2;
+	UiBoxStyle dotStyle;
+	dotStyle.shape = UiBoxShape::Rounded;
+	dotStyle.corners = glm::vec4(dot / 2.f);
+	dotStyle.soften = 0.f;
+	dotStyle.fill = connected ? c.good : c.label;
+	pie_DrawRoundedBox(static_cast<float>(textX), static_cast<float>(dotY), static_cast<float>(textX + dot), static_cast<float>(dotY + dot), dotStyle);
+	const int statusX = textX + dot + design(6.f);
+	status.drawLeft(skin, WzRect(statusX, statusY, std::max(0, textRight - statusX), statusH), c.text2);
+}
+
 std::shared_ptr<OptionsForm> makeGamepadOptionsForm()
 {
 	auto result = KeyOptionsForm::make();
 	result->setRefreshOnGamepadConnectionChanges(true);
 
+	result->addCard(GamepadControllerCard::make());
 	result->addSection(OptionsSection(N_("Gamepad"), ""), true);
 	{
 		auto optionInfo = OptionInfo("gamepad.mode", N_("Gamepad Support"), "");
@@ -1835,19 +2016,6 @@ std::shared_ptr<OptionsForm> makeGamepadOptionsForm()
 			},
 			[](const auto& newValue) -> bool { war_SetGamepadShowLayoutOnConnect(newValue); return true; }, true
 		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-	{
-		auto optionInfo = OptionInfo("gamepad.viewLayout", N_("Controller Layout"), N_("View the connected controller's layout and current bindings"));
-		optionInfo.addAvailabilityCondition(GamepadIsConnectedAvailability);
-		auto valueChanger = OptionsButton::make(
-			[](OptionsButton& but) {
-				but.setString(_("View Controller Layout"));
-			}, false
-		);
-		valueChanger->addOnClickHandler([](W_BUTTON&) {
-			showGamepadLayoutScreen();
-		});
 		result->addOption(optionInfo, valueChanger, true);
 	}
 
