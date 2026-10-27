@@ -58,8 +58,6 @@ typedef WzAdvCheckbox WzCampaignTweakOptionToggle;
 
 static std::vector<WzCampaignModInfo> cached_availableCampaignMods;
 
-typedef std::function<void (std::vector<WzCampaignModInfo> availableCampaignMods)> LoadCampaignModsCompletion;
-
 struct LoadCampaingModsRequest
 {
 	std::string versionedCampaignModsPath;
@@ -244,7 +242,7 @@ static int loadCampaignModsAsyncImpl(void* data)
 	return 0;
 }
 
-static void loadCampaignModsAsync(LoadCampaignModsCompletion completionHandler)
+void loadCampaignModsAsync(LoadCampaignModsCompletion completionHandler)
 {
 	// Build the configuration data
 	auto pRequest = new LoadCampaingModsRequest();
@@ -776,26 +774,6 @@ void WzCampaignOptionButton::display(int xOffset, int yOffset)
 		iV_DrawEllipsis(wzDescriptionText.getFontID(), Vector2f(descriptionX0 + maxDisplayableDescriptionTextWidth + 2, descriptionY0), descriptionColor);
 	}
 }
-
-class WzCampaignTweakOptionSetting
-{
-public:
-	WzCampaignTweakOptionSetting(const std::string& uniqueIdentifier, const WzString& displayName, const WzString& description, bool defaultValue, bool editable)
-	: uniqueIdentifier(uniqueIdentifier)
-	, displayName(displayName)
-	, description(description)
-	, defaultValue(defaultValue)
-	, currentValue(defaultValue)
-	, editable(editable)
-	{ }
-public:
-	std::string uniqueIdentifier;
-	WzString displayName;
-	WzString description;
-	bool defaultValue = false;
-	bool currentValue = false;
-	bool editable = true;
-};
 
 class WzCampaignTweakOptionsEditForm : public WIDGET
 {
@@ -1447,21 +1425,18 @@ protected:
 		}
 
 		// Create the "universe" label
-		WzString universeDisplayStr;
+		WzString universeDisplayStr = campaignUniverseName(universe);
 		switch (universe)
 		{
 			case WzCampaignUniverse::WZ2100:
-				universeDisplayStr = _("Warzone 2100 Universe");
 				pUniverseTexture = gfx_api::context::get().loadTextureFromFile("images/warzone2100.png", gfx_api::texture_type::game_texture, -1, -1, true);
 				universeTextureColor = pal_RGBA(255,255,255,255);
 				break;
 			case WzCampaignUniverse::WZ2100Extended:
-				universeDisplayStr = _("WZ2100 Extended Universe");
 				pUniverseTexture = gfx_api::context::get().loadTextureFromFile("images/warzone2100.png", gfx_api::texture_type::game_texture, -1, -1, true);
 				universeTextureColor = pal_RGBA(255,99,0,255);
 				break;
 			case WzCampaignUniverse::Unique:
-				universeDisplayStr = _("Unique Universe");
 				break;
 		}
 
@@ -1486,35 +1461,7 @@ protected:
 			compatibilityLabel = std::make_shared<W_LABEL>();
 			compatibilityLabel->setFont(font_small, WZCOL_TEXT_BRIGHT);
 			compatibilityLabel->setCanTruncate(true);
-			std::string compatibilityStr;
-			switch (compatibilityResult)
-			{
-				case WzModCompatibilityResult::NOT_COMPATIBLE:
-				{
-					std::string minVerString = "≥ ";
-					minVerString += modInfo.value().minVersionSupported;
-					compatibilityStr = astringf(_("Requires %s"), minVerString.c_str());
-					break;
-				}
-				case WzModCompatibilityResult::OK:
-					compatibilityStr = _("Compatible");
-					break;
-				case WzModCompatibilityResult::MAYBE_COMPATIBLE:
-				{
-					std::string verCompatRangeStr;
-					if (!modInfo.value().maxVersionTested.empty())
-					{
-						verCompatRangeStr = modInfo.value().minVersionSupported + " - " + modInfo.value().maxVersionTested;
-					}
-					else
-					{
-						verCompatRangeStr = "≥ " + modInfo.value().minVersionSupported;
-					}
-					compatibilityStr = astringf(_("Compatible %s"), verCompatRangeStr.c_str());
-					break;
-				}
-			}
-			compatibilityLabel->setString(WzString::fromUtf8(compatibilityStr));
+			compatibilityLabel->setString(WzString::fromUtf8(campaignModCompatibilityText(modInfo.value())));
 			compatibilityLabel->setGeometry(leftPadding, topPadding, compatibilityLabel->getMaxLineWidth(), iV_GetTextLineSize(font_small));
 			attach(compatibilityLabel);
 			compatibilityLabel->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
@@ -1611,7 +1558,7 @@ void WzCampaignSubInfoBox::display(int xOffset, int yOffset)
 
 // MARK: - CampaignStartOptionsForm
 
-static std::vector<WzCampaignTweakOptionSetting> buildTweakOptionSettings(optional<WzCampaignModInfo> modInfo)
+std::vector<WzCampaignTweakOptionSetting> buildTweakOptionSettings(optional<WzCampaignModInfo> modInfo)
 {
 	std::vector<WzCampaignTweakOptionSetting> results;
 
@@ -1832,13 +1779,7 @@ private:
 	std::shared_ptr<WzCampaignTweakOptionsSummaryWidget> tweakOptionsSummary;
 
 	std::vector<CAMPAIGN_FILE> campaignList;
-	struct OriginalCampaignBalanceChoice
-	{
-		WzString displayName;
-		WzString description;
-		optional<WzCampaignModInfo> modInfo;
-	};
-	std::vector<OriginalCampaignBalanceChoice> campaignBalanceChoices;
+	std::vector<CampaignBalanceChoice> campaignBalanceChoices;
 
 	std::shared_ptr<std::vector<WzCampaignTweakOptionSetting>> tweakOptionSettings = std::make_shared<std::vector<WzCampaignTweakOptionSetting>>();
 };
@@ -1857,12 +1798,17 @@ optional<WzCampaignModInfo> CampaignStartOptionsForm::getCurrentBalanceModInfo()
 void CampaignStartOptionsForm::handleStartGame()
 {
 	ASSERT_OR_RETURN(, campaignSelectorDropdown != nullptr, "No campaign selector dropdown?");
+	const auto& campaignFile = campaignList[campaignSelectorDropdown->getSelectedIndex().value_or(0)];
+	startCampaign(modInfo, getCurrentBalanceModInfo(), campaignFile, *tweakOptionSettings);
+}
 
+void startCampaign(const optional<WzCampaignModInfo>& campaignMod, const optional<WzCampaignModInfo>& balanceMod, const CAMPAIGN_FILE& campaignFile, const std::vector<WzCampaignTweakOptionSetting>& tweakOptions)
+{
 	campaign_mods.clear();
-	if (modInfo.has_value())
+	if (campaignMod.has_value())
 	{
 		// Set campaign_mods
-		campaign_mods.push_back(modInfo.value().modFilename);
+		campaign_mods.push_back(campaignMod.value().modFilename);
 		// Clear existing level list
 		levShutDown();
 		levInitialise();
@@ -1876,21 +1822,14 @@ void CampaignStartOptionsForm::handleStartGame()
 		}
 	}
 
-	if (campaignBalanceDropdown && !campaignBalanceChoices.empty())
+	if (balanceMod.has_value())
 	{
-		// If an alternative balance is selected, load the balance mod
-		const auto& balanceChoice = campaignBalanceChoices[campaignBalanceDropdown->getSelectedIndex().value_or(0)];
-		if (balanceChoice.modInfo.has_value())
-		{
-			// Load campaign balance mod
-			campaign_mods.push_back(balanceChoice.modInfo.value().modFilename);
-			// NOTE: Campaign balance mods shouldn't provide alternate levels, so there shouldn't be a need to reload levels
-		}
+		// Load campaign balance mod
+		campaign_mods.push_back(balanceMod.value().modFilename);
+		// NOTE: Campaign balance mods shouldn't provide alternate levels, so there shouldn't be a need to reload levels
 	}
 
 	SPinit(LEVEL_TYPE::CAMPAIGN);
-
-	const auto& campaignFile = campaignList[campaignSelectorDropdown->getSelectedIndex().value_or(0)];
 
 	sstrcpy(aLevelName, campaignFile.level.toUtf8().c_str());
 	setCampaignName(campaignFile.name.toStdString());
@@ -1905,7 +1844,7 @@ void CampaignStartOptionsForm::handleStartGame()
 
 	// set tweak options
 	std::unordered_map<std::string, nlohmann::json> tweakOptionsJSONMap;
-	for (const auto& o : *tweakOptionSettings)
+	for (const auto& o : tweakOptions)
 	{
 		tweakOptionsJSONMap[o.uniqueIdentifier] = nlohmann::json(o.currentValue);
 	}
@@ -1925,6 +1864,62 @@ void CampaignStartOptionsForm::display(int xOffset, int yOffset)
 	int leftLineX0 = x0;
 	int y1 = y0 + height();
 	iV_Line(leftLineX0, y0, leftLineX0, y1, pal_RGBA(0,0,0,255));
+}
+
+std::vector<DIFFICULTY_LEVEL> campaignDifficultyLevels(const optional<WzCampaignModInfo>& modInfo)
+{
+	std::vector<DIFFICULTY_LEVEL> availableDifficultyLevels = { DL_SUPER_EASY, DL_EASY, DL_NORMAL, DL_HARD, DL_INSANE };
+	if (modInfo.has_value() && !modInfo.value().difficultyLevels.empty())
+	{
+		std::vector<DIFFICULTY_LEVEL> filtered;
+		const auto& modInfoValueRef = modInfo.value();
+		std::copy_if(availableDifficultyLevels.begin(), availableDifficultyLevels.end(), std::back_inserter(filtered), [modInfoValueRef](DIFFICULTY_LEVEL lvl){ return modInfoValueRef.difficultyLevels.count(lvl) > 0; } );
+		availableDifficultyLevels = std::move(filtered);
+	}
+	return availableDifficultyLevels;
+}
+
+WzString campaignUniverseName(WzCampaignUniverse universe)
+{
+	switch (universe)
+	{
+		case WzCampaignUniverse::WZ2100:
+			return _("Warzone 2100 Universe");
+		case WzCampaignUniverse::WZ2100Extended:
+			return _("WZ2100 Extended Universe");
+		case WzCampaignUniverse::Unique:
+			return _("Unique Universe");
+	}
+	return WzString();
+}
+
+std::string campaignModCompatibilityText(const WzCampaignModInfo& modInfo)
+{
+	switch (modInfo.getModCompatibility())
+	{
+		case WzModCompatibilityResult::NOT_COMPATIBLE:
+		{
+			std::string minVerString = "≥ ";
+			minVerString += modInfo.minVersionSupported;
+			return astringf(_("Requires %s"), minVerString.c_str());
+		}
+		case WzModCompatibilityResult::OK:
+			return _("Compatible");
+		case WzModCompatibilityResult::MAYBE_COMPATIBLE:
+		{
+			std::string verCompatRangeStr;
+			if (!modInfo.maxVersionTested.empty())
+			{
+				verCompatRangeStr = modInfo.minVersionSupported + " - " + modInfo.maxVersionTested;
+			}
+			else
+			{
+				verCompatRangeStr = "≥ " + modInfo.minVersionSupported;
+			}
+			return astringf(_("Compatible %s"), verCompatRangeStr.c_str());
+		}
+	}
+	return std::string();
 }
 
 const char* difficultyLevelToString(DIFFICULTY_LEVEL difficulty)
@@ -2050,17 +2045,18 @@ std::shared_ptr<WIDGET> CampaignStartOptionsForm::makeDifficultySelectorDropdown
 	return Margin(0, 10).wrap(dropdown);
 }
 
-bool CampaignStartOptionsForm::updateCampaignBalanceDropdown(const std::vector<WzCampaignModInfo>& availableCampaignMods)
+std::vector<CampaignBalanceChoice> listCampaignBalanceChoices(const std::vector<WzCampaignModInfo>& availableCampaignMods)
 {
-	ASSERT_OR_RETURN(false, campaignBalanceDropdown != nullptr, "No campaign balance dropdown?");
-
-	if (campaignBalanceChoices.size() > 1)
-	{
-		campaignBalanceChoices.resize(1); // erase all but first element, and repopulate
-	}
-
-	campaignBalanceChoices.push_back({_("Classic"), _("\"Classic\" campaign balance"), nullopt});
-	campaignBalanceChoices.push_back({_("Pumpkin"), _("\"Pumpkin\" campaign balance"), nullopt});
+	std::vector<CampaignBalanceChoice> choices;
+	WzString remasteredHelp = _("The remastered campaign experience");
+	remasteredHelp += ".\n";
+	remasteredHelp += _("Increases the viability of weaponry and designs on a per mission basis.");
+	choices.push_back({_("Remastered"), _("The remastered campaign experience"), remasteredHelp, nullopt, true});
+	WzString classicHelp = _("Stats of game versions ~2.x - 3.x.");
+	classicHelp += "\n";
+	classicHelp += _("Unintentionally affected by game patches over the years.");
+	choices.push_back({_("Classic"), _("\"Classic\" campaign balance"), classicHelp, nullopt, false});
+	choices.push_back({_("Pumpkin"), _("\"Pumpkin\" campaign balance"), _("Matching game version 1.10, this is the closest representation of stats that the original developers (Pumpkin Studios) intended."), nullopt, false});
 	constexpr size_t classicModIdx = 1;
 	constexpr size_t pumpkinModIdx = 2;
 
@@ -2070,20 +2066,37 @@ bool CampaignStartOptionsForm::updateCampaignBalanceDropdown(const std::vector<W
 		{
 			continue;
 		}
+		const bool compatible = mod.getModCompatibility() != WzModCompatibilityResult::NOT_COMPATIBLE;
 		if (mod.modFilename == WZ2100_CORE_CLASSIC_BALANCE_MOD_FILENAME)
 		{
 			// already added above in all cases - just update the modinfo
-			campaignBalanceChoices[classicModIdx].modInfo = mod;
+			choices[classicModIdx].modInfo = mod;
+			choices[classicModIdx].available = compatible;
 			continue;
 		}
 		if (mod.modFilename == WZ2100_CORE_PUMPKIN_BALANCE_MOD_FILENAME)
 		{
 			// already added above in all cases - just update the modinfo
-			campaignBalanceChoices[pumpkinModIdx].modInfo = mod;
+			choices[pumpkinModIdx].modInfo = mod;
+			choices[pumpkinModIdx].available = compatible;
 			continue;
 		}
-		campaignBalanceChoices.push_back({WzString::fromUtf8(mod.name), WzString::fromUtf8(mod.description.getLocalizedString()), mod});
+		const WzString description = WzString::fromUtf8(mod.description.getLocalizedString());
+		choices.push_back({WzString::fromUtf8(mod.name), description, description, mod, compatible});
 	}
+	return choices;
+}
+
+WzString campaignBalanceHelpIntro()
+{
+	return _("Warzone 2100 offers multiple balance options for the Original Campaign, reflecting different experiences over its long history.");
+}
+
+bool CampaignStartOptionsForm::updateCampaignBalanceDropdown(const std::vector<WzCampaignModInfo>& availableCampaignMods)
+{
+	ASSERT_OR_RETURN(false, campaignBalanceDropdown != nullptr, "No campaign balance dropdown?");
+
+	campaignBalanceChoices = listCampaignBalanceChoices(availableCampaignMods);
 
 	campaignBalanceDropdown->clear();
 
@@ -2097,15 +2110,9 @@ bool CampaignStartOptionsForm::updateCampaignBalanceDropdown(const std::vector<W
 		item->setGeometry(0, 0, item->idealWidth(), item->idealHeight());
 		maxItemHeight = std::max(maxItemHeight, item->idealHeight());
 
-		if (((i == classicModIdx) || (i == pumpkinModIdx)) && (!option.modInfo.has_value()))
+		if (!option.available)
 		{
-			// disable classic balance mod, which is always displayed, if unavailable
-			item->setState(WBUT_DISABLE);
-		}
-
-		if (option.modInfo.has_value() && option.modInfo.value().getModCompatibility() == WzModCompatibilityResult::NOT_COMPATIBLE)
-		{
-			// disable incompatible mods
+			// disable incompatible mods, and the Classic and Pumpkin balance mods (which are always displayed) if unavailable
 			item->setState(WBUT_DISABLE);
 		}
 
@@ -2298,40 +2305,13 @@ void WzCampaignHelpPanel::display(int xOffset, int yOffset)
 
 void CampaignStartOptionsForm::openCampaignBalanceInfoOverlay()
 {
-	constexpr size_t remasteredBalanceIdx = 0;
-	constexpr size_t classicModIdx = 1;
-	constexpr size_t pumpkinModIdx = 2;
-
 	auto optionInfo = OptionInfo("campaign.balancemod", N_("Balance"), N_("Warzone 2100 offers multiple balance options for the Original Campaign, reflecting different experiences over its long history."));
 	std::vector<OptionChoiceHelpDescription> choiceHelpDescriptions;
-	for (size_t i = 0; i < campaignBalanceChoices.size(); ++i)
+	for (const auto& option : campaignBalanceChoices)
 	{
-		auto& option = campaignBalanceChoices[i];
-
 		OptionChoiceHelpDescription choiceHelpDescription;
 		choiceHelpDescription.displayName = option.displayName;
-
-		if (i == remasteredBalanceIdx)
-		{
-			choiceHelpDescription.helpDescription = _("The remastered campaign experience");
-			choiceHelpDescription.helpDescription += ".\n";
-			choiceHelpDescription.helpDescription += _("Increases the viability of weaponry and designs on a per mission basis.");
-		}
-		else if (i == classicModIdx)
-		{
-			choiceHelpDescription.helpDescription = _("Stats of game versions ~2.x - 3.x.");
-			choiceHelpDescription.helpDescription += "\n";
-			choiceHelpDescription.helpDescription += _("Unintentionally affected by game patches over the years.");
-		}
-		else if (i == pumpkinModIdx)
-		{
-			choiceHelpDescription.helpDescription = _("Matching game version 1.10, this is the closest representation of stats that the original developers (Pumpkin Studios) intended.");
-		}
-		else if (option.modInfo.has_value())
-		{
-			choiceHelpDescription.helpDescription = option.modInfo.value().description.getLocalizedString();
-		}
-
+		choiceHelpDescription.helpDescription = option.helpDescription;
 		choiceHelpDescriptions.push_back(choiceHelpDescription);
 	}
 
@@ -2359,13 +2339,7 @@ void CampaignStartOptionsForm::openCampaignBalanceInfoOverlay()
 
 std::shared_ptr<WIDGET> CampaignStartOptionsForm::makeCampaignBalanceDropdown()
 {
-	campaignBalanceChoices = {
-		{_("Remastered"), _("The remastered campaign experience"), nullopt},
-		{_("Classic"), _("\"Classic\" campaign balance"), nullopt},
-		{_("Pumpkin"), _("\"Pumpkin\" campaign balance"), nullopt},
-	};
-	constexpr size_t classicModIdx = 1;
-	constexpr size_t pumpkinModIdx = 2;
+	campaignBalanceChoices = listCampaignBalanceChoices({});
 
 	campaignBalanceDropdown = std::make_shared<DropdownWidget>();
 
@@ -2379,7 +2353,7 @@ std::shared_ptr<WIDGET> CampaignStartOptionsForm::makeCampaignBalanceDropdown()
 		item->setGeometry(0, 0, item->idealWidth(), item->idealHeight());
 		maxItemHeight = std::max(maxItemHeight, item->idealHeight());
 
-		if (((i == classicModIdx) || (i == pumpkinModIdx)) && (!option.modInfo.has_value()))
+		if (!option.available)
 		{
 			// disable classic balance mod (which is always displayed) by default - updateCampaignBalanceDropdown handles enabling if available
 			item->setState(WBUT_DISABLE);
@@ -2656,14 +2630,7 @@ void CampaignStartOptionsForm::initialize(const std::shared_ptr<WzCampaignSelect
 	grid_allocation::slot row(0);
 
 	// Add Difficulty selector widget
-	std::vector<DIFFICULTY_LEVEL> availableDifficultyLevels = { DL_SUPER_EASY, DL_EASY, DL_NORMAL, DL_HARD, DL_INSANE };
-	if (modInfo.has_value() && !modInfo.value().difficultyLevels.empty())
-	{
-		std::vector<DIFFICULTY_LEVEL> filtered;
-		const auto& modInfoValueRef = modInfo.value();
-		std::copy_if(availableDifficultyLevels.begin(), availableDifficultyLevels.end(), std::back_inserter(filtered), [modInfoValueRef](DIFFICULTY_LEVEL lvl){ return modInfoValueRef.difficultyLevels.count(lvl) > 0; } );
-		availableDifficultyLevels = std::move(filtered);
-	}
+	std::vector<DIFFICULTY_LEVEL> availableDifficultyLevels = campaignDifficultyLevels(modInfo);
 	grid->place({0, 1, false}, row, addCampaignUIMargin(makeCampaignUIOptionTitleLabel(_("Difficulty:"), font_regular_bold)));
 	grid->place({1, 1, true}, row, makeDifficultySelectorDropdown(availableDifficultyLevels));
 	row.start++;
