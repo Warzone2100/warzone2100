@@ -105,6 +105,27 @@ void challenge_setActive(const std::string& name, const WzString& filePath)
 	challengeActive = true;
 }
 
+static ChallengeSource challengeSourceOf(const char *path)
+{
+	const char *realDir = PHYSFS_getRealDir(path);
+	const char *writeDir = PHYSFS_getWriteDir();
+	if (realDir == nullptr)
+	{
+		return ChallengeSource::BuiltIn;
+	}
+	if (writeDir != nullptr && strcmp(realDir, writeDir) == 0)
+	{
+		return ChallengeSource::Folder;
+	}
+	const std::string dir = realDir;
+	const std::string separator = PHYSFS_getDirSeparator();
+	if (dir.find(separator + "mods" + separator) != std::string::npos)
+	{
+		return ChallengeSource::Mod;
+	}
+	return ChallengeSource::BuiltIn;
+}
+
 std::vector<ChallengeEntry> enumerateChallenges()
 {
 	std::vector<ChallengeEntry> results;
@@ -137,7 +158,19 @@ std::vector<ChallengeEntry> enumerateChallenges()
 		entry.description = challenge.value("description", "").toWzString();
 		entry.maxPlayers = challenge.value("maxPlayers", 0).toInt();
 		entry.filePath = WzString::fromUtf8(sPath);
+		if (challenge.contains("bases"))
+		{
+			entry.bases = challenge.value("bases").toInt() - 1; // counted from 1 in the file
+		}
+		entry.scavengers = challenge.value("scavengers", -1).toInt();
+		entry.techLevel = challenge.value("techLevel", -1).toInt();
+		entry.powerLevel = challenge.value("powerLevel", -1).toInt();
+		const bool allowPositionChange = challenge.value("allowPositionChange", true).toBool();
 		challenge.endGroup();
+		challenge.beginGroup("locked");
+		entry.positionsLocked = challenge.value("position", true).toBool() || !allowPositionChange;
+		challenge.endGroup();
+		entry.source = challengeSourceOf(sPath);
 		if (entry.name.isEmpty() || entry.map.isEmpty())
 		{
 			return true; // continue - skip invalid files
@@ -154,6 +187,9 @@ std::vector<ChallengeEntry> enumerateChallenges()
 			{
 				challenge.beginGroup("player_" + WzString::number(playerIdx));
 				int slotTeam = challenge.value("team", -1).toInt();
+				ChallengeAISlot slot;
+				slot.ai = challenge.value("ai", "").toWzString();
+				slot.difficulty = challenge.value("difficulty", "").toWzString();
 				challenge.endGroup();
 				if (slotTeam < 0)
 				{
@@ -166,6 +202,11 @@ std::vector<ChallengeEntry> enumerateChallenges()
 				else
 				{
 					entry.enemySlots++;
+				}
+				if (playerIdx > 0)
+				{
+					slot.allied = slotTeam == humanTeam;
+					entry.aiSlots.push_back(std::move(slot));
 				}
 			}
 		}
