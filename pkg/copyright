@@ -737,6 +737,7 @@ Files: data/base/menuscene/*
        src/terrain_bake.*
        src/terrain_surface.*
        src/terrain_surface_math.h
+       src/titleui/campaign/*
        src/titleui/ingamemenu.*
        src/titleui/legacyrequester.*
        src/titleui/library/*
