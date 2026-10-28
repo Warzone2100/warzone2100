@@ -35,6 +35,22 @@ struct ChallengeHighScore
 	int seconds = 0;
 };
 
+// Where a challenge file comes from
+enum class ChallengeSource
+{
+	BuiltIn,		// the game's own (data/mp/challenges)
+	Folder,			// the challenges folder in the configuration directory
+	Mod,			// a mod
+};
+
+// An AI slot of a challenge, as its file sets it
+struct ChallengeAISlot
+{
+	WzString ai;				// the AI's script, ex. "multiplay/skirmish/nexus.js"
+	WzString difficulty;		// ex. "Hard"
+	bool allied = false;		// on the human's team
+};
+
 struct ChallengeEntry
 {
 	WzString name;
@@ -42,11 +58,19 @@ struct ChallengeEntry
 	WzString difficulty;
 	WzString description;
 	WzString filePath;			// PHYSFS path, ex. "challenges/two-faced.json"
+	ChallengeSource source = ChallengeSource::BuiltIn;
 	int maxPlayers = 0;
 	// The matchup, counted from the player_N slots' teams (0 without team data):
 	// the human (player_0) and the allied AI slots, against the rest
 	int alliedSlots = 0;
 	int enemySlots = 0;
+	std::vector<ChallengeAISlot> aiSlots;
+	// The game settings the file fixes, -1 where it leaves the lobby's
+	int bases = -1;				// as game.base (0 none, 1 bases, 2 advanced bases)
+	int scavengers = -1;		// as game.scavengers (a ScavType)
+	int techLevel = -1;
+	int powerLevel = -1;
+	bool positionsLocked = false;
 	bool hasHighScore = false;
 	ChallengeHighScore highScore;	// valid when hasHighScore
 
