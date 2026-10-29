@@ -44,6 +44,8 @@ public:
 	void setTitle(const WzString &title);
 	void setSubtitle(const WzString &subtitle);
 	void setIcon(nonstd::optional<MenuIcon> newIcon) { icon = newIcon; }
+	/// The title's font (MenuFont::RowValue unless set)
+	void setTitleFont(MenuFont role) { title.setRole(role); }
 	/// Text at the right (ex. the current choice)
 	void setValue(const WzString &value);
 	void setBadge(const WzString &label, MenuTone tone = MenuTone::Accent);
