@@ -587,6 +587,7 @@ src/terrain.cpp
 src/text.cpp
 src/texture.cpp
 src/titleui/campaign.cpp
+src/titleui/campaign/campaignscreen.cpp
 src/titleui/gamebrowser.cpp
 src/titleui/ingamemenu.cpp
 src/titleui/legacyrequester.cpp
