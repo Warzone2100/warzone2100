@@ -379,6 +379,10 @@ enum class CONTACT_SHADOWS_MODE : uint8_t
 CONTACT_SHADOWS_MODE war_getContactShadowsMode();
 void war_setContactShadowsMode(CONTACT_SHADOWS_MODE mode);
 
+/// Whether hits and destruction throw debris chips
+bool war_getImpactDebris();
+void war_setImpactDebris(bool enabled);
+
 bool war_getGroupsMenuEnabled();
 void war_setGroupsMenuEnabled(bool enabled);
 uint8_t war_getOptionsButtonVisibility();

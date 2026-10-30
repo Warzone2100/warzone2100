@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-WZ2100-GPL-3.0-Section-7-1.0-or-later
+
+/*
+	This file is part of Warzone 2100.
+	Copyright (C) 2026  Warzone 2100 Project (https://github.com/Warzone2100)
+
+	Warzone 2100 is free software: you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	Additional terms under Section 7 of the GNU General Public License
+	version 3 apply to this file: version 1.0 of the Warzone 2100
+	additional terms, or (at your option) any later version, as published
+	by the Warzone 2100 Project. They are provided in COPYING.SECTION7 in
+	the top-level directory of the source distribution. This notice must
+	be kept intact.
+
+	Warzone 2100 is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#include "lib/framework/frame.h"
+#include "lib/ivis_opengl/piepalette.h"
+#include "weapon_effects.h"
+#include "component.h"
+#include "effects_chips.h"
+#include "game_world.h"
+#include "map.h"
+#include "projectiledef.h"
+#include "structure.h"
+
+ImpactContext makeImpactContext(const PROJECTILE *psObj)
+{
+	ImpactContext impact;
+	const Position travelled = psObj->pos - psObj->prevSpacetime.pos;
+	Vector3f direction(static_cast<float>(travelled.x), static_cast<float>(travelled.z), static_cast<float>(travelled.y));
+	if (glm::length(direction) <= 0.f)
+	{
+		const Vector3i aimed = psObj->dst - psObj->src;
+		direction = Vector3f(static_cast<float>(aimed.x), static_cast<float>(aimed.z), static_cast<float>(aimed.y));
+	}
+	impact.direction = (glm::length(direction) > 0.f) ? glm::normalize(direction) : Vector3f(0.f, 0.f, 0.f);
+	impact.terrainType = terrainType(mapTile(gameWorld.map, map_coord(psObj->pos.x), map_coord(psObj->pos.y)));
+	impact.seed = psObj->id * 2654435761u ^ psObj->time;
+
+	const BASE_OBJECT *dest = psObj->psDest;
+	if (dest == nullptr)
+	{
+		if (psObj->pos.z > map_Height(gameWorld.map, psObj->pos.xy()) + TILE_UNITS / 2)
+		{
+			impact.surface = ImpactSurface::Air;
+		}
+		else
+		{
+			impact.surface = (impact.terrainType == TER_WATER) ? ImpactSurface::Water : ImpactSurface::Ground;
+		}
+	}
+	else if (dest->type == OBJ_DROID)
+	{
+		const DROID *droid = static_cast<const DROID *>(dest);
+		impact.surface = droid->isCyborg() ? ImpactSurface::Cyborg : ImpactSurface::Droid;
+		impact.paint = pal_GetTeamColour(getPlayerColour(dest->player));
+	}
+	else if (dest->type == OBJ_STRUCTURE)
+	{
+		impact.surface = ImpactSurface::Structure;
+		const STRUCTURE *structure = static_cast<const STRUCTURE *>(dest);
+		impact.shade = glm::mix(OBJECT_CHIP_SHADE, DESTROYED_STRUCTURE_CHIP_SHADE, static_cast<float>(getStructureDamage(structure)) / 65536.f);
+	}
+	else
+	{
+		impact.surface = ImpactSurface::Feature;
+		impact.shade = OBJECT_CHIP_SHADE;
+	}
+	return impact;
+}
+
+void addWeaponEffect(const WEAPON_STATS& stats, WeaponEffectSlot slot, const Vector3i& position, unsigned effectTime, const ImpactContext* impact)
+{
+	if (impact == nullptr || slot == WeaponEffectSlot::Water)
+	{
+		return;
+	}
+	chipsSpawnImpact(stats, position, *impact, effectTime);
+}

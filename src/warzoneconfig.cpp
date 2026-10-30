@@ -142,6 +142,7 @@ struct WARZONE_GLOBALS
 	SSAO_MODE ssaoMode = SSAO_MODE::OFF; // screen-space ambient occlusion (default off)
 	SSR_MODE ssrMode = SSR_MODE::OFF; // screen-space reflections (default off)
 	CONTACT_SHADOWS_MODE contactShadowsMode = CONTACT_SHADOWS_MODE::OFF; // screen-space contact shadows (default off)
+	bool impactDebris = false;
 	// UI config
 	bool groupsMenuEnabled = true;
 	uint8_t optionsButtonVisibility = 100;
@@ -1186,6 +1187,16 @@ CONTACT_SHADOWS_MODE war_getContactShadowsMode()
 void war_setContactShadowsMode(CONTACT_SHADOWS_MODE mode)
 {
 	warGlobs.contactShadowsMode = mode;
+}
+
+bool war_getImpactDebris()
+{
+	return warGlobs.impactDebris;
+}
+
+void war_setImpactDebris(bool enabled)
+{
+	warGlobs.impactDebris = enabled;
 }
 
 bool war_getGroupsMenuEnabled()

@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-WZ2100-GPL-3.0-Section-7-1.0-or-later
+
+/*
+	This file is part of Warzone 2100.
+	Copyright (C) 2026  Warzone 2100 Project (https://github.com/Warzone2100)
+
+	Warzone 2100 is free software: you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	Additional terms under Section 7 of the GNU General Public License
+	version 3 apply to this file: version 1.0 of the Warzone 2100
+	additional terms, or (at your option) any later version, as published
+	by the Warzone 2100 Project. They are provided in COPYING.SECTION7 in
+	the top-level directory of the source distribution. This notice must
+	be kept intact.
+
+	Warzone 2100 is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
+*/
+/** @file effects_chips.h
+ * Debris chips (the Impact Debris graphics option): small pieces of ground, rock or metal thrown out by hits,
+ * which tumble, bounce in shrinking hops, settle flat and sink away.
+ *
+ * The CPU solves each chip's first landing once, at spawn, and writes one record.
+ * After that the vertex shader evaluates the chip's whole life in closed form,
+ * and it is drawn with the opaque meshes, lit like them.
+ */
+
+#ifndef __INCLUDED_SRC_EFFECTS_CHIPS_H__
+#define __INCLUDED_SRC_EFFECTS_CHIPS_H__
+
+#include "lib/framework/vector.h"
+
+#include <vector>
+
+struct WEAPON_STATS;
+struct ImpactContext;
+enum class MeshDepthPassMode;
+
+/// True when Impact Debris is on, the game is drawn, and creating the chips' GPU resources hasn't failed
+bool chipsActive();
+
+/// The pipelines the chips may bind in this mesh pass, with the current options (to build them ahead: see
+/// render_graph/pipeline_prewarm.h): they go by chipsActive()
+void chipsDeclarePipelines(MeshDepthPassMode depthPassMode, std::vector<void (*)()>& out);
+
+/// Throws chips from an impact at `position` (x, height, map y)
+void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const ImpactContext& impact, unsigned effectTime);
+
+/// Once per frame: uploads this frame's spawns and expires old chips
+void chipsBeginFrame();
+
+/// Clears every chip (level load, mission swaps, save load)
+void chipsReset();
+
+/// Releases GPU resources (program shutdown)
+void chipsShutdown();
+
+#endif // __INCLUDED_SRC_EFFECTS_CHIPS_H__

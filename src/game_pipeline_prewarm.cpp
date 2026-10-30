@@ -30,6 +30,7 @@
 
 #include "game_pipeline_prewarm.h"
 
+#include "effects_chips.h"
 #include "render_topology_game.h"
 #include "terrain.h"
 
@@ -48,11 +49,11 @@ namespace
 {
 
 /// What the game's pipelines go by: its graph (the passes, their attachments) and the options the passes' declarations
-/// read (the terrain's, the meshes')
+/// read (the terrain's, the meshes', the chips')
 uint64_t pipelineSignature(const gfx_api::RenderTopologySnapshot& snapshot)
 {
 	std::size_t h = static_cast<std::size_t>(snapshot.materializeHash());
-	hash_combine(h, terrain_PipelineVariant(), pie_MeshPipelineVariant());
+	hash_combine(h, terrain_PipelineVariant(), pie_MeshPipelineVariant(), chipsActive());
 	return static_cast<uint64_t>(h);
 }
 
