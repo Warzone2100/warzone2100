@@ -2088,6 +2088,12 @@ static void bindUsedVertexAttribLocations(GLuint program, const std::unordered_s
 	bindIfUsed(gfx_api::terrain_tileNo, "tileNo");
 	bindIfUsed(gfx_api::terrain_grounds, "grounds");
 	bindIfUsed(gfx_api::terrain_groundWeights, "groundWeights");
+	// debris chips (share location 0 and 5-8)
+	bindIfUsed(gfx_api::chip_corner, "chipCorner");
+	bindIfUsed(gfx_api::chip_a0, "chipA0");
+	bindIfUsed(gfx_api::chip_a1, "chipA1");
+	bindIfUsed(gfx_api::chip_a2, "chipA2");
+	bindIfUsed(gfx_api::chip_a3, "chipA3");
 }
 
 void gl_pipeline_state_object::build_program(gl_context& ctx,

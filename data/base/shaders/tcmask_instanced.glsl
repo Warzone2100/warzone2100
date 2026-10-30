@@ -29,7 +29,7 @@ layout(std140) uniform globaluniforms {
 	float WZ_MIP_LOAD_BIAS;
 	int lightGridCellSize; // in world units
 	float additiveCoreBoost; // gain on additive effects' bright cores (0 = none)
-	float pad2;
+	float chipTime; // the chip clock (graphicsTime ms, modulo 2^24), read only by the chip shaders
 	vec4 contactShadowUvScaleClamp;
 	ivec4 lightGridArea; // first column, first row, columns, rows
 };
