@@ -1689,6 +1689,46 @@ namespace gfx_api
 	>, std::tuple<
 		texture_description<0, sampler_type::bilinear, kSampler_sourceTexture, pixel_format_target::texture_2d>
 	>, SHADER_MENU_FROSTED>;
+	// Debris chips: procedural meshes, one instance per spawn record, evaluated by the vertex shader.
+	// The scene pipeline reuses the instanced mesh fragment shader and its uniform blocks and textures.
+	struct ChipSpawnRecord
+	{
+		glm::vec4 c0; // spawn position (drawn coordinates: x, height, -map y), birth time (ms, modulo 2^24)
+		glm::vec4 c1; // launch velocity (units/s), lifetime (ms)
+		glm::vec4 c2; // first landing time (s), ground slope along x and z, packed family, flags, hops and bounciness
+		glm::vec4 c3; // bounding radius, spin (rad/s), seed, base color (sRGB, 8 bits per channel)
+	};
+	static_assert(sizeof(ChipSpawnRecord) == 64, "Chip records are four float4 attributes");
+
+	template<typename UniformBlocks, typename Textures, SHADER_MODE shader>
+	using ChipPSOTemplate = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_LEQ_WRT_ON, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	UniformBlocks,
+	std::tuple<
+		vertex_buffer_description<sizeof(glm::vec4), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<chip_corner, gfx_api::vertex_attribute_type::float4, 0>
+		>,
+		vertex_buffer_description<sizeof(ChipSpawnRecord), gfx_api::vertex_attribute_input_rate::instance,
+			vertex_attribute_description<chip_a0, gfx_api::vertex_attribute_type::float4, 0>,
+			vertex_attribute_description<chip_a1, gfx_api::vertex_attribute_type::float4, sizeof(glm::vec4)>,
+			vertex_attribute_description<chip_a2, gfx_api::vertex_attribute_type::float4, sizeof(glm::vec4) * 2>,
+			vertex_attribute_description<chip_a3, gfx_api::vertex_attribute_type::float4, sizeof(glm::vec4) * 3>
+		>
+	>,
+	Textures, shader>;
+
+	using ChipPSO = ChipPSOTemplate<
+		std::tuple<Draw3DShapeInstancedGlobalUniforms, Draw3DShapeInstancedPerMeshUniforms>,
+		std::tuple<
+			texture_description<0, sampler_type::bilinear, kSampler_Texture>, // grime
+			texture_description<1, sampler_type::bilinear, kSampler_TextureTcmask>,
+			texture_description<2, sampler_type::anisotropic, kSampler_TextureNormal>,
+			texture_description<3, sampler_type::bilinear, kSampler_TextureSpecular>, // gloss
+			texture_description<4, sampler_type::bilinear_border, kSampler_shadowMap, pixel_format_target::depth_map, border_color::opaque_white>,
+			texture_description<5, sampler_type::bilinear, kSampler_lightmap_tex>,
+			texture_description<6, sampler_type::bilinear, kSampler_contactShadowTex>
+		>, SHADER_CHIP>;
+	using ChipDepthPrepassPSO = ChipPSOTemplate<std::tuple<ChipDepthGlobalUniforms>, notexture, SHADER_CHIP_DEPTH_PREPASS>;
+	using ChipDepthPrepassDepthOnlyPSO = ChipPSOTemplate<std::tuple<ChipDepthGlobalUniforms>, notexture, SHADER_CHIP_DEPTH_PREPASS_DEPTHONLY>;
 
 	template<>
 	struct constant_buffer_type<SHADER_RANGE_RING_SDF>

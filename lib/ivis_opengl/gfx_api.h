@@ -1691,6 +1691,13 @@ namespace gfx_api
 	constexpr std::size_t instance_Colour = 10;
 	constexpr std::size_t instance_TeamColour = 11;
 
+	// for debris chips: a per-vertex shape corner and the instanced spawn record (sharing locations 0 and 5-8)
+	constexpr std::size_t chip_corner = 0;
+	constexpr std::size_t chip_a0 = 5;
+	constexpr std::size_t chip_a1 = 6;
+	constexpr std::size_t chip_a2 = 7;
+	constexpr std::size_t chip_a3 = 8;
+
 	using notexture = std::tuple<>;
 
 	// NOTE: Be very careful changing these constant_buffer_type structs;
@@ -1797,7 +1804,8 @@ namespace gfx_api
 		int lightGridCellSize; // LightGrid::cellSize()
 		/// Gain on additive effects' bright cores (0 = none)
 		float additiveCoreBoost = 0.f;
-		float pad2 = 0.f;
+		/// The chip clock (graphicsTime ms, modulo 2^24), read only by the chip shaders
+		float chipTime = 0.f;
 		glm::vec4 contactShadowUvScaleClamp{1.f, 1.f, 1.f, 1.f};
 		glm::ivec4 lightGridArea; // LightGrid::area()
 	};
@@ -1869,6 +1877,21 @@ namespace gfx_api
 	struct uniform_block_name<Draw3DShapeDepthPrepassMeshUniforms>
 	{
 		static constexpr const char* value = "meshuniforms";
+	};
+
+	/// Debris chips in the depth prepass
+	struct ChipDepthGlobalUniforms
+	{
+		glm::mat4 ProjectionMatrix;
+		glm::mat4 ViewMatrix;
+		/// x = graphicsTime ms, modulo 2^24
+		glm::vec4 chipParams;
+	};
+
+	template<>
+	struct uniform_block_name<ChipDepthGlobalUniforms>
+	{
+		static constexpr const char* value = "globaluniforms";
 	};
 
 	/// Terrain geometry vertex used by the depth-normal prepass.

@@ -104,6 +104,9 @@ constexpr std::array<shader_program_desc, SHADER_MAX> make_catalog_table()
 	t[SHADER_SCENE_COMPOSE_SSR] = make_program("Scene compose SSR program", "postprocess_fullscreen.vert", "scene_compose_ssr.frag");
 	t[SHADER_SCENE_FOG] = make_program("Scene fog program", "postprocess_fullscreen.vert", "scene_fog.frag");
 	t[SHADER_SCENE_TONEMAP] = make_program("Scene tonemap program", "postprocess_fullscreen.vert", "scene_tonemap.frag");
+	t[SHADER_CHIP] = make_program("Chip program", "chip.vert", "tcmask_instanced.frag", nullptr, nullptr, SPEC_SHADOW_AND_LIGHTS);
+	t[SHADER_CHIP_DEPTH_PREPASS] = make_program("Chip depth prepass program", "chip_depth_prepass.vert", "chip_depth_prepass.frag");
+	t[SHADER_CHIP_DEPTH_PREPASS_DEPTHONLY] = make_program("Chip depth-only prepass program", "chip_depth_prepass_depthonly.vert", "prepass_depth_only.frag");
 	t[SHADER_RANGE_RING_SDF] = make_program("Range ring SDF program", "range_ring_sdf.vert", "range_ring_sdf.frag");
 	t[SHADER_RANGE_RING_COMPOSITE] = make_program("Range ring composite program", "postprocess_fullscreen.vert", "range_ring_composite.frag");
 	t[SHADER_BLOOM_DOWNSAMPLE] = make_program("Bloom downsample program", "postprocess_fullscreen.vert", "bloom_downsample.frag");
