@@ -1419,6 +1419,15 @@ bool inputLastPointerInputWasTouch()
 	return lastPointerInputWasTouch;
 }
 
+InputSource inputActiveSource()
+{
+	if (isGamepadActiveInput())
+	{
+		return InputSource::Gamepad;
+	}
+	return (lastPointerInputWasTouch) ? InputSource::Touch : InputSource::KeyboardMouse;
+}
+
 bool inputHasPhysicalKeyboard()
 {
 	return SDL_HasKeyboard();

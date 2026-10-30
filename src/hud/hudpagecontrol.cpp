@@ -60,7 +60,7 @@ bool touchForTests = false;
 /// With touch or a gamepad: large page buttons to pick from
 bool wantsPicker()
 {
-	return touchForTests || inputLastPointerInputWasTouch() || isGamepadActiveInput();
+	return touchForTests || inputActiveSource() != InputSource::KeyboardMouse;
 }
 
 class PickerFrame : public WIDGET
