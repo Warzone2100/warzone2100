@@ -1347,6 +1347,11 @@ static void calcScroll(double *y, double *dydt, double accel, double decel, doub
 
 static inline bool shouldProcessEdgeScroll()
 {
+	if (inputActiveSource() == InputSource::Touch)
+	{
+		// The pointer stays where the last touch ended
+		return false;
+	}
 	return wzMouseInWindow() || (bEdgeScrollOutsideWindowBounds && wzWindowHasFocus());
 }
 
