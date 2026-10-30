@@ -1010,6 +1010,14 @@ if(WZ_BUILD_POINT_LIGHTS_TEST)
 	target_link_libraries(pointlights_test PRIVATE ivis-opengl framework)
 endif()
 
+# Closed-form debris chip motion (src/chip_motion.cpp) against a stepped simulation
+option(WZ_BUILD_CHIP_MOTION_TEST "Build the debris chip motion unit test (tests/chip_motion_test.cpp)" OFF)
+if(WZ_BUILD_CHIP_MOTION_TEST)
+	add_executable(chip_motion_test "${PROJECT_SOURCE_DIR}/tests/chip_motion_test.cpp" "${PROJECT_SOURCE_DIR}/src/chip_motion.cpp")
+	target_include_directories(chip_motion_test PRIVATE "${PROJECT_SOURCE_DIR}")
+	target_link_libraries(chip_motion_test PRIVATE framework)
+endif()
+
 # On-screen keyboard layouts and typing logic (lib/widget/kblayout.cpp), against the shipped data files
 option(WZ_BUILD_VIRTUAL_KEYBOARD_TEST "Build the on-screen keyboard unit test (tests/virtual_keyboard_test.cpp)" OFF)
 if(WZ_BUILD_VIRTUAL_KEYBOARD_TEST)
