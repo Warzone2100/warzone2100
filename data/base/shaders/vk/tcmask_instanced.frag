@@ -25,7 +25,7 @@ layout(location = 6) in mat3 TangentSpaceMatrix;
 layout(location = 9) in vec4 colour;
 layout(location = 10) in vec4 teamcolour;
 layout(location = 11) in vec4 packed_ecmState_alphaTest_texCoord;
-layout(location = 12) in vec3 uvLightmap; // uvLightmap in .xy, heightAboveTerrain in .z
+layout(location = 12) in vec4 uvLightmap; // uvLightmap in .xy, heightAboveTerrain in .z, heat in .w
 // For Shadows
 layout(location = 13) in vec3 posModelSpace;
 layout(location = 14) in vec3 posViewSpace;
@@ -166,6 +166,14 @@ void main()
 		fragColour = (linearLighting != 0)
 			? vec4(wzSrgbToLinear(wzLinearToSrgb(light.rgb) * wzLinearToSrgb(colour.rgb)), light.a * colour.a)
 			: light * colour;
+	}
+
+	// Hot metal (debris chips) glows from deep red to yellow, past the bloom threshold when the scene is HDR
+	float heat = uvLightmap.w;
+	if (heat > 0.0)
+	{
+		vec3 glow = vec3(1.0, 0.1 + 0.5 * heat, 0.02 + 0.2 * heat * heat) * (8.0 * pow(heat, 2.5));
+		fragColour.rgb += (linearLighting != 0) ? glow : wzLinearToSrgb(min(glow, vec3(1.0)));
 	}
 
 	if (ecmEffect)

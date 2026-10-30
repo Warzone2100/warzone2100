@@ -20,7 +20,7 @@ out mat3 TangentSpaceMatrix;
 out vec4 colour;
 out vec4 teamcolour;
 out vec4 packed_ecmState_alphaTest_texCoord;
-out vec3 uvLightmap; // uvLightmap in .xy, heightAboveTerrain in .z
+out vec4 uvLightmap; // uvLightmap in .xy, heightAboveTerrain in .z, heat in .w
 out vec3 posModelSpace;
 out vec3 posViewSpace;
 
@@ -40,7 +40,7 @@ void main()
 	vec3 cameraVec = normalize(cameraPos.xyz - posModelSpace);
 	lightDir = -normalize(lightPosition.xyz);
 	halfVec = lightDir + cameraVec;
-	uvLightmap = vec3((ModelUVLightmapMatrix * vec4(posModelSpace, 1.0)).xy, 0.0);
+	uvLightmap = vec4((ModelUVLightmapMatrix * vec4(posModelSpace, 1.0)).xy, 0.0, chip.heat);
 
 	vec4 viewPosition = ViewMatrix * vec4(posModelSpace, 1.0);
 	posViewSpace = viewPosition.xyz;

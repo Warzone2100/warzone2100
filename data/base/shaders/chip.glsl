@@ -10,6 +10,8 @@ const float CHIP_TIME_WRAP = 16777216.0;
 const uint CHIP_SINK = 1u;
 const uint CHIP_VANISH = 2u;
 const uint CHIP_CRUMBLE = 4u;
+const uint CHIP_HOT = 8u;
+const float CHIP_COOLING = 0.6; // seconds for the heat to fall to about a third
 
 uint chipHash(uint x)
 {
@@ -182,6 +184,7 @@ struct ChipVertex
 	vec3 normal;    // world, flat per face
 	vec4 color;     // sRGB, per face
 	vec2 texCoord;  // grime and gloss lookup
+	float heat;     // glow of hot metal (0..1)
 	bool visible;
 };
 
@@ -197,6 +200,7 @@ ChipVertex chipEvaluate(vec4 corner, vec4 c0, vec4 c1, vec4 c2, vec4 c3, float n
 	result.normal = vec3(0.0, 1.0, 0.0);
 	result.color = vec4(1.0);
 	result.texCoord = vec2(0.0);
+	result.heat = 0.0;
 
 	float ageMs = now - c0.w;
 	if (ageMs < -0.5 * CHIP_TIME_WRAP)
@@ -294,6 +298,10 @@ ChipVertex chipEvaluate(vec4 corner, vec4 c0, vec4 c1, vec4 c2, vec4 c3, float n
 	vec2 uv = (corner.z < 0.5) ? vec2(0.0, 0.0) : ((corner.z < 1.5) ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
 	bool metal = ((bits >> 23u) & 1u) != 0u;
 	result.texCoord = vec2(uv.x, uv.y * 0.5 + (metal ? 0.5 : 0.0));
+	if ((flags & CHIP_HOT) != 0u)
+	{
+		result.heat = (0.75 + 0.25 * chipRand(seed, 61u)) * exp(-age / CHIP_COOLING);
+	}
 	result.visible = true;
 	return result;
 }

@@ -986,7 +986,7 @@ static bool canInstancedMeshRendererUseInstancedRendering(bool quiet /*= false*/
 	int32_t max_vertex_attribs = gfx_api::context::get().get_context_value(gfx_api::context::context_value::MAX_VERTEX_ATTRIBS);
 	int32_t max_vertex_output_components = gfx_api::context::get().get_context_value(gfx_api::context::context_value::MAX_VERTEX_OUTPUT_COMPONENTS);
 	size_t maxInstancedMeshShaderVertexAttribs = std::max({gfx_api::instance_modelMatrix, gfx_api::instance_packedValues, gfx_api::instance_Colour, gfx_api::instance_TeamColour}) + 1;
-	constexpr size_t min_required_vertex_output_components = 12 * 4; // from the shaders - see tcmask_instanced.vert / nolight_instanced.vert
+	constexpr size_t min_required_vertex_output_components = 12 * 4 + 1; // from the shaders - see tcmask_instanced.vert / nolight_instanced.vert
 	if (max_vertex_attribs < maxInstancedMeshShaderVertexAttribs)
 	{
 		if (!quiet)

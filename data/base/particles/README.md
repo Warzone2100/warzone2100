@@ -22,6 +22,8 @@ Each material is what a chip is made of.
 - `crumble` (default false): the chip breaks up when it first lands, for sand and snow.
 - `paintShare` (default 0): the share of chips from a hit or destroyed droid in its player color.
 - `scorchShare` (default 0): the share of chips burned dark by explosive rounds and destruction.
+- `hotShare` (default 0): the share of chips from explosive rounds and destruction that glow hot and cool,
+  from yellow through orange to a dull red over about a second. They glow past the bloom threshold under HDR lighting.
 
 ### `chipTerrain`
 

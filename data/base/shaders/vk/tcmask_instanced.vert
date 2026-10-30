@@ -24,7 +24,7 @@ layout(location = 6) out mat3 TangentSpaceMatrix;
 layout(location = 9) out vec4 colour;
 layout(location = 10) out vec4 teamcolour;
 layout(location = 11) out vec4 packed_ecmState_alphaTest_texCoord;
-layout(location = 12) out vec3 uvLightmap; // uvLightmap in .xy, heightAboveTerrain in .z
+layout(location = 12) out vec4 uvLightmap; // uvLightmap in .xy, heightAboveTerrain in .z, heat in .w
 // For Shadows
 layout(location = 13) out vec3 posModelSpace;
 layout(location = 14) out vec3 posViewSpace;
@@ -79,7 +79,7 @@ void main()
 	}
 
 	float heightAboveTerrain = abs(clamp(sign(stretch), -1.f, 0.f)) * abs(stretch);
-	uvLightmap = vec3((ModelUVLightmapMatrix * vec4(posModelSpace, 1.0)).xy, localPosition.y + heightAboveTerrain);
+	uvLightmap = vec4((ModelUVLightmapMatrix * vec4(posModelSpace, 1.0)).xy, localPosition.y + heightAboveTerrain, 0.0);
 
 	// Translate every vertex according to the Model View and Projection Matrix
 	posViewSpace = vec3(ModelVeiwMatrix * vec4(localPosition, vertex.w));

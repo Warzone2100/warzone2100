@@ -46,7 +46,7 @@ VERTEX_OUTPUT mat3 TangentSpaceMatrix;
 VERTEX_OUTPUT vec4 colour;
 VERTEX_OUTPUT vec4 teamcolour;
 VERTEX_OUTPUT vec4 packed_ecmState_alphaTest_texCoord;
-VERTEX_OUTPUT vec3 uvLightmap; // uvLightmap in .xy, heightAboveTerrain in .z
+VERTEX_OUTPUT vec4 uvLightmap; // uvLightmap in .xy, heightAboveTerrain in .z, heat in .w
 
 // for Shadows
 VERTEX_OUTPUT vec3 posModelSpace;
@@ -102,7 +102,7 @@ void main()
 	}
 
 	float heightAboveTerrain = abs(clamp(sign(stretch), -1.f, 0.f)) * abs(stretch);
-	uvLightmap = vec3((ModelUVLightmapMatrix * vec4(posModelSpace, 1.0)).xy, localPosition.y + heightAboveTerrain);
+	uvLightmap = vec4((ModelUVLightmapMatrix * vec4(posModelSpace, 1.0)).xy, localPosition.y + heightAboveTerrain, 0.0);
 
 	// Translate every vertex according to the Model View and Projection Matrix
 	posViewSpace = vec3(ModelVeiwMatrix * vec4(localPosition, vertex.w));
