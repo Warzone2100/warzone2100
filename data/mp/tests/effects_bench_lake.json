@@ -1,0 +1,22 @@
+{
+	"challenge": {
+		"bases": 1,
+		"map": "Sk-HighGround",
+		"maxPlayers": 2,
+		"powerLevel": 1,
+		"scavengers": "false",
+		"name": "Effects benchmark (lake duel)",
+		"version": 2
+	},
+	"scripts": {
+		"extra": "effects_bench.js"
+	},
+	"player_0": {
+		"team": 0,
+		"ai": "tests/chips_idle_ai.js"
+	},
+	"player_1": {
+		"team": 1,
+		"ai": "tests/chips_idle_ai.js"
+	}
+}

@@ -1,0 +1,22 @@
+{
+	"challenge": {
+		"bases": 1,
+		"map": "Sk-HighGround",
+		"maxPlayers": 2,
+		"powerLevel": 1,
+		"scavengers": "false",
+		"name": "Chips preview",
+		"version": 2
+	},
+	"scripts": {
+		"extra": "chips_preview.js"
+	},
+	"player_0": {
+		"team": 0,
+		"ai": "tests/chips_idle_ai.js"
+	},
+	"player_1": {
+		"team": 1,
+		"ai": "tests/chips_idle_ai.js"
+	}
+}
