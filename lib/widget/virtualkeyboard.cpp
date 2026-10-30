@@ -1457,7 +1457,7 @@ static bool wantKeyboard()
 		case VirtualKeyboardMode::Automatic:
 			// once shown it stays for the session, even if the mouse moves
 			return vk.sessionShown
-				|| ((isGamepadActiveInput() || inputLastPointerInputWasTouch()) && !wzSystemScreenKeyboardWillShow());
+				|| (inputActiveSource() != InputSource::KeyboardMouse && !wzSystemScreenKeyboardWillShow());
 		case VirtualKeyboardMode::System:
 		case VirtualKeyboardMode::Disabled:
 			return false;

@@ -295,6 +295,16 @@ void inputInjectPaste();
 uint32_t inputPhysicalKeyPressCount();
 /** Whether the most recent pointer input came from a touchscreen. */
 bool inputLastPointerInputWasTouch();
+
+enum class InputSource : uint8_t
+{
+	KeyboardMouse,
+	Touch,
+	Gamepad,
+};
+/** The input source that drives the pointer: the gamepad while it's the active input, otherwise touch or the
+ * mouse, whichever moved the pointer last. Keyboard input doesn't change it. */
+InputSource inputActiveSource();
 /** Whether a physical keyboard seems to be connected. */
 bool inputHasPhysicalKeyboard();
 /** The character a key types in the current OS keyboard layout, or 0 for none.
