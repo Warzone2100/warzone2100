@@ -2039,10 +2039,25 @@ static void pie_Draw3DShape2_Instanced(ShaderOnce& globalsOnce, const gfx_api::D
 	polyCount += shape->polys.size();
 }
 
+static std::function<void (const MeshPassContext&)> extraOpaqueMeshDraw;
+
+void pie_SetExtraOpaqueMeshDraw(std::function<void (const MeshPassContext&)> draw)
+{
+	extraOpaqueMeshDraw = std::move(draw);
+}
+
 void InstancedMeshRenderer::Draw3DShapes_Instanced(uint64_t currentGameFrame, ShaderOnce& globalsOnce, const gfx_api::Draw3DShapeInstancedGlobalUniforms& globalUniforms, const gfx_api::SceneLightingInputs& lighting, int drawParts, MeshDepthPassMode depthPassMode)
 {
+	const bool opaque = (drawParts & DrawParts::ShadowCastingShapes) == DrawParts::ShadowCastingShapes;
+	auto drawExtraOpaque = [&]() {
+		if (opaque && extraOpaqueMeshDraw && depthPassMode != MeshDepthPassMode::ShadowMap)
+		{
+			extraOpaqueMeshDraw(MeshPassContext{depthPassMode, globalUniforms, lighting, lightmapTexture});
+		}
+	};
 	if (finalizedDrawCalls.empty())
 	{
+		drawExtraOpaque();
 		return;
 	}
 
@@ -2071,6 +2086,8 @@ void InstancedMeshRenderer::Draw3DShapes_Instanced(uint64_t currentGameFrame, Sh
 			gfx_api::context::get().unbind_index_buffer(*((finalizedDrawCalls[startIdxTranslucentDrawCalls-1].state.shape)->buffers[VBO_INDEX]));
 		}
 	}
+	// After the opaque meshes and before anything translucent, which the same pass may draw next
+	drawExtraOpaque();
 
 	if ((drawParts & DrawParts::OldShadows) == DrawParts::OldShadows)
 	{
