@@ -527,6 +527,25 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Effects:
 	result->addSection(OptionsSection(N_("Effects"), ""), true);
 	{
+		auto optionInfo = OptionInfo("gfx.impactDebris", N_("Impact Debris"), N_("Hits and explosions throw chips of rock, metal, concrete, etc."));
+		auto valueChanger = OptionsToggleSwitch::make(
+			[]() {
+				OptionChoices<bool> result;
+				result.choices = {
+					{ _("Off"), "", false },
+					{ _("On"), "", true },
+				};
+				result.setCurrentIdxForValue(war_getImpactDebris());
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				war_setImpactDebris(newValue);
+				return true;
+			}, false
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
 		auto optionInfo = OptionInfo("gfx.fog", N_("Fog"), N_("Enables an atmospheric fog effect that increases over distance."));
 		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {

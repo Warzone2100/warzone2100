@@ -1030,6 +1030,7 @@ bool loadConfig()
 			war_setContactShadowsMode(CONTACT_SHADOWS_MODE::OFF);
 		}
 	}
+	war_setImpactDebris(iniGetBool("impactDebris", false).value());
 
 	std::string defAI = iniGetString("defaultSkirmishAI", DEFAULT_SKIRMISH_AI_SCRIPT_NAME).value();
 	setDefaultSkirmishAI(defAI);
@@ -1339,6 +1340,7 @@ bool saveConfig()
 		case CONTACT_SHADOWS_MODE::NORMAL: iniSetString("contactShadows", "normal"); break;
 		case CONTACT_SHADOWS_MODE::HIGH: iniSetString("contactShadows", "high"); break;
 	}
+	iniSetBool("impactDebris", war_getImpactDebris());
 	iniSetString("defaultSkirmishAI", getDefaultSkirmishAI());
 	iniSetBool("audioCueGroupReporting", war_getPlayAudioCue_GroupReporting());
 

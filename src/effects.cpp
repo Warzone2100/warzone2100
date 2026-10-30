@@ -73,6 +73,7 @@
 #include "bucket3d.h"
 
 #include "effects.h"
+#include "effects_chips.h"
 
 #include "miscimd.h"
 #include "lighting.h"
@@ -247,6 +248,7 @@ void shutdownEffectsSystem()
 void initEffectsSystem()
 {
 	shutdownEffectsSystem();
+	chipsReset();
 }
 
 static glm::mat4 positionEffect(const EFFECT *psEffect)

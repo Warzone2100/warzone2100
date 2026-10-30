@@ -64,6 +64,7 @@
 #include "messagedef.h"
 #include "miscimd.h"
 #include "effects.h"
+#include "effects_chips.h"
 #include "edit3d.h"
 #include "feature.h"
 #include "hci.h"
@@ -1479,6 +1480,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	/* This is done here as effects can light the terrain - pause mode problems though */
 	wzPerfBegin(PERF_EFFECTS, "3D scene - effects");
 	processEffects(perspectiveViewMatrix, lightData);
+	chipsBeginFrame();
 	atmosUpdateSystem(gameWorld.map);
 	avUpdateTiles(gameWorld.map);
 	emitProjectileLights(lightData);
@@ -1748,6 +1750,24 @@ bool clipXY(SDWORD x, SDWORD y)
 	{
 		return (false);
 	}
+}
+
+/// Are the current world coordinates on a tile visible on screen, or within `margin` tiles of one?
+bool clipXYNear(SDWORD x, SDWORD y, int margin)
+{
+	const int mapX = map_coord(x - playerPos.p.x) + visibleTiles.x / 2;
+	const int mapY = map_coord(y - playerPos.p.z) + visibleTiles.y / 2;
+	for (int row = std::max(0, mapY - margin); row <= std::min(visibleTiles.y - 1, mapY + margin); ++row)
+	{
+		for (int column = std::max(0, mapX - margin); column <= std::min(visibleTiles.x - 1, mapX + margin); ++column)
+		{
+			if (tileScreenVisible[row][column])
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 bool clipXYZNormalized(const Vector3i &normalizedPosition, const glm::mat4 &perspectiveViewMatrix)

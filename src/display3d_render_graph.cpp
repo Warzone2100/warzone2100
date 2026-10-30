@@ -30,6 +30,7 @@
 #include <glm/gtx/transform.hpp>
 
 #include "display3d_render_graph.h"
+#include "effects_chips.h"
 
 #include "display.h"
 #include "display3d_render_internal.h"
@@ -322,8 +323,10 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 	table.set(gfx_api::PassId::ScenePrepass, [](const Context& ctx, Out& out) {
 		// (with a normals target, or depth only: as the pass is built)
 		const bool normals = !ctx.pass.colorAttachments.empty();
+		const MeshDepthPassMode meshMode = normals ? MeshDepthPassMode::ScenePrepass : MeshDepthPassMode::ScenePrepassDepthOnly;
 		terrain_DeclarePrepassPipelines(normals, gfx_api::context::get().storedSceneEffectSurfaces().ssr, out);
-		pie_DeclareMeshPipelines(normals ? MeshDepthPassMode::ScenePrepass : MeshDepthPassMode::ScenePrepassDepthOnly, MeshDrawParts::All, out);
+		pie_DeclareMeshPipelines(meshMode, MeshDrawParts::All, out);
+		chipsDeclarePipelines(meshMode, out);
 	});
 	table.set(gfx_api::PassId::ScenePass, [](const Context& ctx, Out& out) {
 		terrain_DeclareScenePipelines(out);
@@ -331,6 +334,7 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 		// (without a SceneTransparent pass, the transparent parts and the construction beams are drawn here too)
 		const bool fusedTransparents = !ctx.graphContains(gfx_api::PassId::SceneTransparent);
 		pie_DeclareMeshPipelines(MeshDepthPassMode::None, fusedTransparents ? MeshDrawParts::All : MeshDrawParts::Opaque, out);
+		chipsDeclarePipelines(MeshDepthPassMode::None, out);
 		if (fusedTransparents)
 		{
 			out.push_back(&gfx_api::TransColouredTrianglePSO::prewarm);

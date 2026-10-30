@@ -42,6 +42,7 @@
 #include "action.h"
 #include "combat.h"
 #include "effects.h"
+#include "weapon_effects.h"
 #include "map.h"
 #include "order.h"
 #include "projectile.h"
@@ -1302,6 +1303,8 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 			}
 
 			addMultiEffect(&position, &scatter, EFFECT_EXPLOSION, facing, true, (imd) ? imd->displayModel() : nullptr, psStats->numExplosions, psStats->lightWorld, psStats->effectSize, psObj->time);
+			const ImpactContext impact = makeImpactContext(psObj);
+			addWeaponEffect(*psStats, (impact.surface == ImpactSurface::Water) ? WeaponEffectSlot::Water : WeaponEffectSlot::Miss, position, psObj->time, &impact);
 
 			// If the target was a VTOL hit in the air add smoke
 			if ((psStats->surfaceToAir & SHOOT_IN_AIR)
@@ -1344,6 +1347,8 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 			}
 
 			addMultiEffect(&position, &scatter, EFFECT_EXPLOSION, facing, true, (imd) ? imd->displayModel() : nullptr, psStats->numExplosions, psStats->lightWorld, psStats->effectSize, psObj->time);
+			const ImpactContext impact = makeImpactContext(psObj);
+			addWeaponEffect(*psStats, WeaponEffectSlot::Hit, position, psObj->time, &impact);
 		}
 
 		// Check for electronic warfare damage where we know the subclass and source. In multiplayer a transporter can't be

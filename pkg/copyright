@@ -655,6 +655,7 @@ Files: data/base/menuscene/*
        src/downloads/urlrequestdownloadbackend.*
        src/dynamicresolution.*
        src/effectlights.*
+       src/effects_chips.*
        src/emscripten_helpers.*
        src/fog_pass.*
        src/frame_render_init.*
@@ -796,6 +797,7 @@ Files: data/base/menuscene/*
        src/urlrequest_emscripten.cpp
        src/urlrequest_private.h
        src/vectorimageloader.*
+       src/weapon_effects.*
        src/widgets/detailpanel/detailpanel.*
        src/widgets/detailpanel/research/researchdetail.*
        src/widgets/detailpanel/research/researcheffecttext.*

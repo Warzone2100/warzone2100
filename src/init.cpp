@@ -72,6 +72,7 @@
 #include "display3d.h"
 #include "edit3d.h"
 #include "effects.h"
+#include "effects_chips.h"
 #include "formation.h"
 #include "fpath.h"
 #include "pathfinding_backend.h"
@@ -1207,6 +1208,7 @@ void systemShutdown()
 	shutdownConsoleMessages();
 
 	shutdownEffectsSystem();
+	chipsShutdown();
 	wzSceneEnd(nullptr);  // Might want to end the "Main menu loop" or "Main game loop".
 	gInputManager.shutdown();
 
