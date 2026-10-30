@@ -63,7 +63,9 @@ void frontendOpenWebsite();				///< wz2100.net
 void frontendOpenDonate();				///< the donations page
 void frontendOpenCommunity();			///< the webchat page (Discord, IRC)
 void frontendOpenVersionCheck();		///< the version check page, for this build
-void frontendOpenCampaign();			///< the campaign selector
+void frontendOpenCampaign();			///< the Campaign screen
+void frontendOpenChallenges();			///< the Challenges screen
+void frontendOpenTutorial();			///< the Tutorial screen
 void frontendOpenSkirmish();			///< a new skirmish's setup (the lobby, with the default map)
 void frontendOpenMultiplayer();			///< the multiplayer menu
 void frontendOpenOptions();				///< the options

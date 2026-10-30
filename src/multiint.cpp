@@ -118,6 +118,7 @@
 
 #include "titleui/mapbrowser.h"
 #include "titleui/titleui.h"
+#include "titleui/campaign/challengebrowser.h"
 #include "mapbrowserinstalled.h"	// guessMapTilesetType
 
 #include "warzoneconfig.h"
@@ -5862,9 +5863,7 @@ void WzMultiplayerOptionsTitleUI::processMultiopWidgets(UDWORD id)
 		{
 			NETclose();
 			ingame.localJoiningInProgress = false;
-			changeTitleMode(SINGLE);
-			pie_LoadBackDrop(SCREEN_RANDOMBDROP);
-			addChallenges();
+			changeTitleUI(std::make_shared<WzChallengesTitleUI>(nullptr));
 		}
 		break;
 	default:

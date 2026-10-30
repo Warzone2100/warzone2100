@@ -78,6 +78,9 @@
 #include "wrappers.h"
 #include "titleui/titleui.h"
 #include "titleui/campaign.h"
+#include "titleui/campaign/campaignscreen.h"
+#include "titleui/campaign/challengebrowser.h"
+#include "titleui/campaign/tutorialscreen.h"
 #include "titleui/optionstitleui.h"
 #include "titleui/gamebrowser.h"
 #include "titleui/legacyrequester.h"
@@ -215,8 +218,17 @@ void frontendContinueLastSave()
 
 void frontendOpenCampaign()
 {
-	ActivityManager::instance().navigateToMenu("Campaign");
-	changeTitleUI(std::make_shared<WzCampaignSelectorTitleUI>(wzTitleUICurrent));
+	changeTitleUI(std::make_shared<WzCampaignScreenTitleUI>(wzTitleUICurrent));
+}
+
+void frontendOpenChallenges()
+{
+	changeTitleUI(std::make_shared<WzChallengesTitleUI>(wzTitleUICurrent));
+}
+
+void frontendOpenTutorial()
+{
+	changeTitleUI(std::make_shared<WzTutorialTitleUI>(wzTitleUICurrent));
 }
 
 void frontendOpenSkirmish()

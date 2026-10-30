@@ -1107,7 +1107,7 @@ void MainMenuForm::build()
 		? WzString::fromUtf8(astringf(_("%zu of %zu won"), data.challengesWon, data.challenges))
 		: WzString::fromUtf8(_("Set battles with a score to beat"));
 	addRow("row:challenges", WzString::fromUtf8(_("Challenges")), MenuIcon::Challenges, challengesHint, []() {
-		changeTitleUI(std::make_shared<WzLegacyRequesterTitleUI>(wzTitleUICurrent, LegacyRequester::Challenges));
+		frontendOpenChallenges();
 	});
 
 	// Library
@@ -1142,7 +1142,7 @@ void MainMenuForm::build()
 		}
 		addRow("row:replays", WzString::fromUtf8(_("Replays")), MenuIcon::Replay, WzString::fromUtf8(hint), []() { openLibrary(LibraryMode::Replays); });
 	}
-	addRow("row:tutorial", WzString::fromUtf8(_("Tutorial")), MenuIcon::Tutorial, WzString::fromUtf8(_("Learn to build, research and fight")), []() { changeTitleMode(TUTORIAL); });
+	addRow("row:tutorial", WzString::fromUtf8(_("Tutorial")), MenuIcon::Tutorial, WzString::fromUtf8(_("Learn to build, research and fight")), []() { frontendOpenTutorial(); });
 	if (compact)
 	{
 		auto intro = addRow("row:intro", WzString::fromUtf8(_("View intro")), MenuIcon::Intro, introHint, []() { frontendPlayIntro(); });
