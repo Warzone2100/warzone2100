@@ -26,6 +26,7 @@
 #include "shadows.h"
 #include "gfx_api.h"
 #include "scene_lighting_inputs.h"
+#include <functional>
 
 namespace gfx_api
 {
@@ -64,6 +65,19 @@ enum class MeshFogMode : uint8_t
 	Disabled,
 	ForwardDistance,
 };
+
+/// What a draw added to the opaque meshes gets from the mesh pass it runs in
+struct MeshPassContext
+{
+	MeshDepthPassMode depthPassMode;
+	const gfx_api::Draw3DShapeInstancedGlobalUniforms& globalUniforms;
+	const gfx_api::SceneLightingInputs& lighting;
+	gfx_api::texture* lightmapTexture;
+};
+
+/// Registers a draw that runs right after the opaque meshes, in the scene pass and both prepass modes
+/// (not in shadow maps). Only with instanced rendering. Pass an empty function to remove it.
+void pie_SetExtraOpaqueMeshDraw(std::function<void (const MeshPassContext&)> draw);
 
 void pie_StartMeshes();
 void pie_UpdateLightmap(gfx_api::texture* lightmapTexture, const glm::mat4& modelUVLightmapMatrix);
