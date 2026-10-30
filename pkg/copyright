@@ -503,6 +503,8 @@ Files: data/base/menuscene/*
        data/base/particles/*
        data/mp/multiplay/maps/MoveBench-*/game.js
        data/mp/multiplay/maps/PathBench/game.js
+       data/mp/tests/chips_*.js
+       data/mp/tests/effects_bench.js
        data/mp/tests/movebench_blob.js
        data/mp/tests/movebench_common.js
        data/mp/tests/movebench_corner.js
@@ -545,6 +547,7 @@ Files: data/base/menuscene/*
        data/mp/tests/movebench_strafe.js
        data/mp/tests/movebench_wallline.js
        data/mp/tests/pathbench.js
+       data/mp/tests/weather_preview.js
        lib/framework/gamepad_input.h
        lib/framework/hash_combine.h
        lib/framework/identity.*
