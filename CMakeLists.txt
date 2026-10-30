@@ -1018,6 +1018,14 @@ if(WZ_BUILD_CHIP_MOTION_TEST)
 	target_link_libraries(chip_motion_test PRIVATE framework)
 endif()
 
+# Spawn record ring bookkeeping (src/spawn_ring.h), without a GPU
+option(WZ_BUILD_SPAWN_RING_TEST "Build the spawn ring unit test (tests/spawn_ring_test.cpp)" OFF)
+if(WZ_BUILD_SPAWN_RING_TEST)
+	add_executable(spawn_ring_test "${PROJECT_SOURCE_DIR}/tests/spawn_ring_test.cpp")
+	target_include_directories(spawn_ring_test PRIVATE "${PROJECT_SOURCE_DIR}")
+	target_link_libraries(spawn_ring_test PRIVATE ivis-opengl framework)
+endif()
+
 # On-screen keyboard layouts and typing logic (lib/widget/kblayout.cpp), against the shipped data files
 option(WZ_BUILD_VIRTUAL_KEYBOARD_TEST "Build the on-screen keyboard unit test (tests/virtual_keyboard_test.cpp)" OFF)
 if(WZ_BUILD_VIRTUAL_KEYBOARD_TEST)
