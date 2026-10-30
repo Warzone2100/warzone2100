@@ -75,6 +75,7 @@ enum ChipFlags : uint32_t
 	CHIP_SINK = 1,
 	CHIP_VANISH = 2,
 	CHIP_CRUMBLE = 4,
+	CHIP_HOT = 8,
 };
 
 struct Range
@@ -94,6 +95,7 @@ struct ChipMaterial
 	bool crumble = false;      // breaks up on landing
 	float paintShare = 0.f;    // share of chips in the hit droid's player color
 	float scorchShare = 0.f;   // share of chips burned dark by explosive rounds
+	float hotShare = 0.f;      // share of chips from explosive rounds that glow hot and cool
 };
 
 /// How a weapon or a destruction throws its chips
@@ -327,7 +329,9 @@ static bool readMaterial(const std::string& name, const nlohmann::json& def, Chi
 		debug(LOG_ERROR, "%s: expecting an object", where.c_str());
 		return false;
 	}
-	reportUnknownKeys(def, {"color", "shape", "glossy", "bounce", "crumble", "paintShare", "scorchShare"}, where);
+	reportUnknownKeys(def, {
+		"color", "shape", "glossy", "bounce", "crumble", "paintShare", "scorchShare", "hotShare"
+	}, where);
 	m.name = name;
 	auto color = def.find("color");
 	if (color == def.end() || !color->is_array() || color->size() != 2 || !readColor((*color)[0], m.lo) || !readColor((*color)[1], m.hi))
@@ -355,6 +359,7 @@ static bool readMaterial(const std::string& name, const nlohmann::json& def, Chi
 	m.bounce = readNumber(def, "bounce", 1.f, 0.f, 2.f, where);
 	m.paintShare = readNumber(def, "paintShare", 0.f, 0.f, 1.f, where);
 	m.scorchShare = readNumber(def, "scorchShare", 0.f, 0.f, 1.f, where);
+	m.hotShare = readNumber(def, "hotShare", 0.f, 0.f, 1.f, where);
 	return true;
 }
 
@@ -753,13 +758,18 @@ static uint32_t packRgb(float r, float g, float b)
 }
 
 /// The chip's base color (sRGB): the material's range, or for chips from a droid, its paint or burned dark
-static uint32_t chipColor(const ChipMaterial& material, const ImpactContext& impact, bool explosive, std::mt19937& rng)
+static uint32_t chipColor(const ChipMaterial& material, const ImpactContext& impact, bool explosive, bool hot,
+                          std::mt19937& rng)
 {
 	std::uniform_real_distribution<float> unit(0.f, 1.f);
 	const float pick = unit(rng);
 	const float t = unit(rng);
 	const float shade = std::min(impact.shade, 1.f);
 	auto shaded = [shade](const glm::vec3& c) { return packRgb(c.r * shade, c.g * shade, c.b * shade); };
+	if (hot)
+	{
+		return packRgb(30.f + 20.f * t, 24.f + 16.f * t, 20.f + 12.f * t); // dark under the glow, as it cools
+	}
 	if (impact.surface == ImpactSurface::Droid && impact.paint.byte.a != 0 && pick < material.paintShare)
 	{
 		// Painted metal: the player color, a little darker and less saturated than the vehicle's highlights
@@ -845,6 +855,11 @@ static void spawnChips(const ChipProfile& profile, const ChipMaterial& material,
 			hops = 0; // too steep to bounce: it slides to rest
 		}
 
+		if (explosive && unit(rng) < material.hotShare)
+		{
+			flags |= CHIP_HOT;
+		}
+
 		const float life = std::max(profile.life.at(unit(rng)), path.t1 / 0.6f);
 		const uint32_t lifeMs = static_cast<uint32_t>(life * 1000.f);
 		const uint32_t packed = static_cast<uint32_t>(material.family)
@@ -859,7 +874,8 @@ static void spawnChips(const ChipProfile& profile, const ChipMaterial& material,
 		record.c0 = glm::vec4(path.p0, static_cast<float>(effectTime % TIME_WRAP));
 		record.c1 = glm::vec4(path.v0, static_cast<float>(lifeMs));
 		record.c2 = glm::vec4(path.t1, path.slope.x, path.slope.y, static_cast<float>(packed));
-		record.c3 = glm::vec4(path.radius, path.spin, static_cast<float>(seed), static_cast<float>(chipColor(material, impact, explosive, rng)));
+		const uint32_t color = chipColor(material, impact, explosive, (flags & CHIP_HOT) != 0, rng);
+		record.c3 = glm::vec4(path.radius, path.spin, static_cast<float>(seed), static_cast<float>(color));
 		(size < SMALL_CHIP_SIZE ? s.smallChips : s.largeChips).rings.append(record, lifeMs, effectTime + lifeMs);
 	}
 }

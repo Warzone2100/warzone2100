@@ -44,7 +44,7 @@ FRAGMENT_INPUT mat3 TangentSpaceMatrix;
 FRAGMENT_INPUT vec4 colour;
 FRAGMENT_INPUT vec4 teamcolour;
 FRAGMENT_INPUT vec4 packed_ecmState_alphaTest_texCoord;
-FRAGMENT_INPUT vec3 uvLightmap; // uvLightmap in .xy, heightAboveTerrain in .z
+FRAGMENT_INPUT vec4 uvLightmap; // uvLightmap in .xy, heightAboveTerrain in .z, heat in .w
 
 // For Shadows
 FRAGMENT_INPUT vec3 posModelSpace;
@@ -191,6 +191,14 @@ void main()
 		fragColour = (linearLighting != 0)
 			? vec4(wzSrgbToLinear(wzLinearToSrgb(light.rgb) * wzLinearToSrgb(colour.rgb)), light.a * colour.a)
 			: light * colour;
+	}
+
+	// Hot metal (debris chips) glows from deep red to yellow, past the bloom threshold when the scene is HDR
+	float heat = uvLightmap.w;
+	if (heat > 0.0)
+	{
+		vec3 glow = vec3(1.0, 0.1 + 0.5 * heat, 0.02 + 0.2 * heat * heat) * (8.0 * pow(heat, 2.5));
+		fragColour.rgb += (linearLighting != 0) ? glow : wzLinearToSrgb(min(glow, vec3(1.0)));
 	}
 
 	if (ecmEffect)

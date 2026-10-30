@@ -11,7 +11,10 @@
 		"snow":     { "color": [[168, 178, 190], [204, 212, 222]], "shape": "clod", "bounce": 0.6, "crumble": true },
 		"ice":      { "color": [[150, 170, 190], [190, 205, 220]], "shape": "flake", "glossy": true },
 		"wood":     { "color": [[96, 70, 44], [140, 104, 68]], "shape": "splinter", "bounce": 0.75 },
-		"metal":    { "color": [[92, 94, 98], [150, 152, 158]], "shape": "flake", "glossy": true, "bounce": 1.15, "paintShare": 0.4, "scorchShare": 0.15 }
+		"metal": {
+			"color": [[92, 94, 98], [150, 152, 158]], "shape": "flake", "glossy": true, "bounce": 1.15,
+			"paintShare": 0.4, "scorchShare": 0.15, "hotShare": 0.25
+		}
 	},
 	"chipTerrain": {
 		"default": "earth",
