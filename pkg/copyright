@@ -639,6 +639,7 @@ Files: data/base/menuscene/*
        src/buildprovenance/*
        src/cameratrace.*
        src/campaignvideos.*
+       src/chip_motion.*
        src/console_history.*
        src/contact_shadows.*
        src/corridor_gate.*
@@ -800,6 +801,7 @@ Files: data/base/menuscene/*
        src/wzjsonhelpers.*
        src/wzphysfszipioprovider.*
        src/wzpropertyproviders.*
+       tests/chip_motion_test.cpp
        tests/console_test.cpp
        tests/downloadmanager_test.cpp
        tests/framepacer_test.cpp
