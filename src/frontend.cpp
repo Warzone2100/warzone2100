@@ -83,7 +83,6 @@
 #include "titleui/campaign/tutorialscreen.h"
 #include "titleui/optionstitleui.h"
 #include "titleui/gamebrowser.h"
-#include "titleui/legacyrequester.h"
 #include "titleui/library/librarytitleui.h"
 #include "titleui/mainmenu.h"
 #include "urlhelpers.h"
@@ -921,9 +920,8 @@ void changeTitleMode(tMode mode)
 		changeTitleUI(std::make_shared<WzMainMenuTitleUI>());
 		return;
 	case SINGLE:
-		// The Single Player menu is gone: its rows are on the main menu. Its requesters still open here, else this
-		// goes on to the main menu
-		changeTitleUI(std::make_shared<WzLegacyRequesterTitleUI>(nullptr, LegacyRequester::None));
+		// Single Player's rows are on the main menu
+		changeTitleUI(std::make_shared<WzMainMenuTitleUI>());
 		return;
 	case TUTORIAL:
 		frontendOpenTutorial();

@@ -26,7 +26,6 @@
 */
 
 #include "mainmenu.h"
-#include "legacyrequester.h"
 #include "library/librarytitleui.h"
 #include "menu/menulayout.h"
 #include "menu/menulist.h"
