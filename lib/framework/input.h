@@ -295,6 +295,8 @@ void inputInjectPaste();
 uint32_t inputPhysicalKeyPressCount();
 /** Whether the most recent pointer input came from a touchscreen. */
 bool inputLastPointerInputWasTouch();
+/** Whether the mouse took the pointer over from touch since the last frame. */
+bool inputMouseTookOverPointer();
 
 enum class InputSource : uint8_t
 {

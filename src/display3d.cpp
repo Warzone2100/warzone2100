@@ -4869,6 +4869,11 @@ void display3d_locateMouse()
 	locateMouse();
 }
 
+void locateMouseNow()
+{
+	locateMouse();
+}
+
 void display3d_drawWorldToScreenBlit(gfx_api::abstract_texture* sourceTexture)
 {
 	drawWorldToScreenBlit(sourceTexture);

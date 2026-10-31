@@ -498,6 +498,12 @@ void processInput()
 
 	ignoreRMBC = false;
 
+	// (the ground the last frame picked was under the touch, not under the mouse cursor)
+	if (inputMouseTookOverPointer())
+	{
+		locateMouseNow();
+	}
+
 	const bool mOverConstruction = CoordInBuild(mouseX(), mouseY());
 	const bool mouseIsOverScreenOverlayChild = isMouseOverScreenOverlayChild(mouseX(), mouseY());
 

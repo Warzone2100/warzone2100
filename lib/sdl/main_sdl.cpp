@@ -237,6 +237,7 @@ void* GetTextEventsOwner = nullptr;
 /* On-screen keyboard support */
 static uint32_t physicalKeyPressCount = 0;
 static bool lastPointerInputWasTouch = false;
+static bool mouseTookOverPointer = false;	// since the last frame
 static bool systemScreenKeyboardSuppressed = false;
 
 #if SDL_VERSION_ATLEAST(3, 4, 12)
@@ -1419,6 +1420,17 @@ bool inputLastPointerInputWasTouch()
 	return lastPointerInputWasTouch;
 }
 
+static void noteMousePointerInput()
+{
+	mouseTookOverPointer = mouseTookOverPointer || lastPointerInputWasTouch;
+	lastPointerInputWasTouch = false;
+}
+
+bool inputMouseTookOverPointer()
+{
+	return mouseTookOverPointer;
+}
+
 InputSource inputActiveSource()
 {
 	if (isGamepadActiveInput())
@@ -1636,6 +1648,8 @@ MousePresses const &inputGetClicks()
  */
 void inputNewFrame(void)
 {
+	mouseTookOverPointer = false;
+
 	// handle the keyboard
 	for (unsigned int i = 0; i < KEY_MAXSCAN; i++)
 	{
@@ -2265,7 +2279,7 @@ static void inputHandleMouseButtonEvent(SDL_MouseButtonEvent *buttonEvent)
 {
 	if (buttonEvent->which != SDL_TOUCH_MOUSEID)
 	{
-		lastPointerInputWasTouch = false;
+		noteMousePointerInput();
 	}
 	Vector2i logicalPos((int)((float)buttonEvent->x / current_displayScaleFactor), (int)((float)buttonEvent->y / current_displayScaleFactor));
 	if (wzGamepadNotifyNonGamepadInput())
@@ -2327,7 +2341,7 @@ static void inputHandleMouseMotionEvent(SDL_MouseMotionEvent *motionEvent)
 	case SDL_EVENT_MOUSE_MOTION :
 		if (motionEvent->which != SDL_TOUCH_MOUSEID)
 		{
-			lastPointerInputWasTouch = false;
+			noteMousePointerInput();
 		}
 		if (wzGamepadNotifyNonGamepadInput())
 		{
