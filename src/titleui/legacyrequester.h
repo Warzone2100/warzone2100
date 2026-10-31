@@ -29,8 +29,8 @@
 #define __INCLUDED_SRC_TITLEUI_LEGACYREQUESTER_H__
 
 /**
- * The old challenge requester, shown on its own until its new screen replaces it (the Single Player menu used to
- * host it). When it closes without starting anything, the main menu comes back.
+ * The old requesters' screen, which no requester uses any more (the Single Player menu used to host them).
+ * It goes straight back to the main menu.
  */
 
 #include "titleui.h"
@@ -39,8 +39,7 @@
 
 enum class LegacyRequester : uint8_t
 {
-	None,              ///< whichever one is opened after this screen starts (ex. the challenges, from the lobby)
-	Challenges,
+	None,
 };
 
 class WzLegacyRequesterTitleUI : public WzTitleUI

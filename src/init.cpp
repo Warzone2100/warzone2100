@@ -1396,10 +1396,6 @@ bool frontendShutdown()
 	}
 
 	changeTitleUI(nullptr);
-	if (challengesUp)
-	{
-		closeChallenges(); // TODO: Ideally this would not be required here (refactor challenge.cpp / frontend.cpp?)
-	}
 	inGameLibraryClose();
 	interfaceShutDown();
 	shutdownGameGuide();
@@ -2077,7 +2073,6 @@ bool stageThreeShutDown()
 
 	specStatsViewShutdown();
 
-	challengesUp = false;
 	challengeActive = false;
 	challengeFileName = "";
 	resetInGameHostQuit();

@@ -83,18 +83,11 @@ std::vector<ChallengeEntry> enumerateChallenges();
 // Makes a challenge the active one, as selecting it does before its lobby opens (its name, file and challengeActive)
 void challenge_setActive(const std::string& name, const WzString& filePath);
 
-bool addChallenges();
-bool closeChallenges();
-bool runChallenges();
-bool displayChallenges();
 void updateChallenge(bool gameWon);
 
-extern bool challengesUp;
 extern bool challengeActive;
 extern WzString challengeFileName;
 
 const char* currentChallengeName();
-
-void challengesScreenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight);
 
 #endif // __INCLUDED_SRC_CHALLENGE_H__
