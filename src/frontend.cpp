@@ -282,60 +282,6 @@ void frontendQuit()
 
 
 // ////////////////////////////////////////////////////////////////////////////
-// Tutorial Menu
-void startTutorialMenu()
-{
-	addBackdrop();
-	addTopForm(false);
-	addBottomForm();
-
-
-	addTextButton(FRONTEND_TUTORIAL, FRONTEND_POS3X, FRONTEND_POS3Y, _("Tutorial"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_FASTPLAY, FRONTEND_POS4X, FRONTEND_POS4Y, _("Fast Play"), WBUT_TXTCENTRE);
-	addSideText(FRONTEND_SIDETEXT , FRONTEND_SIDEX, FRONTEND_SIDEY, _("TUTORIALS"));
-	// TRANSLATORS: "Return", in this context, means "return to previous screen/menu"
-	addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_QUIT, 10, 10, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
-}
-
-bool runTutorialMenu()
-{
-	WidgetTriggers const &triggers = widgRunScreen(psWScreen);
-	unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
-
-	switch (id)
-	{
-	case FRONTEND_TUTORIAL:
-		frontendStartTutorial();
-		break;
-
-	case FRONTEND_FASTPLAY:
-		frontendStartFastPlay();
-		break;
-
-	case FRONTEND_QUIT:
-		changeTitleMode(TITLE);
-		break;
-
-	default:
-		break;
-	}
-
-	// If close button pressed then return from this menu.
-	if (CancelPressed())
-	{
-		changeTitleMode(TITLE);
-	}
-
-	return true;
-}
-
-void displayTutorialMenu()
-{
-	widgDisplayScreen(psWScreen);						// show the widgets currently running
-}
-
-
-// ////////////////////////////////////////////////////////////////////////////
 // Single Player Menu
 void frontendLoadSavedGame(const SavedGameEntry &entry)
 {
@@ -975,9 +921,12 @@ void changeTitleMode(tMode mode)
 		changeTitleUI(std::make_shared<WzMainMenuTitleUI>());
 		return;
 	case SINGLE:
-		// The Single Player menu is gone: its rows are on the main menu. Its requesters still open here (ex. the
-		// challenges, when leaving a challenge's lobby), else this goes on to the main menu
+		// The Single Player menu is gone: its rows are on the main menu. Its requesters still open here, else this
+		// goes on to the main menu
 		changeTitleUI(std::make_shared<WzLegacyRequesterTitleUI>(nullptr, LegacyRequester::None));
+		return;
+	case TUTORIAL:
+		frontendOpenTutorial();
 		return;
 	default:
 		changeTitleUI(std::make_shared<WzOldTitleUI>(mode));

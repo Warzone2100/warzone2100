@@ -56,10 +56,6 @@ void WzLegacyRequesterTitleUI::start()
 	{
 	case LegacyRequester::None:
 		break;
-	case LegacyRequester::Challenges:
-		SPinit(LEVEL_TYPE::SKIRMISH);
-		addChallenges();
-		break;
 	}
 }
 
@@ -78,11 +74,7 @@ void WzLegacyRequesterTitleUI::goBack()
 TITLECODE WzLegacyRequesterTitleUI::run()
 {
 	auto self = shared_from_this(); // (a choice may replace this screen)
-	if (challengesUp)
-	{
-		runChallenges();
-	}
-	if (!challengesUp && wzTitleUICurrent == self)
+	if (wzTitleUICurrent == self)
 	{
 		// Closed without starting anything
 		goBack();
@@ -92,8 +84,4 @@ TITLECODE WzLegacyRequesterTitleUI::run()
 
 void WzLegacyRequesterTitleUI::render()
 {
-	if (challengesUp)
-	{
-		displayChallenges();
-	}
 }

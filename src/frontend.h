@@ -53,9 +53,7 @@ extern bool	bLimiterLoaded;
 
 void changeTitleMode(tMode mode);
 bool runMultiPlayerMenu();
-bool runTutorialMenu();
 void displayMultiPlayerMenu();
-void displayTutorialMenu();
 void runContinue();
 
 // The main menu's actions
@@ -76,7 +74,6 @@ void frontendContinueLastSave();		///< loads the newest save (after findLastSave
 void frontendLoadSavedGame(const SavedGameEntry &entry);
 void frontendLoadReplay(const std::string &path);	///< plays a replay (a .wzrp file's PhysFS path)
 void frontendQuit();
-void startTutorialMenu();
 void startMultiPlayerMenu();
 void frontendIsShuttingDown();
 

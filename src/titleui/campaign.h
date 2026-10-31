@@ -17,7 +17,7 @@
 	Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
 /** \file
- *  Campaign Selector / Configuration / Startup Title UI.
+ *  The campaign mods, tweak options and balances, and the campaign start.
  */
 
 #ifndef __INCLUDED_SRC_TITLEUI_CAMPAIGN_H__
@@ -33,30 +33,6 @@
 #include <nonstd/optional.hpp>
 using nonstd::optional;
 using nonstd::nullopt;
-
-class WzCampaignSelectorForm;
-
-class WzCampaignSelectorTitleUI : public WzTitleUI
-{
-public:
-	WzCampaignSelectorTitleUI(std::shared_ptr<WzTitleUI> parent);
-	virtual ~WzCampaignSelectorTitleUI();
-	virtual void start() override;
-	virtual TITLECODE run() override;
-	virtual void render() override;
-	void screenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight) override;
-
-	std::shared_ptr<WzTitleUI> getParentTitleUI();
-
-protected:
-	friend class WzCampaignSelectorForm;
-	void displayStartOptionsForm(optional<WzCampaignModInfo> modInfo);
-
-private:
-	std::shared_ptr<WzTitleUI> parent;
-	std::shared_ptr<WzCampaignSelectorForm> campaignSelector;
-	std::shared_ptr<WIDGET> displayedPanel;
-};
 
 const char* difficultyLevelToString(DIFFICULTY_LEVEL difficulty);
 const char* getCampaignDifficultyDescriptionString(DIFFICULTY_LEVEL difficulty);
