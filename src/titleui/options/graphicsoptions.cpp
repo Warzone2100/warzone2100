@@ -163,6 +163,57 @@ static OptionInfo::AvailabilityResult EffectsQualityApplies(const OptionInfo&)
 	return result;
 }
 
+enum class EffectsPreset
+{
+	Classic,
+	Enhanced,
+	Custom,
+};
+
+/// Classic or Enhanced when Impact Debris, the weather style, Fog and (for Enhanced) Effects Quality match it,
+/// otherwise Custom. Whether there is weather at all isn't part of either.
+static EffectsPreset currentEffectsPreset()
+{
+	const bool weatherOff = !atmosGetWeatherEnabled();
+	const bool fog = pie_GetFogEnabled();
+	if (!war_getImpactDebris() && (weatherOff || war_getWeatherStyle() == WEATHER_STYLE::CLASSIC) && !fog)
+	{
+		return EffectsPreset::Classic;
+	}
+	if (war_getImpactDebris() && (weatherOff || war_getWeatherStyle() == WEATHER_STYLE::ENHANCED) && fog
+		&& war_getEffectsQuality() == EFFECTS_QUALITY::HIGH)
+	{
+		return EffectsPreset::Enhanced;
+	}
+	return EffectsPreset::Custom;
+}
+
+static void setFogEnabled(bool enabled)
+{
+	if (!enabled)
+	{
+		pie_SetFogStatus(false);
+	}
+	pie_EnableFog(enabled);
+}
+
+static void applyEffectsPreset(EffectsPreset preset)
+{
+	if (preset == EffectsPreset::Custom)
+	{
+		return;
+	}
+	const bool enhanced = (preset == EffectsPreset::Enhanced);
+	war_setImpactDebris(enhanced);
+	war_setWeatherStyle(enhanced ? WEATHER_STYLE::ENHANCED : WEATHER_STYLE::CLASSIC);
+	if (enhanced)
+	{
+		war_setEffectsQuality(EFFECTS_QUALITY::HIGH);
+	}
+	setFogEnabled(enhanced);
+	applySceneEffectSurfaces();
+}
+
 // MARK: -
 
 std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
@@ -562,6 +613,30 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Effects:
 	result->addSection(OptionsSection(N_("Effects"), ""), true);
 	{
+		auto optionInfo = OptionInfo("gfx.effectsPreset", N_("Effects Preset"), N_("Sets Effects Quality, Impact Debris, Weather and Fog together. Weather that is off stays off."));
+		optionInfo.setIsPreset(true);
+		auto valueChanger = OptionsDropdown<EffectsPreset>::make(
+			[]() {
+				OptionChoices<EffectsPreset> result;
+				result.choices = {
+					{ _("Classic"), _("The original effects, with the new ones off."), EffectsPreset::Classic },
+					{ _("Enhanced"), _("Turns on the new effects and Fog, at High quality."), EffectsPreset::Enhanced },
+				};
+				if (!result.setCurrentIdxForValue(currentEffectsPreset()))
+				{
+					result.choices.push_back({ _("Custom"), "", EffectsPreset::Custom });
+					result.currentIdx = result.choices.size() - 1;
+				}
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				applyEffectsPreset(newValue);
+				return true;
+			}, true
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
 		auto optionInfo = OptionInfo("gfx.effectsQuality", N_("Effects Quality"), N_("How much debris, rain and snow to draw. Higher settings may impact performance."));
 		optionInfo.addAvailabilityCondition(EffectsQualityApplies);
 		auto valueChanger = OptionsDropdown<EFFECTS_QUALITY>::make(
@@ -597,7 +672,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 			[](const auto& newValue) -> bool {
 				war_setImpactDebris(newValue);
 				return true;
-			}, false
+			}, true
 		);
 		result->addOption(optionInfo, valueChanger, true);
 	}
@@ -614,18 +689,10 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 				return result;
 			},
 			[](const auto& newValue) -> bool {
-				if (pie_GetFogEnabled())
-				{
-					pie_SetFogStatus(false);
-					pie_EnableFog(false);
-				}
-				else
-				{
-					pie_EnableFog(true);
-				}
+				setFogEnabled(newValue);
 				applySceneEffectSurfaces();
 				return true;
-			}, false
+			}, true
 		);
 		result->addOption(optionInfo, valueChanger, true);
 	}
@@ -711,7 +778,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 			[](const auto& newValue) -> bool {
 				setWeatherChoice(newValue);
 				return true;
-			}, false
+			}, true
 		);
 		result->addOption(optionInfo, valueChanger, true);
 	}
