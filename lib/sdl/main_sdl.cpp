@@ -2164,6 +2164,7 @@ void wzSimulateTouch(int phase, int logicalX, int logicalY)
 	SDL_Event finger;
 	SDL_zero(finger);
 	finger.type = (phase == 0) ? SDL_EVENT_FINGER_DOWN : (phase == 1 ? SDL_EVENT_FINGER_MOTION : SDL_EVENT_FINGER_UP);
+	finger.tfinger.touchID = WZ_SIMULATED_TOUCH_ID;
 	finger.tfinger.fingerID = 1;
 	finger.tfinger.x = x / (float)std::max(1, sizeW);
 	finger.tfinger.y = y / (float)std::max(1, sizeH);
@@ -4163,6 +4164,7 @@ void wzEventLoopOneFrame(void* arg)
 	// (Before polling, so SDL events that an exec causes - ex. from SDL_SetWindowSize - are handled this frame.)
 	wzProcessMainThreadExecs();
 
+	const Uint64 eventsPolledAtNs = SDL_GetTicksNS();
 	/* Deal with any windows messages */
 	while (SDL_PollEvent(&event))
 	{
@@ -4246,6 +4248,7 @@ void wzEventLoopOneFrame(void* arg)
 
 	processScreenSizeChangeNotificationIfNeeded();
 	wzGamepadUpdate();			// poll gamepad axis state
+	inputTouchEndFrame(eventsPolledAtNs);
 	mainLoop();				// WZ does its thing
 	inputNewFrame();			// reset input states
 #if defined(__EMSCRIPTEN__)

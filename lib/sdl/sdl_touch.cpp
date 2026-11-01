@@ -30,25 +30,33 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
+#include "lib/framework/touchgestures.h"
 #include "lib/ivis_opengl/screen.h"
 
-#include <algorithm>
 #include <cinttypes>
-#include <cmath>
-#include <vector>
+#include <tuple>
 
-/* Touch / finger handling */
+static TouchGestureRecognizer recognizer;
 
-// Struct to store cached state of each active finger
-struct TrackedFinger
+static uint64_t eventTimeMs(Uint64 timestampNs)
 {
-	SDL_FingerID id;
-	float currentX;
-	float currentY;
-	float previousX;
-	float previousY;
-};
-static std::vector<TrackedFinger> touchPoints;
+	return static_cast<uint64_t>(timestampNs / SDL_NS_PER_MS);
+}
+
+// Only direct touch devices (touchscreens) are recognized. Pens keep SDL's pen-to-mouse events, and mouse-made touch
+// events and indirect devices (some trackpads) are ignored.
+static bool isTouchscreen(SDL_TouchID touchID)
+{
+	if (touchID == WZ_SIMULATED_TOUCH_ID)
+	{
+		return true;
+	}
+	if (touchID == SDL_PEN_TOUCHID || touchID == SDL_MOUSE_TOUCHID)
+	{
+		return false;
+	}
+	return SDL_GetTouchDeviceType(touchID) == SDL_TOUCH_DEVICE_DIRECT;
+}
 
 /* Multi-finger gesture handling */
 
@@ -69,124 +77,80 @@ static bool panActive = false;
 
 void resetTouchGestureState()
 {
-	touchPoints.clear();
+	recognizer.cancelAll(eventTimeMs(SDL_GetTicksNS()));
+	std::ignore = recognizer.takeGestures();
 	pinchScaleCumulative.reset();
 	pinchActive = PinchActiveState::Inactive;
 	panScreenPointsCumulative.reset();
 	panActive = false;
 }
 
-// Helper to compute Euclidean distance between two arbitrary points
-static float calculateEuclideanDistance(float x1, float y1, float x2, float y2)
-{
-	return std::sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
-}
-
 void inputHandleTouchFingerEvent(const SDL_TouchFingerEvent &touchFingerEvent)
 {
+	if (!isTouchscreen(touchFingerEvent.touchID))
+	{
+		return;
+	}
+	TouchEvent event;
+	event.fingerId = static_cast<uint64_t>(touchFingerEvent.fingerID);
+	event.x = touchFingerEvent.x * static_cast<float>(screenWidth);
+	event.y = touchFingerEvent.y * static_cast<float>(screenHeight);
+	event.timeMs = eventTimeMs(touchFingerEvent.timestamp);
 	switch (touchFingerEvent.type)
 	{
 		case SDL_EVENT_FINGER_DOWN:
 			inputNoteTouchPointerInput();
-			// Register new finger contact. Store incoming position as both current and previous.
-			debug(LOG_NEVER, "Finger down: %" PRIu64, touchFingerEvent.fingerID);
-			touchPoints.push_back({
-				touchFingerEvent.fingerID,
-				touchFingerEvent.x, touchFingerEvent.y,
-				touchFingerEvent.x, touchFingerEvent.y
-			});
+			event.kind = TouchEventKind::Down;
+			break;
+		case SDL_EVENT_FINGER_MOTION:
+			event.kind = TouchEventKind::Move;
 			break;
 		case SDL_EVENT_FINGER_UP:
+			event.kind = TouchEventKind::Up;
+			break;
 		case SDL_EVENT_FINGER_CANCELED:
-		{
-			// Evict finger contact on lift
-			debug(LOG_NEVER, "Finger up: %" PRIu64, touchFingerEvent.fingerID);
-
-			// 1. Reorder elements and get the logical end
-			auto remove_it = std::remove_if(touchPoints.begin(), touchPoints.end(), [&](const TrackedFinger& f) { return f.id == touchFingerEvent.fingerID; });
-
-			// 2. Check if the iterator reached the end
-			bool items_erased = (remove_it != touchPoints.end());
-
-			// 3. Physically erase the elements
-			if (items_erased)
-			{
-				touchPoints.erase(remove_it, touchPoints.end());
-
-				if (pinchActive == PinchActiveState::Active_SDLFingerEvents)
-				{
-					pinchActive = PinchActiveState::Inactive;
-				}
-				panActive = false;
-			}
+			event.kind = TouchEventKind::Cancel;
 			break;
-		}
-
-		case SDL_EVENT_FINGER_MOTION:
-			// Update specific finger positioning tracking matching this hardware interaction id
-			for (auto& f : touchPoints)
-			{
-				if (f.id == touchFingerEvent.fingerID)
-				{
-					f.previousX = f.currentX;
-					f.previousY = f.currentY;
-					f.currentX = touchFingerEvent.x;
-					f.currentY = touchFingerEvent.y;
-					break;
-				}
-			}
-
-			// If exactly two fingers are actively tracing the display screen, calculate two-finger gestures
-			if (touchPoints.size() == 2)
-			{
-				debug(LOG_NEVER, "FingerEvent: Moving %zu fingers", touchPoints.size());
-
-				const auto& f1 = touchPoints[0];
-				const auto& f2 = touchPoints[1];
-
-				if (pinchActive == PinchActiveState::Inactive || pinchActive == PinchActiveState::Active_SDLFingerEvents)
-				{
-					// CALCULATE PINCH (SCALE DELTA)
-					float previousDistance = calculateEuclideanDistance(f1.previousX, f1.previousY, f2.previousX, f2.previousY);
-					float currentDistance  = calculateEuclideanDistance(f1.currentX, f1.currentY, f2.currentX, f2.currentY);
-
-					// Prevent division-by-zero crashes if fingers overlap precisely
-					if (previousDistance > 0.0001f && currentDistance > 0.0001f)
-					{
-						float scaleFactor = currentDistance / previousDistance;
-						debug(LOG_INPUT, "FingerEvent Pinch Scale: %f", scaleFactor);
-
-						pinchScaleCumulative = pinchScaleCumulative.value_or(1.0f) * scaleFactor;
-						pinchActive = PinchActiveState::Active_SDLFingerEvents;
-					}
-				}
-
-				// CALCULATE PAN (CENTROID TRANSLATION DELTA)
-				// Find the average center midpoint of the old step vs the current step
-				float previousCenterY = (f1.previousY + f2.previousY) * 0.5f;
-				float previousCenterX = (f1.previousX + f2.previousX) * 0.5f;
-
-				float currentCenterX  = (f1.currentX + f2.currentX) * 0.5f;
-				float currentCenterY  = (f1.currentY + f2.currentY) * 0.5f;
-
-				float deltaX = currentCenterX - previousCenterX;
-				float deltaY = currentCenterY - previousCenterY;
-
-				float deltaXScreenPoints = (deltaX * screenWidth);
-				float deltaYScreenPoints = (deltaY * screenHeight);
-
-				debug(LOG_NEVER, "FingerEvent Pan: (deltaXScreenPts: %f, deltaYScreenPts: %f)", deltaXScreenPoints, deltaYScreenPoints);
-
-				auto updatedPanDelta = panScreenPointsCumulative.value_or(PanGestureDeltaScreenPts{0.f, 0.f});
-				updatedPanDelta.deltaX += deltaXScreenPoints;
-				updatedPanDelta.deltaY += deltaYScreenPoints;
-				panScreenPointsCumulative = updatedPanDelta;
-				panActive = true;
-			}
-			break;
-
 		default:
-			break;
+			return;
+	}
+	debug(LOG_NEVER, "Finger event %u: %" PRIu64 " at (%f, %f)", static_cast<unsigned>(touchFingerEvent.type), event.fingerId,
+		event.x, event.y);
+	recognizer.handleEvent(event);
+}
+
+void inputTouchEndFrame(Uint64 polledAtNs)
+{
+	recognizer.endFrame(eventTimeMs(polledAtNs));
+	std::ignore = recognizer.takeGestures();
+
+	TouchTransform transform;
+	if (recognizer.takeTransform(transform))
+	{
+		if (pinchActive != PinchActiveState::Active_SDLPinchEvent)
+		{
+			pinchScaleCumulative = pinchScaleCumulative.value_or(1.0f) * transform.scale;
+		}
+		auto updatedPanDelta = panScreenPointsCumulative.value_or(PanGestureDeltaScreenPts{0.f, 0.f});
+		updatedPanDelta.deltaX += transform.translateX;
+		updatedPanDelta.deltaY += transform.translateY;
+		panScreenPointsCumulative = updatedPanDelta;
+	}
+	if (recognizer.transforming())
+	{
+		if (pinchActive != PinchActiveState::Active_SDLPinchEvent)
+		{
+			pinchActive = PinchActiveState::Active_SDLFingerEvents;
+		}
+		panActive = true;
+	}
+	else
+	{
+		if (pinchActive == PinchActiveState::Active_SDLFingerEvents)
+		{
+			pinchActive = PinchActiveState::Inactive;
+		}
+		panActive = false;
 	}
 }
 
@@ -221,19 +185,24 @@ optional<PanGestureDeltaScreenPts> consumePanGestureDeltaUpdate()
 
 #if defined(WZ_SDL_PINCH_EVENTS_SUPPORTED)
 /*!
- * Handle pinch events
+ * Handle pinch events. They're used only while no touchscreen finger is down: the recognizer owns touchscreen
+ * pinches, so native pinch events come from trackpads.
  */
 void inputHandlePinchEvent(SDL_PinchFingerEvent *pinchEvent)
 {
 	switch (pinchEvent->type)
 	{
 		case SDL_EVENT_PINCH_BEGIN:
+			if (!recognizer.idle())
+			{
+				break;
+			}
 			debug(LOG_INPUT, "Pinch event: begin");
-			pinchActive = PinchActiveState::Active_SDLPinchEvent; // native pinch events always take precedence over calculated finger pinch events
+			pinchActive = PinchActiveState::Active_SDLPinchEvent;
 			pinchScaleCumulative = pinchScaleCumulative.value_or(1.0f);
 			break;
 		case SDL_EVENT_PINCH_UPDATE:
-			if (pinchActive == PinchActiveState::Active_SDLPinchEvent)
+			if (pinchActive == PinchActiveState::Active_SDLPinchEvent && recognizer.idle())
 			{
 				debug(LOG_INPUT, "Pinch event: update (scale: %f)", pinchEvent->scale);
 				pinchScaleCumulative = pinchScaleCumulative.value_or(1.0f) * pinchEvent->scale;

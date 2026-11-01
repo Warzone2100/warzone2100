@@ -37,7 +37,14 @@
 # define WZ_SDL_PINCH_EVENTS_SUPPORTED
 #endif
 
+// The touch device ID of the finger events wzSimulateTouch() makes
+constexpr SDL_TouchID WZ_SIMULATED_TOUCH_ID = static_cast<SDL_TouchID>(0x575A54);
+
 void inputHandleTouchFingerEvent(const SDL_TouchFingerEvent &touchFingerEvent);
+// Fires the gesture timers due by polledAtNs and collects the frame's gestures. Called once per frame, after the
+// frame's events, with SDL_GetTicksNS() from just before they were polled. A finger event stamped during the poll
+// is only read with the next frame's events, and a timer mustn't fire ahead of it.
+void inputTouchEndFrame(Uint64 polledAtNs);
 #if defined(WZ_SDL_PINCH_EVENTS_SUPPORTED)
 void inputHandlePinchEvent(SDL_PinchFingerEvent *pinchEvent);
 #endif
