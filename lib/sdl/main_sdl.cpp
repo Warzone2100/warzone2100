@@ -61,6 +61,7 @@
 #include "wz2100icon.h"
 #include "cursors_sdl.h"
 #include "sdl_gamepad.h"
+#include "sdl_touch.h"
 #include <algorithm>
 #include <map>
 #include <locale.h>
@@ -243,50 +244,6 @@ static bool systemScreenKeyboardSuppressed = false;
 #if SDL_VERSION_ATLEAST(3, 4, 12)
 # define WZ_SDL_STEAM_SCREEN_KEYBOARD_HINT_SUPPORTED
 #endif
-
-/* Touch / finger handling */
-
-// Struct to store cached state of each active finger
-struct TrackedFinger
-{
-	SDL_FingerID id;
-	float currentX;
-	float currentY;
-	float previousX;
-	float previousY;
-};
-std::vector<TrackedFinger> touchPoints;
-
-/* Multi-finger gesture handling */
-
-#if SDL_VERSION_ATLEAST(3, 3, 4)
-# define WZ_SDL_PINCH_EVENTS_SUPPORTED
-#endif
-
-enum class PinchActiveState
-{
-	Inactive,
-	Active_SDLPinchEvent,
-	Active_SDLFingerEvents
-};
-
-// Pinch gesture input status
-static optional<float> pinchScaleCumulative = nullopt;
-static PinchActiveState pinchActive = PinchActiveState::Inactive;
-
-// Pan gesture input status
-static optional<PanGestureDeltaScreenPts> panScreenPointsCumulative = nullopt;
-static bool panActive = false;
-
-// Ends every touch and gesture in progress, without reporting any of them
-static void resetTouchGestureState()
-{
-	touchPoints.clear();
-	pinchScaleCumulative.reset();
-	pinchActive = PinchActiveState::Inactive;
-	panScreenPointsCumulative.reset();
-	panActive = false;
-}
 
 static optional<int> wzQuitExitCode;
 
@@ -1431,6 +1388,11 @@ bool inputMouseTookOverPointer()
 	return mouseTookOverPointer;
 }
 
+void inputNoteTouchPointerInput()
+{
+	lastPointerInputWasTouch = true;
+}
+
 InputSource inputActiveSource()
 {
 	if (isGamepadActiveInput())
@@ -1838,181 +1800,6 @@ bool mouseDrag(MOUSE_KEY_CODE code, UDWORD *px, UDWORD *py)
 	return false;
 }
 
-// Helper to compute Euclidean distance between two arbitrary points
-float calculateEuclideanDistance(float x1, float y1, float x2, float y2)
-{
-	return std::sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
-}
-
-static void inputHandleTouchFingerEvent(const SDL_TouchFingerEvent &touchFingerEvent)
-{
-	switch (touchFingerEvent.type)
-	{
-		case SDL_EVENT_FINGER_DOWN:
-			lastPointerInputWasTouch = true;
-			// Register new finger contact. Store incoming position as both current and previous.
-			debug(LOG_NEVER, "Finger down: %" PRIu64, touchFingerEvent.fingerID);
-			touchPoints.push_back({
-				touchFingerEvent.fingerID,
-				touchFingerEvent.x, touchFingerEvent.y,
-				touchFingerEvent.x, touchFingerEvent.y
-			});
-			break;
-		case SDL_EVENT_FINGER_UP:
-		case SDL_EVENT_FINGER_CANCELED:
-		{
-			// Evict finger contact on lift
-			debug(LOG_NEVER, "Finger up: %" PRIu64, touchFingerEvent.fingerID);
-
-			// 1. Reorder elements and get the logical end
-			auto remove_it = std::remove_if(touchPoints.begin(), touchPoints.end(), [&](const TrackedFinger& f) { return f.id == touchFingerEvent.fingerID; });
-
-			// 2. Check if the iterator reached the end
-			bool items_erased = (remove_it != touchPoints.end());
-
-			// 3. Physically erase the elements
-			if (items_erased)
-			{
-				touchPoints.erase(remove_it, touchPoints.end());
-
-				if (pinchActive == PinchActiveState::Active_SDLFingerEvents)
-				{
-					pinchActive = PinchActiveState::Inactive;
-				}
-				panActive = false;
-			}
-			break;
-		}
-
-		case SDL_EVENT_FINGER_MOTION:
-			// Update specific finger positioning tracking matching this hardware interaction id
-			for (auto& f : touchPoints)
-			{
-				if (f.id == touchFingerEvent.fingerID)
-				{
-					f.previousX = f.currentX;
-					f.previousY = f.currentY;
-					f.currentX = touchFingerEvent.x;
-					f.currentY = touchFingerEvent.y;
-					break;
-				}
-			}
-
-			// If exactly two fingers are actively tracing the display screen, calculate two-finger gestures
-			if (touchPoints.size() == 2)
-			{
-				debug(LOG_NEVER, "FingerEvent: Moving %zu fingers", touchPoints.size());
-
-				const auto& f1 = touchPoints[0];
-				const auto& f2 = touchPoints[1];
-
-				if (pinchActive == PinchActiveState::Inactive || pinchActive == PinchActiveState::Active_SDLFingerEvents)
-				{
-					// CALCULATE PINCH (SCALE DELTA)
-					float previousDistance = calculateEuclideanDistance(f1.previousX, f1.previousY, f2.previousX, f2.previousY);
-					float currentDistance  = calculateEuclideanDistance(f1.currentX, f1.currentY, f2.currentX, f2.currentY);
-
-					// Prevent division-by-zero crashes if fingers overlap precisely
-					if (previousDistance > 0.0001f && currentDistance > 0.0001f)
-					{
-						float scaleFactor = currentDistance / previousDistance;
-						debug(LOG_INPUT, "FingerEvent Pinch Scale: %f", scaleFactor);
-
-						pinchScaleCumulative = pinchScaleCumulative.value_or(1.0f) * scaleFactor;
-						pinchActive = PinchActiveState::Active_SDLFingerEvents;
-					}
-				}
-
-				// CALCULATE PAN (CENTROID TRANSLATION DELTA)
-				// Find the average center midpoint of the old step vs the current step
-				float previousCenterY = (f1.previousY + f2.previousY) * 0.5f;
-				float previousCenterX = (f1.previousX + f2.previousX) * 0.5f;
-
-				float currentCenterX  = (f1.currentX + f2.currentX) * 0.5f;
-				float currentCenterY  = (f1.currentY + f2.currentY) * 0.5f;
-
-				float deltaX = currentCenterX - previousCenterX;
-				float deltaY = currentCenterY - previousCenterY;
-
-				float deltaXScreenPoints = (deltaX * screenWidth);
-				float deltaYScreenPoints = (deltaY * screenHeight);
-
-				debug(LOG_NEVER, "FingerEvent Pan: (deltaXScreenPts: %f, deltaYScreenPts: %f)", deltaXScreenPoints, deltaYScreenPoints);
-
-				auto updatedPanDelta = panScreenPointsCumulative.value_or(PanGestureDeltaScreenPts{0.f, 0.f});
-				updatedPanDelta.deltaX += deltaXScreenPoints;
-				updatedPanDelta.deltaY += deltaYScreenPoints;
-				panScreenPointsCumulative = updatedPanDelta;
-				panActive = true;
-			}
-			break;
-
-		default:
-			break;
-	}
-}
-
-// Returns a float if pinch gesture is in progress
-optional<float> consumePinchGestureScaleUpdate()
-{
-	auto result = pinchScaleCumulative;
-	if (pinchActive != PinchActiveState::Inactive)
-	{
-		pinchScaleCumulative = 1.0f;
-	}
-	else
-	{
-		pinchScaleCumulative.reset();
-	}
-	return result;
-}
-
-optional<PanGestureDeltaScreenPts> consumePanGestureDeltaUpdate()
-{
-	auto result = panScreenPointsCumulative;
-	if (panActive)
-	{
-		panScreenPointsCumulative = PanGestureDeltaScreenPts{0.f,0.f};
-	}
-	else
-	{
-		panScreenPointsCumulative.reset();
-	}
-	return result;
-}
-
-#if defined(WZ_SDL_PINCH_EVENTS_SUPPORTED)
-/*!
- * Handle pinch events
- */
-static void inputHandlePinchEvent(SDL_PinchFingerEvent *pinchEvent)
-{
-	switch (pinchEvent->type)
-	{
-		case SDL_EVENT_PINCH_BEGIN:
-			debug(LOG_INPUT, "Pinch event: begin");
-			pinchActive = PinchActiveState::Active_SDLPinchEvent; // native pinch events always take precedence over calculated finger pinch events
-			pinchScaleCumulative = pinchScaleCumulative.value_or(1.0f);
-			break;
-		case SDL_EVENT_PINCH_UPDATE:
-			if (pinchActive == PinchActiveState::Active_SDLPinchEvent)
-			{
-				debug(LOG_INPUT, "Pinch event: update (scale: %f)", pinchEvent->scale);
-				pinchScaleCumulative = pinchScaleCumulative.value_or(1.0f) * pinchEvent->scale;
-			}
-			break;
-		case SDL_EVENT_PINCH_END:
-			if (pinchActive == PinchActiveState::Active_SDLPinchEvent)
-			{
-				debug(LOG_INPUT, "Pinch event: end");
-				pinchActive = PinchActiveState::Inactive;
-			}
-			break;
-		default:
-			break;
-	}
-}
-#endif
 
 /*!
  * Update keyboard key state from a press or release
