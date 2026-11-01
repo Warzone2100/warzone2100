@@ -57,8 +57,7 @@
 #include <string>
 
 static constexpr uint32_t TIME_WRAP = 1u << 24;  // record times are milliseconds modulo 2^24 (exact in a float)
-static constexpr size_t RING_CAPACITY = 8192;
-static constexpr int MAX_HOPS = 3;
+static constexpr size_t RING_CAPACITY = 8192;     // High quality's limit
 static constexpr float SMALL_CHIP_SIZE = 14.f;    // chips smaller across than this get a simpler shape (about 5 pixels at the usual zoom)
 static constexpr int SPAWN_MARGIN = 4;           // chips are thrown on screen and this many tiles around it
 
@@ -785,6 +784,26 @@ static uint32_t chipColor(const ChipMaterial& material, const ImpactContext& imp
 	return shaded(glm::mix(glm::vec3(material.lo[0], material.lo[1], material.lo[2]), glm::vec3(material.hi[0], material.hi[1], material.hi[2]), t));
 }
 
+/// What the effects quality allows
+struct ChipQuality
+{
+	float countScale;  // scales the profile's count
+	size_t liveLimit;  // live small chips at most, and half as many large ones
+	int maxHops;
+	bool hot;          // hot flakes glow
+};
+
+static ChipQuality chipQuality()
+{
+	switch (war_getEffectsQuality())
+	{
+		case EFFECTS_QUALITY::LOW: return {0.5f, 2048, 2, false};
+		case EFFECTS_QUALITY::MEDIUM: return {1.f, 4096, 3, true};
+		case EFFECTS_QUALITY::HIGH: break;
+	}
+	return {1.f, RING_CAPACITY, 3, true};
+}
+
 bool chipsActive()
 {
 	return war_getImpactDebris() && !headlessGameMode() && !chipsState().gpuFailed;
@@ -807,7 +826,10 @@ static void spawnChips(const ChipProfile& profile, const ChipMaterial& material,
 	{
 		return;
 	}
-	const int count = static_cast<int>(std::round(profile.count.at(unit(rng))));
+	const ChipQuality quality = chipQuality();
+	// Rounded up with the chance of its fraction
+	const float scaledCount = profile.count.at(unit(rng)) * quality.countScale;
+	const int count = static_cast<int>(std::floor(scaledCount + unit(rng)));
 	for (int i = 0; i < count; ++i)
 	{
 		const float size = drawSize(profile.size, profile.sizeExponent, unit(rng));
@@ -819,7 +841,7 @@ static void spawnChips(const ChipProfile& profile, const ChipMaterial& material,
 		path.radius = 0.5f * size;
 		path.p0 = origin + glm::vec3(std::cos(spreadAngle) * spreadRadius, profile.lift + path.radius + 2.f, std::sin(spreadAngle) * spreadRadius);
 		path.v0 = coneDirection(axis, coneAngle, rng) * profile.speed.at(unit(rng)) * (1.f - 0.25f * sizeT);
-		path.maxHops = MAX_HOPS;
+		path.maxHops = quality.maxHops;
 		path.restitution = std::min(0.8f, profile.restitution.at(unit(rng)) * material.bounce);
 		path.retention = profile.retention;
 		path.spin = profile.spin.at(unit(rng)) * (1.f - 0.4f * sizeT);
@@ -849,13 +871,13 @@ static void spawnChips(const ChipProfile& profile, const ChipMaterial& material,
 		{
 			flags |= CHIP_CRUMBLE;
 		}
-		int hops = MAX_HOPS;
+		int hops = quality.maxHops;
 		if (terrainType(tile) == TER_CLIFFFACE || glm::length(path.slope) > 0.9f)
 		{
 			hops = 0; // too steep to bounce: it slides to rest
 		}
 
-		if (explosive && unit(rng) < material.hotShare)
+		if (quality.hot && explosive && unit(rng) < material.hotShare)
 		{
 			flags |= CHIP_HOT;
 		}
@@ -1225,6 +1247,9 @@ void chipsBeginFrame()
 		pie_SetExtraOpaqueMeshDraw(drawChips);
 		s.drawRegistered = true;
 	}
+	const size_t limit = chipQuality().liveLimit;
+	s.largeChips.rings.setLimit(limit / 2);
+	s.smallChips.rings.setLimit(limit);
 	for (ChipSet *set : s.sets())
 	{
 		set->rings.flush(graphicsTime);

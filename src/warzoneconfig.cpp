@@ -144,6 +144,7 @@ struct WARZONE_GLOBALS
 	CONTACT_SHADOWS_MODE contactShadowsMode = CONTACT_SHADOWS_MODE::OFF; // screen-space contact shadows (default off)
 	bool impactDebris = false;
 	WEATHER_STYLE weatherStyle = WEATHER_STYLE::CLASSIC;
+	EFFECTS_QUALITY effectsQuality = EFFECTS_QUALITY::HIGH;
 	// UI config
 	bool groupsMenuEnabled = true;
 	uint8_t optionsButtonVisibility = 100;
@@ -1208,6 +1209,16 @@ WEATHER_STYLE war_getWeatherStyle()
 void war_setWeatherStyle(WEATHER_STYLE style)
 {
 	warGlobs.weatherStyle = style;
+}
+
+EFFECTS_QUALITY war_getEffectsQuality()
+{
+	return warGlobs.effectsQuality;
+}
+
+void war_setEffectsQuality(EFFECTS_QUALITY quality)
+{
+	warGlobs.effectsQuality = quality;
 }
 
 bool war_getGroupsMenuEnabled()

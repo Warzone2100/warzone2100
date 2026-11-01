@@ -1047,6 +1047,26 @@ bool loadConfig()
 		}
 	}
 
+	{
+		std::string qualityValue = iniGetString("effectsQuality", "high").value();
+		if (qualityValue == "low")
+		{
+			war_setEffectsQuality(EFFECTS_QUALITY::LOW);
+		}
+		else if (qualityValue == "medium")
+		{
+			war_setEffectsQuality(EFFECTS_QUALITY::MEDIUM);
+		}
+		else
+		{
+			if (qualityValue != "high")
+			{
+				debug(LOG_WARNING, "Unsupported / invalid effectsQuality value: \"%s\"; using \"high\"", qualityValue.c_str());
+			}
+			war_setEffectsQuality(EFFECTS_QUALITY::HIGH);
+		}
+	}
+
 	std::string defAI = iniGetString("defaultSkirmishAI", DEFAULT_SKIRMISH_AI_SCRIPT_NAME).value();
 	setDefaultSkirmishAI(defAI);
 
@@ -1357,6 +1377,12 @@ bool saveConfig()
 	}
 	iniSetBool("impactDebris", war_getImpactDebris());
 	iniSetString("weatherStyle", war_getWeatherStyle() == WEATHER_STYLE::ENHANCED ? "enhanced" : "classic");
+	switch (war_getEffectsQuality())
+	{
+		case EFFECTS_QUALITY::LOW: iniSetString("effectsQuality", "low"); break;
+		case EFFECTS_QUALITY::MEDIUM: iniSetString("effectsQuality", "medium"); break;
+		case EFFECTS_QUALITY::HIGH: iniSetString("effectsQuality", "high"); break;
+	}
 	iniSetString("defaultSkirmishAI", getDefaultSkirmishAI());
 	iniSetBool("audioCueGroupReporting", war_getPlayAudioCue_GroupReporting());
 

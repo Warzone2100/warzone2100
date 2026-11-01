@@ -155,6 +155,14 @@ static void setWeatherChoice(WeatherChoice choice)
 	applySceneEffectSurfaces();
 }
 
+static OptionInfo::AvailabilityResult EffectsQualityApplies(const OptionInfo&)
+{
+	OptionInfo::AvailabilityResult result;
+	result.available = war_getImpactDebris() || (currentWeatherChoice() == WeatherChoice::Enhanced);
+	result.localizedUnavailabilityReason = _("Applies when Impact Debris is on or Weather is set to Enhanced.");
+	return result;
+}
+
 // MARK: -
 
 std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
@@ -553,6 +561,27 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 
 	// Effects:
 	result->addSection(OptionsSection(N_("Effects"), ""), true);
+	{
+		auto optionInfo = OptionInfo("gfx.effectsQuality", N_("Effects Quality"), N_("How much debris, rain and snow to draw. Higher settings may impact performance."));
+		optionInfo.addAvailabilityCondition(EffectsQualityApplies);
+		auto valueChanger = OptionsDropdown<EFFECTS_QUALITY>::make(
+			[]() {
+				OptionChoices<EFFECTS_QUALITY> result;
+				result.choices = {
+					{ _("Low"), "", EFFECTS_QUALITY::LOW },
+					{ _("Medium"), "", EFFECTS_QUALITY::MEDIUM },
+					{ _("High"), "", EFFECTS_QUALITY::HIGH },
+				};
+				result.setCurrentIdxForValue(war_getEffectsQuality());
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				war_setEffectsQuality(newValue);
+				return true;
+			}, true
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
 	{
 		auto optionInfo = OptionInfo("gfx.impactDebris", N_("Impact Debris"), N_("Hits and explosions throw chips of rock, metal, concrete, etc."));
 		auto valueChanger = OptionsToggleSwitch::make(
