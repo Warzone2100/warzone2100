@@ -656,6 +656,7 @@ Files: data/base/menuscene/*
        src/dynamicresolution.*
        src/effectlights.*
        src/effects_chips.*
+       src/effects_weather.*
        src/emscripten_helpers.*
        src/fog_pass.*
        src/frame_render_init.*

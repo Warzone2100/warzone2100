@@ -32,6 +32,7 @@
 #include "effects.h"
 #include "loop.h"
 #include "map.h"
+#include "warzoneconfig.h"
 #include "miscimd.h"
 #include "lib/framework/profiling.h"
 #include "lib/gamelib/gtime.h"
@@ -259,7 +260,8 @@ void atmosUpdateSystem(WorldMapState& mapState)
 	UDWORD	numberToAdd;
 	Vector3f pos;
 
-	if (!asAtmosParts || !weatherEnabled)
+	// Enhanced weather is drawn on the GPU (effects_weather.cpp)
+	if (!asAtmosParts || !weatherEnabled || war_getWeatherStyle() == WEATHER_STYLE::ENHANCED)
 	{
 		return;
 	}
@@ -340,7 +342,7 @@ void atmosDrawParticles(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiv
 	WZ_PROFILE_SCOPE(atmosDrawParticles);
 	UDWORD	i;
 
-	if (weather == WT_NONE || !asAtmosParts || !weatherEnabled)
+	if (weather == WT_NONE || !asAtmosParts || !weatherEnabled || war_getWeatherStyle() == WEATHER_STYLE::ENHANCED)
 	{
 		return;
 	}

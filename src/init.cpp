@@ -73,6 +73,7 @@
 #include "edit3d.h"
 #include "effects.h"
 #include "effects_chips.h"
+#include "effects_weather.h"
 #include "formation.h"
 #include "fpath.h"
 #include "pathfinding_backend.h"
@@ -1209,6 +1210,7 @@ void systemShutdown()
 
 	shutdownEffectsSystem();
 	chipsShutdown();
+	weatherShutdown();
 	wzSceneEnd(nullptr);  // Might want to end the "Main menu loop" or "Main game loop".
 	gInputManager.shutdown();
 

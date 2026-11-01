@@ -128,6 +128,33 @@ OptionInfo::AvailabilityResult UpscalingSharpnessAvailable(const OptionInfo&)
 	return result;
 }
 
+enum class WeatherChoice
+{
+	Off,
+	Classic,
+	Enhanced,
+};
+
+static WeatherChoice currentWeatherChoice()
+{
+	if (!atmosGetWeatherEnabled())
+	{
+		return WeatherChoice::Off;
+	}
+	return (war_getWeatherStyle() == WEATHER_STYLE::ENHANCED) ? WeatherChoice::Enhanced : WeatherChoice::Classic;
+}
+
+/// Off keeps the remembered style
+static void setWeatherChoice(WeatherChoice choice)
+{
+	atmosSetWeatherEnabled(choice != WeatherChoice::Off);
+	if (choice != WeatherChoice::Off)
+	{
+		war_setWeatherStyle((choice == WeatherChoice::Enhanced) ? WEATHER_STYLE::ENHANCED : WEATHER_STYLE::CLASSIC);
+	}
+	applySceneEffectSurfaces();
+}
+
 // MARK: -
 
 std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
@@ -640,19 +667,20 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("gfx.weather", N_("Weather"), N_("Show weather effects, like rain and snow, on maps that use them."));
-		auto valueChanger = OptionsToggleSwitch::make(
+		auto optionInfo = OptionInfo("gfx.weather", N_("Weather"), N_("Show weather effects, like rain and snow, on maps that use them. Enhanced draws them on the GPU."));
+		auto valueChanger = OptionsDropdown<WeatherChoice>::make(
 			[]() {
-				OptionChoices<bool> result;
+				OptionChoices<WeatherChoice> result;
 				result.choices = {
-					{ _("Off"), "", false },
-					{ _("On"), "", true },
+					{ _("Off"), "", WeatherChoice::Off },
+					{ _("Classic"), "", WeatherChoice::Classic },
+					{ _("Enhanced"), "", WeatherChoice::Enhanced },
 				};
-				result.setCurrentIdxForValue(atmosGetWeatherEnabled());
+				result.setCurrentIdxForValue(currentWeatherChoice());
 				return result;
 			},
 			[](const auto& newValue) -> bool {
-				atmosSetWeatherEnabled(newValue);
+				setWeatherChoice(newValue);
 				return true;
 			}, false
 		);

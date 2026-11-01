@@ -1730,6 +1730,46 @@ namespace gfx_api
 	using ChipDepthPrepassPSO = ChipPSOTemplate<std::tuple<ChipDepthGlobalUniforms>, notexture, SHADER_CHIP_DEPTH_PREPASS>;
 	using ChipDepthPrepassDepthOnlyPSO = ChipPSOTemplate<std::tuple<ChipDepthGlobalUniforms>, notexture, SHADER_CHIP_DEPTH_PREPASS_DEPTHONLY>;
 
+	// Rain and snow: one instance per drop, placed by its index (no instance buffer)
+	template<>
+	struct constant_buffer_type<SHADER_WEATHER>
+	{
+		glm::mat4 projectionMatrix;
+		glm::mat4 viewMatrix;
+		/// xyz = the box's low corner (drawn coordinates: x, height, -map y), w = 1 for snow
+		glm::vec4 boxOrigin;
+		/// xyz = the box's size, w = seconds (wrapped) for the snow's sway
+		glm::vec4 boxSize;
+		/// xy = first column and row of cells, z = columns, w = cell size (world units)
+		glm::vec4 grid;
+		/// Each speed class: x = distance fallen (modulo the box's height), y = fall speed (units/s),
+		/// z = times fallen through the box (wrapped)
+		glm::vec4 classes[4];
+		/// xyz = the rain's mean velocity (units/s), w = streak length (s)
+		glm::vec4 velocity;
+		/// x = width (world units), y = minimum width (pixels), z = alpha, w = sway (world units)
+		glm::vec4 shape;
+		/// rgb = a drop's lit color
+		glm::vec4 color;
+		/// xy = viewport size (pixels), zw = distances from the camera over which drops fade in
+		glm::vec4 viewport;
+		/// xyz = the eye (drawn coordinates), w = drops in each cell
+		glm::vec4 eyePosition;
+		/// x = seconds since the weather started, y = since it stopped (-1 while it hasn't),
+		/// z = seconds over which drops join or leave, w = distance below the top over which they fade in
+		glm::vec4 timing;
+		/// The cells in view (row * columns + column)
+		glm::ivec4 cells[256];
+	};
+
+	using WeatherPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_PREMULTIPLIED, DEPTH_CMP_LEQ_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangle_strip, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_WEATHER>>,
+	std::tuple<
+		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
+			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
+		>
+	>, notexture, SHADER_WEATHER>;
+
 	template<>
 	struct constant_buffer_type<SHADER_RANGE_RING_SDF>
 	{

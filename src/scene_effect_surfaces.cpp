@@ -32,6 +32,8 @@
 
 #include "bloom_pass.h"
 #include "display3d.h"
+#include "effects_weather.h"
+#include "warzoneconfig.h"
 #include "ssao.h"
 #include "ssr.h"
 #include "contact_shadows.h"
@@ -70,6 +72,7 @@ bool applySceneEffectSurfaces()
 	pie_SetAdditiveCoreBoost(bloom_pass::additiveCoreBoost());
 	cfg.contactShadows = contactSettings.enabled;
 	cfg.contactShadowsResolution = {contactSettings.generateDivisor, contactSettings.blurDivisor};
+	cfg.particles = weatherEnhanced() && weatherActive();
 	if (!gfx_api::context::get().setSceneEffectSurfaces(cfg))
 	{
 		debug(LOG_ERROR, "Failed to sync pipeline surfaces after scene-effect config change (ssao=%d ssr=%d fog=%d rangeRings=%d contactShadows=%d)",

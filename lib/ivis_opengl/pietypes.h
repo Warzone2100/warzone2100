@@ -190,6 +190,8 @@ enum SHADER_MODE
 	SHADER_CHIP,
 	SHADER_CHIP_DEPTH_PREPASS,
 	SHADER_CHIP_DEPTH_PREPASS_DEPTHONLY,
+	// Rain and snow (Enhanced weather): drops evaluated from their index and the frame's offsets
+	SHADER_WEATHER,
 	// Debugging
 	SHADER_DEBUG_TEXTURE2D_QUAD,
 	SHADER_DEBUG_TEXTURE2DARRAY_QUAD,

@@ -213,6 +213,8 @@ file(GLOB VK_SHADERS
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/chip_depth_prepass.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/chip_depth_prepass.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/chip_depth_prepass_depthonly.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/weather.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/weather.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/range_ring_sdf.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/range_ring_sdf.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/range_ring_composite.frag"

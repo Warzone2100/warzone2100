@@ -62,3 +62,23 @@ How many chips, and how they fly. All fields are optional.
 - `destroyed`: `droid`, `structure` and `feature` to the profiles their destruction uses.
 
 The script debugger's Graphics tab has a button to reload this folder.
+
+## Weather
+
+How rain and snow look when Weather is set to Enhanced, in `weather.json`. `rain` and `snow` take these fields, all optional:
+
+- `count` (rain 10000, snow 7000): drops in a box as wide as classic weather's.
+  Only those in or near the view are drawn, which is a small share of them.
+  The effects quality draws a third of them at Low and two thirds at Medium.
+- `fallSpeed` (rain 700, snow 90): units/s.
+- `speedSpread` (rain 0.15, snow 0.2): drops fall up to this share slower or faster.
+- `wind` (rain `[20, 20]`, snow `[0, 0]`): drift along map x and y, units/s,
+  up to 4096 units over a drop's fall of 1100.
+- `width` (rain 1.5, snow 5): world units. Drops are at least a pixel wide on screen, and fainter when widened.
+- `streak` (rain 0.04, snow 0): seconds of motion a drop shows as a streak. 0 draws a round flake.
+- `sway` (rain 0, snow 15): how far flakes drift from side to side, world units.
+- `alpha` (rain 0.4, snow 0.8).
+- `tint` (rain `[170, 200, 255]`, snow `[255, 255, 255]`): 0-255 sRGB, multiplies the lit color.
+- `sunShare` (rain 0.5, snow 0.7): how much of the sun's light the drops catch, on top of the ambient light.
+- `rampSeconds` (rain 6, snow 8): when it starts, drops join at the top over this long, and when it stops,
+  they finish falling and none follow, over this long.

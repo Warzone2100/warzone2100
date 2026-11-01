@@ -71,6 +71,7 @@
 #include "hci.h"
 #include "display.h"
 #include "effects_chips.h"
+#include "effects_weather.h"
 #include "input/manager.h"
 #include "input/debugmappings.h"
 #include "keybind.h"
@@ -1150,6 +1151,7 @@ public:
 		prevButton = panel->createButton(0, "Reload Effects Data", [](){
 			debug(LOG_INFO, "Reloading the particle data folder");
 			chipsReloadData();
+			weatherReloadData();
 			debug(LOG_INFO, "Done");
 		}, prevButton);
 

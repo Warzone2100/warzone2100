@@ -31,6 +31,7 @@
 
 #include "display3d_render_graph.h"
 #include "effects_chips.h"
+#include "effects_weather.h"
 
 #include "display.h"
 #include "display3d_render_internal.h"
@@ -207,6 +208,18 @@ static void recordSceneTransparent(const gfx_api::RenderPassContext& passCtx)
 	}
 }
 
+static void recordParticles(const gfx_api::RenderPassContext& passCtx)
+{
+	if (!pie_IsInGame3DFrameContextReady())
+	{
+		return;
+	}
+	const auto& fc = pie_GetInGame3DFrameContext();
+	const auto viewport = passCtx.writeViewportSize().value_or(gfx_api::context::get().getDrawableDimensions());
+	WZ_PROFILE_SCOPE(weatherRecordView);
+	weatherRecordView(fc.perspectiveMatrix, fc.viewMatrix, glm::uvec2(viewport.first, viewport.second));
+}
+
 static void recordShadowCascade(const gfx_api::RenderPassContext& passCtx)
 {
 	if (!pie_IsInGame3DFrameContextReady())
@@ -345,6 +358,9 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 		out.push_back(&gfx_api::TransColouredTrianglePSO::prewarm);
 	});
 
+	// Rain and snow (the pass is in the graph only while they fall)
+	one(gfx_api::PassId::ParticleFullRes, &gfx_api::WeatherPSO::prewarm);
+
 	// The post effects
 	one(gfx_api::PassId::SSAOGenerate, &gfx_api::SSAOGeneratePSO::prewarm);
 	one(gfx_api::PassId::SSAODownsample, &gfx_api::BilinearResamplePSO::prewarm);
@@ -397,6 +413,7 @@ void registerInGame3DRecordFuncs(gfx_api::RecordFuncTable& table)
 	table.set(gfx_api::PassId::ScenePrepass, recordScenePrepass);
 	table.set(gfx_api::PassId::ScenePass, recordScenePass);
 	table.set(gfx_api::PassId::SceneTransparent, recordSceneTransparent);
+	table.set(gfx_api::PassId::ParticleFullRes, recordParticles);
 	table.set(gfx_api::PassId::SSAOGenerate, ssao::recordGenerate);
 	table.set(gfx_api::PassId::SSAODownsample, ssao::recordDownsample);
 	table.set(gfx_api::PassId::SSAOBlurH, ssao::recordBlurH);
