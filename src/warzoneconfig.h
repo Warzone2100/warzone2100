@@ -392,6 +392,16 @@ enum class WEATHER_STYLE : uint8_t
 WEATHER_STYLE war_getWeatherStyle();
 void war_setWeatherStyle(WEATHER_STYLE style);
 
+/// How much debris and Enhanced weather draw: chip counts and limits, hops, hot flakes, weather density
+enum class EFFECTS_QUALITY : uint8_t
+{
+	LOW,
+	MEDIUM,
+	HIGH,
+};
+EFFECTS_QUALITY war_getEffectsQuality();
+void war_setEffectsQuality(EFFECTS_QUALITY quality);
+
 bool war_getGroupsMenuEnabled();
 void war_setGroupsMenuEnabled(bool enabled);
 uint8_t war_getOptionsButtonVisibility();

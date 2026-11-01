@@ -266,6 +266,18 @@ static float speedScale(const WeatherKind& kind, int speedClass)
 	return 1.f + kind.speedSpread * (2.f * fromSlowest - 1.f);
 }
 
+/// Low draws a third of the drops, Medium two thirds and High all of them
+static uint32_t qualityShare()
+{
+	switch (war_getEffectsQuality())
+	{
+		case EFFECTS_QUALITY::LOW: return 1;
+		case EFFECTS_QUALITY::MEDIUM: return 2;
+		case EFFECTS_QUALITY::HIGH: break;
+	}
+	return 3;
+}
+
 bool weatherEnhanced()
 {
 	return atmosGetWeatherEnabled() && war_getWeatherStyle() == WEATHER_STYLE::ENHANCED;
@@ -432,7 +444,7 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 		+ kind.sunShare * glm::vec3(pie_GetSceneLighting0(LIGHT_DIFFUSE));
 	c.color = glm::vec4(light * tint, 1.f);
 	c.viewport = glm::vec4(static_cast<float>(viewportSize.x), static_cast<float>(viewportSize.y), 150.f, 400.f);
-	const float perCell = static_cast<float>(kind.count) * CELL_SIZE * CELL_SIZE / (size.x * size.z);
+	const float perCell = static_cast<float>(kind.count * qualityShare()) / 3.f * CELL_SIZE * CELL_SIZE / (size.x * size.z);
 	const uint32_t dropsPerCell = (kind.count > 0) ? std::max(1u, static_cast<uint32_t>(std::lround(perCell))) : 0;
 	c.eyePosition = glm::vec4(s.inputs.eyePosition, static_cast<float>(dropsPerCell));
 	const float sinceStart = s.skipRamp ? 1000.f : std::min(static_cast<float>(graphicsTime - s.startTime) / 1000.f, 1000.f);
