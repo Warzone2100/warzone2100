@@ -1,0 +1,22 @@
+// Weather constants (must match gfx_api::constant_buffer_type<SHADER_WEATHER>)
+
+#define WEATHER_CELLS 1024
+
+layout(std140) uniform cbuffer {
+	mat4 projectionMatrix;
+	mat4 viewMatrix;
+	vec4 boxOrigin;   // xyz = the box's low corner (drawn coordinates: x, height, -map y), w = 1 for snow
+	vec4 boxSize;     // xyz = the box's size, w = seconds (wrapped) for the snow's sway
+	vec4 grid;        // xy = first column and row of cells, z = columns, w = cell size (world units)
+	vec4 classes[4];  // each speed class: x = distance fallen (modulo the box's height), y = fall speed (units/s),
+	                  // z = times fallen through the box (wrapped)
+	vec4 velocity;    // xyz = the rain's mean velocity (units/s), w = streak length (s)
+	vec4 shape;       // x = width (world units), y = minimum width (pixels), z = alpha, w = sway (world units)
+	vec4 color;       // rgb = a drop's lit color
+	vec4 viewport;    // xy = viewport size (pixels), zw = distances from the camera over which drops fade in
+	vec4 eyePosition; // xyz = the eye (drawn coordinates), w = drops in each cell
+	vec4 timing;      // x = seconds since the weather started, y = since it stopped (-1 while it hasn't),
+	                  // z = seconds over which drops join or leave,
+	                  // w = distance below the top over which they fade in
+	ivec4 cells[WEATHER_CELLS / 4]; // the cells in view (row * columns + column)
+};

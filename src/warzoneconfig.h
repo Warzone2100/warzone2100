@@ -383,6 +383,15 @@ void war_setContactShadowsMode(CONTACT_SHADOWS_MODE mode);
 bool war_getImpactDebris();
 void war_setImpactDebris(bool enabled);
 
+/// How rain and snow are drawn, when weather is on
+enum class WEATHER_STYLE : uint8_t
+{
+	CLASSIC,   // atmos.cpp's particles
+	ENHANCED,  // drawn on the GPU (effects_weather.cpp)
+};
+WEATHER_STYLE war_getWeatherStyle();
+void war_setWeatherStyle(WEATHER_STYLE style);
+
 bool war_getGroupsMenuEnabled();
 void war_setGroupsMenuEnabled(bool enabled);
 uint8_t war_getOptionsButtonVisibility();

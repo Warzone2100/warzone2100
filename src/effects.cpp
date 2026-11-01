@@ -74,6 +74,7 @@
 
 #include "effects.h"
 #include "effects_chips.h"
+#include "effects_weather.h"
 
 #include "miscimd.h"
 #include "lighting.h"
@@ -249,6 +250,7 @@ void initEffectsSystem()
 {
 	shutdownEffectsSystem();
 	chipsReset();
+	weatherReset();
 }
 
 static glm::mat4 positionEffect(const EFFECT *psEffect)

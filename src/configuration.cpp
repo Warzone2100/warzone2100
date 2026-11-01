@@ -1031,6 +1031,21 @@ bool loadConfig()
 		}
 	}
 	war_setImpactDebris(iniGetBool("impactDebris", false).value());
+	{
+		std::string weatherStyleValue = iniGetString("weatherStyle", "classic").value();
+		if (weatherStyleValue == "enhanced")
+		{
+			war_setWeatherStyle(WEATHER_STYLE::ENHANCED);
+		}
+		else
+		{
+			if (weatherStyleValue != "classic")
+			{
+				debug(LOG_WARNING, "Unsupported / invalid weatherStyle value: \"%s\"; using \"classic\"", weatherStyleValue.c_str());
+			}
+			war_setWeatherStyle(WEATHER_STYLE::CLASSIC);
+		}
+	}
 
 	std::string defAI = iniGetString("defaultSkirmishAI", DEFAULT_SKIRMISH_AI_SCRIPT_NAME).value();
 	setDefaultSkirmishAI(defAI);
@@ -1341,6 +1356,7 @@ bool saveConfig()
 		case CONTACT_SHADOWS_MODE::HIGH: iniSetString("contactShadows", "high"); break;
 	}
 	iniSetBool("impactDebris", war_getImpactDebris());
+	iniSetString("weatherStyle", war_getWeatherStyle() == WEATHER_STYLE::ENHANCED ? "enhanced" : "classic");
 	iniSetString("defaultSkirmishAI", getDefaultSkirmishAI());
 	iniSetBool("audioCueGroupReporting", war_getPlayAudioCue_GroupReporting());
 

@@ -65,6 +65,7 @@
 #include "miscimd.h"
 #include "effects.h"
 #include "effects_chips.h"
+#include "effects_weather.h"
 #include "edit3d.h"
 #include "feature.h"
 #include "hci.h"
@@ -1481,6 +1482,9 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	wzPerfBegin(PERF_EFFECTS, "3D scene - effects");
 	processEffects(perspectiveViewMatrix, lightData);
 	chipsBeginFrame();
+	// The drops cover the visible tiles around the camera's target, and fade in from the camera
+	weatherBeginFrame({glm::vec2(player->p.x, player->p.z),
+		glm::vec2(world_coord(visibleTiles.x), world_coord(visibleTiles.y)), cameraPos});
 	atmosUpdateSystem(gameWorld.map);
 	avUpdateTiles(gameWorld.map);
 	emitProjectileLights(lightData);

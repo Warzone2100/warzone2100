@@ -1,0 +1,14 @@
+{
+	"_comment": "Rain and snow (Weather set to Enhanced). Cosmetic only. See README.md in this folder.",
+	"version": 1,
+	"weather": {
+		"rain": {
+			"count": 10000, "fallSpeed": 700, "speedSpread": 0.15, "wind": [20, 20], "width": 1.5, "streak": 0.04,
+			"alpha": 0.4, "tint": [170, 200, 255], "sunShare": 0.5, "rampSeconds": 6
+		},
+		"snow": {
+			"count": 7000, "fallSpeed": 90, "speedSpread": 0.2, "width": 5, "sway": 15, "alpha": 0.8,
+			"tint": [255, 255, 255], "sunShare": 0.7, "rampSeconds": 8
+		}
+	}
+}
