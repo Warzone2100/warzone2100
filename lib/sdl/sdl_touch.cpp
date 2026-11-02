@@ -27,6 +27,7 @@
 
 #include "sdl_touch.h"
 #include "sdl_backend_private.h"
+#include "sdl_gamepad.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
@@ -37,6 +38,9 @@
 #include <tuple>
 
 static TouchGestureRecognizer recognizer;
+
+static optional<uint64_t> pointerFinger;
+static bool pointerPressed = false;
 
 static uint64_t eventTimeMs(Uint64 timestampNs)
 {
@@ -75,8 +79,72 @@ static PinchActiveState pinchActive = PinchActiveState::Inactive;
 static optional<PanGestureDeltaScreenPts> panScreenPointsCumulative = nullopt;
 static bool panActive = false;
 
+static Vector2i logicalPos(float x, float y)
+{
+	return Vector2i(static_cast<int>(x), static_cast<int>(y));
+}
+
+static void cancelPointerPress()
+{
+	if (pointerPressed)
+	{
+		inputCancelMouseButton(MOUSE_LMB);
+		pointerPressed = false;
+	}
+}
+
+// The first finger of a touch moves the pointer and holds the primary button, as a mouse would. Other fingers leave
+// it alone, and a cancel releases the button without a click.
+static void updatePointer(const TouchEvent &event)
+{
+	switch (event.kind)
+	{
+		case TouchEventKind::Down:
+		{
+			if (!recognizer.idle())
+			{
+				return;
+			}
+			std::ignore = wzGamepadNotifyNonGamepadInput();
+			pointerFinger = event.fingerId;
+			pointerPressed = true;
+			const Vector2i pos = logicalPos(event.x, event.y);
+			inputSetMousePos(pos.x, pos.y);
+			inputSetMouseButton(MOUSE_LMB, true, pos);
+			return;
+		}
+		case TouchEventKind::Move:
+			if (pointerPressed && pointerFinger == event.fingerId)
+			{
+				const Vector2i pos = logicalPos(event.x, event.y);
+				inputSetMousePos(pos.x, pos.y);
+			}
+			return;
+		case TouchEventKind::Up:
+			if (pointerPressed && pointerFinger == event.fingerId)
+			{
+				inputSetMouseButton(MOUSE_LMB, false, logicalPos(event.x, event.y));
+				pointerPressed = false;
+			}
+			if (pointerFinger == event.fingerId)
+			{
+				pointerFinger.reset();
+			}
+			return;
+		case TouchEventKind::Cancel:
+			cancelPointerPress();
+			if (pointerFinger == event.fingerId)
+			{
+				pointerFinger.reset();
+			}
+			return;
+	}
+}
+
 void resetTouchGestureState()
 {
+	cancelPointerPress();
+	pointerFinger.reset();
 	recognizer.cancelAll(eventTimeMs(SDL_GetTicksNS()));
 	std::ignore = recognizer.takeGestures();
 	pinchScaleCumulative.reset();
@@ -116,6 +184,7 @@ void inputHandleTouchFingerEvent(const SDL_TouchFingerEvent &touchFingerEvent)
 	}
 	debug(LOG_NEVER, "Finger event %u: %" PRIu64 " at (%f, %f)", static_cast<unsigned>(touchFingerEvent.type), event.fingerId,
 		event.x, event.y);
+	updatePointer(event);
 	recognizer.handleEvent(event);
 }
 

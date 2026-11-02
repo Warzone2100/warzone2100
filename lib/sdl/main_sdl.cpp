@@ -2193,33 +2193,7 @@ void wzSimulateTouch(int phase, int logicalX, int logicalY)
 	finger.tfinger.pressure = (phase == 2) ? 0.f : 1.f;
 	finger.tfinger.windowID = windowID;
 
-	SDL_Event motion;
-	SDL_zero(motion);
-	motion.type = SDL_EVENT_MOUSE_MOTION;
-	motion.motion.windowID = windowID;
-	motion.motion.which = SDL_TOUCH_MOUSEID;
-	motion.motion.state = (phase == 1) ? SDL_BUTTON_LMASK : 0;
-	motion.motion.x = x;
-	motion.motion.y = y;
-
-	SDL_Event button;
-	SDL_zero(button);
-	button.type = (phase == 0) ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
-	button.button.windowID = windowID;
-	button.button.which = SDL_TOUCH_MOUSEID;
-	button.button.button = SDL_BUTTON_LEFT;
-	button.button.down = (phase == 0);
-	button.button.clicks = 1;
-	button.button.x = x;
-	button.button.y = y;
-
-	// (in the order SDL reports them: the finger, then the mouse events made from it)
 	SDL_PushEvent(&finger);
-	SDL_PushEvent(&motion);
-	if (phase != 1)
-	{
-		SDL_PushEvent(&button);
-	}
 }
 
 static int copied_argc = 0;
@@ -3787,6 +3761,12 @@ bool wzMainScreenSetup(optional<video_backend> backend, int antialiasing, WINDOW
 		debug(LOG_WARNING, "Failed to set hint: SDL_HINT_MOUSE_DPI_SCALE_CURSORS");
 	}
 #endif
+
+	// The pointer events for touch are made in sdl_touch.cpp
+	if (!SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0"))
+	{
+		debug(LOG_WARNING, "Failed to set hint: SDL_HINT_TOUCH_MOUSE_EVENTS");
+	}
 
 	int minOnFocusLossSettingVal = war_getMinimizeOnFocusLoss();
 	if (minOnFocusLossSettingVal < -1 || minOnFocusLossSettingVal > 1)
