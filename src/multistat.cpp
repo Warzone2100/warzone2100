@@ -59,6 +59,17 @@ static EcKey hostVerifiedJoinIdentities[MAX_CONNECTED_PLAYERS];
 static EcKey hostIdentityFromJoin;
 
 
+PlayerStatsRank getPlayerStatsRank(const PLAYERSTATS &stats)
+{
+	PlayerStatsRank rank;
+	rank.newPlayer = stats.played < 5;
+	rank.stars[0] = stats.totalKills > 600 ? 1 : stats.totalKills > 300 ? 2 : stats.totalKills > 150 ? 3 : 0;
+	rank.stars[1] = stats.played > 200 ? 1 : stats.played > 100 ? 2 : stats.played > 50 ? 3 : 0;
+	rank.stars[2] = stats.wins > 80 ? 1 : stats.wins > 40 ? 2 : stats.wins > 10 ? 3 : 0;
+	rank.medal = stats.wins >= 24 && stats.wins > 8 * stats.losses ? 1 : stats.wins >= 12 && stats.wins > 4 * stats.losses ? 2 : stats.wins >= 6 && stats.wins > 2 * stats.losses ? 3 : 0;
+	return rank;
+}
+
 // ////////////////////////////////////////////////////////////////////////////
 // Get Player's stats
 PLAYERSTATS const &getMultiStats(UDWORD player)

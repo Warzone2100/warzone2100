@@ -371,21 +371,10 @@ void displayPlayer(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 			subText += buf;
 		}
 
-		bool dummy = stat.played < 5;
-		uint8_t star[3] = {0, 0, 0};
-		uint8_t medal = 0;
-
-		// star 1 total droid kills
-		star[0] = stat.totalKills > 600? 1 : stat.totalKills > 300? 2 : stat.totalKills > 150? 3 : 0;
-
-		// star 2 games played
-		star[1] = stat.played > 200? 1 : stat.played > 100? 2 : stat.played > 50? 3 : 0;
-
-		// star 3 games won.
-		star[2] = stat.wins > 80? 1 : stat.wins > 40? 2 : stat.wins > 10? 3 : 0;
-
-		// medals.
-		medal = stat.wins >= 24 && stat.wins > 8 * stat.losses? 1 : stat.wins >= 12 && stat.wins > 4 * stat.losses? 2 : stat.wins >= 6 && stat.wins > 2 * stat.losses? 3 : 0;
+		const PlayerStatsRank rank = getPlayerStatsRank(stat);
+		const bool dummy = rank.newPlayer;
+		const uint8_t *star = rank.stars;
+		const uint8_t medal = rank.medal;
 
 		if (pAltName != nullptr && cache.fullAltNameText.compare(pAltName) != 0)
 		{
