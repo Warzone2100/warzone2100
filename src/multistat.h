@@ -60,6 +60,16 @@ struct PLAYERSTATS
 	EcKey identity;
 };
 
+/// The stars and medal a player's stats earn, as the lobby shows them
+struct PlayerStatsRank
+{
+	uint8_t stars[3] = {0, 0, 0}; ///< for kills, games played and games won: 1 gold, 2 silver, 3 bronze, 0 none
+	uint8_t medal = 0;            ///< for the win rate: 1 gold, 2 silver, 3 bronze, 0 none
+	bool newPlayer = false;       ///< fewer than 5 games played (shown in place of stars)
+};
+
+PlayerStatsRank getPlayerStatsRank(const PLAYERSTATS &stats);
+
 struct RESEARCH;
 
 bool saveMultiStats(const char *sFName, const char *sPlayerName, const PLAYERSTATS *playerStats);	// to disk
