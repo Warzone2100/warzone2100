@@ -249,6 +249,21 @@ void frontendOpenMultiplayer()
 #endif
 }
 
+void frontendHostMultiplayerGame()
+{
+	// First of all, make sure we've reset any prior networking state
+	NETshutdown();
+	// don't pretend we are running a network game. Really do it!
+	NetPlay.bComms = true; // use network = true
+	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
+	bMultiPlayer = true;
+	bMultiMessages = true;
+	NETinit(war_getHostConnectionProvider());
+	NETinitPortMapping();
+	game.type = LEVEL_TYPE::SKIRMISH;		// needed?
+	changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
+}
+
 void frontendOpenOptions()
 {
 	changeTitleUI(std::make_shared<WzOptionsTitleUI>(wzTitleUICurrent));
@@ -369,17 +384,7 @@ bool runMultiPlayerMenu()
 	switch (id)
 	{
 	case FRONTEND_HOST:
-		// First of all, make sure we've reset any prior networking state
-		NETshutdown();
-		// don't pretend we are running a network game. Really do it!
-		NetPlay.bComms = true; // use network = true
-		ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
-		bMultiPlayer = true;
-		bMultiMessages = true;
-		NETinit(war_getHostConnectionProvider());
-		NETinitPortMapping();
-		game.type = LEVEL_TYPE::SKIRMISH;		// needed?
-		changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
+		frontendHostMultiplayerGame();
 		break;
 	case FRONTEND_JOIN:
 		// Don't call `NETinit()` just yet.
