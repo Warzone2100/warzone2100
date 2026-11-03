@@ -25,6 +25,7 @@
 #include "pietypes.h"
 #include "shadows.h"
 #include "gfx_api.h"
+#include "scene_lighting_inputs.h"
 
 namespace gfx_api
 {
@@ -76,4 +77,4 @@ void pie_DeclareButtonPipelines(std::vector<void (*)()>& out);
 /// What pie_DeclareMeshPipelines goes by besides its arguments (instancing, shadows, the stencil shadows' fallback):
 /// when it changes, so may the pipelines
 uint32_t pie_MeshPipelineVariant();
-void pie_DrawAllMeshes(uint64_t currentGameFrame, const glm::mat4 &projectionMatrix, const glm::mat4 &viewMatrix, const Vector3f &cameraPos, const ShadowCascadesInfo& shadowMVPMatrix, gfx_api::abstract_texture* shadowMap, const gfx_api::frame_uniform_block_ref<gfx_api::PointLightsUniforms>& pointLights, MeshDepthPassMode depthPassMode = MeshDepthPassMode::None, MeshDrawParts drawFilter = MeshDrawParts::All, MeshFogMode fogMode = MeshFogMode::Disabled);
+void pie_DrawAllMeshes(uint64_t currentGameFrame, const glm::mat4 &projectionMatrix, const glm::mat4 &viewMatrix, const Vector3f &cameraPos, const ShadowCascadesInfo& shadowMVPMatrix, const gfx_api::SceneLightingInputs& lighting, const gfx_api::frame_uniform_block_ref<gfx_api::PointLightsUniforms>& pointLights, MeshDepthPassMode depthPassMode = MeshDepthPassMode::None, MeshDrawParts drawFilter = MeshDrawParts::All, MeshFogMode fogMode = MeshFogMode::Disabled);
