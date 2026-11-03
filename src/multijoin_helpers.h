@@ -23,12 +23,15 @@
 
 #include "lib/netplay/netjoin.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include <nonstd/optional.hpp>
 using nonstd::optional;
 using nonstd::nullopt;
+
+class JoinAttemptPresenter;
 
 enum class JoinGameFromConnectionStrOutcome
 {
@@ -41,12 +44,12 @@ enum class JoinGameFromConnectionStrOutcome
 void joinGameFromIPOrHostnameConnectionStr(const std::string& ipOrHostnameConnectionStr, bool asSpectator = false);
 
 // Start a join with an explicit ip & port
-void joinGameFromIPPort(const std::string& host, uint32_t port, bool asSpectator = false);
+void joinGameFromIPPort(const std::string& host, uint32_t port, bool asSpectator = false, const std::shared_ptr<JoinAttemptPresenter>& presenter = nullptr);
 
 // Parses a user-provided connection string, which may be either:
 // - An IP address or IP:port combination
 // - A lobby game ID
-optional<JoinGameFromConnectionStrOutcome> joinGameFromConnectionStr(const std::string& userProvidedConnectionStr, bool asSpectator = false);
+optional<JoinGameFromConnectionStrOutcome> joinGameFromConnectionStr(const std::string& userProvidedConnectionStr, bool asSpectator = false, const std::shared_ptr<JoinAttemptPresenter>& presenter = nullptr);
 
 // Explicitly joins a lobby game, with lobbyAddress and lobbyGameId
 void joinLobbyGame(const std::string& lobbyAddress, const std::string& lobbyGameId, bool asSpectator = false);
