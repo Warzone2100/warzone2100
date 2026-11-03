@@ -546,12 +546,15 @@ public:
 	OptionInfo& setRequiresRestart(bool restartRequired);
 	/// A tag after the option's name (ex. "Performance"), untranslated
 	OptionInfo& addTag(const WzString& untranslatedLabel, MenuTone tone = MenuTone::Muted);
+	/// A preset row sets other options, and is drawn with a bold label on a darker band
+	OptionInfo& setIsPreset(bool isPreset);
 	WzString getTranslatedDisplayName() const;
 	WzString getTranslatedHelpDescription() const;
 	bool isAvailable() const;
 	std::vector<AvailabilityResult> getAvailabilityResults() const;
 	bool requiresRestart() const;
 	const std::vector<std::pair<WzString, MenuTone>>& getTags() const { return tags; }
+	bool isPreset() const;
 public:
 	WzString optionId;
 private:
@@ -560,6 +563,7 @@ private:
 	std::vector<OptionAvailabilityCondition> availabilityConditions;
 	std::vector<std::pair<WzString, MenuTone>> tags;
 	bool bRequiresRestart = false;
+	bool bIsPreset = false;
 };
 
 // OptionAvailabilityConditions
