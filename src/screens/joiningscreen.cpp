@@ -737,6 +737,103 @@ void WzJoiningStatusForm::display(int xOffset, int yOffset)
 	iV_Box2(x0 - 1, y0 - 1, x1 + 1, y1 + 1, pal_RGBA(255, 255, 255, 50), pal_RGBA(255, 255, 255, 50));
 }
 
+// MARK: - WzJoiningStatusPresenter
+
+PIELIGHT JoinAttemptPresenter::backdropColor() const
+{
+	return pal_RGBA(0, 0, 0, 80);
+}
+
+/// Shows a join attempt in WzJoiningStatusForm
+class WzJoiningStatusPresenter : public JoinAttemptPresenter
+{
+public:
+	void attach(WIDGET &root) override;
+	void relayout() override;
+	void joinStepReached(JoinStep step, const WzString &status) override;
+	void joinNeedsPassword(bool rejected, const std::function<void (const WzString &password)> &submit) override;
+	void joinNeedsLobbyErrorResolve(const std::shared_ptr<WIDGET> &resolveWidget) override;
+	void joinFailed(const JoinFailure &failure) override;
+
+private:
+	std::shared_ptr<WzJoiningStatusForm> form;
+};
+
+void WzJoiningStatusPresenter::attach(WIDGET &root)
+{
+	form = WzJoiningStatusForm::make();
+	root.attach(form);
+	form->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
+		auto psProgressForm = dynamic_cast<WzJoiningStatusForm*>(psWidget);
+		auto psParent = psProgressForm->parent();
+		ASSERT_OR_RETURN(, psParent != nullptr, "No parent?");
+		int desiredWidth = psProgressForm->idealWidth();
+		int desiredHeight = std::min<int>(psProgressForm->idealHeight(), psParent->height());
+		int x0 = (psParent->width() - desiredWidth) / 2;
+		int y0 = (psParent->height() - psProgressForm->maximumHeight()) / 2;
+		psWidget->setGeometry(x0, std::max<int>(y0, 0), desiredWidth, desiredHeight);
+	}));
+}
+
+void WzJoiningStatusPresenter::relayout()
+{
+	form->callCalcLayout();
+}
+
+void WzJoiningStatusPresenter::joinStepReached(JoinStep step, const WzString &status)
+{
+	if (status.isEmpty())
+	{
+		return;
+	}
+	if (step == JoinStep::Synchronizing)
+	{
+		form->displaySuccessStatus(status);
+	}
+	else
+	{
+		form->displayProgressStatus(status);
+	}
+}
+
+void WzJoiningStatusPresenter::joinNeedsPassword(bool, const std::function<void (const WzString &password)> &submit)
+{
+	form->displayPasswordPrompt([submit](WzString password) { submit(password); });
+	form->callCalcLayout();
+}
+
+void WzJoiningStatusPresenter::joinNeedsLobbyErrorResolve(const std::shared_ptr<WIDGET> &resolveWidget)
+{
+	form->displayProgressStatus(_("The host has requested additional verification"));
+	form->displayResolvableJoinErrorWidget(resolveWidget);
+	form->callCalcLayout();
+}
+
+void WzJoiningStatusPresenter::joinFailed(const JoinFailure &failure)
+{
+	switch (failure.kind)
+	{
+		case JoinFailureKind::LobbyMessage:
+			form->displayNetLobbyError(failure.message);
+			break;
+		case JoinFailureKind::HostMessage:
+			form->displayRejectionMessage(failure.message);
+			break;
+		case JoinFailureKind::Kicked:
+			if (!failure.hostMessage.isEmpty())
+			{
+				form->displayRejectionMessage(failure.hostMessage);
+				break;
+			}
+			form->displayUnableToJoinError(failure.message);
+			break;
+		default:
+			form->displayUnableToJoinError(failure.message);
+			break;
+	}
+	form->callCalcLayout();
+}
+
 // MARK: - WzJoiningGameScreen definition
 
 typedef std::function<void (const JoinConnectionDescription& connection)> JoinSuccessHandler;
@@ -752,9 +849,9 @@ protected:
 	}
 
 public:
-	static std::shared_ptr<WzJoiningGameScreen> makeWithLobbyGame(const std::string& lobbyAddress, const std::string& gameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc);
+	static std::shared_ptr<WzJoiningGameScreen> makeWithLobbyGame(const std::string& lobbyAddress, const std::string& gameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes, const std::shared_ptr<JoinAttemptPresenter>& presenter, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc);
 
-	static std::shared_ptr<WzJoiningGameScreen> make(const std::vector<JoinConnectionDescription>& connectionList, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc);
+	static std::shared_ptr<WzJoiningGameScreen> make(const std::vector<JoinConnectionDescription>& connectionList, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::shared_ptr<JoinAttemptPresenter>& presenter, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc);
 
 public:
 	void closeScreen();
@@ -777,10 +874,10 @@ protected:
 	void recalcLayout();
 public:
 	// Make with lobby gameId
-	static std::shared_ptr<WzJoiningGameScreen_HandlerRoot> makeWithLobbyGame(const std::string& lobbyAddress, const std::string& gameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc);
+	static std::shared_ptr<WzJoiningGameScreen_HandlerRoot> makeWithLobbyGame(const std::string& lobbyAddress, const std::string& gameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes, const std::shared_ptr<JoinAttemptPresenter>& presenter, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc);
 
 	// Make with connectionList
-	static std::shared_ptr<WzJoiningGameScreen_HandlerRoot> make(const std::vector<JoinConnectionDescription>& connectionList, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc);
+	static std::shared_ptr<WzJoiningGameScreen_HandlerRoot> make(const std::vector<JoinConnectionDescription>& connectionList, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::shared_ptr<JoinAttemptPresenter>& presenter, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc);
 	void clicked(W_CONTEXT *psContext, WIDGET_KEY key) override;
 	void display(int xOffset, int yOffset) override;
 	void run(W_CONTEXT *psContext) override;
@@ -790,7 +887,7 @@ public:
 	}
 
 private:
-	static std::shared_ptr<WzJoiningGameScreen_HandlerRoot> makeInternal(const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc);
+	static std::shared_ptr<WzJoiningGameScreen_HandlerRoot> makeInternal(const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::shared_ptr<JoinAttemptPresenter>& presenter, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc);
 
 	void handleLobbyErrorResolve(const std::shared_ptr<WIDGET>& lobbyErrorResolveWidget);
 
@@ -821,7 +918,7 @@ private:
 
 	// displaying status info / state
 	void promptForPassword();
-	void updateJoiningStatus(const WzString& statusDescription);
+	void updateJoiningStatus(JoinStep step, const WzString& statusDescription);
 	void handleJoinTimeoutError();
 
 	struct FailureDetails
@@ -837,16 +934,20 @@ private:
 
 		static FailureDetails makeFromNetLobbyError(optional<netlobby::IPVersion>, const netlobby::LobbyError& error);
 		static FailureDetails makeFromLobbyError(LOBBY_ERROR_TYPES resultCode);
+		/// The host refused the password the join started with
+		static FailureDetails makeFromRejectedPassword();
 		static FailureDetails makeFromInternalError(const WzString& details);
-		static FailureDetails makeFromHostRejectionMessage(const WzString& message);
+		static FailureDetails makeFromHostRejectionMessage(const WzString& message, LOBBY_ERROR_TYPES resultCode);
 		static FailureDetails makeFromMultipleFailureDetails(Source source, const std::vector<FailureDetails>& details);
 
 		WzString getResultMessage() const;
 		Source getSource() const;
+		JoinFailure toJoinFailure() const;
 	private:
 		WzString context;
 		WzString resultMessage;
 		Source source = Source::Other;
+		LOBBY_ERROR_TYPES resultCode = ERROR_NOERROR;
 	};
 	void handleFailure(const FailureDetails& failureDetails);
 
@@ -896,6 +997,7 @@ private:
 	const char* to_string(JoiningState s);
 	const char* to_display_str(JoiningState s);
 	const char* to_localized_state_fail_desc(JoiningState s);
+	static optional<JoinStep> to_join_step(JoiningState s);
 
 	// state when handling initial connection join
 	uint32_t startTime = 0;
@@ -910,7 +1012,8 @@ private:
 	std::chrono::steady_clock::time_point timeStarted;
 	const std::chrono::milliseconds minimumTimeBeforeAutoClose = std::chrono::milliseconds(300);
 
-	std::shared_ptr<WzJoiningStatusForm> joiningProgressForm;
+	std::shared_ptr<JoinAttemptPresenter> presenter;
+	bool passwordSubmitted = false;
 };
 
 WzJoiningGameScreen_HandlerRoot::FailureDetails WzJoiningGameScreen_HandlerRoot::FailureDetails::makeFromNetLobbyError(optional<netlobby::IPVersion> ipVer, const netlobby::LobbyError& error)
@@ -972,6 +1075,14 @@ WzJoiningGameScreen_HandlerRoot::FailureDetails WzJoiningGameScreen_HandlerRoot:
 	auto result = FailureDetails();
 	result.resultMessage = txt;
 	result.source = Source::Other;
+	result.resultCode = resultCode;
+	return result;
+}
+
+WzJoiningGameScreen_HandlerRoot::FailureDetails WzJoiningGameScreen_HandlerRoot::FailureDetails::makeFromRejectedPassword()
+{
+	auto result = makeFromLobbyError(ERROR_WRONGDATA);
+	result.resultCode = ERROR_WRONGPASSWORD;
 	return result;
 }
 
@@ -983,11 +1094,12 @@ WzJoiningGameScreen_HandlerRoot::FailureDetails WzJoiningGameScreen_HandlerRoot:
 	return result;
 }
 
-WzJoiningGameScreen_HandlerRoot::FailureDetails WzJoiningGameScreen_HandlerRoot::FailureDetails::makeFromHostRejectionMessage(const WzString &message)
+WzJoiningGameScreen_HandlerRoot::FailureDetails WzJoiningGameScreen_HandlerRoot::FailureDetails::makeFromHostRejectionMessage(const WzString &message, LOBBY_ERROR_TYPES resultCode)
 {
 	auto result = FailureDetails();
 	result.resultMessage = message;
 	result.source = Source::Host;
+	result.resultCode = resultCode;
 	return result;
 }
 
@@ -1044,6 +1156,50 @@ WzString WzJoiningGameScreen_HandlerRoot::FailureDetails::getResultMessage() con
 WzJoiningGameScreen_HandlerRoot::FailureDetails::Source WzJoiningGameScreen_HandlerRoot::FailureDetails::getSource() const
 {
 	return source;
+}
+
+JoinFailure WzJoiningGameScreen_HandlerRoot::FailureDetails::toJoinFailure() const
+{
+	JoinFailure failure;
+	failure.message = getResultMessage();
+	switch (source)
+	{
+		case Source::NetLobby:
+			failure.kind = JoinFailureKind::LobbyMessage;
+			return failure;
+		case Source::Host:
+			if (resultCode == ERROR_KICKED)
+			{
+				failure.kind = JoinFailureKind::Kicked;
+				failure.hostMessage = resultMessage;
+				failure.message = _("You were kicked!");
+				return failure;
+			}
+			failure.kind = JoinFailureKind::HostMessage;
+			failure.hostMessage = resultMessage;
+			return failure;
+		case Source::Other:
+			break;
+	}
+	switch (resultCode)
+	{
+		case ERROR_FULL:
+			failure.kind = JoinFailureKind::GameFull;
+			break;
+		case ERROR_KICKED:
+			failure.kind = JoinFailureKind::Kicked;
+			break;
+		case ERROR_WRONGVERSION:
+			failure.kind = JoinFailureKind::WrongVersion;
+			break;
+		case ERROR_WRONGPASSWORD:
+			failure.kind = JoinFailureKind::WrongPassword;
+			break;
+		default:
+			failure.kind = JoinFailureKind::Other;
+			break;
+	}
+	return failure;
 }
 
 WzJoiningGameScreen_HandlerRoot::WzJoiningGameScreen_HandlerRoot(W_FORMINIT const *init)
@@ -1119,9 +1275,9 @@ static optional<netlobby::IPVersion> knownAvailableConnectionTypesToIPVersion(co
 	return nullopt;
 }
 
-std::shared_ptr<WzJoiningGameScreen_HandlerRoot> WzJoiningGameScreen_HandlerRoot::makeWithLobbyGame(const std::string& lobbyAddress, const std::string& gameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc)
+std::shared_ptr<WzJoiningGameScreen_HandlerRoot> WzJoiningGameScreen_HandlerRoot::makeWithLobbyGame(const std::string& lobbyAddress, const std::string& gameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes, const std::shared_ptr<JoinAttemptPresenter>& presenter, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc)
 {
-	auto widget = makeInternal(playerName, playerIdentity, asSpectator, expectedHostProps, onSuccessFunc, onFailureFunc);
+	auto widget = makeInternal(playerName, playerIdentity, asSpectator, expectedHostProps, presenter, onSuccessFunc, onFailureFunc);
 	widget->requestLobbyJoin(lobbyAddress, gameId, knownAvailableConnectionTypesToIPVersion(pKnownAvailableConnectionTypes));
 
 	return widget;
@@ -1132,7 +1288,7 @@ void WzJoiningGameScreen_HandlerRoot::requestLobbyJoin(std::string lobbyAddress,
 	currentJoiningState = JoiningState::FetchingLobbyJoinInfo;
 
 	// Kick off fetching lobby join info & update progress display
-	updateJoiningStatus(_("Gathering connection details"));
+	updateJoiningStatus(JoinStep::GatheringDetails, _("Gathering connection details"));
 
 	auto debugStr = astringf("Gathering connection details (lobby gameId: %s)", gameId.c_str());
 	if (specificIpVersion.has_value())
@@ -1256,10 +1412,8 @@ void WzJoiningGameScreen_HandlerRoot::handleLobbyErrorResolve(const std::shared_
 	// Transition to NeedsLobbyErrorResolve state
 	currentJoiningState = JoiningState::NeedsLobbyErrorResolve;
 
-	// Display the widget
-	updateJoiningStatus(_("The host has requested additional verification"));
-	joiningProgressForm->displayResolvableJoinErrorWidget(lobbyErrorResolveWidget);
-	joiningProgressForm->callCalcLayout();
+	debug(LOG_NET, "The host has requested additional verification");
+	presenter->joinNeedsLobbyErrorResolve(lobbyErrorResolveWidget);
 }
 
 void WzJoiningGameScreen_HandlerRoot::handleLobbyRequestJoinResult(const std::string& lobbyAddress, const std::string& gameId, optional<netlobby::IPVersion> specificIpVersion, netlobby::JoinResult result)
@@ -1367,16 +1521,16 @@ void WzJoiningGameScreen_HandlerRoot::handleLobbyRequestJoinResult(const std::st
 	startAttemptingConnections();
 }
 
-std::shared_ptr<WzJoiningGameScreen_HandlerRoot> WzJoiningGameScreen_HandlerRoot::make(const std::vector<JoinConnectionDescription>& connectionList, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc)
+std::shared_ptr<WzJoiningGameScreen_HandlerRoot> WzJoiningGameScreen_HandlerRoot::make(const std::vector<JoinConnectionDescription>& connectionList, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::shared_ptr<JoinAttemptPresenter>& presenter, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc)
 {
-	auto widget = makeInternal(playerName, playerIdentity, asSpectator, expectedHostProps, onSuccessFunc, onFailureFunc);
+	auto widget = makeInternal(playerName, playerIdentity, asSpectator, expectedHostProps, presenter, onSuccessFunc, onFailureFunc);
 	widget->setConnectionList(widget->convertConnectionDescriptionsToInternalConnectionList(connectionList));
 
 	widget->startAttemptingConnections();
 	return widget;
 }
 
-std::shared_ptr<WzJoiningGameScreen_HandlerRoot> WzJoiningGameScreen_HandlerRoot::makeInternal(const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc)
+std::shared_ptr<WzJoiningGameScreen_HandlerRoot> WzJoiningGameScreen_HandlerRoot::makeInternal(const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::shared_ptr<JoinAttemptPresenter>& presenter, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc)
 {
 	W_FORMINIT sInit;
 	sInit.id = 0;
@@ -1401,6 +1555,7 @@ std::shared_ptr<WzJoiningGameScreen_HandlerRoot> WzJoiningGameScreen_HandlerRoot
 	widget->expectedHostProps = expectedHostProps;
 	widget->onSuccessFunc = onSuccessFunc;
 	widget->onFailureFunc = onFailureFunc;
+	widget->presenter = presenter ? presenter : std::make_shared<WzJoiningStatusPresenter>();
 
 	widget->initialize();
 	return widget;
@@ -1420,21 +1575,8 @@ void WzJoiningGameScreen_HandlerRoot::initialize()
 
 	applyExpectedHostProps();
 
-	auto weakSelf = std::weak_ptr<WzJoiningGameScreen_HandlerRoot>(std::dynamic_pointer_cast<WzJoiningGameScreen_HandlerRoot>(shared_from_this()));
-
-	// Create progress display form
-	joiningProgressForm = WzJoiningStatusForm::make();
-	attach(joiningProgressForm);
-	joiningProgressForm->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		auto psProgressForm = dynamic_cast<WzJoiningStatusForm*>(psWidget);
-		auto psParent = psProgressForm->parent();
-		ASSERT_OR_RETURN(, psParent != nullptr, "No parent?");
-		int desiredWidth = psProgressForm->idealWidth();
-		int desiredHeight = std::min<int>(psProgressForm->idealHeight(), psParent->height());
-		int x0 = (psParent->width() - desiredWidth) / 2;
-		int y0 = (psParent->height() - psProgressForm->maximumHeight()) / 2;
-		psWidget->setGeometry(x0, std::max<int>(y0, 0), desiredWidth, desiredHeight);
-	}));
+	backgroundColor = presenter->backdropColor();
+	presenter->attach(*this);
 
 	recalcLayout();
 }
@@ -1458,7 +1600,7 @@ void WzJoiningGameScreen_HandlerRoot::startAttemptingConnections()
 void WzJoiningGameScreen_HandlerRoot::handleSuccess()
 {
 	currentJoiningState = JoiningState::SuccessPendingClose;
-	joiningProgressForm->displaySuccessStatus(_("Synchronizing data with host ..."));
+	updateJoiningStatus(JoinStep::Synchronizing, _("Synchronizing data with host ..."));
 	ASSERT_OR_RETURN(, onSuccessFunc != nullptr, "Missing success handler!");
 	const auto& connDesc = connectionList[currentConnectionIdx];
 	onSuccessFunc(connDesc.conn);
@@ -1469,23 +1611,26 @@ void WzJoiningGameScreen_HandlerRoot::promptForPassword()
 	currentJoiningState = JoiningState::NeedsPassword;
 
 	auto weakSelf = std::weak_ptr<WzJoiningGameScreen_HandlerRoot>(std::dynamic_pointer_cast<WzJoiningGameScreen_HandlerRoot>(shared_from_this()));
-	joiningProgressForm->displayPasswordPrompt([weakSelf](WzString newPassword) {
+	presenter->joinNeedsPassword(passwordSubmitted, [weakSelf](const WzString &newPassword) {
 		widgScheduleTask([weakSelf, newPassword]() {
 			auto strongSelf = weakSelf.lock();
 			ASSERT_OR_RETURN(, strongSelf != nullptr, "No parent form?");
 			ASSERT_OR_RETURN(, strongSelf->currentJoiningState == JoiningState::NeedsPassword, "Unexpected state");
 			sstrcpy(strongSelf->gamePassword, newPassword.toUtf8().c_str());
+			strongSelf->passwordSubmitted = true;
 			// re-attempt join with last used connection
 			strongSelf->attemptToOpenConnection(strongSelf->currentConnectionIdx);
 		});
 	});
-	joiningProgressForm->callCalcLayout();
 }
 
-void WzJoiningGameScreen_HandlerRoot::updateJoiningStatus(const WzString& statusDescription)
+void WzJoiningGameScreen_HandlerRoot::updateJoiningStatus(JoinStep step, const WzString& statusDescription)
 {
-	debug(LOG_NET, "%s", statusDescription.toUtf8().c_str());
-	joiningProgressForm->displayProgressStatus(statusDescription);
+	if (!statusDescription.isEmpty())
+	{
+		debug(LOG_NET, "%s", statusDescription.toUtf8().c_str());
+	}
+	presenter->joinStepReached(step, statusDescription);
 }
 
 const char* WzJoiningGameScreen_HandlerRoot::to_string(JoiningState s)
@@ -1544,6 +1689,28 @@ const char* WzJoiningGameScreen_HandlerRoot::to_localized_state_fail_desc(Joinin
 	return ""; // silence compiler warning
 }
 
+optional<JoinStep> WzJoiningGameScreen_HandlerRoot::to_join_step(JoiningState s)
+{
+	switch (s) {
+		case JoiningState::NeedsLobbyErrorResolve:
+		case JoiningState::FetchingLobbyJoinInfo:
+			return JoinStep::GatheringDetails;
+		case JoiningState::AwaitingConnection:
+			return JoinStep::Connecting;
+		case JoiningState::AwaitingInitialNetcodeHandshakeAck:
+			return JoinStep::Handshake;
+		case JoiningState::NeedsPassword:
+		case JoiningState::ProcessingJoinMessages:
+			return JoinStep::RequestingJoin;
+		case JoiningState::SuccessPendingClose:
+		case JoiningState::Success:
+			return JoinStep::Synchronizing;
+		case JoiningState::Failure:
+			return nullopt;
+	}
+	return nullopt; // silence compiler warning
+}
+
 void WzJoiningGameScreen_HandlerRoot::handleJoinTimeoutError()
 {
 	debug(LOG_INFO, "Failed to join with timeout, state: %s", to_string(currentJoiningState));
@@ -1560,10 +1727,15 @@ void WzJoiningGameScreen_HandlerRoot::handleJoinTimeoutError()
 		timeoutErrorDetails += WzString::format(_("Failed at: [%s]"), to_display_str(currentJoiningState));
 	}
 
+	JoinFailure failure;
+	failure.kind = JoinFailureKind::Timeout;
+	failure.message = timeoutErrorDetails;
+	failure.failedAt = to_join_step(currentJoiningState);
+	failure.failedAtDescription = localizedJoinStateDesc;
+
 	currentJoiningState = JoiningState::Failure;
 
-	joiningProgressForm->displayUnableToJoinError(timeoutErrorDetails);
-	joiningProgressForm->callCalcLayout();
+	presenter->joinFailed(failure);
 
 	if (onFailureFunc)
 	{
@@ -1580,20 +1752,7 @@ void WzJoiningGameScreen_HandlerRoot::handleFailure(const FailureDetails& failur
 	WzString failureResultMessage = failureDetails.getResultMessage();
 	debug(LOG_INFO, "Failed to join with error: %s", failureResultMessage.toUtf8().c_str());
 
-	switch (failureDetails.getSource())
-	{
-		case FailureDetails::Source::NetLobby:
-			joiningProgressForm->displayNetLobbyError(failureResultMessage);
-			break;
-		case FailureDetails::Source::Host:
-			joiningProgressForm->displayRejectionMessage(failureResultMessage);
-			break;
-		default:
-			joiningProgressForm->displayUnableToJoinError(failureResultMessage);
-			break;
-	}
-
-	joiningProgressForm->callCalcLayout();
+	presenter->joinFailed(failureDetails.toJoinFailure());
 
 	if (onFailureFunc)
 	{
@@ -1605,7 +1764,7 @@ void WzJoiningGameScreen_HandlerRoot::handleFailure(const FailureDetails& failur
 
 void WzJoiningGameScreen_HandlerRoot::recalcLayout()
 {
-	joiningProgressForm->callCalcLayout();
+	presenter->relayout();
 }
 
 void WzJoiningGameScreen_HandlerRoot::clicked(W_CONTEXT *psContext, WIDGET_KEY key)
@@ -1784,6 +1943,7 @@ void WzJoiningGameScreen_HandlerRoot::processOpenConnectionResult(size_t connect
 	// transition to next internal state, handling responses in processJoining()
 	currentJoiningState = JoiningState::AwaitingInitialNetcodeHandshakeAck;
 	startTime = wzGetTicks();
+	updateJoiningStatus(JoinStep::Handshake, WzString());
 }
 
 void WzJoiningGameScreen_HandlerRoot::attemptToOpenConnection(size_t connectionIdx)
@@ -1817,7 +1977,7 @@ void WzJoiningGameScreen_HandlerRoot::attemptToOpenConnection(size_t connectionI
 		}
 		strongSelf->processOpenConnectionResultOnMainThread(connectionIdx, std::move(result));
 	});
-	updateJoiningStatus(_("Establishing connection with host"));
+	updateJoiningStatus(JoinStep::Connecting, _("Establishing connection with host"));
 }
 
 bool WzJoiningGameScreen_HandlerRoot::joiningSocketNETsend()
@@ -2228,7 +2388,7 @@ void WzJoiningGameScreen_HandlerRoot::processJoining()
 				else
 				{
 					// started join with expected game password, but the host rejected the password - treat as a failure
-					handleFailure(FailureDetails::makeFromLobbyError(ERROR_WRONGDATA));
+					handleFailure(FailureDetails::makeFromRejectedPassword());
 				}
 			}
 			else
@@ -2236,7 +2396,7 @@ void WzJoiningGameScreen_HandlerRoot::processJoining()
 				size_t reasonStrLength = strnlen(reason, MAX_JOIN_REJECT_REASON);
 				if (reasonStrLength > 0)
 				{
-					handleFailure(FailureDetails::makeFromHostRejectionMessage(reason));
+					handleFailure(FailureDetails::makeFromHostRejectionMessage(reason, (LOBBY_ERROR_TYPES)rejection));
 				}
 				else
 				{
@@ -2247,7 +2407,7 @@ void WzJoiningGameScreen_HandlerRoot::processJoining()
 		}
 		else if (msgType == NET_PING)
 		{
-			updateJoiningStatus(_("Requesting to join game"));
+			updateJoiningStatus(JoinStep::RequestingJoin, _("Requesting to join game"));
 
 			std::vector<uint8_t> challengeFromHost(NETgetJoinConnectionNETPINGChallengeFromHostSize(), 0);
 			EcKey::Key hostPublicKey;
@@ -2360,10 +2520,10 @@ void WzJoiningGameScreen_HandlerRoot::processJoining()
 
 // MARK: - WzJoiningGameScreen
 
-std::shared_ptr<WzJoiningGameScreen> WzJoiningGameScreen::makeWithLobbyGame(const std::string& lobbyAddress, const std::string& gameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc)
+std::shared_ptr<WzJoiningGameScreen> WzJoiningGameScreen::makeWithLobbyGame(const std::string& lobbyAddress, const std::string& gameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes, const std::shared_ptr<JoinAttemptPresenter>& presenter, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc)
 {
 	class make_shared_enabler: public WzJoiningGameScreen {};
-	auto newRootFrm = WzJoiningGameScreen_HandlerRoot::makeWithLobbyGame(lobbyAddress, gameId, playerName, playerIdentity, asSpectator, expectedHostProps, pKnownAvailableConnectionTypes, onSuccessFunc, onFailureFunc);
+	auto newRootFrm = WzJoiningGameScreen_HandlerRoot::makeWithLobbyGame(lobbyAddress, gameId, playerName, playerIdentity, asSpectator, expectedHostProps, pKnownAvailableConnectionTypes, presenter, onSuccessFunc, onFailureFunc);
 	auto screen = std::make_shared<make_shared_enabler>();
 	screen->initialize(newRootFrm);
 	std::weak_ptr<WzJoiningGameScreen> psWeakHelpOverlayScreen(screen);
@@ -2378,10 +2538,10 @@ std::shared_ptr<WzJoiningGameScreen> WzJoiningGameScreen::makeWithLobbyGame(cons
 	return screen;
 }
 
-std::shared_ptr<WzJoiningGameScreen> WzJoiningGameScreen::make(const std::vector<JoinConnectionDescription>& connectionList, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc)
+std::shared_ptr<WzJoiningGameScreen> WzJoiningGameScreen::make(const std::vector<JoinConnectionDescription>& connectionList, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::shared_ptr<JoinAttemptPresenter>& presenter, const JoinSuccessHandler& onSuccessFunc, const JoinFailureHandler& onFailureFunc)
 {
 	class make_shared_enabler: public WzJoiningGameScreen {};
-	auto newRootFrm = WzJoiningGameScreen_HandlerRoot::make(connectionList, playerName, playerIdentity, asSpectator, expectedHostProps, onSuccessFunc, onFailureFunc);
+	auto newRootFrm = WzJoiningGameScreen_HandlerRoot::make(connectionList, playerName, playerIdentity, asSpectator, expectedHostProps, presenter, onSuccessFunc, onFailureFunc);
 	auto screen = std::make_shared<make_shared_enabler>();
 	screen->initialize(newRootFrm);
 	std::weak_ptr<WzJoiningGameScreen> psWeakHelpOverlayScreen(screen);
@@ -2470,7 +2630,7 @@ static bool prepareForJoiningAttemptInternal()
 	return true;
 }
 
-static bool startJoiningAttemptInternal(char* playerName, std::vector<JoinConnectionDescription> connection_list, bool asSpectator /*= false*/, const ExpectedHostProperties& expectedHostProps /*= ExpectedHostProperties()*/)
+static bool startJoiningAttemptInternal(char* playerName, std::vector<JoinConnectionDescription> connection_list, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::shared_ptr<JoinAttemptPresenter>& presenter)
 {
 	ASSERT_OR_RETURN(false, !connection_list.empty(), "Empty connection_list?");
 
@@ -2482,7 +2642,7 @@ static bool startJoiningAttemptInternal(char* playerName, std::vector<JoinConnec
 	PLAYERSTATS	playerStats;
 	loadMultiStats(playerName, &playerStats);
 
-	auto screen = WzJoiningGameScreen::make(connection_list, playerName, playerStats.identity, asSpectator, expectedHostProps,
+	auto screen = WzJoiningGameScreen::make(connection_list, playerName, playerStats.identity, asSpectator, expectedHostProps, presenter,
 		// onSuccessFunc
 		[playerStats](const JoinConnectionDescription& connection) {
 			handleJoinSuccess(connection, playerStats);
@@ -2501,7 +2661,7 @@ static bool startJoiningAttemptInternal(char* playerName, std::vector<JoinConnec
 	return true;
 }
 
-static bool startLobbyJoiningAttemptInternal(char* playerName, const std::string& lobbyAddress, const std::string& gameId, bool asSpectator /*= false*/, const ExpectedHostProperties& expectedHostProps /*= ExpectedHostProperties()*/, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes /*= nullptr*/)
+static bool startLobbyJoiningAttemptInternal(char* playerName, const std::string& lobbyAddress, const std::string& gameId, bool asSpectator, const ExpectedHostProperties& expectedHostProps, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes, const std::shared_ptr<JoinAttemptPresenter>& presenter)
 {
 	ASSERT_OR_RETURN(false, !gameId.empty(), "Empty gameId?");
 
@@ -2515,7 +2675,7 @@ static bool startLobbyJoiningAttemptInternal(char* playerName, const std::string
 
 	auto lobbyAddressCopy = lobbyAddress;
 	auto gameIdCopy = gameId;
-	auto screen = WzJoiningGameScreen::makeWithLobbyGame(lobbyAddress, gameId, playerName, playerStats.identity, asSpectator, expectedHostProps, pKnownAvailableConnectionTypes,
+	auto screen = WzJoiningGameScreen::makeWithLobbyGame(lobbyAddress, gameId, playerName, playerStats.identity, asSpectator, expectedHostProps, pKnownAvailableConnectionTypes, presenter,
 		// onSuccessFunc
 		[lobbyAddressCopy, gameIdCopy, playerStats](const JoinConnectionDescription& connection) {
 			handleJoinSuccess(connection, playerStats);
@@ -2544,16 +2704,16 @@ static bool startLobbyJoiningAttemptInternal(char* playerName, const std::string
 
 // MARK: - Public API
 
-bool startLobbyJoiningAttempt(char* playerName, const std::string& lobbyAddress, const std::string& gameId, bool asSpectator /*= false*/, const ExpectedHostProperties& expectedHostProps /*= ExpectedHostProperties()*/, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes /*= nullptr*/)
+bool startLobbyJoiningAttempt(char* playerName, const std::string& lobbyAddress, const std::string& gameId, bool asSpectator /*= false*/, const ExpectedHostProperties& expectedHostProps /*= ExpectedHostProperties()*/, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes /*= nullptr*/, const std::shared_ptr<JoinAttemptPresenter>& presenter /*= nullptr*/)
 {
 	resetJoinRedirectTracking();
-	return startLobbyJoiningAttemptInternal(playerName, lobbyAddress, gameId, asSpectator, expectedHostProps, pKnownAvailableConnectionTypes);
+	return startLobbyJoiningAttemptInternal(playerName, lobbyAddress, gameId, asSpectator, expectedHostProps, pKnownAvailableConnectionTypes, presenter);
 }
 
-bool startJoiningAttempt(char* playerName, std::vector<JoinConnectionDescription> connection_list, bool asSpectator /*= false*/, const ExpectedHostProperties& expectedHostProps /*= ExpectedHostProperties()*/)
+bool startJoiningAttempt(char* playerName, std::vector<JoinConnectionDescription> connection_list, bool asSpectator /*= false*/, const ExpectedHostProperties& expectedHostProps /*= ExpectedHostProperties()*/, const std::shared_ptr<JoinAttemptPresenter>& presenter /*= nullptr*/)
 {
 	resetJoinRedirectTracking();
-	return startJoiningAttemptInternal(playerName, connection_list, asSpectator, expectedHostProps);
+	return startJoiningAttemptInternal(playerName, connection_list, asSpectator, expectedHostProps, presenter);
 }
 
 void shutdownJoiningAttempt()
@@ -2583,7 +2743,7 @@ bool startJoinRedirectAttempt(char* playerName, std::vector<JoinConnectionDescri
 	}
 	else
 	{
-		return startJoiningAttemptInternal(playerName, connection_list, asSpectator, expectedHostProps);
+		return startJoiningAttemptInternal(playerName, connection_list, asSpectator, expectedHostProps, nullptr);
 	}
 }
 
