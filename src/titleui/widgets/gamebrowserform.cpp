@@ -1406,15 +1406,7 @@ void LobbyBrowser::joinLobbyGame(size_t idx, bool asSpectator)
 {
 	ASSERT_OR_RETURN(, idx < currentResults.size(), "Invalid idx: %zu", idx);
 
-	clearActiveConsole();
-
-	ingame.localOptionsReceived = false;								// note, we are awaiting options
-	sstrcpy(game.name, currentResults[idx].details.name.toUtf8().c_str());		// store name
-
-	ExpectedHostProperties expectedHostProps;
-	expectedHostProps.hostPublicKey = base64Decode(currentResults[idx].details.host.publicIdentity);
-
-	startLobbyJoiningAttempt(sPlayer, NETgetLobbyserverAddress(), currentResults[idx].gameId, asSpectator, expectedHostProps, &currentResults[idx].availableConnectionTypes);
+	joinLobbyGameListing(currentResults[idx], asSpectator);
 }
 
 void LobbyBrowser::setMotd(const std::string &motd)
