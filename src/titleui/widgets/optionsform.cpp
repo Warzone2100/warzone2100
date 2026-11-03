@@ -1066,6 +1066,12 @@ OptionInfo& OptionInfo::addTag(const WzString& untranslatedLabel, MenuTone tone)
 	return *this;
 }
 
+OptionInfo& OptionInfo::setIsPreset(bool val)
+{
+	bIsPreset = val;
+	return *this;
+}
+
 WzString OptionInfo::getTranslatedDisplayName() const
 {
 	if (displayName.isEmpty()) { return {}; }
@@ -1099,6 +1105,11 @@ std::vector<OptionInfo::AvailabilityResult> OptionInfo::getAvailabilityResults()
 bool OptionInfo::requiresRestart() const
 {
 	return bRequiresRestart;
+}
+
+bool OptionInfo::isPreset() const
+{
+	return bIsPreset;
 }
 
 // MARK: - OptionAvailabilityConditions
@@ -1596,6 +1607,7 @@ public:
 		m_wrappedOptionValueChangerWidget->setMenuStyled(value);
 	}
 	void setShowBottomBorder(bool show) { showBottomBorder = show; }
+	void setPresetStyle(bool preset) { presetStyle = preset; }
 	void flashHighlight();
 	/// Updates the name, tags, description and locked reason from the option (after a language change, or a change
 	/// of its availability)
@@ -1640,6 +1652,7 @@ private:
 	std::weak_ptr<OptionsForm> m_weakParentForm;
 	int16_t m_indentLevel = 0;
 	optional<uint32_t> flashHighlightStart = nullopt;
+	bool presetStyle = false;
 	bool showBottomBorder = false;
 	bool isHighlighted = false;
 	const int32_t outerPaddingX = 1;
@@ -2014,6 +2027,11 @@ void OptionRow::display(int xOffset, int yOffset)
 	int y0 = yOffset + y();
 	int x1 = x0 + width();
 	int y1 = y0 + height();
+
+	if (presetStyle)
+	{
+		pie_UniTransBoxFill(x0, y0, x1 - 1, y1 - ((showBottomBorder) ? 1 : 0), pal_RGBA(0, 0, 0, 60));
+	}
 
 	if (isHighlighted)
 	{
@@ -2557,7 +2575,7 @@ void OptionsForm::addOptionInternal(const OptionInfo& optionInfo, const std::sha
 	auto pWeakOptionsForm = std::weak_ptr<OptionsForm>(std::dynamic_pointer_cast<OptionsForm>(shared_from_this()));
 
 	// Create left side widget for displaying the Option label / display name
-	auto optionLabelWidget = WzOptionsLabelWidget::make(font_regular);
+	auto optionLabelWidget = WzOptionsLabelWidget::make(optionInfo.isPreset() ? font_regular_bold : font_regular);
 	optionLabelWidget->setString(getOptionInfoTranslatedDisplayName(optionInfo));
 	optionLabelWidget->setPadding(4, 8);
 	optionLabelWidget->setTextAlignment(WLAB_ALIGNLEFT);
@@ -2612,6 +2630,7 @@ void OptionsForm::addOptionInternal(const OptionInfo& optionInfo, const std::sha
 	{
 		row->setShowBottomBorder(true);
 	}
+	row->setPresetStyle(optionInfo.isPreset());
 	size_t itemListIdx = optionsList->addItem(row);
 	insertResult.first->second.idxInOptionsList = itemListIdx;
 }
