@@ -66,6 +66,7 @@ void frontendOpenChallenges();			///< the Challenges screen
 void frontendOpenTutorial();			///< the Tutorial screen
 void frontendOpenSkirmish();			///< a new skirmish's setup (the lobby, with the default map)
 void frontendOpenMultiplayer();			///< the multiplayer menu
+void frontendHostMultiplayerGame();		///< the lobby of a new game to host
 void frontendOpenOptions();				///< the options
 void frontendPlayIntro();				///< the intro video (when the videos are installed: seq_hasVideos())
 void frontendStartTutorial();
