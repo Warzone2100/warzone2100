@@ -32,6 +32,10 @@ using nonstd::optional;
 using nonstd::nullopt;
 
 class JoinAttemptPresenter;
+namespace netlobby
+{
+	struct GameListing;
+}
 
 enum class JoinGameFromConnectionStrOutcome
 {
@@ -53,6 +57,9 @@ optional<JoinGameFromConnectionStrOutcome> joinGameFromConnectionStr(const std::
 
 // Explicitly joins a lobby game, with lobbyAddress and lobbyGameId
 void joinLobbyGame(const std::string& lobbyAddress, const std::string& lobbyGameId, bool asSpectator = false);
+
+// Joins a game the lobby server listed (expecting its host's identity)
+void joinLobbyGameListing(const netlobby::GameListing& listing, bool asSpectator = false, const std::shared_ptr<JoinAttemptPresenter>& presenter = nullptr);
 
 // Join a game given a list of JoinConnectionDescription
 void joinGame(const std::vector<JoinConnectionDescription>& connection_list, bool asSpectator = false);

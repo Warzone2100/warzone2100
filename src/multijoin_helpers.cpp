@@ -23,9 +23,12 @@
 #include "multijoin_helpers.h"
 #include "lib/framework/frame.h"
 #include "lib/framework/debug.h"
+#include "lib/framework/crc.h"
 #include "lib/netplay/netlobby.h"
 #include "screens/joiningscreen.h"
 #include "multiint.h"
+#include "multiplay.h"
+#include "console.h"
 
 #include <vector>
 #include <nonstd/optional.hpp>
@@ -212,4 +215,17 @@ void joinGame(const std::vector<JoinConnectionDescription>& connection_list, boo
 void joinLobbyGame(const std::string& lobbyAddress, const std::string& lobbyGameId, bool asSpectator /*= false*/)
 {
 	startLobbyJoiningAttempt(sPlayer, lobbyAddress, lobbyGameId, asSpectator);
+}
+
+void joinLobbyGameListing(const netlobby::GameListing& listing, bool asSpectator /*= false*/, const std::shared_ptr<JoinAttemptPresenter>& presenter /*= nullptr*/)
+{
+	clearActiveConsole();
+
+	ingame.localOptionsReceived = false; // awaiting the host's options
+	sstrcpy(game.name, listing.details.name.toUtf8().c_str());
+
+	ExpectedHostProperties expectedHostProps;
+	expectedHostProps.hostPublicKey = base64Decode(listing.details.host.publicIdentity);
+
+	startLobbyJoiningAttempt(sPlayer, NETgetLobbyserverAddress(), listing.gameId, asSpectator, expectedHostProps, &listing.availableConnectionTypes, presenter);
 }
