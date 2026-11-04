@@ -31,6 +31,7 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
+#include "lib/framework/touch_input.h"
 #include "lib/framework/touchgestures.h"
 #include "lib/ivis_opengl/screen.h"
 
@@ -64,20 +65,22 @@ static bool isTouchscreen(SDL_TouchID touchID)
 
 /* Multi-finger gesture handling */
 
-enum class PinchActiveState
+static optional<TouchTransformUpdate> pendingTransform;
+static bool transformActive = false;
+static bool nativePinchActive = false;
+
+static void addToPendingTransform(const TouchTransform &t, bool fromTouchscreen)
 {
-	Inactive,
-	Active_SDLPinchEvent,
-	Active_SDLFingerEvents
-};
-
-// Pinch gesture input status
-static optional<float> pinchScaleCumulative = nullopt;
-static PinchActiveState pinchActive = PinchActiveState::Inactive;
-
-// Pan gesture input status
-static optional<PanGestureDeltaScreenPts> panScreenPointsCumulative = nullopt;
-static bool panActive = false;
+	TouchTransformUpdate update = pendingTransform.value_or(TouchTransformUpdate());
+	update.fromTouchscreen = fromTouchscreen;
+	update.transform.scale *= t.scale;
+	update.transform.translateX += t.translateX;
+	update.transform.translateY += t.translateY;
+	update.transform.rotate += t.rotate;
+	update.transform.focalX = t.focalX;
+	update.transform.focalY = t.focalY;
+	pendingTransform = update;
+}
 
 static Vector2i logicalPos(float x, float y)
 {
@@ -147,10 +150,9 @@ void resetTouchGestureState()
 	pointerFinger.reset();
 	recognizer.cancelAll(eventTimeMs(SDL_GetTicksNS()));
 	std::ignore = recognizer.takeGestures();
-	pinchScaleCumulative.reset();
-	pinchActive = PinchActiveState::Inactive;
-	panScreenPointsCumulative.reset();
-	panActive = false;
+	pendingTransform.reset();
+	transformActive = false;
+	nativePinchActive = false;
 }
 
 void inputHandleTouchFingerEvent(const SDL_TouchFingerEvent &touchFingerEvent)
@@ -196,58 +198,34 @@ void inputTouchEndFrame(Uint64 polledAtNs)
 	TouchTransform transform;
 	if (recognizer.takeTransform(transform))
 	{
-		if (pinchActive != PinchActiveState::Active_SDLPinchEvent)
-		{
-			pinchScaleCumulative = pinchScaleCumulative.value_or(1.0f) * transform.scale;
-		}
-		auto updatedPanDelta = panScreenPointsCumulative.value_or(PanGestureDeltaScreenPts{0.f, 0.f});
-		updatedPanDelta.deltaX += transform.translateX;
-		updatedPanDelta.deltaY += transform.translateY;
-		panScreenPointsCumulative = updatedPanDelta;
+		addToPendingTransform(transform, true);
 	}
-	if (recognizer.transforming())
+	const bool wasActive = transformActive;
+	transformActive = recognizer.transforming();
+	if (transformActive && !pendingTransform.has_value())
 	{
-		if (pinchActive != PinchActiveState::Active_SDLPinchEvent)
-		{
-			pinchActive = PinchActiveState::Active_SDLFingerEvents;
-		}
-		panActive = true;
+		pendingTransform = TouchTransformUpdate();
 	}
-	else
+	if (transformActive && !wasActive)
 	{
-		if (pinchActive == PinchActiveState::Active_SDLFingerEvents)
-		{
-			pinchActive = PinchActiveState::Inactive;
-		}
-		panActive = false;
+		pendingTransform->began = true;
 	}
 }
 
-// Returns a float if pinch gesture is in progress
-optional<float> consumePinchGestureScaleUpdate()
+optional<TouchTransformUpdate> consumeTouchTransform()
 {
-	auto result = pinchScaleCumulative;
-	if (pinchActive != PinchActiveState::Inactive)
+	auto result = pendingTransform;
+	if (transformActive || nativePinchActive)
 	{
-		pinchScaleCumulative = 1.0f;
+		TouchTransformUpdate idle;
+		idle.fromTouchscreen = transformActive;
+		idle.transform.focalX = (result) ? result->transform.focalX : 0.f;
+		idle.transform.focalY = (result) ? result->transform.focalY : 0.f;
+		pendingTransform = idle;
 	}
 	else
 	{
-		pinchScaleCumulative.reset();
-	}
-	return result;
-}
-
-optional<PanGestureDeltaScreenPts> consumePanGestureDeltaUpdate()
-{
-	auto result = panScreenPointsCumulative;
-	if (panActive)
-	{
-		panScreenPointsCumulative = PanGestureDeltaScreenPts{0.f,0.f};
-	}
-	else
-	{
-		panScreenPointsCumulative.reset();
+		pendingTransform.reset();
 	}
 	return result;
 }
@@ -267,21 +245,24 @@ void inputHandlePinchEvent(SDL_PinchFingerEvent *pinchEvent)
 				break;
 			}
 			debug(LOG_INPUT, "Pinch event: begin");
-			pinchActive = PinchActiveState::Active_SDLPinchEvent;
-			pinchScaleCumulative = pinchScaleCumulative.value_or(1.0f);
+			nativePinchActive = true;
+			addToPendingTransform(TouchTransform(), false);
+			pendingTransform->began = true;
 			break;
 		case SDL_EVENT_PINCH_UPDATE:
-			if (pinchActive == PinchActiveState::Active_SDLPinchEvent && recognizer.idle())
+			if (nativePinchActive && recognizer.idle())
 			{
 				debug(LOG_INPUT, "Pinch event: update (scale: %f)", pinchEvent->scale);
-				pinchScaleCumulative = pinchScaleCumulative.value_or(1.0f) * pinchEvent->scale;
+				TouchTransform pinch;
+				pinch.scale = pinchEvent->scale;
+				addToPendingTransform(pinch, false);
 			}
 			break;
 		case SDL_EVENT_PINCH_END:
-			if (pinchActive == PinchActiveState::Active_SDLPinchEvent)
+			if (nativePinchActive)
 			{
 				debug(LOG_INPUT, "Pinch event: end");
-				pinchActive = PinchActiveState::Inactive;
+				nativePinchActive = false;
 			}
 			break;
 		default:
