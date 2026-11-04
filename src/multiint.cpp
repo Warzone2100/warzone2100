@@ -119,6 +119,7 @@
 #include "titleui/mapbrowser.h"
 #include "titleui/titleui.h"
 #include "titleui/campaign/challengebrowser.h"
+#include "titleui/multiplayerhub.h"
 #include "mapbrowserinstalled.h"	// guessMapTilesetType
 
 #include "warzoneconfig.h"
@@ -6649,9 +6650,14 @@ WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::fr
 						{
 							kickReasonStr = kickReasonStr.substr(0, maxLinePos);
 						}
-						stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("You have been kicked: ")), WzString::fromUtf8(kickReasonStr), parent), KICK_TYPE);
+						const auto next = makeLobbyLeftTitleUI(parent, LobbyLeftReason::Kicked, WzString(_("You have been kicked: ")), WzString::fromUtf8(kickReasonStr));
+						stopJoining(next, KICK_TYPE);
 						debug(LOG_INFO, "You have been kicked, because %s ", kickReasonStr.c_str());
-						displayKickReasonPopup(kickReasonStr.c_str());
+						if (next != parent)
+						{
+							// (the Multiplayer screen says it in a dialog)
+							displayKickReasonPopup(kickReasonStr.c_str());
+						}
 						ActivityManager::instance().wasKickedByPlayer(NetPlay.players[queue.index], KICK_TYPE, reason);
 					}
 					else
@@ -6681,7 +6687,7 @@ WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::fr
 				}
 				break;
 			}
-			stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Connection lost:")), WzString(_("No connection to host.")), parent), ERROR_HOSTDROPPED);
+			stopJoining(makeLobbyLeftTitleUI(parent, LobbyLeftReason::HostQuit, WzString(_("Connection lost:")), WzString(_("No connection to host."))), ERROR_HOSTDROPPED);
 			debug(LOG_NET, "The host has quit!");
 			break;
 		}
@@ -6966,7 +6972,7 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 		cancelOrDismissNotificationIfTag([](const std::string& tag) {
 			return (tag.rfind(SLOTTYPE_TAG_PREFIX, 0) == 0);
 		});
-		stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Connection lost:")), WzString(_("The host has quit.")), parent), ERROR_HOSTDROPPED);
+		stopJoining(makeLobbyLeftTitleUI(parent, LobbyLeftReason::HostQuit, WzString(_("Connection lost:")), WzString(_("The host has quit."))), ERROR_HOSTDROPPED);
 		pie_LoadBackDrop(SCREEN_RANDOMBDROP);
 	}
 
