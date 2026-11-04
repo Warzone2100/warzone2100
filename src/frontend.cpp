@@ -81,6 +81,7 @@
 #include "titleui/campaign/campaignscreen.h"
 #include "titleui/campaign/challengebrowser.h"
 #include "titleui/campaign/tutorialscreen.h"
+#include "titleui/multiplayerhub.h"
 #include "titleui/optionstitleui.h"
 #include "titleui/gamebrowser.h"
 #include "titleui/library/librarytitleui.h"
@@ -923,6 +924,9 @@ void changeTitleMode(tMode mode)
 	{
 	case TITLE:
 		changeTitleUI(std::make_shared<WzMainMenuTitleUI>());
+		return;
+	case MULTI:
+		changeTitleUI(std::make_shared<WzMultiplayerHubTitleUI>(wzTitleUICurrent));
 		return;
 	case SINGLE:
 		// Single Player's rows are on the main menu
