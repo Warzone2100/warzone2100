@@ -55,6 +55,8 @@ void changeTitleMode(tMode mode);
 bool runMultiPlayerMenu();
 void displayMultiPlayerMenu();
 void runContinue();
+/// Closes the notification that the campaign videos are missing
+void closeMissingVideosNotification();
 
 // The main menu's actions
 void frontendOpenWebsite();				///< wz2100.net

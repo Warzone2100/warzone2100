@@ -591,7 +591,9 @@ src/titleui/campaign/campaignscreen.cpp
 src/titleui/campaign/challengebrowser.cpp
 src/titleui/campaign/tutorialscreen.cpp
 src/titleui/gamebrowser.cpp
+src/titleui/gamebrowsermodel.cpp
 src/titleui/ingamemenu.cpp
+src/titleui/joindialogs.cpp
 src/titleui/library/ingamelibrary.cpp
 src/titleui/library/librarybrowser.cpp
 src/titleui/library/librarytitleui.cpp
@@ -602,6 +604,7 @@ src/titleui/menu/menudialog.cpp
 src/titleui/menu/menuframe.cpp
 src/titleui/menu/menuwidgets.cpp
 src/titleui/msgbox.cpp
+src/titleui/multiplayerhub.cpp
 src/titleui/musicmanagertitleui.cpp
 src/titleui/old.cpp
 src/titleui/options/audiooptions.cpp
