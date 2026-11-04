@@ -590,7 +590,6 @@ src/titleui/campaign.cpp
 src/titleui/campaign/campaignscreen.cpp
 src/titleui/campaign/challengebrowser.cpp
 src/titleui/campaign/tutorialscreen.cpp
-src/titleui/gamebrowser.cpp
 src/titleui/gamebrowsermodel.cpp
 src/titleui/ingamemenu.cpp
 src/titleui/joindialogs.cpp
@@ -622,7 +621,6 @@ src/titleui/titleui.cpp
 src/titleui/widgets/advcheckbox.cpp
 src/titleui/widgets/blindwaitingroom.cpp
 src/titleui/widgets/frontendimagebutton.cpp
-src/titleui/widgets/gamebrowserform.cpp
 src/titleui/widgets/infobutton.cpp
 src/titleui/widgets/lobbyplayerboxtabs.cpp
 src/titleui/widgets/lobbyplayerrow.cpp
