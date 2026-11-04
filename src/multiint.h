@@ -40,6 +40,10 @@
 #include "lib/framework/loading_task_fwd.h"
 #include "titleui/multiplayer.h"
 #include "faction.h"
+#include "multilobbyactions.h"
+
+#include <array>
+#include <ctime>
 
 #define MAX_LEN_AI_NAME   40
 #define AI_CUSTOM        127
@@ -49,6 +53,44 @@
 #define DEFAULT_SKIRMISH_AI_SCRIPT_NAME "nexus.js"
 
 // WzMultiplayerOptionsTitleUI is in titleui.h to prevent dependency explosions
+
+enum RoomMessageType {
+	RoomMessagePlayer,
+	RoomMessageSystem,
+	RoomMessageNotify
+};
+
+struct RoomMessage
+{
+	std::shared_ptr<PlayerReference> sender = nullptr;
+	std::string text;
+	std::time_t time = std::time(nullptr);
+	RoomMessageType type;
+
+	static RoomMessage player(uint32_t messageSender, std::string messageText)
+	{
+		auto message = RoomMessage(RoomMessagePlayer, messageText);
+		message.sender = NetPlay.playerReferences[messageSender];
+		return message;
+	}
+
+	static RoomMessage system(std::string messageText)
+	{
+		return RoomMessage(RoomMessageSystem, messageText);
+	}
+
+	static RoomMessage notify(std::string messageText)
+	{
+		return RoomMessage(RoomMessageNotify, messageText);
+	}
+
+private:
+	RoomMessage(RoomMessageType messageType, std::string messageText)
+	{
+		type = messageType;
+		text = messageText;
+	}
+};
 
 struct WzMultiButton : public W_BUTTON
 {
@@ -236,6 +278,49 @@ void multiClearHostRequestMoveToPlayer(uint32_t playerIdx);
 void lobbyRequestRateLimitsNotifyIndexSwap(uint32_t playerIndexA, uint32_t playerIndexB);
 void lobbyRequestRateLimitsReset(uint32_t playerIndex);
 bool lobbyNameChangeRequestAllowed(uint32_t sender);
+
+// MARK: - The lobby's actions, as the lobby screens take them
+
+// Each checks its rule (multilobbyactions.h) first, then does what the lobby always did around the request:
+// resetting Ready, and the host's notice to the room.
+bool multiLobbyChooseTeam(uint32_t player, uint32_t team);
+bool multiLobbyChooseColour(uint32_t player, uint32_t colour);
+bool multiLobbyChooseFaction(uint32_t player, FactionID faction);
+/// Kick or ban the player (host)
+bool multiLobbyKickPlayer(uint32_t player, bool ban);
+/// The host moves the player to the spectators. A player asks the host to move them
+bool multiLobbyMoveToSpectators(uint32_t player);
+/// A spectator asks the host to play. The host asks a spectator to play
+bool multiLobbyMoveToPlayers(uint32_t player);
+/// The host swaps the spectator into the player slot `target` (when no player slot is open)
+bool multiLobbySwapSpectatorIntoSlot(uint32_t spectator, uint32_t target);
+/// The host empties the slot (open, closed or open to spectators) or puts an AI in it, if no player joined it since
+bool multiLobbySetSlotEmpty(uint32_t player, LobbyEmptySlot kind);
+bool multiLobbySetSlotAI(uint32_t player, int8_t ai);
+/// Flips the player's Ready, and the host starts the game once everyone is ready. False if the rules refused it.
+/// `beforeRequest` runs once the rules allow it, before the request goes out (ex. to lock the Ready button).
+bool multiLobbyToggleReady(uint32_t player, const std::function<void ()> &beforeRequest = nullptr);
+
+// MARK: - What the lobby screens show
+
+/// Room messages go to the sink instead of the lobby's chat box, while one is set
+typedef std::function<void (const RoomMessage &)> RoomMessageSink;
+void multiLobbySetRoomMessageSink(const RoomMessageSink &sink);
+RoomMessage buildMessage(int32_t sender, const char *text);
+
+/// The map preview: the map's picture and where each player starts on it
+struct MultiLobbyMapPreview
+{
+	iV_Image image;                                ///< RGB (empty without a map to show)
+	std::array<Vector2i, MAX_PLAYERS> starts;      ///< each player's start, in the image's pixels (-1 if none)
+	bool known = false;                            ///< the map is here (else it may still be downloading)
+	Vector2i mapSize = Vector2i(0, 0);             ///< in tiles
+	int tileset = -1;                              ///< a MAP_TILESET (-1 if unknown)
+	uint32_t generation = 0;                       ///< changes with each new preview
+};
+const MultiLobbyMapPreview &multiLobbyMapPreview();
+/// The map preview goes to multiLobbyMapPreview() only, instead of the screen's backdrop
+void multiLobbySetPreviewOffBackdrop(bool value);
 
 // ////////////////////////////////////////////////////////////////
 // CONNECTION SCREEN
