@@ -31,6 +31,7 @@
 #include "researchtreecanvas.h"
 
 #include "lib/framework/input.h"
+#include "lib/framework/touch_input.h"
 #include "lib/framework/gamepad_input.h"
 #include "lib/framework/math_ext.h" // for M_PI on MSVC
 #include "lib/gamelib/gtime.h"
@@ -1790,10 +1791,11 @@ void WzResearchTreeCanvas::applyGestureInput()
 	// (a second finger while the first scrolls a list: the gesture is dropped)
 	const bool fingerInList = widgTouchHeldInList();
 
-	if (auto scale = consumePinchGestureScaleUpdate(); scale && !fingerInList)
+	const auto update = consumeTouchTransform();
+	if (update && !fingerInList)
 	{
 		const float before = m_zoom;
-		m_zoom = std::clamp(m_zoom * scale.value(), minimumZoom(), ZOOM_MAX);
+		m_zoom = std::clamp(m_zoom * update->transform.scale, minimumZoom(), ZOOM_MAX);
 		if (m_zoom != before)
 		{
 			// The middle of the view, since the gesture carries a scale but no center point
@@ -1803,11 +1805,12 @@ void WzResearchTreeCanvas::applyGestureInput()
 		}
 	}
 
-	if (auto delta = consumePanGestureDeltaUpdate(); delta && !fingerInList)
+	if (update && update->fromTouchscreen && !fingerInList)
 	{
-		if (delta.value().deltaX != 0.f || delta.value().deltaY != 0.f)
+		const TouchTransform &t = update->transform;
+		if (t.translateX != 0.f || t.translateY != 0.f)
 		{
-			m_pan -= Vector2f(delta.value().deltaX / m_zoom, delta.value().deltaY / m_zoom);
+			m_pan -= Vector2f(t.translateX / m_zoom, t.translateY / m_zoom);
 			moved = true;
 		}
 	}

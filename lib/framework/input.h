@@ -236,17 +236,6 @@ WZ_DECL_NONNULL(2, 3) bool mouseDrag(MOUSE_KEY_CODE code, UDWORD *px, UDWORD *py
 void setMouseWarp(bool value);
 bool getMouseWarp();
 
-/** Returns a float if pinch gesture is in progress */
-optional<float> consumePinchGestureScaleUpdate();
-
-/** Returns a pair of floats if a pan gesture is in progress */
-struct PanGestureDeltaScreenPts
-{
-	float deltaX;
-	float deltaY;
-};
-optional<PanGestureDeltaScreenPts> consumePanGestureDeltaUpdate();
-
 /* The input buffer can contain normal character codes and these control codes */
 #define INPBUF_LEFT		KEY_LEFTARROW
 #define INPBUF_RIGHT		KEY_RIGHTARROW

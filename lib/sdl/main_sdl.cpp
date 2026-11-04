@@ -29,6 +29,7 @@
 #include "lib/framework/wzapp.h"
 
 #include "lib/framework/input.h"
+#include "lib/framework/touch_input.h"
 #include "lib/framework/utf.h"
 #include "lib/ivis_opengl/pieclip.h"
 #include "lib/ivis_opengl/piemode.h"
@@ -1648,8 +1649,7 @@ void inputNewFrame(void)
 	mouseWheelSpeed = Vector2i(0, 0);
 
 	// handle gestures (consume any unconsumed updates)
-	std::ignore = consumePinchGestureScaleUpdate();
-	std::ignore = consumePanGestureDeltaUpdate();
+	std::ignore = consumeTouchTransform();
 
 	wzGamepadNewFrame();
 }

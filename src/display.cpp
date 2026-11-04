@@ -28,6 +28,7 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
+#include "lib/framework/touch_input.h"
 #include "lib/framework/gamepad_input.h"
 #include "input/gamepadbindings.h"
 #include "lib/framework/strres.h"
@@ -1193,6 +1194,34 @@ void processMouseClickInput()
 	updateGamepadCursorMagnet();
 }
 
+// Zooms the camera by a pinch scale (> 1 when the fingers spread, which zooms in)
+static void cameraZoomByScale(float scale)
+{
+	float startingDistance = viewDistanceAnimation.isActive() ? viewDistanceAnimation.getFinalData() : getViewDistance();
+	float target = std::max<float>(startingDistance, 100.f) / scale;
+
+	target = std::clamp(target, static_cast<float>(MINDISTANCE), static_cast<float>((!NETisReplay()) ? MAXDISTANCE : MAXDISTANCE_REPLAY));
+
+	animateToViewDistance(target, 0);
+	updateViewDistanceAnimation();
+}
+
+// Moves the camera so the view follows a drag of (dx, dy) logical pixels
+static void cameraPanByScreenDelta(double dx, double dy)
+{
+	const double panZoomFactor = 1.0 + ((getViewDistance() - MINDISTANCE) / static_cast<double>(MAXDISTANCE - MINDISTANCE));
+
+	const double worldDeltaX = dx * panZoomFactor;
+	const double worldDeltaY = dy * panZoomFactor;
+
+	const double rot = static_cast<double>(-playerPos.r.y) * (M_PI / 32768.0);
+	playerPos.p.x -= static_cast<int>(cos(rot) * worldDeltaX - sin(rot) * worldDeltaY);
+	playerPos.p.z -= static_cast<int>(sin(rot) * worldDeltaX + cos(rot) * worldDeltaY);
+
+	setWarCamActive(false); // Don't let this thing override the user trying to scroll.
+	CheckScrollLimits(gameWorld.map);
+}
+
 void processGestureInput()
 {
 	// don't want to process gestures whilst in the Intelligence Screen
@@ -1205,46 +1234,23 @@ void processGestureInput()
 	// (a second finger while the first scrolls a list: the gesture is dropped)
 	const bool fingerInList = widgTouchHeldInList();
 
-	// consume pinch gesture updates
-	if (auto pinchScaleUpdate = consumePinchGestureScaleUpdate())
+	if (auto update = consumeTouchTransform())
 	{
+		const TouchTransform &transform = update->transform;
 		if (bPinchToZoomTouchGesture && !fingerInList)
 		{
-			if (pinchScaleUpdate.value() != 1.0f && pinchScaleUpdate.value() > 0.f)
+			if (transform.scale != 1.0f && transform.scale > 0.f)
 			{
-				// The scale is > 1 when the fingers spread ("zoom in"), which means moving the camera closer
-				float startingDistance = viewDistanceAnimation.isActive() ? viewDistanceAnimation.getFinalData() : getViewDistance();
-				float target = std::max<float>(startingDistance, 100.f) / pinchScaleUpdate.value();
-
-				target = std::clamp(target, static_cast<float>(MINDISTANCE), static_cast<float>((!NETisReplay()) ? MAXDISTANCE : MAXDISTANCE_REPLAY));
-
-				animateToViewDistance(target, 0);
-				updateViewDistanceAnimation();
+				cameraZoomByScale(transform.scale);
 			}
 			processedGesture = true;
 		}
-	}
-
-	// consume pan gesture updates
-	if (auto panDeltaUpdate = consumePanGestureDeltaUpdate())
-	{
-		if (bPanTouchGesture && !fingerInList)
+		if (bPanTouchGesture && !fingerInList && update->fromTouchscreen)
 		{
-			if (panDeltaUpdate.value().deltaX != 0.f || panDeltaUpdate.value().deltaY != 0.f)
+			if (transform.translateX != 0.f || transform.translateY != 0.f)
 			{
-				const double panZoomFactor = 1.0 + ((getViewDistance() - MINDISTANCE) / static_cast<double>(MAXDISTANCE - MINDISTANCE));
-
-				const double worldDeltaX = panDeltaUpdate.value().deltaX * panZoomFactor;
-				const double worldDeltaY = panDeltaUpdate.value().deltaY * panZoomFactor;
-
-				const double rot = static_cast<double>(-playerPos.r.y) * (M_PI / 32768.0);
-				playerPos.p.x -= static_cast<int>(cos(rot) * worldDeltaX - sin(rot) * worldDeltaY);
-				playerPos.p.z -= static_cast<int>(sin(rot) * worldDeltaX + cos(rot) * worldDeltaY);
-
-				setWarCamActive(false); // Don't let this thing override the user trying to scroll.
-				CheckScrollLimits(gameWorld.map);
+				cameraPanByScreenDelta(transform.translateX, transform.translateY);
 			}
-
 			processedGesture = true;
 		}
 	}
