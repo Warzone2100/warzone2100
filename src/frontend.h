@@ -52,8 +52,6 @@ extern bool	bLimiterLoaded;
 
 
 void changeTitleMode(tMode mode);
-bool runMultiPlayerMenu();
-void displayMultiPlayerMenu();
 void runContinue();
 /// Closes the notification that the campaign videos are missing
 void closeMissingVideosNotification();
@@ -77,7 +75,6 @@ void frontendContinueLastSave();		///< loads the newest save (after findLastSave
 void frontendLoadSavedGame(const SavedGameEntry &entry);
 void frontendLoadReplay(const std::string &path);	///< plays a replay (a .wzrp file's PhysFS path)
 void frontendQuit();
-void startMultiPlayerMenu();
 void frontendIsShuttingDown();
 
 void notifyAboutMissingVideos();

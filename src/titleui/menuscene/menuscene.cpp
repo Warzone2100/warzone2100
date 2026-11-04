@@ -307,22 +307,7 @@ static WzRect legacyBoxRect()
 
 static bool isShowcaseTitleUI()
 {
-	if (std::dynamic_pointer_cast<WzMainMenuTitleUI>(wzTitleUICurrent))
-	{
-		return true;
-	}
-	auto oldTitle = std::dynamic_pointer_cast<WzOldTitleUI>(wzTitleUICurrent);
-	if (!oldTitle)
-	{
-		return false;
-	}
-	switch (oldTitle->getMode())
-	{
-	case MULTI:
-		return true;
-	default:
-		return false;
-	}
+	return std::dynamic_pointer_cast<WzMainMenuTitleUI>(wzTitleUICurrent) != nullptr;
 }
 
 /// Hints for a frame no menu layout gives them for (the start-up, a screen still in the old style)

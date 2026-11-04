@@ -339,7 +339,7 @@ TITLECODE titleLoop()
 		else if (std::string replayFile; gamestate::takeReplayRestart(replayFile, replayLaunchedFromCommandLine))
 		{
 			// A replay seek that couldn't restore any snapshot quit the game to play the replay again from the start
-			// (gamestate_replay_seek.h): load it as the menu does (frontend.cpp, FRONTEND_REPLAY and loadOK)
+			// (gamestate_replay_seek.h): load it as a replay chosen in the menus is loaded
 			if (replayLaunchedFromCommandLine)
 			{
 				setHostLaunch(HostLaunch::LoadReplay);

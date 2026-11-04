@@ -83,7 +83,6 @@
 #include "titleui/campaign/tutorialscreen.h"
 #include "titleui/multiplayerhub.h"
 #include "titleui/optionstitleui.h"
-#include "titleui/gamebrowser.h"
 #include "titleui/library/librarytitleui.h"
 #include "titleui/mainmenu.h"
 #include "urlhelpers.h"
@@ -350,71 +349,6 @@ void SPinit(LEVEL_TYPE gameType)
 	game.hash.setZero();	// must reset this to zero
 }
 
-
-// ////////////////////////////////////////////////////////////////////////////
-// Multi Player Menu
-void startMultiPlayerMenu()
-{
-	closeMissingVideosNotification();
-
-	addBackdrop();
-	addTopForm(false);
-	addBottomForm();
-
-	addSideText(FRONTEND_SIDETEXT ,	FRONTEND_SIDEX, FRONTEND_SIDEY, _("MULTI PLAYER"));
-
-#if !defined(__EMSCRIPTEN__)
-	addTextButton(FRONTEND_HOST,     FRONTEND_POS2X, FRONTEND_POS2Y, _("Host Game"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_JOIN,     FRONTEND_POS3X, FRONTEND_POS3Y, _("Join Game"), WBUT_TXTCENTRE);
-#endif
-	addTextButton(FRONTEND_REPLAY,   FRONTEND_POS7X, FRONTEND_POS7Y, _("View Replay"), WBUT_TXTCENTRE);
-
-	addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_QUIT, 10, 10, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
-
-	// This isn't really a hyperlink for now... perhaps link to the wiki ?
-	char buf[512]  =  {'\0'};
-	snprintf(buf, sizeof(buf), _("TCP port %d must be opened in your firewall or router to host games!"), NETgetGameserverPort());
-	addSmallTextButton(FRONTEND_HYPERLINK, FRONTEND_POS9X, FRONTEND_POS9Y, buf, 0);
-}
-
-bool runMultiPlayerMenu()
-{
-	WidgetTriggers const &triggers = widgRunScreen(psWScreen);
-	unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
-
-	switch (id)
-	{
-	case FRONTEND_HOST:
-		frontendHostMultiplayerGame();
-		break;
-	case FRONTEND_JOIN:
-		// Don't call `NETinit()` just yet.
-		// It will be called automatically during join attempts.
-		changeTitleUI(std::make_shared<WzGameBrowserTitleUI>(wzTitleUICurrent));
-		break;
-	case FRONTEND_REPLAY:
-		changeTitleUI(std::make_shared<WzLibraryTitleUI>(wzTitleUICurrent, LibraryMode::Replays, 2));
-		break;
-
-	case FRONTEND_QUIT:
-		changeTitleMode(TITLE);
-		break;
-	default:
-		break;
-	}
-
-	if (CancelPressed())
-	{
-		changeTitleMode(TITLE);
-	}
-
-	return true;
-}
-
-void displayMultiPlayerMenu()
-{
-	widgDisplayScreen(psWScreen);		// show the widgets currently running
-}
 
 std::vector<unsigned int> availableDisplayScalesSorted()
 {

@@ -128,7 +128,6 @@
 #include "screens/guidescreen.h"
 #include "titleui/library/ingamelibrary.h"
 #include "titleui/campaign.h"
-#include "titleui/widgets/gamebrowserform.h"
 #include "wzapi.h"
 #include "urlrequest.h"
 #include "mapgencachedb.h"
