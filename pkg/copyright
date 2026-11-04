@@ -738,7 +738,9 @@ Files: data/base/menuscene/*
        src/terrain_surface.*
        src/terrain_surface_math.h
        src/titleui/campaign/*
+       src/titleui/gamebrowsermodel.*
        src/titleui/ingamemenu.*
+       src/titleui/joindialogs.*
        src/titleui/library/*
        src/titleui/mainmenu.*
        src/titleui/mapbrowser.*
@@ -749,6 +751,7 @@ Files: data/base/menuscene/*
        src/titleui/options/multiplayeroptions.*
        src/titleui/menu/*
        src/titleui/menuscene/*
+       src/titleui/multiplayerhub.*
        src/titleui/widgets/blindwaitingroom.*
        src/titleui/widgets/optionsbrowserparts.*
        src/titleui/widgets/optionsform.*

@@ -36,6 +36,7 @@
 #include <variant>
 #include <tuple>
 #include <atomic>
+#include <optional>
 #include <future>
 
 #include <nonstd/optional.hpp>
@@ -66,15 +67,28 @@ struct NetcodeVer
 	}
 };
 
+/// The lobby's verification of a host's identity ("v" in the host object)
+struct HostVerification
+{
+	WzString name;  ///< the verified name ("n")
+	int level = 0;  ///< the verification level ("l", 0 if left out)
+};
+
+inline bool operator==(const HostVerification& lhs, const HostVerification& rhs)
+{
+	return lhs.name == rhs.name && lhs.level == rhs.level;
+}
+
 struct HostDetails
 {
 	WzString name;
 	std::string publicIdentity;
+	std::optional<HostVerification> verification; ///< set by the lobby only, for a host it verified
 };
 
 inline bool operator==(const HostDetails& lhs, const HostDetails& rhs)
 {
-	return lhs.name == rhs.name && lhs.publicIdentity == rhs.publicIdentity;
+	return lhs.name == rhs.name && lhs.publicIdentity == rhs.publicIdentity && lhs.verification == rhs.verification;
 }
 
 struct MapDetails
@@ -364,10 +378,19 @@ struct GameListing
 	std::vector<ConnectionType> availableConnectionTypes;
 };
 
+/// The lobby's counts over a recent period ("stats" on the header line)
+struct LobbyStats
+{
+	uint64_t period = 0;           ///< the period's length in seconds
+	std::optional<uint64_t> games; ///< games hosted over the period
+	std::optional<uint64_t> joins; ///< joins over the period
+};
+
 struct ListResponse
 {
 	std::vector<GameListing> games;
 	std::string lobbyMOTD;
+	std::optional<LobbyStats> stats; ///< set when a trusted lobby sends them
 };
 
 typedef ::tl::expected<ListResponse, LobbyError> ListResult;

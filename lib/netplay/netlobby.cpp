@@ -43,6 +43,7 @@
 
 #include <string_view>
 #include <atomic>
+#include <limits>
 #include <re2/re2.h>
 
 #include <nlohmann/json.hpp>
@@ -502,6 +503,36 @@ void from_json(const nlohmann::json& j, HostDetails& v)
 {
 	v.name = j.at("name").get<WzString>();
 	v.publicIdentity = j.at("pk").get<std::string>();
+}
+
+// The lobby's verification of a listing's host ("v": {"n": name, "l": level}), read only from a trusted lobby.
+// One that isn't well formed is left out, and the listing kept
+static std::optional<HostVerification> readHostVerification(const nlohmann::json& listing)
+{
+	auto host = listing.find("host");
+	if (host == listing.end() || !host->is_object())
+	{
+		return std::nullopt;
+	}
+	auto verification = host->find("v");
+	if (verification == host->end() || !verification->is_object())
+	{
+		return std::nullopt;
+	}
+	auto name = verification->find("n");
+	auto level = verification->find("l");
+	if (name == verification->end() || !name->is_string() || (level != verification->end() && !level->is_number_integer()))
+	{
+		return std::nullopt;
+	}
+	HostVerification result;
+	result.name = name->get<WzString>();
+	// (a negative level counts as 0, and a huge one as the largest int)
+	if (level != verification->end() && level->is_number_unsigned())
+	{
+		result.level = static_cast<int>(std::min<uint64_t>(level->get<uint64_t>(), static_cast<uint64_t>(std::numeric_limits<int>::max())));
+	}
+	return result;
 }
 
 // MARK: MapDetails
@@ -2173,6 +2204,40 @@ void from_json(const nlohmann::json& j, EnumGamesHeader& v)
 	v.motd = j.at("motd").get<std::string>();
 }
 
+// The lobby's counts on the header line ("stats": {"period": seconds, "games": n, "joins": n}),
+// read only from a trusted lobby.
+// A count that isn't a whole number is left out. Without a period or any count, there are no stats
+static std::optional<LobbyStats> readLobbyStats(const nlohmann::json& header)
+{
+	auto stats = header.find("stats");
+	if (stats == header.end() || !stats->is_object())
+	{
+		return std::nullopt;
+	}
+	auto period = stats->find("period");
+	if (period == stats->end() || !period->is_number_unsigned() || period->get<uint64_t>() == 0)
+	{
+		return std::nullopt;
+	}
+	const auto count = [&stats](const char *key) -> std::optional<uint64_t> {
+		auto it = stats->find(key);
+		if (it == stats->end() || !it->is_number_unsigned())
+		{
+			return std::nullopt;
+		}
+		return it->get<uint64_t>();
+	};
+	LobbyStats result;
+	result.period = period->get<uint64_t>();
+	result.games = count("games");
+	result.joins = count("joins");
+	if (!result.games && !result.joins)
+	{
+		return std::nullopt;
+	}
+	return result;
+}
+
 // MARK: GameListing
 
 void from_json(const nlohmann::json& j, GameListing& v)
@@ -2226,7 +2291,10 @@ bool EnumerateGames(const std::string& lobbyServerAddress, CompletionHandlerFunc
 
 	request.connectTimeoutMs = 10000;
 
-	request.onResponse = [completionHandlerFunc, resultsLimit, matchingVersion](const std::string& url, const HTTPResponseDetails& responseDetails, const std::shared_ptr<MemoryStruct>& data) -> URLRequestHandlingBehavior
+	// Only a trusted lobby verifies hosts and sends its counts
+	const bool trustedLobby = isTrustedLobbyAddress(lobbyServerAddress);
+
+	request.onResponse = [completionHandlerFunc, resultsLimit, matchingVersion, trustedLobby](const std::string& url, const HTTPResponseDetails& responseDetails, const std::shared_ptr<MemoryStruct>& data) -> URLRequestHandlingBehavior
 	{
 		long httpStatusCode = responseDetails.httpStatusCode();
 		if (httpStatusCode == 200)
@@ -2235,7 +2303,7 @@ bool EnumerateGames(const std::string& lobbyServerAddress, CompletionHandlerFunc
 			ListResponse result;
 
 			// Expected response is JSON-Lines of either header object or GameListing objects
-			processMemoryStructLines(data, [&result, &headerObject, resultsLimit, matchingVersion](const std::string_view& line) -> bool {
+			processMemoryStructLines(data, [&result, &headerObject, resultsLimit, matchingVersion, trustedLobby](const std::string_view& line) -> bool {
 				nlohmann::json jsonData;
 				try {
 					jsonData = nlohmann::json::parse(line.data(), line.data() + line.size());
@@ -2269,6 +2337,10 @@ bool EnumerateGames(const std::string& lobbyServerAddress, CompletionHandlerFunc
 						}
 
 						result.lobbyMOTD = headerObject.value().motd;
+						if (trustedLobby)
+						{
+							result.stats = readLobbyStats(jsonData);
+						}
 					}
 					return true;
 				}
@@ -2283,6 +2355,11 @@ bool EnumerateGames(const std::string& lobbyServerAddress, CompletionHandlerFunc
 					debug(LOG_NEVER, "%s", jsonData.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace).c_str());
 					logExceptionOnMainThread("Invalid listing: ", e);
 					return true; // continue enumeration
+				}
+
+				if (trustedLobby)
+				{
+					listing.details.host.verification = readHostVerification(jsonData);
 				}
 
 				if (!matchingVersion.has_value() || matchingVersion.value() == listing.details.netcodeVer)

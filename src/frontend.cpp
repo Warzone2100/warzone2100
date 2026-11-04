@@ -197,7 +197,7 @@ void notifyAboutMissingVideos()
 	}
 }
 
-static void closeMissingVideosNotification()
+void closeMissingVideosNotification()
 {
 	cancelOrDismissNotificationsWithTag(VIDEO_TAG);
 }
