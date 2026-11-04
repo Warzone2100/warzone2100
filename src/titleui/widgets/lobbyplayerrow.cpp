@@ -872,25 +872,10 @@ void WzPlayerRow::updateReadyButton()
 				auto strongTitleUI = weakTitleUi.lock();
 				ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
 
-				if (LobbyRules::canToggleReady(currentLobbyRulesState(), player)) // your own box (spectators can never take back Ready)
-				{
-					const bool ready = !NetPlay.players[player].ready;
-					if (lobbyActionAllowed(LobbyRules::canSetReady(currentLobbyRulesState(), player, ready), "ready change", player))
-					{
-						// Lock the "ready" button (until the request is processed)
-						pButton->setState(WBUT_LOCK);
-
-						lobbyRequestReady(player, ready);
-					}
-
-					// if hosting try to start the game if everyone is ready
-					if (NetPlay.isHost && multiplayPlayersReady())
-					{
-						startMultiplayerGame();
-						// reset flag in case people dropped/quit on join screen
-						NETsetPlayerConnectionStatus(CONNECTIONSTATUS_NORMAL, NET_ALL_PLAYERS);
-					}
-				}
+				multiLobbyToggleReady(player, [pButton] {
+					// Lock the "ready" button (until the request is processed)
+					pButton->setState(WBUT_LOCK);
+				});
 
 				if (NetPlay.isHost && !alliancesSetTeamsBeforeGame(game.alliance))
 				{

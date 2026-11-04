@@ -169,44 +169,6 @@ extern char	MultiCustomMapsPath[PATH_MAX];
 extern char	MultiPlayersPath[PATH_MAX];
 extern bool bSendingMap;			// used to indicate we are sending a map
 
-enum RoomMessageType {
-	RoomMessagePlayer,
-	RoomMessageSystem,
-	RoomMessageNotify
-};
-
-struct RoomMessage
-{
-	std::shared_ptr<PlayerReference> sender = nullptr;
-	std::string text;
-	std::time_t time = std::time(nullptr);
-	RoomMessageType type;
-
-	static RoomMessage player(uint32_t messageSender, std::string messageText)
-	{
-		auto message = RoomMessage(RoomMessagePlayer, messageText);
-		message.sender = NetPlay.playerReferences[messageSender];
-		return message;
-	}
-
-	static RoomMessage system(std::string messageText)
-	{
-		return RoomMessage(RoomMessageSystem, messageText);
-	}
-
-	static RoomMessage notify(std::string messageText)
-	{
-		return RoomMessage(RoomMessageNotify, messageText);
-	}
-
-private:
-	RoomMessage(RoomMessageType messageType, std::string messageText)
-	{
-		type = messageType;
-		text = messageText;
-	}
-};
-
 char sPlayer[128] = {'\0'}; // player name (to be used)
 bool multiintDisableLobbyRefresh = false; // if we allow lobby to be refreshed or not.
 std::string defaultSkirmishAI = "";
@@ -426,8 +388,20 @@ private:
 
 std::vector<RoomMessage> ChatBoxWidget::persistentMessageLocalStorage;
 
+static RoomMessageSink roomMessageSink;
+
+void multiLobbySetRoomMessageSink(const RoomMessageSink &sink)
+{
+	roomMessageSink = sink;
+}
+
 void displayRoomMessage(RoomMessage const &message)
 {
+	if (roomMessageSink)
+	{
+		roomMessageSink(message);
+		return;
+	}
 	if (auto chatBox = (ChatBoxWidget *)widgGetFromID(psWScreen, MULTIOP_CHATBOX)) {
 		chatBox->addMessage(message);
 	}
@@ -705,6 +679,43 @@ MAP_TILESET guessMapTilesetType(LEVEL_DATASET *psLevel)
 	return MAP_TILESET::ARIZONA;
 }
 
+static MultiLobbyMapPreview lobbyMapPreview;
+static bool previewOffBackdrop = false;
+
+const MultiLobbyMapPreview &multiLobbyMapPreview()
+{
+	return lobbyMapPreview;
+}
+
+void multiLobbySetPreviewOffBackdrop(bool value)
+{
+	previewOffBackdrop = value;
+}
+
+/// Keeps `width` x `height` of the RGB backdrop image for the lobby screens
+static void storeLobbyMapPreview(const iV_Image &backdrop, int width, int height, const Vector2i *playerpos, bool known)
+{
+	lobbyMapPreview.image.clear();
+	if (width > 0 && height > 0 && lobbyMapPreview.image.allocate(static_cast<unsigned>(width), static_cast<unsigned>(height), 3))
+	{
+		const unsigned char *src = backdrop.bmp();
+		unsigned char *dst = lobbyMapPreview.image.bmp_w();
+		for (int y = 0; y < height; ++y)
+		{
+			memcpy(dst + 3 * y * width, src + 3 * y * BACKDROP_HACK_WIDTH, 3 * static_cast<size_t>(width));
+		}
+	}
+	for (size_t i = 0; i < MAX_PLAYERS; ++i)
+	{
+		const bool none = playerpos[i].x == 0x77777777;
+		lobbyMapPreview.starts[i] = none ? Vector2i(-1, -1) : playerpos[i];
+	}
+	lobbyMapPreview.known = known;
+	lobbyMapPreview.mapSize = Vector2i(0, 0);
+	lobbyMapPreview.tileset = -1;
+	++lobbyMapPreview.generation;
+}
+
 static void loadEmptyMapPreview(bool withQuestionMarks = true)
 {
 	// No map is available to preview, so improvise.
@@ -738,6 +749,12 @@ static void loadEmptyMapPreview(bool withQuestionMarks = true)
 	for (size_t i = 0; i < MAX_PLAYERS; ++i)
 	{
 		playerpos[i] = Vector2i(0x77777777, 0x77777777);
+	}
+
+	storeLobbyMapPreview(bckImage, (withQuestionMarks) ? ex : 0, (withQuestionMarks) ? ey : 0, playerpos, false);
+	if (previewOffBackdrop)
+	{
+		return;
 	}
 
 	screen_enableMapPreview(ex, ey, playerpos);
@@ -931,6 +948,14 @@ static void loadMapPreview(bool hideInterface, std::string mapName, const Sha256
 			continue;
 		}
 		playerpos[player] = Vector2i(kv.second.first, kv.second.second);
+	}
+
+	storeLobbyMapPreview(bckImage, static_cast<int>(std::min<size_t>(mapPreviewResult->width, BACKDROP_HACK_WIDTH)), static_cast<int>(std::min<size_t>(mapPreviewResult->height, BACKDROP_HACK_HEIGHT)), playerpos, true);
+	lobbyMapPreview.mapSize = Vector2i(static_cast<int>(mapPreviewResult->width), static_cast<int>(mapPreviewResult->height));
+	lobbyMapPreview.tileset = static_cast<int>(guessMapTilesetType(psLevel));
+	if (previewOffBackdrop)
+	{
+		return;
 	}
 
 	screen_enableMapPreview(mapPreviewResult->width, mapPreviewResult->height, playerpos);
@@ -1717,34 +1742,26 @@ void WzMultiplayerOptionsTitleUI::openAiChooser(uint32_t player)
 		auto pStrongPtr = psWeakTitleUI.lock();
 		ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
-		if (!NetPlay.players[player].allocated)
+		switch (clickedButton.id)
 		{
-			switch (clickedButton.id)
-			{
-			case MULTIOP_AI_CLOSED:
-				lobbySetSlotEmpty(player, LobbyEmptySlot::Closed);
-				break;
-			case MULTIOP_AI_OPEN:
-				lobbySetSlotEmpty(player, LobbyEmptySlot::Open);
-				break;
-			case MULTIOP_AI_SPECTATOR:
-				lobbySetSlotEmpty(player, LobbyEmptySlot::OpenToSpectators);
-				break;
-			default:
-				debug(LOG_ERROR, "Unexpected button id");
-				return;
-				break;
-			}
-		}
-		else
-		{
-			debug(LOG_INFO, "Player joined slot %d while chooser was open", player);
+		case MULTIOP_AI_CLOSED:
+			multiLobbySetSlotEmpty(player, LobbyEmptySlot::Closed);
+			break;
+		case MULTIOP_AI_OPEN:
+			multiLobbySetSlotEmpty(player, LobbyEmptySlot::Open);
+			break;
+		case MULTIOP_AI_SPECTATOR:
+			multiLobbySetSlotEmpty(player, LobbyEmptySlot::OpenToSpectators);
+			break;
+		default:
+			debug(LOG_ERROR, "Unexpected button id");
+			return;
+			break;
 		}
 		widgScheduleTask([pStrongPtr] {
 			pStrongPtr->closeAiChooser();
 			pStrongPtr->addPlayerBox(true);
 		});
-		ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
 	};
 
 	const int topMostYPos = 3;
@@ -1827,19 +1844,11 @@ void WzMultiplayerOptionsTitleUI::openAiChooser(uint32_t player)
 			pAIRow->addOnClickHandler([psWeakTitleUI, aiIdx, player](W_BUTTON& clickedButton) {
 				auto pStrongPtr = psWeakTitleUI.lock();
 				ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-				if (!NetPlay.players[player].allocated)
-				{
-					lobbySetSlotAI(player, static_cast<int8_t>(aiIdx));
-				}
-				else
-				{
-					debug(LOG_INFO, "Player joined slot %d while chooser was open", player);
-				}
+				multiLobbySetSlotAI(player, static_cast<int8_t>(aiIdx));
 				widgScheduleTask([pStrongPtr] {
 					pStrongPtr->closeAiChooser();
 					pStrongPtr->addPlayerBox(true);
 				});
-				ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
 			});
 			pAIScrollableList->addItem(pAIRow);
 		}
@@ -1942,20 +1951,11 @@ public:
 				auto strongTitleUI = titleUI.lock();
 				ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
 
-				optional<uint32_t> newPlayerIdx = selectPositionRow->targetPlayerIdx;
-				auto result = lobbyHostSwapSpectatorIntoSlot(switcherPlayerIdx, newPlayerIdx);
-				if (result.has_value())
-				{
-					resetReadyStatus(true, isBlindSimpleLobby(game.blindMode));		//reset and send notification to all clients
-				}
+				multiLobbySwapSpectatorIntoSlot(switcherPlayerIdx, selectPositionRow->targetPlayerIdx);
 				widgScheduleTask([strongTitleUI] {
 					strongTitleUI->closePlayerSlotSwapChooser();
 					strongTitleUI->updatePlayers();
 				});
-				if (result == SpectatorToPlayerMoveResult::SUCCESS)
-				{
-					sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::SpectatorMovedToPlayers, 0, newPlayerIdx);
-				}
 			});
 		}
 		else
@@ -2145,6 +2145,147 @@ void WzMultiplayerOptionsTitleUI::updateGameOptions()
 	}
 }
 
+// MARK: - The lobby's actions
+
+bool multiLobbyChooseTeam(uint32_t player, uint32_t team)
+{
+	if (!lobbyActionAllowed(LobbyRules::canChooseTeam(currentLobbyRulesState(), player, team), "team change", player))
+	{
+		return false;
+	}
+	resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));		// will reset only locally if not a host
+	return lobbyRequestTeam(player, team);
+}
+
+bool multiLobbyChooseColour(uint32_t player, uint32_t colour)
+{
+	if (!lobbyActionAllowed(lobbyColourRule(currentLobbyRulesState(), player, colour), "colour change", player))
+	{
+		return false;
+	}
+	resetReadyStatus(false, true);		// will reset only locally if not a host
+	return lobbyRequestColour(player, colour);
+}
+
+bool multiLobbyChooseFaction(uint32_t player, FactionID faction)
+{
+	ASSERT_OR_RETURN(false, static_cast<unsigned>(faction) < NUM_FACTIONS, "Invalid faction: %u", static_cast<unsigned>(faction));
+	if (!lobbyActionAllowed(LobbyRules::canChangeFaction(currentLobbyRulesState(), player), "faction change", player))
+	{
+		return false;
+	}
+	resetReadyStatus(false, true);
+	return lobbyRequestFaction(player, static_cast<uint8_t>(faction));
+}
+
+bool multiLobbyKickPlayer(uint32_t player, bool ban)
+{
+	if (!lobbyKickPlayer(player, ban))
+	{
+		return false;
+	}
+	auto notice = (ban) ? WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostBannedPlayer
+		: WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostKickedPlayer;
+	sendHostNotice(notice, 0, player);
+	resetReadyStatus(true);		//reset and send notification to all clients
+	return true;
+}
+
+bool multiLobbyMoveToSpectators(uint32_t player)
+{
+	if (!NetPlay.isHost)
+	{
+		// Send net message to host asking to be a spectator, as host is responsible for these changes
+		return lobbyRequestSpectatorMove(player, true);
+	}
+
+	std::string playerName = getPlayerName(player, true);
+	auto newSpectatorIdx = lobbyHostMovePlayerToSpectators(player);
+	if (!newSpectatorIdx.has_value())
+	{
+		std::string msg = astringf(_("Failed to move %s to Spectators"), playerName.c_str());
+		displayRoomSystemMessage(msg.c_str());
+		return false;
+	}
+	sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostMovedPlayerToSpectators, 0, newSpectatorIdx);
+	resetReadyStatus(true);		//reset and send notification to all clients
+	return true;
+}
+
+bool multiLobbyMoveToPlayers(uint32_t player)
+{
+	// The host asks the spectator if they are okay with the move. A spectator asks the host, who makes the change
+	return lobbyRequestSpectatorMove(player, false);
+}
+
+bool multiLobbySwapSpectatorIntoSlot(uint32_t spectator, uint32_t target)
+{
+	optional<uint32_t> newPlayerIdx = target;
+	auto result = lobbyHostSwapSpectatorIntoSlot(spectator, newPlayerIdx);
+	if (result.has_value())
+	{
+		resetReadyStatus(true, isBlindSimpleLobby(game.blindMode));		//reset and send notification to all clients
+	}
+	if (result == SpectatorToPlayerMoveResult::SUCCESS)
+	{
+		sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::SpectatorMovedToPlayers, 0, newPlayerIdx);
+		return true;
+	}
+	return false;
+}
+
+bool multiLobbySetSlotEmpty(uint32_t player, LobbyEmptySlot kind)
+{
+	if (NetPlay.players[player].allocated)
+	{
+		debug(LOG_INFO, "Player joined slot %d while chooser was open", player);
+		return false;
+	}
+	bool result = lobbySetSlotEmpty(player, kind);
+	ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
+	return result;
+}
+
+bool multiLobbySetSlotAI(uint32_t player, int8_t ai)
+{
+	if (NetPlay.players[player].allocated)
+	{
+		debug(LOG_INFO, "Player joined slot %d while chooser was open", player);
+		return false;
+	}
+	bool result = lobbySetSlotAI(player, ai);
+	ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
+	return result;
+}
+
+bool multiLobbyToggleReady(uint32_t player, const std::function<void ()> &beforeRequest)
+{
+	if (!LobbyRules::canToggleReady(currentLobbyRulesState(), player)) // Your own box (spectators can never take back Ready)
+	{
+		return false;
+	}
+
+	bool sent = false;
+	const bool ready = !NetPlay.players[player].ready;
+	if (lobbyActionAllowed(LobbyRules::canSetReady(currentLobbyRulesState(), player, ready), "ready change", player))
+	{
+		if (beforeRequest)
+		{
+			beforeRequest();
+		}
+		sent = lobbyRequestReady(player, ready);
+	}
+
+	// if hosting try to start the game if everyone is ready
+	if (NetPlay.isHost && multiplayPlayersReady())
+	{
+		startMultiplayerGame();
+		// reset flag in case people dropped/quit on join screen
+		NETsetPlayerConnectionStatus(CONNECTIONSTATUS_NORMAL, NET_ALL_PLAYERS);
+	}
+	return sent;
+}
+
 void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 {
 	ASSERT_OR_RETURN(, player < MAX_CONNECTED_PLAYERS, "Invalid player: %" PRIu32 "", player);
@@ -2202,12 +2343,7 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 					   && (id - MULTIOP_TEAMCHOOSER) < MAX_PLAYERS, "processMultiopWidgets: wrong id - MULTIOP_TEAMCHOOSER value (%d)", id - MULTIOP_TEAMCHOOSER);
 
 				const uint32_t team = id - MULTIOP_TEAMCHOOSER;
-				if (lobbyActionAllowed(LobbyRules::canChooseTeam(currentLobbyRulesState(), player, team), "team change", player))
-				{
-					resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));		// will reset only locally if not a host
-
-					lobbyRequestTeam(player, team);
-				}
+				multiLobbyChooseTeam(player, team);
 
 				debug(LOG_WZ, "Changed team for player %d to %d", player, NetPlay.players[player].team);
 
@@ -2246,11 +2382,7 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 			auto pStrongPtr = psWeakTitleUI.lock();
 			ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
-			if (lobbyKickPlayer(player, false))
-			{
-				sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostKickedPlayer, 0, player);
-				resetReadyStatus(true);		//reset and send notification to all clients
-			}
+			multiLobbyKickPlayer(player, false);
 			widgScheduleTask([pStrongPtr] {
 				pStrongPtr->closeTeamChooser();
 			});
@@ -2267,11 +2399,7 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 			auto pStrongPtr = psWeakTitleUI.lock();
 			ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
-			if (lobbyKickPlayer(player, true))
-			{
-				sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostBannedPlayer, 0, player);
-				resetReadyStatus(true);		//reset and send notification to all clients
-			}
+			multiLobbyKickPlayer(player, true);
 			widgScheduleTask([pStrongPtr] {
 				pStrongPtr->closeTeamChooser();
 			});
@@ -2300,18 +2428,10 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 					auto pStrongPtr = psWeakTitleUI.lock();
 					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
-					std::string playerName = getPlayerName(player, true);
-
-					auto newSpectatorIdx = lobbyHostMovePlayerToSpectators(player);
-					if (!newSpectatorIdx.has_value())
+					if (!multiLobbyMoveToSpectators(player))
 					{
-						std::string msg = astringf(_("Failed to move %s to Spectators"), playerName.c_str());
-						displayRoomSystemMessage(msg.c_str());
 						return;
 					}
-
-					sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostMovedPlayerToSpectators, 0, newSpectatorIdx);
-					resetReadyStatus(true);		//reset and send notification to all clients
 					widgScheduleTask([pStrongPtr] {
 						pStrongPtr->closeTeamChooser();
 					});
@@ -2323,8 +2443,7 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 					auto pStrongPtr = psWeakTitleUI.lock();
 					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
-					// Send net message to host asking to be a spectator, as host is responsible for these changes
-					lobbyRequestSpectatorMove(player, true);
+					multiLobbyMoveToSpectators(player);
 					widgScheduleTask([pStrongPtr] {
 						pStrongPtr->closeTeamChooser();
 					});
@@ -2348,7 +2467,7 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
 					// Ask the spectator if they are okay with a move from spectator -> player?
-					lobbyRequestSpectatorMove(player, false);
+					multiLobbyMoveToPlayers(player);
 					widgScheduleTask([pStrongPtr] {
 						pStrongPtr->closeTeamChooser();
 					});
@@ -2363,7 +2482,7 @@ void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
 					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
 
 					// Send net message to host asking to be a player, as host is responsible for these changes
-					lobbyRequestSpectatorMove(player, false);
+					multiLobbyMoveToPlayers(player);
 
 					widgScheduleTask([pStrongPtr] {
 						pStrongPtr->closeTeamChooser();
@@ -2415,11 +2534,7 @@ void WzMultiplayerOptionsTitleUI::openColourChooser(uint32_t player)
 			if (id >= MULTIOP_COLCHOOSER && id < MULTIOP_COLCHOOSER + MAX_PLAYERS - 1)  // chose a new colour.
 			{
 				const uint32_t colour = id - MULTIOP_COLCHOOSER;
-				if (lobbyActionAllowed(lobbyColourRule(currentLobbyRulesState(), player, colour), "colour change", player))
-				{
-					resetReadyStatus(false, true);		// will reset only locally if not a host
-					lobbyRequestColour(player, colour);
-				}
+				multiLobbyChooseColour(player, colour);
 				widgScheduleTask([pStrongPtr] {
 					pStrongPtr->closeColourChooser();
 					pStrongPtr->addPlayerBox(true);
@@ -2455,12 +2570,7 @@ void WzMultiplayerOptionsTitleUI::openColourChooser(uint32_t player)
 			STATIC_ASSERT(MULTIOP_FACCHOOSER + NUM_FACTIONS - 1 <= MULTIOP_FACCHOOSER_END);
 			if (id >= MULTIOP_FACCHOOSER && id <= MULTIOP_FACCHOOSER + NUM_FACTIONS -1)
 			{
-				uint8_t idx = id - MULTIOP_FACCHOOSER;
-				if (lobbyActionAllowed(LobbyRules::canChangeFaction(currentLobbyRulesState(), player), "faction change", player))
-				{
-					resetReadyStatus(false, true);
-					lobbyRequestFaction(player, idx);
-				}
+				multiLobbyChooseFaction(player, static_cast<FactionID>(id - MULTIOP_FACCHOOSER));
 				widgScheduleTask([pStrongPtr] {
 					pStrongPtr->closeColourChooser();
 					pStrongPtr->addPlayerBox(true);
@@ -5786,53 +5896,12 @@ bool WzMultiplayerOptionsTitleUI::startHost()
  */
 void WzMultiplayerOptionsTitleUI::processMultiopWidgets(UDWORD id)
 {
-	PLAYERSTATS playerStats;
-
-	char sPlayer_new[128] = {'\0'};
-
 	// these work all the time.
 	switch (id)
 	{
 
 	case MULTIOP_PNAME:
-		if (!lobbyActionAllowed(LobbyRules::canRename(currentLobbyRulesState()), "rename", selectedPlayer))
-		{
-			widgSetString(psWScreen, MULTIOP_PNAME, sPlayer);
-			break;
-		}
-		sstrcpy(sPlayer_new, widgGetString(psWScreen, MULTIOP_PNAME));
-
-		// chop to 15 chars..
-		while (strlen(sPlayer_new) > 15)	// clip name.
-		{
-			sPlayer_new[strlen(sPlayer_new) - 1] = '\0';
-		}
-		removeWildcards(sPlayer_new);
-
-		playerStats = getMultiStats(selectedPlayer); 		// retrieve current identity + stats to pass-in to loadMultiStats on name change
-		if (loadMultiStats((char *)sPlayer_new, &playerStats))
-		{
-			sstrcpy(sPlayer, sPlayer_new);
-			// update string.
-			widgSetString(psWScreen, MULTIOP_PNAME, sPlayer);
-			printConsoleNameChange(NetPlay.players[selectedPlayer].name, sPlayer);
-
-			NETchangePlayerName(selectedPlayer, (char *)sPlayer);			// update if joined.
-			setMultiStats(selectedPlayer, playerStats, false);
-			setMultiStats(selectedPlayer, playerStats, true);
-			netPlayersUpdated = true;
-
-			if (NetPlay.isHost && NetPlay.bComms)
-			{
-				sendOptions();
-				NETsetLobbyOptField(NetPlay.players[selectedPlayer].name, NET_LOBBY_OPT_FIELD::HOSTNAME);
-			}
-		}
-		else
-		{
-			debug(LOG_ERROR, "Failed to load or create player profile: %s", sPlayer_new);
-		}
-
+		changePlayerName(widgGetString(psWScreen, MULTIOP_PNAME));
 		break;
 
 	case MULTIOP_PNAME_ICON:
@@ -5847,28 +5916,76 @@ void WzMultiplayerOptionsTitleUI::processMultiopWidgets(UDWORD id)
 		break;
 
 	case CON_CANCEL:
-
-		resetHostLaunch(); // Dont load the autohost file on subsequent hosts
-		performedFirstStart = false; // Reset everything
-		if (!challengeActive)
-		{
-			if (NetPlay.bComms && ingame.side == InGameSide::MULTIPLAYER_CLIENT && !NetPlay.isHost)
-			{
-				// remove a potential "allow" vote if we gracefully leave
-				sendLobbyChangeVoteData(0);
-			}
-			NETGameLocked(false);		// reset status on a cancel
-			stopJoining(parent, ERROR_NOERROR);
-		}
-		else
-		{
-			NETclose();
-			ingame.localJoiningInProgress = false;
-			changeTitleUI(std::make_shared<WzChallengesTitleUI>(nullptr));
-		}
+		leave();
 		break;
 	default:
 		break;
+	}
+}
+
+void WzMultiplayerOptionsTitleUI::changePlayerName(const char *name)
+{
+	PLAYERSTATS playerStats;
+	char sPlayer_new[128] = {'\0'};
+
+	if (!lobbyActionAllowed(LobbyRules::canRename(currentLobbyRulesState()), "rename", selectedPlayer))
+	{
+		widgSetString(psWScreen, MULTIOP_PNAME, sPlayer);
+		return;
+	}
+	sstrcpy(sPlayer_new, name);
+
+	// chop to 15 chars..
+	while (strlen(sPlayer_new) > 15)	// clip name.
+	{
+		sPlayer_new[strlen(sPlayer_new) - 1] = '\0';
+	}
+	removeWildcards(sPlayer_new);
+
+	playerStats = getMultiStats(selectedPlayer); 		// retrieve current identity + stats to pass-in to loadMultiStats on name change
+	if (loadMultiStats((char *)sPlayer_new, &playerStats))
+	{
+		sstrcpy(sPlayer, sPlayer_new);
+		// update string.
+		widgSetString(psWScreen, MULTIOP_PNAME, sPlayer);
+		printConsoleNameChange(NetPlay.players[selectedPlayer].name, sPlayer);
+
+		NETchangePlayerName(selectedPlayer, (char *)sPlayer);			// update if joined.
+		setMultiStats(selectedPlayer, playerStats, false);
+		setMultiStats(selectedPlayer, playerStats, true);
+		netPlayersUpdated = true;
+
+		if (NetPlay.isHost && NetPlay.bComms)
+		{
+			sendOptions();
+			NETsetLobbyOptField(NetPlay.players[selectedPlayer].name, NET_LOBBY_OPT_FIELD::HOSTNAME);
+		}
+	}
+	else
+	{
+		debug(LOG_ERROR, "Failed to load or create player profile: %s", sPlayer_new);
+	}
+}
+
+void WzMultiplayerOptionsTitleUI::leave()
+{
+	resetHostLaunch(); // Dont load the autohost file on subsequent hosts
+	performedFirstStart = false; // Reset everything
+	if (!challengeActive)
+	{
+		if (NetPlay.bComms && ingame.side == InGameSide::MULTIPLAYER_CLIENT && !NetPlay.isHost)
+		{
+			// remove a potential "allow" vote if we gracefully leave
+			sendLobbyChangeVoteData(0);
+		}
+		NETGameLocked(false);		// reset status on a cancel
+		stopJoining(parent, ERROR_NOERROR);
+	}
+	else
+	{
+		NETclose();
+		ingame.localJoiningInProgress = false;
+		changeTitleUI(std::make_shared<WzChallengesTitleUI>(nullptr));
 	}
 }
 

@@ -94,6 +94,18 @@ public:
 	bool getOption_SpectatorHost();
 	void setOption_SpectatorHost(bool value);
 
+	/**
+	 * Starts hosting. Used as an action for "Host Game" button. Another place where this is used is for
+	 * activating the host immediately when entering the multiplayer menu with a challenge active.
+	 */
+	bool startHost();
+
+	/// Leaves the lobby (as Esc): closes the game or leaves it, and goes back to the screen before
+	void leave();
+
+	/// Takes the name for this computer's player (and loads that name's profile)
+	void changePlayerName(const char *name);
+
 private:
 	/**
 	 * Initializes a chooser, preparing to add it on a single line on player list. This involves removing
@@ -114,12 +126,6 @@ private:
 	void addPlayerBox(bool addPlayerEntries);
 
 	void addGameOptions();
-
-	/**
-	 * Starts hosting. Used as an action for "Host Game" button. Another place where this is used is for
-	 * activating the host immediately when entering the multiplayer menu with a challenge active.
-	 */
-	bool startHost();
 
 	void processMultiopWidgets(UDWORD button);
 
