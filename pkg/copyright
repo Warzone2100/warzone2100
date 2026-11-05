@@ -742,6 +742,7 @@ Files: data/base/menuscene/*
        src/titleui/ingamemenu.*
        src/titleui/joindialogs.*
        src/titleui/library/*
+       src/titleui/lobby/*
        src/titleui/mainmenu.*
        src/titleui/mapbrowser.*
        src/titleui/mapbrowserwidgets.*
