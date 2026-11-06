@@ -6821,7 +6821,8 @@ WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::fr
 					}
 
 					bool displayedMessage = false;
-					if (isHostFreeText ? !shouldHideHostFreeText() : (!shouldHideFreeChatFrom(message.sender) && !playerSpamMutedUntil(message.sender).has_value()))
+					const bool hidden = isHostFreeText ? shouldHideHostFreeText() : shouldHideFreeChatFrom(message.sender);
+					if (!hidden && (isHostFreeText || !playerSpamMutedUntil(message.sender).has_value()))
 					{
 						displayRoomMessage(buildMessage(message.sender, message.text));
 						audio_PlayTrack(FE_AUDIO_MESSAGEEND);
@@ -6848,6 +6849,10 @@ WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::fr
 							audio_PlayTrack(FE_AUDIO_MESSAGEEND);
 							displayedMessage = true;
 						}
+					}
+					if (hidden && !displayedMessage)
+					{
+						noteHiddenFreeChat(static_cast<uint32_t>(message.sender)); // (the chat counts what it didn't show)
 					}
 
 					if (!isLobbySlashCommand)

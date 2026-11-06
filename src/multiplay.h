@@ -43,6 +43,7 @@
 #include <string>
 #include <chrono>
 #include <array>
+#include <functional>
 
 #include <nonstd/optional.hpp>
 using nonstd::optional;
@@ -392,6 +393,10 @@ bool isPlayerMuted(uint32_t sender);
 bool isLocalQuickChatOnlyMode();
 bool shouldHideFreeChatFrom(uint32_t sender);
 bool shouldHideHostFreeText();
+/// Called with the sender of each free chat message that's hidden (muted, Quick Chat only), while one is set
+void setHiddenFreeChatListener(const std::function<void (uint32_t sender)> &listener);
+/// Tells the listener that free chat from the sender was hidden
+void noteHiddenFreeChat(uint32_t sender);
 
 bool setGameStoryLogPlayerDataValue(uint32_t playerIndex, const std::string& key_str, const std::string& value_str);
 bool makePlayerSpectator(uint32_t player_id, bool removeAllStructs = false, bool quietly = false);

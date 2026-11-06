@@ -2174,6 +2174,21 @@ bool shouldHideHostFreeText()
 	return ingame.muteChat[NetPlay.hostPlayer] || isLocalQuickChatOnlyMode();
 }
 
+static std::function<void (uint32_t sender)> hiddenFreeChatListener;
+
+void setHiddenFreeChatListener(const std::function<void (uint32_t sender)> &listener)
+{
+	hiddenFreeChatListener = listener;
+}
+
+void noteHiddenFreeChat(uint32_t sender)
+{
+	if (hiddenFreeChatListener)
+	{
+		hiddenFreeChatListener(sender);
+	}
+}
+
 NetworkTextMessage::NetworkTextMessage(int32_t messageSender, char const *messageText)
 {
 	sender = messageSender;
@@ -2321,6 +2336,7 @@ bool receiveInGameTextMessage(NETQUEUE queue)
 	{
 		if (shouldHideHostFreeText())
 		{
+			noteHiddenFreeChat(NetPlay.hostPlayer);
 			return false;
 		}
 		std::string hostText = astringf("%s: %s", getPlayerName(NetPlay.hostPlayer), message.text);
@@ -2330,6 +2346,7 @@ bool receiveInGameTextMessage(NETQUEUE queue)
 	{
 		if (shouldHideFreeChatFrom(message.sender))
 		{
+			noteHiddenFreeChat(message.sender);
 			return false;
 		}
 
@@ -2427,6 +2444,7 @@ bool recvSpecInGameTextMessage(NETQUEUE queue)
 
 	if (shouldHideFreeChatFrom(message.sender))
 	{
+		noteHiddenFreeChat(message.sender);
 		return false;
 	}
 
