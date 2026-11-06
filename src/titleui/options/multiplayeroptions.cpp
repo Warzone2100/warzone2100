@@ -76,6 +76,26 @@ std::shared_ptr<OptionsForm> makeMultiplayerOptionsForm(bool inGame)
 		return result;
 	}
 
+	{
+		auto optionInfo = OptionInfo("interface.multiplayer.lobbyChat", N_("Lobby chat"), N_("Where the lobby shows its chat."));
+		auto valueChanger = OptionsPicker<LOBBY_CHAT_LAYOUT>::make(OptionsPickerWidget::Style::Segments,
+			[]() {
+				OptionChoices<LOBBY_CHAT_LAYOUT> result;
+				result.choices = {
+					{ _("Under map and rules"), _("The chat spans the width under the map and the rules."), LOBBY_CHAT_LAYOUT::UNDER_MAP_AND_RULES },
+					{ _("Beside players"), _("The chat fills a column beside the players, with a smaller map."), LOBBY_CHAT_LAYOUT::BESIDE_PLAYERS },
+				};
+				result.setCurrentIdxForValue(war_getLobbyChatLayout());
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				war_setLobbyChatLayout(newValue);
+				return true;
+			}, false
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+
 	// Network:
 	result->addSection(OptionsSection(N_("Network"), ""), true);
 	{

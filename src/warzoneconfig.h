@@ -223,6 +223,15 @@ enum class MP_CHAT_MODE : uint8_t
 MP_CHAT_MODE war_getMPChatMode();
 void war_setMPChatMode(MP_CHAT_MODE mode);
 
+/// Where the lobby screen puts its chat
+enum class LOBBY_CHAT_LAYOUT : uint8_t
+{
+	UNDER_MAP_AND_RULES = 0,
+	BESIDE_PLAYERS = 1
+};
+LOBBY_CHAT_LAYOUT war_getLobbyChatLayout();
+void war_setLobbyChatLayout(LOBBY_CHAT_LAYOUT layout);
+
 void war_setLastIpServerConnect(const std::string& serverName);
 const std::string& war_getLastIpServerConnect();
 
