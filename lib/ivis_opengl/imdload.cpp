@@ -50,6 +50,7 @@
 #include "ivisdef.h" // for imd structures
 #include "imd.h" // for imd structures
 #include "imdlinereader.h"
+#include "imdvertexweld.h"
 #include "tex.h" // texture page loading
 
 #include <glm/vec4.hpp>
@@ -1320,6 +1321,7 @@ static std::vector<gfx_api::gfxFloat> texcoords; // texcoords + texAnim
 static std::vector<gfx_api::gfxFloat> tangents;
 static std::vector<uint16_t> indices; // size is npolys * 3 * numFrames
 static uint16_t vertexCount = 0;
+static ImdVertexWelder vertexWelder; // used when a level has no NORMALS
 
 static bool ReadNormals(const char **ppFileData, const char *FileDataEnd, std::vector<Vector3f> &pie_level_normals, uint32_t num_normal_lines)
 {
@@ -1382,21 +1384,12 @@ static inline uint16_t addVertex(iIMDShape &s, size_t i, const iIMDPoly *p, size
  	{
 		normal = &p->normal;
 		// See if we already have this defined, if so, return reference to it.
-		for (uint16_t j = 0; j < vertexCount; j++)
+		const Vector3f &point = s.points[p->pindex[i]];
+		const auto welded = vertexWelder.add({p->texCoord[i].x, p->texCoord[i].y, p->texAnim.x, p->texAnim.y,
+		                                      point.x, point.y, point.z, normal->x, normal->y, normal->z});
+		if (!welded.second)
 		{
-			if (texcoords[j * 4 + 0] == p->texCoord[i].x
- 			    && texcoords[j * 4 + 1] == p->texCoord[i].y
-				&& texcoords[j * 4 + 2] == p->texAnim.x
-				&& texcoords[j * 4 + 3] == p->texAnim.y
- 			    && vertices[j * 3 + 0] == s.points[p->pindex[i]].x
- 			    && vertices[j * 3 + 1] == s.points[p->pindex[i]].y
- 			    && vertices[j * 3 + 2] == s.points[p->pindex[i]].z
- 			    && normals[j * 3 + 0] == normal->x
- 			    && normals[j * 3 + 1] == normal->y
- 			    && normals[j * 3 + 2] == normal->z)
- 			{
- 				return j;
- 			}
+			return welded.first;
 		}
 	}
 	else
@@ -1823,6 +1816,10 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 	if (!skipGPUData)
 	{
 		vertexCount = 0;
+		if (pie_level_normals.empty())
+		{
+			vertexWelder.reset(s.polys.size() * 3);
+		}
 		// Go through all polygons for each frame
 		for (size_t npol = 0; npol < s.polys.size(); ++npol)
 		{

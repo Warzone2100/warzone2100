@@ -962,6 +962,13 @@ if(WZ_BUILD_IMD_LINE_TEST)
 	target_include_directories(imd_line_test PRIVATE "${PROJECT_SOURCE_DIR}")
 endif()
 
+# Unit test for ImdVertexWelder (lib/ivis_opengl/imdvertexweld.h)
+option(WZ_BUILD_IMD_VERTEX_WELD_TEST "Build the PIE vertex weld unit test (tests/imd_vertex_weld_test.cpp)" OFF)
+if(WZ_BUILD_IMD_VERTEX_WELD_TEST)
+	add_executable(imd_vertex_weld_test "${PROJECT_SOURCE_DIR}/tests/imd_vertex_weld_test.cpp")
+	target_include_directories(imd_vertex_weld_test PRIVATE "${PROJECT_SOURCE_DIR}")
+endif()
+
 # Unit test for FramePacer (lib/gamelib/framepacer.h)
 option(WZ_BUILD_FRAMEPACER_TEST "Build the frame pacer unit test (tests/framepacer_test.cpp)" OFF)
 if(WZ_BUILD_FRAMEPACER_TEST)
