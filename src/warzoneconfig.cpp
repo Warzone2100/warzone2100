@@ -103,6 +103,7 @@ struct WARZONE_GLOBALS
 	PLAYER_LEAVE_MODE MPplayerLeaveMode = PLAYER_LEAVE_MODE_DEFAULT;
 	uint16_t MPplayerReconnectWaitSeconds = PLAYER_RECONNECT_WAIT_SECONDS_DEFAULT;
 	MP_CHAT_MODE MPchatMode = MP_CHAT_MODE::ON;
+	LOBBY_CHAT_LAYOUT lobbyChatLayout = LOBBY_CHAT_LAYOUT::UNDER_MAP_AND_RULES;
 	std::string lastIPConnectServerName;
 	int fogStart = 4000;
 	int fogEnd = 8000;
@@ -819,6 +820,20 @@ void war_setMPChatMode(MP_CHAT_MODE mode)
 		mode = MP_CHAT_MODE::ON;
 	}
 	warGlobs.MPchatMode = mode;
+}
+
+LOBBY_CHAT_LAYOUT war_getLobbyChatLayout()
+{
+	return warGlobs.lobbyChatLayout;
+}
+
+void war_setLobbyChatLayout(LOBBY_CHAT_LAYOUT layout)
+{
+	if (layout != LOBBY_CHAT_LAYOUT::UNDER_MAP_AND_RULES && layout != LOBBY_CHAT_LAYOUT::BESIDE_PLAYERS)
+	{
+		layout = LOBBY_CHAT_LAYOUT::UNDER_MAP_AND_RULES;
+	}
+	warGlobs.lobbyChatLayout = layout;
 }
 
 void war_setLastIpServerConnect(const std::string& serverName)

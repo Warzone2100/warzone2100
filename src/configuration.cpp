@@ -576,6 +576,7 @@ bool loadConfig()
 		}
 		war_setMPChatMode(static_cast<MP_CHAT_MODE>(chatModeMP));
 	}
+	war_setLobbyChatLayout(static_cast<LOBBY_CHAT_LAYOUT>(iniGetInteger("lobbyChatLayout", static_cast<int>(war_getLobbyChatLayout())).value()));
 	bEnemyAllyRadarColor = iniGetBool("radarObjectMode", false).value();
 	radarDrawMode = (RADAR_DRAW_MODE)iniGetInteger("radarTerrainMode", RADAR_MODE_DEFAULT).value();
 	radarDrawMode = (RADAR_DRAW_MODE)MIN(NUM_RADAR_MODES - 1, radarDrawMode); // restrict to allowed values
@@ -1220,6 +1221,7 @@ bool saveConfig()
 	iniSetInteger("playerReconnectWaitSecondsMP", (int)war_getMPPlayerReconnectWaitSeconds());
 	iniSetInteger("openSpectatorSlotsMP", war_getMPopenSpectatorSlots());
 	iniSetInteger("chatModeMP", static_cast<int>(war_getMPChatMode()));
+	iniSetInteger("lobbyChatLayout", static_cast<int>(war_getLobbyChatLayout()));
 	iniSetString("gfxbackend", to_string(war_getGfxBackend()));
 	iniSetInteger("minimizeOnFocusLoss", war_getMinimizeOnFocusLoss());
 	iniSetInteger("altEnterToggleMode", war_getToggleFullscreenMode());
