@@ -49,6 +49,7 @@
 
 #include "ivisdef.h" // for imd structures
 #include "imd.h" // for imd structures
+#include "imdlinereader.h"
 #include "tex.h" // texture page loading
 
 #include <glm/vec4.hpp>
@@ -451,114 +452,6 @@ iIMDBaseShape *modelGet(const WzString &filename)
 	return nullptr;
 }
 
-struct IMD_Line
-{
-	std::string lineContents;
-	const char *pNextLineBegin = nullptr; // a pointer to the data after this line (including past any newline characters)
-
-	void reset()
-	{
-		lineContents.clear();
-		pNextLineBegin = nullptr;
-	}
-};
-
-static bool _imd_get_next_line(const char *pFileData, const char *FileDataEnd, IMD_Line& output)
-{
-	if (pFileData == nullptr) { output.reset(); return false; }
-	const char *pCurrLineBegin = pFileData;
-	const char *pLineEnd = nullptr;
-	const char *pNextLineBegin = nullptr;
-	const char *pLineCommentStarted = nullptr;
-
-	bool getNextLine = false;
-	bool foundNonWhitespace = false; // found non whitespace, non-comment characters
-	do
-	{
-		for (const char* pCurr = pCurrLineBegin; pCurr != FileDataEnd; ++pCurr)
-		{
-			if (*pCurr == '\n' || *pCurr == '\r')
-			{
-				if (!pLineEnd) { pLineEnd = pCurr; }
-			}
-			else if (pLineEnd != nullptr)
-			{
-				// found a prior newline, and now found the beginning of the next line
-				pNextLineBegin = pCurr;
-				break;
-			}
-			else if (*pCurr == '#')
-			{
-				if (!pLineCommentStarted)
-				{
-					if (foundNonWhitespace)
-					{
-						pLineCommentStarted = pCurr;
-					}
-					else
-					{
-						// ignore whitespace before a '#' that effectively starts a line
-						pLineCommentStarted = pCurrLineBegin;
-					}
-				}
-			}
-			else if (*pCurr != ' ' && *pCurr != '\t')
-			{
-				// found non-whitespace character
-				if (!pLineCommentStarted)
-				{
-					foundNonWhitespace = true;
-				}
-			}
-		}
-
-		if (pNextLineBegin == nullptr)
-		{
-			pNextLineBegin = FileDataEnd;
-		}
-
-		if (pLineCommentStarted && pLineCommentStarted == pCurrLineBegin)
-		{
-			// skip lines that begin with a '#'
-			if (!pLineEnd)
-			{
-				// last line was a comment - ignore
-				output.reset();
-				return false;
-			}
-			pCurrLineBegin = pLineEnd;
-			pLineEnd = nullptr;
-			pNextLineBegin = nullptr;
-			pLineCommentStarted = nullptr;
-			getNextLine = true;
-			foundNonWhitespace = false;
-		}
-	} while (getNextLine);
-
-	if (pLineCommentStarted)
-	{
-		pLineEnd = pLineCommentStarted;
-	}
-
-	if (!pLineEnd)
-	{
-		if (foundNonWhitespace)
-		{
-			// last line had actual data on it
-			pLineEnd = FileDataEnd;
-			pNextLineBegin = FileDataEnd;
-		}
-		else
-		{
-			output.reset();
-			return false; // no more lines
-		}
-	}
-	output.lineContents.assign(pFileData, (pLineEnd - pFileData));
-	output.pNextLineBegin = pNextLineBegin;
-	return true;
-}
-
 typedef std::unordered_map<std::string, std::string> LevelTextureFilesMapping;
 typedef std::array<LevelTextureFilesMapping, 3> LevelTextureFiles;
 
@@ -636,7 +529,7 @@ static bool _imd_load_level_settings(const WzString &filename, const char **ppFi
 	IMD_Line lineToProcess;
 
 	// TYPE <hex number>
-	if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+	if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 	{
 		if (globalScope)
 		{
@@ -672,7 +565,7 @@ static bool _imd_load_level_settings(const WzString &filename, const char **ppFi
 	auto getNextPossibleLevelSettingLine = [&]() -> bool {
 		pFileData = lineToProcess.pNextLineBegin;
 		*ppFileData = pFileData;
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			return false;
@@ -785,7 +678,7 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 		unsigned int flags, npnts;
 		int cnt;
 
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			debug(LOG_ERROR, "File corrupt - could not read next polygon line (EOF)");
@@ -940,7 +833,7 @@ static bool ReadPoints(const char **ppFileData, const char *FileDataEnd, iIMDSha
 
 	for (Vector3f &points : s.points)
 	{
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			debug(LOG_ERROR, "File corrupt - could not read points (EOF)");
@@ -1192,7 +1085,7 @@ bool _imd_load_connectors(const char **ppFileData, const char *FileDataEnd, unsi
 	s.connectors.reserve(numConnectors);
 	for (unsigned int i = 0; i < numConnectors; ++i)
 	{
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			debug(LOG_ERROR, "(_load_connectors) file corrupt - could not read any more lines (EOF)");
@@ -1439,7 +1332,7 @@ static bool ReadNormals(const char **ppFileData, const char *FileDataEnd, std::v
 
 	for (size_t normalLine = 0; normalLine < num_normal_lines; ++normalLine)
 	{
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			debug(LOG_ERROR, "File corrupt - could not read normals (EOF)");
@@ -1684,7 +1577,7 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 
 	auto getNextPossibleIgnoredCommand = [&]() -> bool {
 		pFileData = lineToProcess.pNextLineBegin;
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			return false;
@@ -1699,7 +1592,7 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 
 	auto getNextPossibleCommandLine = [&]() -> bool {
 		pFileData = lineToProcess.pNextLineBegin;
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			return false;
@@ -1828,7 +1721,7 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 			s.objanimdata.resize(s.objanimframes);
 			for (int i = 0; i < s.objanimframes; i++)
 			{
-				if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+				if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 				{
 					// no more lines
 					debug(LOG_ERROR, "%s: Missing ANIMOBJECT frame line (EOF)", filename.toUtf8().c_str());
@@ -2029,7 +1922,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 	iIMDBaseShape *objanimpie[ANIM_EVENT_COUNT];
 
 	IMD_Line lineToProcess;
-	if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess) || sscanf(lineToProcess.lineContents.c_str(), "%255s %d", buffer, &imd_version) != 2)
+	if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess) || sscanf(lineToProcess.lineContents.c_str(), "%255s %d", buffer, &imd_version) != 2)
 	{
 		debug(LOG_ERROR, "%s: bad PIE version: (%s)", filename.toUtf8().c_str(), buffer);
 		++modelLoadingErrors;
@@ -2065,7 +1958,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 
 	auto getNextPossibleCommandLine = [&]() -> bool {
 		pFileData = lineToProcess.pNextLineBegin;
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			return false;

@@ -955,6 +955,13 @@ if(WZ_BUILD_MATH_EXT_TEST)
 	target_link_libraries(math_ext_test PRIVATE framework)
 endif()
 
+# Unit test for imdGetNextLine() (lib/ivis_opengl/imdlinereader.h)
+option(WZ_BUILD_IMD_LINE_TEST "Build the PIE line reader unit test (tests/imd_line_test.cpp)" OFF)
+if(WZ_BUILD_IMD_LINE_TEST)
+	add_executable(imd_line_test "${PROJECT_SOURCE_DIR}/tests/imd_line_test.cpp")
+	target_include_directories(imd_line_test PRIVATE "${PROJECT_SOURCE_DIR}")
+endif()
+
 # Unit test for FramePacer (lib/gamelib/framepacer.h)
 option(WZ_BUILD_FRAMEPACER_TEST "Build the frame pacer unit test (tests/framepacer_test.cpp)" OFF)
 if(WZ_BUILD_FRAMEPACER_TEST)
