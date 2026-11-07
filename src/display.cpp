@@ -1234,7 +1234,7 @@ void processGestureInput()
 	// (a second finger while the first scrolls a list: the gesture is dropped)
 	const bool fingerInList = widgTouchHeldInList();
 
-	if (auto update = consumeTouchTransform())
+	if (auto update = consumeTouchTransform(TouchRoute::World))
 	{
 		const TouchTransform &transform = update->transform;
 		if (bPinchToZoomTouchGesture && !fingerInList)
@@ -3169,10 +3169,28 @@ void setSensorAssigned()
 	bSensorAssigned = true;
 }
 
+// A finger goes to the world side only on the 3D view of a game in progress, off the HUD (the radar included), and
+// while nothing modal has taken input away from the game. As with mouse clicks, edit mode and the mission results
+// keep it on the UI.
+static TouchRoute touchRouteAt(int x, int y)
+{
+	if (GetGameMode() != GS_NORMAL || loop_GetVideoStatus() || !inputCanDriveGame() || InGameOpUp || bDisplayMultiJoiningStatus
+		|| intMode == INT_EDIT || intMode == INT_MISSIONRES)
+	{
+		return TouchRoute::Ui;
+	}
+	if (widgPointerHitTest(psWScreen, x, y))
+	{
+		return TouchRoute::Ui;
+	}
+	return TouchRoute::World;
+}
+
 /* Initialise the display system */
 bool dispInitialise()
 {
 	flagReposVarsValid = false;
 	gInputManager.contexts().resetStates();
+	inputSetTouchRouteQuery(touchRouteAt);
 	return true;
 }

@@ -35,10 +35,52 @@
 #include "lib/framework/touchgestures.h"
 #include "lib/ivis_opengl/screen.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <tuple>
+#include <vector>
 
-static TouchGestureRecognizer recognizer;
+// The fingers on each side (the UI or the 3D view) are recognized on their own
+struct TouchLane
+{
+	TouchGestureRecognizer recognizer;
+	optional<TouchTransformUpdate> pendingTransform;
+	bool transformActive = false;
+};
+static TouchLane lanes[2];
+
+static TouchLane &laneOf(TouchRoute route)
+{
+	return lanes[(route == TouchRoute::World) ? 1 : 0];
+}
+
+static bool anyTouchFingerDown()
+{
+	return !lanes[0].recognizer.idle() || !lanes[1].recognizer.idle();
+}
+
+// A finger that is down, with the id the recognizers know it by
+struct TrackedFinger
+{
+	SDL_TouchID touchID;
+	SDL_FingerID fingerID;
+	uint64_t id;
+	TouchRoute route;
+};
+static std::vector<TrackedFinger> fingers;
+static uint64_t nextFingerId = 1;
+
+static std::function<TouchRoute (int x, int y)> routeQuery;
+
+void inputSetTouchRouteQuery(std::function<TouchRoute (int x, int y)> query)
+{
+	routeQuery = std::move(query);
+}
+
+static TouchRoute routeAt(int x, int y)
+{
+	return (routeQuery) ? routeQuery(x, y) : TouchRoute::Ui;
+}
 
 static optional<uint64_t> pointerFinger;
 static bool pointerPressed = false;
@@ -65,13 +107,12 @@ static bool isTouchscreen(SDL_TouchID touchID)
 
 /* Multi-finger gesture handling */
 
-static optional<TouchTransformUpdate> pendingTransform;
-static bool transformActive = false;
 static bool nativePinchActive = false;
+static TouchRoute nativePinchRoute = TouchRoute::World;
 
-static void addToPendingTransform(const TouchTransform &t, bool fromTouchscreen)
+static void addToPendingTransform(TouchLane &lane, const TouchTransform &t, bool fromTouchscreen)
 {
-	TouchTransformUpdate update = pendingTransform.value_or(TouchTransformUpdate());
+	TouchTransformUpdate update = lane.pendingTransform.value_or(TouchTransformUpdate());
 	update.fromTouchscreen = fromTouchscreen;
 	update.transform.scale *= t.scale;
 	update.transform.translateX += t.translateX;
@@ -79,7 +120,7 @@ static void addToPendingTransform(const TouchTransform &t, bool fromTouchscreen)
 	update.transform.rotate += t.rotate;
 	update.transform.focalX = t.focalX;
 	update.transform.focalY = t.focalY;
-	pendingTransform = update;
+	lane.pendingTransform = update;
 }
 
 static Vector2i logicalPos(float x, float y)
@@ -96,15 +137,15 @@ static void cancelPointerPress()
 	}
 }
 
-// The first finger of a touch moves the pointer and holds the primary button, as a mouse would. Other fingers leave
-// it alone, and a cancel releases the button without a click.
-static void updatePointer(const TouchEvent &event)
+// The first finger to land while none is down moves the pointer and holds the primary button, as a mouse would. Other
+// fingers on its side leave it alone, and a cancel releases the button without a click.
+static void updatePointer(const TouchEvent &event, TouchRoute route)
 {
 	switch (event.kind)
 	{
 		case TouchEventKind::Down:
 		{
-			if (!recognizer.idle())
+			if (!laneOf(route).recognizer.idle() || pointerFinger.has_value())
 			{
 				return;
 			}
@@ -135,9 +176,9 @@ static void updatePointer(const TouchEvent &event)
 			}
 			return;
 		case TouchEventKind::Cancel:
-			cancelPointerPress();
 			if (pointerFinger == event.fingerId)
 			{
+				cancelPointerPress();
 				pointerFinger.reset();
 			}
 			return;
@@ -148,10 +189,15 @@ void resetTouchGestureState()
 {
 	cancelPointerPress();
 	pointerFinger.reset();
-	recognizer.cancelAll(eventTimeMs(SDL_GetTicksNS()));
-	std::ignore = recognizer.takeGestures();
-	pendingTransform.reset();
-	transformActive = false;
+	fingers.clear();
+	const uint64_t now = eventTimeMs(SDL_GetTicksNS());
+	for (TouchLane &lane : lanes)
+	{
+		lane.recognizer.cancelAll(now);
+		std::ignore = lane.recognizer.takeGestures();
+		lane.pendingTransform.reset();
+		lane.transformActive = false;
+	}
 	nativePinchActive = false;
 }
 
@@ -162,7 +208,6 @@ void inputHandleTouchFingerEvent(const SDL_TouchFingerEvent &touchFingerEvent)
 		return;
 	}
 	TouchEvent event;
-	event.fingerId = static_cast<uint64_t>(touchFingerEvent.fingerID);
 	event.x = touchFingerEvent.x * static_cast<float>(screenWidth);
 	event.y = touchFingerEvent.y * static_cast<float>(screenHeight);
 	event.timeMs = eventTimeMs(touchFingerEvent.timestamp);
@@ -184,78 +229,114 @@ void inputHandleTouchFingerEvent(const SDL_TouchFingerEvent &touchFingerEvent)
 		default:
 			return;
 	}
-	debug(LOG_NEVER, "Finger event %u: %" PRIu64 " at (%f, %f)", static_cast<unsigned>(touchFingerEvent.type), event.fingerId,
-		event.x, event.y);
-	updatePointer(event);
-	recognizer.handleEvent(event);
+	debug(LOG_NEVER, "Finger event %u: %" PRIu64 " at (%f, %f)", static_cast<unsigned>(touchFingerEvent.type),
+		static_cast<uint64_t>(touchFingerEvent.fingerID), event.x, event.y);
+
+	auto finger = std::find_if(fingers.begin(), fingers.end(), [&touchFingerEvent](const TrackedFinger &f) {
+		return f.touchID == touchFingerEvent.touchID && f.fingerID == touchFingerEvent.fingerID;
+	});
+	if (event.kind == TouchEventKind::Down)
+	{
+		if (finger != fingers.end())
+		{
+			// (a second down for a finger that is down: the first one's lift was lost)
+			TouchEvent lost = event;
+			lost.kind = TouchEventKind::Cancel;
+			lost.fingerId = finger->id;
+			updatePointer(lost, finger->route);
+			laneOf(finger->route).recognizer.handleEvent(lost);
+			fingers.erase(finger);
+		}
+		const TouchRoute route = routeAt(static_cast<int>(event.x), static_cast<int>(event.y));
+		finger = fingers.insert(fingers.end(), TrackedFinger{touchFingerEvent.touchID, touchFingerEvent.fingerID, nextFingerId++, route});
+	}
+	else if (finger == fingers.end())
+	{
+		// (a finger that was down before a reset)
+		return;
+	}
+	event.fingerId = finger->id;
+	const TouchRoute route = finger->route;
+	if (event.kind == TouchEventKind::Up || event.kind == TouchEventKind::Cancel)
+	{
+		fingers.erase(finger);
+	}
+	updatePointer(event, route);
+	laneOf(route).recognizer.handleEvent(event);
 }
 
 void inputTouchEndFrame(Uint64 polledAtNs)
 {
-	recognizer.endFrame(eventTimeMs(polledAtNs));
-	std::ignore = recognizer.takeGestures();
-
-	TouchTransform transform;
-	if (recognizer.takeTransform(transform))
+	const uint64_t now = eventTimeMs(polledAtNs);
+	for (TouchLane &lane : lanes)
 	{
-		addToPendingTransform(transform, true);
-	}
-	const bool wasActive = transformActive;
-	transformActive = recognizer.transforming();
-	if (transformActive && !pendingTransform.has_value())
-	{
-		pendingTransform = TouchTransformUpdate();
-	}
-	if (transformActive && !wasActive)
-	{
-		pendingTransform->began = true;
+		lane.recognizer.endFrame(now);
+		std::ignore = lane.recognizer.takeGestures();
+		TouchTransform transform;
+		if (lane.recognizer.takeTransform(transform))
+		{
+			addToPendingTransform(lane, transform, true);
+		}
+		const bool wasActive = lane.transformActive;
+		lane.transformActive = lane.recognizer.transforming();
+		if (lane.transformActive && !lane.pendingTransform.has_value())
+		{
+			lane.pendingTransform = TouchTransformUpdate();
+		}
+		if (lane.transformActive && !wasActive)
+		{
+			lane.pendingTransform->began = true;
+		}
 	}
 }
 
-optional<TouchTransformUpdate> consumeTouchTransform()
+optional<TouchTransformUpdate> consumeTouchTransform(TouchRoute route)
 {
-	auto result = pendingTransform;
-	if (transformActive || nativePinchActive)
+	TouchLane &lane = laneOf(route);
+	auto result = lane.pendingTransform;
+	const bool pinching = nativePinchActive && nativePinchRoute == route;
+	if (lane.transformActive || pinching)
 	{
 		TouchTransformUpdate idle;
-		idle.fromTouchscreen = transformActive;
+		idle.fromTouchscreen = lane.transformActive;
 		idle.transform.focalX = (result) ? result->transform.focalX : 0.f;
 		idle.transform.focalY = (result) ? result->transform.focalY : 0.f;
-		pendingTransform = idle;
+		lane.pendingTransform = idle;
 	}
 	else
 	{
-		pendingTransform.reset();
+		lane.pendingTransform.reset();
 	}
 	return result;
 }
 
 #if defined(WZ_SDL_PINCH_EVENTS_SUPPORTED)
 /*!
- * Handle pinch events. They're used only while no touchscreen finger is down: the recognizer owns touchscreen
- * pinches, so native pinch events come from trackpads.
+ * Handle native pinch events, which come from trackpads. They're ignored while a touchscreen finger is down, since
+ * the recognizers handle touchscreen pinches. A pinch goes to the side under the pointer.
  */
 void inputHandlePinchEvent(SDL_PinchFingerEvent *pinchEvent)
 {
 	switch (pinchEvent->type)
 	{
 		case SDL_EVENT_PINCH_BEGIN:
-			if (!recognizer.idle())
+			if (anyTouchFingerDown())
 			{
 				break;
 			}
 			debug(LOG_INPUT, "Pinch event: begin");
 			nativePinchActive = true;
-			addToPendingTransform(TouchTransform(), false);
-			pendingTransform->began = true;
+			nativePinchRoute = routeAt(mouseX(), mouseY());
+			addToPendingTransform(laneOf(nativePinchRoute), TouchTransform(), false);
+			laneOf(nativePinchRoute).pendingTransform->began = true;
 			break;
 		case SDL_EVENT_PINCH_UPDATE:
-			if (nativePinchActive && recognizer.idle())
+			if (nativePinchActive && !anyTouchFingerDown())
 			{
 				debug(LOG_INPUT, "Pinch event: update (scale: %f)", pinchEvent->scale);
 				TouchTransform pinch;
 				pinch.scale = pinchEvent->scale;
-				addToPendingTransform(pinch, false);
+				addToPendingTransform(laneOf(nativePinchRoute), pinch, false);
 			}
 			break;
 		case SDL_EVENT_PINCH_END:

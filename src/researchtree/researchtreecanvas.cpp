@@ -1791,7 +1791,7 @@ void WzResearchTreeCanvas::applyGestureInput()
 	// (a second finger while the first scrolls a list: the gesture is dropped)
 	const bool fingerInList = widgTouchHeldInList();
 
-	const auto update = consumeTouchTransform();
+	const auto update = consumeTouchTransform(TouchRoute::Ui);
 	if (update && !fingerInList)
 	{
 		const float before = m_zoom;
