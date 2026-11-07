@@ -77,6 +77,11 @@ void inputSetTouchRouteQuery(std::function<TouchRoute (int x, int y)> query)
 	routeQuery = std::move(query);
 }
 
+size_t inputTouchFingersDown(TouchRoute route)
+{
+	return static_cast<size_t>(std::count_if(fingers.begin(), fingers.end(), [route](const TrackedFinger &f) { return f.route == route; }));
+}
+
 static TouchRoute routeAt(int x, int y)
 {
 	return (routeQuery) ? routeQuery(x, y) : TouchRoute::Ui;
