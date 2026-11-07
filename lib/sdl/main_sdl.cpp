@@ -1649,7 +1649,8 @@ void inputNewFrame(void)
 	mouseWheelSpeed = Vector2i(0, 0);
 
 	// handle gestures (consume any unconsumed updates)
-	std::ignore = consumeTouchTransform();
+	std::ignore = consumeTouchTransform(TouchRoute::Ui);
+	std::ignore = consumeTouchTransform(TouchRoute::World);
 
 	wzGamepadNewFrame();
 }

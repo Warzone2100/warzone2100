@@ -34,8 +34,20 @@
 #include "lib/framework/touchgestures.h"
 
 #include <cstdint>
+#include <functional>
 
 #include <nonstd/optional.hpp>
+
+/** Each finger on a touchscreen goes, from where it lands, to the UI or to the 3D view, and stays there until
+ * it lifts. The fingers on each side make their own gestures and transforms. */
+enum class TouchRoute : uint8_t
+{
+	Ui,
+	World,
+};
+/** Sets the query that sends a finger, by the logical point where it lands, to the UI or to the 3D view.
+ * Without one, every finger goes to the UI. A trackpad pinch is routed at the pointer. */
+void inputSetTouchRouteQuery(std::function<TouchRoute (int x, int y)> query);
 
 struct TouchTransformUpdate
 {
@@ -43,6 +55,6 @@ struct TouchTransformUpdate
 	bool fromTouchscreen = true;   ///< false for a trackpad pinch, which carries only a scale
 	bool began = false;            ///< the first update of a transform
 };
-/** The two-finger transform (or trackpad pinch) since the last call, while one is in progress and in the frame it
- * ends. Coordinates are logical pixels. */
-nonstd::optional<TouchTransformUpdate> consumeTouchTransform();
+/** The two-finger transform (or trackpad pinch) on a side since the last call, while one is in progress and in the
+ * frame it ends. Coordinates are logical pixels. */
+nonstd::optional<TouchTransformUpdate> consumeTouchTransform(TouchRoute route);
