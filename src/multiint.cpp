@@ -200,6 +200,7 @@ static const AIDifficulty difficultyValue[] = { AIDifficulty::SUPEREASY, AIDiffi
 static MultiplayOptionsLocked locked;
 static bool spectatorHost = false;
 static uint16_t defaultOpenSpectatorSlots = 0;
+static uint16_t desiredUnitLimitSetting = UNIT_LIMIT_DEFAULT;
 static std::vector<AIDATA> aidata;
 
 const std::vector<AIDATA>& getAIData() { return aidata; }
@@ -226,6 +227,37 @@ bool updateLockedOptionsFromHost(const MultiplayOptionsLocked& newOpts)
 	}
 	locked = newOpts;
 	return true;
+}
+
+void setDesiredUnitLimitSetting(uint16_t value)
+{
+	desiredUnitLimitSetting = clampUnitLimitSetting(value);
+	applyDesiredUnitLimitSetting();
+}
+
+uint16_t getDesiredUnitLimitSetting()
+{
+	return desiredUnitLimitSetting;
+}
+
+uint32_t unitLimitSlotsInUse()
+{
+	uint32_t slots = 0;
+	for (uint32_t i = 0; i < std::min<uint32_t>(game.maxPlayers, MAX_PLAYERS); ++i)
+	{
+		if (NetPlay.players[i].ai != AI_CLOSED)
+		{
+			++slots;
+		}
+	}
+	return slots;
+}
+
+bool applyDesiredUnitLimitSetting()
+{
+	const uint16_t previous = game.unitLimitSetting;
+	game.unitLimitSetting = clampUnitLimitSettingForSlots(desiredUnitLimitSetting, unitLimitSlotsInUse());
+	return game.unitLimitSetting != previous;
 }
 
 const char* getDifficultyListStr(size_t idx)
@@ -1177,6 +1209,10 @@ void multiLobbyHostSetSlotEmpty(uint32_t player, int8_t ai, bool isSpectatorSlot
 	// common code
 	NetPlay.players[player].difficulty = AIDifficulty::DISABLED; // disable AI for this slot
 	NETBroadcastPlayerInfo(player);
+	if (applyDesiredUnitLimitSetting())
+	{
+		sendOptions();
+	}
 	resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));
 }
 
@@ -1192,6 +1228,10 @@ void multiLobbyHostSetSlotAI(uint32_t player, int8_t ai)
 		NetPlay.players[player].difficulty = AIDifficulty::DEFAULT;
 	}
 	NETBroadcastPlayerInfo(player);
+	if (applyDesiredUnitLimitSetting())
+	{
+		sendOptions();
+	}
 	resetReadyStatus(false);
 }
 
@@ -3309,6 +3349,7 @@ static void updateMapSettings(LEVEL_DATASET *mapData)
 	game.maxPlayers = mapData->players;
 	game.isMapMod = CheckForMod(mapData->realFileName);
 	game.isRandom = CheckForRandom(mapData->realFileName, mapData->apDataFiles[0].c_str());
+	applyDesiredUnitLimitSetting();
 }
 
 bool blindModeFromStr(const WzString& str, BLIND_MODE& mode_output)
