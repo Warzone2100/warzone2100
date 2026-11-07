@@ -596,6 +596,7 @@ src/titleui/joindialogs.cpp
 src/titleui/library/ingamelibrary.cpp
 src/titleui/library/librarybrowser.cpp
 src/titleui/library/librarytitleui.cpp
+src/titleui/lobby/lobbycards.cpp
 src/titleui/lobby/lobbymenus.cpp
 src/titleui/lobby/lobbymodel.cpp
 src/titleui/lobby/lobbywidgets.cpp
