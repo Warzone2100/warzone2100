@@ -169,6 +169,14 @@ const MultiplayOptionsLocked& getLockedOptions();
 bool updateLockedOptionsOnHost(const MultiplayOptionsLocked& newOpts);
 bool updateLockedOptionsFromHost(const MultiplayOptionsLocked& newOpts);
 
+/// The unit limit the host chose, which game.unitLimitSetting follows (within the cap for the slots in use)
+void setDesiredUnitLimitSetting(uint16_t value);
+uint16_t getDesiredUnitLimitSetting();
+/// The player slots that aren't closed, over which the unit limit's cap is shared
+uint32_t unitLimitSlotsInUse();
+/// Returns whether game.unitLimitSetting changed
+bool applyDesiredUnitLimitSetting();
+
 const char* getDifficultyListStr(size_t idx);
 size_t getDifficultyListCount();
 
