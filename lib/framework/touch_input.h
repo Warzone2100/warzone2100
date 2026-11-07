@@ -33,6 +33,7 @@
 
 #include "lib/framework/touchgestures.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 
@@ -48,6 +49,8 @@ enum class TouchRoute : uint8_t
 /** Sets the query that sends a finger, by the logical point where it lands, to the UI or to the 3D view.
  * Without one, every finger goes to the UI. A trackpad pinch is routed at the pointer. */
 void inputSetTouchRouteQuery(std::function<TouchRoute (int x, int y)> query);
+/** How many fingers are down on a side. */
+size_t inputTouchFingersDown(TouchRoute route);
 
 struct TouchTransformUpdate
 {

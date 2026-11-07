@@ -31,6 +31,7 @@
 #include "lib/netplay/netplay.h"
 #include "lib/gamelib/gtime.h"
 #include "lib/framework/input.h"
+#include "lib/framework/touch_input.h"
 
 #include "widget.h"
 
@@ -95,6 +96,8 @@ public:
 	}
 };
 static std::array<WIDGET_KEYSTATE, WKEY_SECONDARY + 1> widgetKeyCurrentState;
+// The rest of a touch press that a second finger cancelled: its moves only hover, and its release does nothing
+static bool touchPressCancelledUntilRelease = false;
 // The widget a touch drag was last taken over by: while it goes on scrolling (a flick), the hover stays on it
 static std::weak_ptr<WIDGET> lastTouchDragContainer;
 
@@ -1768,6 +1771,14 @@ WidgetTriggers const &widgRunScreen(const std::shared_ptr<W_SCREEN> &psScreen)
 			case MousePress::Cancel: widgCancelPress(wkey); continue;
 			default: continue;
 			}
+			if (wkey == WKEY_PRIMARY && touchPressCancelledUntilRelease)
+			{
+				touchPressCancelledUntilRelease = false;
+				if (!pressed)
+				{
+					continue;
+				}
+			}
 
 			sContext = W_CONTEXT::ZeroContext();
 			sContext.mx = c->pos.x;
@@ -1835,6 +1846,15 @@ WidgetTriggers const &widgRunScreen(const std::shared_ptr<W_SCREEN> &psScreen)
 			// Trigger a mouseDragged event for the capture widget, with the final position (sourced from mouseX / mouseY)
 			WIDGET::processMouseDragEvent(sContext, static_cast<WIDGET_KEY>(key), &widgetKeyCurrentState[key], false);
 		}
+	}
+
+	// A second finger on the UI ends a touch press without activating anything (ex. for a pinch), unless a list or a
+	// swipe has taken the touch over
+	auto &primary = widgetKeyCurrentState[WKEY_PRIMARY];
+	if (primary.pressed && isTouchPress(WKEY_PRIMARY) && inputTouchFingersDown(TouchRoute::Ui) > 1 && primary.touchDragContainer.expired())
+	{
+		widgCancelPress(WKEY_PRIMARY);
+		touchPressCancelledUntilRelease = true;
 	}
 
 	std::shared_ptr<WIDGET> mouseOverWidget = nullptr;
