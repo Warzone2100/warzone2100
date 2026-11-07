@@ -26,13 +26,19 @@
 */
 
 /** \file
- *  Splits the text of a PIE model file into the lines the loader parses.
+ *  Splits the text of a PIE model file into the lines the loader parses, and reads the numbers in them.
  */
 
 #pragma once
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
 #include <string>
+#include <system_error>
+
+#include <fast_float/fast_float.h>
 
 struct IMD_Line
 {
@@ -76,3 +82,87 @@ inline bool imdGetNextLine(const char *pFileData, const char *FileDataEnd, IMD_L
 	}
 	return false;
 }
+
+/// Reads the numbers on one line of a PIE file in turn, like sscanf's %f, %u, %d and %x.
+///
+/// Numbers are parsed by fast_float, so each float is the nearest one to the decimal number,
+/// on every platform and in every locale.
+/// Like sscanf, it skips spaces and tabs before a number, and accepts a leading '+' and, for hex, a "0x".
+/// Unlike sscanf, it rejects NaN, infinity and numbers too large for their type.
+class IMD_LineFields
+{
+public:
+	explicit IMD_LineFields(const std::string &line)
+	: m_pos(line.data())
+	, m_end(line.data() + line.size())
+	{ }
+	/// Holds pointers into the line, so the line must outlive it.
+	explicit IMD_LineFields(std::string &&line) = delete;
+
+	bool readFloat(float &value)
+	{
+		const char *start = numberStart();
+		float result = 0.f;
+		const auto parsed = fast_float::from_chars(start, m_end, result);
+		// out of range is accepted only for numbers that underflow to zero (as strtof does), not for ones that overflow
+		if ((parsed.ec != std::errc() && parsed.ec != std::errc::result_out_of_range) || !std::isfinite(result))
+		{
+			return false;
+		}
+		value = result;
+		m_pos = parsed.ptr;
+		return true;
+	}
+
+	bool readUnsigned(uint32_t &value)
+	{
+		return readInteger(numberStart(), value, 10);
+	}
+
+	bool readInt(int &value)
+	{
+		return readInteger(numberStart(), value, 10);
+	}
+
+	bool readHex(uint32_t &value)
+	{
+		const char *start = numberStart();
+		if (m_end - start > 2 && start[0] == '0' && (start[1] == 'x' || start[1] == 'X') && std::isxdigit(static_cast<unsigned char>(start[2])))
+		{
+			start += 2;
+		}
+		return readInteger(start, value, 16);
+	}
+
+private:
+	/// Past any spaces and tabs, and past a '+' sign (which from_chars doesn't accept).
+	const char *numberStart()
+	{
+		while (m_pos != m_end && (*m_pos == ' ' || *m_pos == '\t'))
+		{
+			++m_pos;
+		}
+		if (m_end - m_pos > 1 && m_pos[0] == '+' && m_pos[1] != '+' && m_pos[1] != '-')
+		{
+			return m_pos + 1;
+		}
+		return m_pos;
+	}
+
+	template <typename T>
+	bool readInteger(const char *start, T &value, int base)
+	{
+		T result = 0;
+		const auto parsed = fast_float::from_chars(start, m_end, result, base);
+		if (parsed.ec != std::errc())
+		{
+			return false;
+		}
+		value = result;
+		m_pos = parsed.ptr;
+		return true;
+	}
+
+	const char *m_pos;
+	const char *m_end;
+};

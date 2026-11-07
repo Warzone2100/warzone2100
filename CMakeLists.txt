@@ -960,6 +960,7 @@ option(WZ_BUILD_IMD_LINE_TEST "Build the PIE line reader unit test (tests/imd_li
 if(WZ_BUILD_IMD_LINE_TEST)
 	add_executable(imd_line_test "${PROJECT_SOURCE_DIR}/tests/imd_line_test.cpp")
 	target_include_directories(imd_line_test PRIVATE "${PROJECT_SOURCE_DIR}")
+	target_link_libraries(imd_line_test PRIVATE FastFloat::fast_float)
 endif()
 
 # Unit test for ImdVertexWelder (lib/ivis_opengl/imdvertexweld.h)
