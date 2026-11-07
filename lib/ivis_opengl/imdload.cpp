@@ -676,8 +676,7 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 	for (unsigned i = 0; i < s->polys.size(); i++)
 	{
 		iIMDPoly *poly = &s->polys[i];
-		unsigned int flags, npnts;
-		int cnt;
+		uint32_t flags, npnts;
 
 		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
@@ -686,13 +685,12 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 			return false;
 		}
 
-		const char* pRestOfLine = lineToProcess.lineContents.c_str();
-		if (sscanf(pRestOfLine, "%x %u%n", &flags, &npnts, &cnt) != 2)
+		IMD_LineFields fields(lineToProcess.lineContents);
+		if (!fields.readHex(flags) || !fields.readUnsigned(npnts))
 		{
 			debug(LOG_ERROR, "(_load_polys) [poly %u] error loading flags and npoints", i);
 			return false;
 		}
-		pRestOfLine += cnt;
 
 		if (shadowPolys)
 		{
@@ -701,12 +699,11 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 
 		poly->flags = flags;
 		ASSERT_OR_RETURN(false, npnts == 3, "Invalid polygon size (%d)", npnts);
-		if (sscanf(pRestOfLine, "%" PRIu32 "%" PRIu32 "%" PRIu32 "%n", &poly->pindex[0], &poly->pindex[1], &poly->pindex[2], &cnt) != 3)
+		if (!fields.readUnsigned(poly->pindex[0]) || !fields.readUnsigned(poly->pindex[1]) || !fields.readUnsigned(poly->pindex[2]))
 		{
 			debug(LOG_ERROR, "failed reading triangle, point %d", i);
 			return false;
 		}
-		pRestOfLine += cnt;
 
 		// sanity check
 		for (size_t pIdx = 0; pIdx < 3; pIdx++)
@@ -742,12 +739,11 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 
 			if (poly->flags & iV_IMD_TEXANIM)
 			{
-				if (sscanf(pRestOfLine, "%d %d %f %f%n", &nFrames, &pbRate, &tWidth, &tHeight, &cnt) != 4)
+				if (!fields.readInt(nFrames) || !fields.readInt(pbRate) || !fields.readFloat(tWidth) || !fields.readFloat(tHeight))
 				{
 					debug(LOG_ERROR, "(_load_polys) [poly %u] error reading texanim data", i);
 					return false;
 				}
-				pRestOfLine += cnt;
 
 				ASSERT(tWidth > 0.0001f, "%s: texture width = %f", filename.toUtf8().c_str(), tWidth);
 				ASSERT(tHeight > 0.f, "%s: texture height = %f (width=%f)", filename.toUtf8().c_str(), tHeight, tWidth);
@@ -793,12 +789,11 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 			{
 				float VertexU, VertexV;
 
-				if (sscanf(pRestOfLine, "%f %f%n", &VertexU, &VertexV, &cnt) != 2)
+				if (!fields.readFloat(VertexU) || !fields.readFloat(VertexV))
 				{
 					debug(LOG_ERROR, "(_load_polys) [poly %u] error reading tex outline", i);
 					return false;
 				}
-				pRestOfLine += cnt;
 
 				if (pieVersion < PIE_FLOAT_VER)
 				{
@@ -828,7 +823,6 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 static bool ReadPoints(const char **ppFileData, const char *FileDataEnd, iIMDShape &s)
 {
 	const char *pFileData = *ppFileData;
-	int cnt;
 	IMD_Line lineToProcess;
 	lineToProcess.pNextLineBegin = pFileData;
 
@@ -840,7 +834,8 @@ static bool ReadPoints(const char **ppFileData, const char *FileDataEnd, iIMDSha
 			debug(LOG_ERROR, "File corrupt - could not read points (EOF)");
 			return false;
 		}
-		if (sscanf(lineToProcess.lineContents.c_str(), "%f %f %f%n", &points.x, &points.y, &points.z, &cnt) != 3)
+		IMD_LineFields fields(lineToProcess.lineContents);
+		if (!fields.readFloat(points.x) || !fields.readFloat(points.y) || !fields.readFloat(points.z))
 		{
 			debug(LOG_ERROR, "File corrupt - could not read points");
 			return false;
@@ -1326,11 +1321,9 @@ static ImdVertexWelder vertexWelder; // used when a level has no NORMALS
 static bool ReadNormals(const char **ppFileData, const char *FileDataEnd, std::vector<Vector3f> &pie_level_normals, uint32_t num_normal_lines)
 {
 	const char *pFileData = *ppFileData;
-	int dataCnt;
 	IMD_Line lineToProcess;
 	lineToProcess.pNextLineBegin = pFileData;
 	Vector3f *pNormals = nullptr;
-	const char *pRestOfLine = nullptr;
 
 	for (size_t normalLine = 0; normalLine < num_normal_lines; ++normalLine)
 	{
@@ -1341,15 +1334,14 @@ static bool ReadNormals(const char **ppFileData, const char *FileDataEnd, std::v
 			return false;
 		}
 		pNormals = &pie_level_normals[normalLine * 3];
-		pRestOfLine = lineToProcess.lineContents.c_str();
+		IMD_LineFields fields(lineToProcess.lineContents);
 		for (size_t i = 0; i < 3; ++i)
 		{
-			if (sscanf(pRestOfLine, "%f %f %f%n", &(pNormals[i].x), &(pNormals[i].y), &(pNormals[i].z), &dataCnt) != 3)
+			if (!fields.readFloat(pNormals[i].x) || !fields.readFloat(pNormals[i].y) || !fields.readFloat(pNormals[i].z))
 			{
 				debug(LOG_ERROR, "File corrupt - could not read normal(%zu) from normals line: %zu", i, normalLine);
 				return false;
 			}
-			pRestOfLine += dataCnt;
 		}
 		pFileData = lineToProcess.pNextLineBegin;
 	}

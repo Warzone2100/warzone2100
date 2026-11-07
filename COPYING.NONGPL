@@ -21,6 +21,8 @@ data/base/keyboards/accents.json
 	- MIT, Copyright 2017 Discord, Inc.
 3rdparty/expected/*
 	- CC0 1.0 Universal, Written in 2017 by Sy Brand (tartanllama@gmail.com, @TartanLlama)
+3rdparty/fast_float/*
+	- MIT (fast_float is also offered under Apache 2.0 and the Boost Software License 1.0), Copyright (c) 2021 The fast_float authors (https://github.com/fastfloat/fast_float)
 3rdparty/json/*
 	- MIT, Copyright (c) 2013-2018 Niels Lohmann <http://nlohmann.me>
 3rdparty/LRUCache11/*

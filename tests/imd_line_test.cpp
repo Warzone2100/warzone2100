@@ -25,12 +25,13 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Unit tests for imdGetNextLine() in lib/ivis_opengl/imdlinereader.h.
+// Unit tests for imdGetNextLine() and IMD_LineFields in lib/ivis_opengl/imdlinereader.h.
 // Build with -DWZ_BUILD_IMD_LINE_TEST=ON (target: imd_line_test). Exits nonzero on failure.
 
 #include "lib/ivis_opengl/imdlinereader.h"
 
 #include <cstdio>
+#include <cstring>
 #include <random>
 #include <string>
 #include <vector>
@@ -121,8 +122,137 @@ static void check(const std::string &text, const std::vector<std::string> &expec
 	}
 }
 
+
+// ---- IMD_LineFields ----
+
+static bool sameBits(float a, float b)
+{
+	return std::memcmp(&a, &b, sizeof(float)) == 0;
+}
+
+static void checkFields(bool ok, const char *what)
+{
+	++checks;
+	if (!ok)
+	{
+		++failures;
+		std::printf("FAIL: %s\n", what);
+	}
+}
+
+static bool floatIs(const char *text, float expected)
+{
+	const std::string line(text);
+	IMD_LineFields fields(line);
+	float value = -12345.f;
+	return fields.readFloat(value) && sameBits(value, expected);
+}
+
+static bool floatRejected(const char *text)
+{
+	const std::string line(text);
+	IMD_LineFields fields(line);
+	float value = 0.f;
+	return !fields.readFloat(value);
+}
+
+static void testFields()
+{
+	// the fields of a textured, animated polygon line, as sscanf's "%x %u %u %u %u %d %d %f %f %f %f %f %f %f %f" reads them
+	{
+		const std::string line = "4200 3 0 1 2 8 50 16 16 0.25 0.5\t1 .75   +0.125 -0";
+		IMD_LineFields fields(line);
+		uint32_t flags = 0, npoints = 0, a = 0, b = 0, c = 0;
+		int frames = 0, rate = 0;
+		float w = 0, h = 0, uv[6] = {};
+		bool ok = fields.readHex(flags) && fields.readUnsigned(npoints) && fields.readUnsigned(a) && fields.readUnsigned(b) && fields.readUnsigned(c)
+		          && fields.readInt(frames) && fields.readInt(rate) && fields.readFloat(w) && fields.readFloat(h);
+		for (float &x : uv)
+		{
+			ok = ok && fields.readFloat(x);
+		}
+		checkFields(ok && flags == 0x4200 && npoints == 3 && a == 0 && b == 1 && c == 2 && frames == 8 && rate == 50 && w == 16.f && h == 16.f
+		            && uv[0] == 0.25f && uv[1] == 0.5f && uv[2] == 1.f && uv[3] == 0.75f && uv[4] == 0.125f && sameBits(uv[5], -0.f), "polygon line");
+		checkFields(!fields.readFloat(uv[0]), "nothing left after the last field");
+	}
+
+	// what sscanf also accepts
+	{
+		const std::string line = "0x200 +7 -3 1.5-2";
+		IMD_LineFields fields(line);
+		uint32_t flags = 0, u = 0;
+		int i = 0;
+		float x = 0, y = 0;
+		checkFields(fields.readHex(flags) && flags == 0x200, "hex with 0x");
+		checkFields(fields.readUnsigned(u) && u == 7, "leading +");
+		checkFields(fields.readInt(i) && i == -3, "negative int");
+		checkFields(fields.readFloat(x) && fields.readFloat(y) && x == 1.5f && y == -2.f, "a number ending where the next one's sign starts");
+	}
+
+	// the nearest float, including ties, subnormals and underflow (as a correct strtof gives)
+	checkFields(floatIs("0.1", 0.1f), "0.1");
+	checkFields(floatIs("16777217", 16777216.f), "halfway between two floats rounds to even");
+	checkFields(floatIs("16777219", 16777220.f), "halfway between two floats rounds to even (up)");
+	checkFields(floatIs("1e-40", 1e-40f), "subnormal");
+	checkFields(floatIs("1e-60", 0.f), "underflow to zero");
+	checkFields(floatIs("3.4028235e38", 3.4028235e38f), "largest float");
+
+	// what is rejected
+	checkFields(floatRejected("nan"), "nan");
+	checkFields(floatRejected("-inf"), "infinity");
+	checkFields(floatRejected("1e39"), "too large for a float");
+	checkFields(floatRejected(""), "empty");
+	checkFields(floatRejected("   "), "only spaces");
+	checkFields(floatRejected("abc"), "not a number");
+	checkFields(floatRejected("+-1"), "two signs");
+	{
+		const std::string line = "-1 4294967296 0x";
+		IMD_LineFields fields(line);
+		uint32_t u = 0;
+		checkFields(!fields.readUnsigned(u), "negative unsigned");
+		const std::string tooLarge = "4294967296";
+		IMD_LineFields fields2(tooLarge);
+		checkFields(!fields2.readUnsigned(u), "unsigned too large");
+		const std::string hexOnly = "0x";
+		IMD_LineFields fields3(hexOnly);
+		checkFields(fields3.readHex(u) && u == 0, "\"0x\" alone reads as 0, as with sscanf");
+	}
+
+	// random short decimals, the way model files write them, against sscanf
+	std::mt19937 rng(2100);
+	char text[64];
+	for (int i = 0; i < 200000; ++i)
+	{
+		const int whole = static_cast<int>(rng() % 20001) - 10000;
+		const int decimals = static_cast<int>(rng() % 7);
+		unsigned limit = 1;
+		for (int d = 0; d < decimals; ++d)
+		{
+			limit *= 10;
+		}
+		const unsigned fraction = static_cast<unsigned>(rng() % limit);
+		if (decimals > 0)
+		{
+			std::snprintf(text, sizeof(text), "%d.%0*u", whole, decimals, fraction);
+		}
+		else
+		{
+			std::snprintf(text, sizeof(text), "%d", whole);
+		}
+		float expected = 0.f;
+		std::sscanf(text, "%f", &expected);
+		if (!floatIs(text, expected))
+		{
+			checkFields(false, text);
+		}
+	}
+	++checks;
+}
+
 int main()
 {
+	testFields();
+
 	// files without comments
 	check("PIE 4\nTYPE 10200\n", {"PIE 4", "TYPE 10200"});
 	check("PIE 4\r\nTYPE 10200\r\n", {"PIE 4", "TYPE 10200"});
