@@ -1722,6 +1722,11 @@ BASE_OBJECT *mouseTarget()
 
 	/*	Not a droid, so maybe a structure or feature?
 		If still NULL after this then nothing */
+	if (!mouseOverTerrain)
+	{
+		// (the tile is the last one that had terrain, not one under the pointer)
+		return nullptr;
+	}
 	psReturn = getTileOccupier(gameWorld.map, mouseTileX, mouseTileY);
 
 	if (psReturn == nullptr)
@@ -2439,6 +2444,11 @@ void	dealWithLMB()
 		}
 	}
 
+	if (!mouseOverTerrain)
+	{
+		return;
+	}
+
 	// now changed to use the multiple order stuff
 	// clicked on a destination.
 	orderSelectedLoc(selectedPlayer, mousePos.x, mousePos.y, ctrlShiftDown());  // ctrlShiftDown() = ctrl clicked a destination, add an order
@@ -2741,7 +2751,7 @@ static MOUSE_TARGET	itemUnderMouse(BASE_OBJECT **ppObjectUnderMouse)
 
 	*ppObjectUnderMouse = nullptr;
 
-	if (mouseTileX < 0 || mouseTileY < 0 || mouseTileX > (int)(gameWorld.map.width - 1) || mouseTileY > (int)(gameWorld.map.height - 1))
+	if (!mouseOverTerrain || mouseTileX < 0 || mouseTileY < 0 || mouseTileX > (int)(gameWorld.map.width - 1) || mouseTileY > (int)(gameWorld.map.height - 1))
 	{
 		retVal = MT_BLOCKING;
 		return retVal;

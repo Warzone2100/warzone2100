@@ -125,6 +125,9 @@ void display3dScreenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight,
 
 extern SDWORD mouseTileX, mouseTileY;
 extern Vector2i mousePos;
+/// Whether terrain is drawn under the pointer. Without it (ex. the sky), mousePos and mouseTileX/Y keep the last
+/// position that had terrain.
+extern bool mouseOverTerrain;
 
 extern bool showGateways;
 extern bool showPath;

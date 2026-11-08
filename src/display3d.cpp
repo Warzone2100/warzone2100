@@ -217,6 +217,7 @@ static bool tileScreenVisible[VISIBLE_YTILES + 1][VISIBLE_XTILES + 1] = {false};
 /// Records the present X and Y values for the current mouse tile (in tiles)
 SDWORD mouseTileX, mouseTileY;
 Vector2i mousePos(0, 0);
+bool mouseOverTerrain = false;
 
 /// Do we want the radar to be rendered
 bool radarOnScreen = true;
@@ -4132,7 +4133,17 @@ void screenCoordToWorld(Vector2i screenCoord, Vector2i &worldCoord, SDWORD &tile
 static void locateMouse()
 {
 	const Vector2i pt(mouseX(), mouseY());
-	screenCoordToWorld(pt, mousePos, mouseTileX, mouseTileY);
+	SDWORD tileX = -1, tileY = -1;
+	Vector2i pos(0, 0);
+	screenCoordToWorld(pt, pos, tileX, tileY);
+	// (screenCoordToWorld() leaves the tile alone, and gives the map's corner, when no terrain is under the point)
+	mouseOverTerrain = (tileX >= 0);
+	if (mouseOverTerrain)
+	{
+		mousePos = pos;
+		mouseTileX = tileX;
+		mouseTileY = tileY;
+	}
 }
 
 /// Render the sky and surroundings

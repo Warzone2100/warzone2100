@@ -184,7 +184,8 @@ bool process3DBuilding()
 			isValid = validLocation(gameWorld, sBuildDetails.psStats, bv, getBuildingDirection(), selectedPlayer, true);
 		}
 
-		buildState = isValid? BUILD3D_VALID : BUILD3D_POS;
+		// (with no terrain under the pointer, the outline stays where it last had terrain, but can't be placed)
+		buildState = (isValid && mouseOverTerrain) ? BUILD3D_VALID : BUILD3D_POS;
 	}
 
 	sBuildDetails.x = buildSite.xTL = map_coord(bv.x - worldSize.x/2);
