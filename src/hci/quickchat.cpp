@@ -2215,40 +2215,13 @@ void WzQuickChatForm::setIsHighlightedMode(bool childIsFocused)
 	quickChatLabel->setFontColour((childIsFocused) ? WZCOL_TEXT_BRIGHT : WZCOL_TEXT_MEDIUM);
 }
 
+static void addSections(const std::shared_ptr<WzQuickChatPanel>& panel, const std::vector<WzQuickChatSectionInfo>& sections);
+
 void WzQuickChatForm::initializeLobby()
 {
 	auto panel = WzQuickChatPanel::make(_("Lobby Chat"), WzQuickChatPanel::WzQuickChatSendToMode::GlobalSendOptions);
 
-	auto requests = WzQuickChatSection::make(_("Requests"));
-	requests->addChatOption(WzQuickChatMessage::LOBBY_DESIRE_TO_PLAY);					// I want to play
-	requests->addChatOption(WzQuickChatMessage::LOBBY_DESIRE_TO_SPECTATE);				// I want to spectate
-	requests->addChatOption(WzQuickChatMessage::LOBBY_DESIRE_TO_SWITCH_TEAMS);			// I want to switch teams
-	requests->addChatOption(WzQuickChatMessage::LOBBY_REQUEST_CHECK_READY);				// Please check ready so we can start
-	requests->addChatOption(WzQuickChatMessage::REQUEST_PLEASE_WAIT);					// Please wait
-	requests->addChatOption(WzQuickChatMessage::REQUEST_LETS_GO);						// Let's go!
-	panel->addSection(requests);
-
-	// Notices
-	auto notices = WzQuickChatSection::make(_("Notices"));
-	notices->addChatOption(WzQuickChatMessage::NOTICE_ALMOST_READY);					// Almost ready
-	notices->addChatOption(WzQuickChatMessage::NOTICE_READY);							// Ready
-	notices->addChatOption(WzQuickChatMessage::NOTICE_BRB);								// Be right back
-	notices->addChatOption(WzQuickChatMessage::NOTICE_I_AM_BACK);						// I'm back
-	panel->addSection(notices);
-
-	// Reactions
-	auto reactions = WzQuickChatSection::make(_("Reactions"));
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_YES);						// Yes
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_NO);							// No
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_MAYBE);						// Maybe
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_NOT_YET);					// Not Yet
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_SOON);						// Soon
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_THANK_YOU);					// Thank you
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_NO_PROBLEM);					// No problem
-	reactions->addChatOption(WzQuickChatMessage::LOBBY_GREETING_WAVE);					// Hey everyone!
-	reactions->addChatOption(WzQuickChatMessage::LOBBY_GREETING_WELCOME);				// Welcome!
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_SORRY_DO_NOT_UNDERSTAND_PLEASE_USE_QUICK_CHAT);	// Sorry, I don't understand. Please use Quick Chat?
-	panel->addSection(reactions);
+	addSections(panel, quickChatLobbySections());
 
 	panels.push_back(panel);
 
@@ -3117,6 +3090,19 @@ std::shared_ptr<W_FORM> createQuickChatForm(WzQuickChatContext context, const st
 	auto result = WzQuickChatForm::make(context, startingPanel);
 	result->onQuickChatSent = onQuickChatSent;
 	return result;
+}
+
+std::vector<WzQuickChatSectionInfo> quickChatLobbySections()
+{
+	using M = WzQuickChatMessage;
+	return {
+		{_("Requests"), {M::LOBBY_DESIRE_TO_PLAY, M::LOBBY_DESIRE_TO_SPECTATE, M::LOBBY_DESIRE_TO_SWITCH_TEAMS, M::LOBBY_REQUEST_CHECK_READY,
+		                 M::REQUEST_PLEASE_WAIT, M::REQUEST_LETS_GO}},
+		{_("Notices"), {M::NOTICE_ALMOST_READY, M::NOTICE_READY, M::NOTICE_BRB, M::NOTICE_I_AM_BACK}},
+		{_("Reactions"), {M::REACTIONS_YES, M::REACTIONS_NO, M::REACTIONS_MAYBE, M::REACTIONS_NOT_YET, M::REACTIONS_SOON, M::REACTIONS_THANK_YOU,
+		                  M::REACTIONS_NO_PROBLEM, M::LOBBY_GREETING_WAVE, M::LOBBY_GREETING_WELCOME,
+		                  M::REACTIONS_SORRY_DO_NOT_UNDERSTAND_PLEASE_USE_QUICK_CHAT}},
+	};
 }
 
 std::vector<WzQuickChatSectionInfo> quickChatInGameSections(WzQuickChatMode mode)

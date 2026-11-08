@@ -62,6 +62,8 @@ public:
 	/// As a strip under the console's chat bar: the sections in a row, the open one a tab over its messages. The bar's
 	/// switch sets its channel, and typing keeps the keys until Tab
 	static std::shared_ptr<HudQuickChat> makeStrip(bool team, bool compact);
+	/// The lobby's messages (quickChatLobbySections()), sent to everyone: no Team / All
+	static std::shared_ptr<HudQuickChat> makeLobby(bool compact);
 	bool isStrip() const { return strip; }
 	/// The strip's height at a width (its open section's messages included)
 	int stripHeight(int w);
@@ -130,6 +132,7 @@ private:
 
 	bool compact = false;
 	bool strip = false;
+	bool lobby = false;
 	bool teamAvailable = false;
 	/// The strip, on the bar's Team without teammates: nothing to send
 	bool noTeammates = false;

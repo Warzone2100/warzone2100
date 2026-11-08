@@ -157,6 +157,7 @@ public:
 	/// Sets the text, unless someone is typing in it
 	void setText(const WzString &text);
 	void setPlaceholder(const WzString &placeholder);
+	WzString placeholder() const { return placeholderText.getText(); }
 	void setIcon(nonstd::optional<MenuIcon> newIcon) { icon = newIcon; }
 	void setLocked(bool value);
 	bool isLocked() const { return locked; }
