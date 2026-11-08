@@ -299,6 +299,8 @@ struct WzQuickChatSectionInfo
 };
 // The in-game messages of a mode (Global, Team or EndGame), by section, as the quick chat panel shows them
 std::vector<WzQuickChatSectionInfo> quickChatInGameSections(WzQuickChatMode mode);
+// The lobby's messages, by section, as the lobby's quick chat panel shows them
+std::vector<WzQuickChatSectionInfo> quickChatLobbySections();
 // The local player's teammates and allies, humans and AIs (the Team mode's recipients)
 std::vector<uint32_t> quickChatTeammates();
 // The Team mode's recipients until the player chooses: human teammates in a networked game, AI teammates in a skirmish

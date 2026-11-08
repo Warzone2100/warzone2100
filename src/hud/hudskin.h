@@ -393,4 +393,18 @@ constexpr int HUD_OVERLAY_SCROLLBAR_WIDTH = 14;
 /// HUD_OVERLAY_SCROLLBAR_WIDTH wide (a classic bar keeps the width the list has for it)
 void hudStyleScrollableList(ScrollableListWidget &list);
 
+/// While one is alive, currentHudSkin() is the given skin (ex. the lobby's chat bar and quick chat, drawn by the Modern
+/// skin on a title screen). They nest
+class HudSkinScope
+{
+public:
+	explicit HudSkinScope(HudSkin &skin);
+	~HudSkinScope();
+	HudSkinScope(const HudSkinScope &) = delete;
+	HudSkinScope &operator=(const HudSkinScope &) = delete;
+
+private:
+	HudSkin *previous;
+};
+
 #endif // __INCLUDED_SRC_HUD_HUDSKIN_H__
