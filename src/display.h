@@ -38,6 +38,8 @@
 using nonstd::optional;
 using nonstd::nullopt;
 
+class WorldPoint;
+
 /* Initialise the display system */
 bool dispInitialise();
 
@@ -221,6 +223,8 @@ bool CheckInScrollLimitsCamera(const WorldMapState& mapState, SDWORD *xPos, SDWO
 bool CheckScrollLimits(const WorldMapState& mapState);
 
 BASE_OBJECT	*mouseTarget();
+/// The object at a point: a unit drawn there, or else the structure or feature on its tile
+BASE_OBJECT *objectAt(const WorldPoint &at);
 
 void cancelDeliveryRepos();
 void startDeliveryPosition(FLAG_POSITION *psFlag);

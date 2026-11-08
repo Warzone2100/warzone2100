@@ -44,6 +44,7 @@
 #include "action.h"
 #include "display.h"
 #include "uiobjectrefs.h"
+#include "worldpoint.h"
 #include "ordersource.h"
 #include "droid.h"
 #include "fpath.h"
@@ -143,6 +144,7 @@ static void	dealWithRMB();
 static void	handleDeselectionClick();
 static bool	mouseInBox(SDWORD x0, SDWORD y0, SDWORD x1, SDWORD y1);
 static FLAG_POSITION *findMouseDeliveryPoint();
+static FLAG_POSITION *deliveryPointAt(Vector2i screen);
 
 void finishDeliveryPosition();
 
@@ -1671,9 +1673,14 @@ void display_recordGameStartFade(const gfx_api::RenderPassContext&)
 	}
 }
 
+static bool pointInBox(Vector2i point, int x0, int y0, int x1, int y1)
+{
+	return point.x > x0 && point.x < x1 && point.y > y0 && point.y < y1;
+}
+
 static bool mouseInBox(SDWORD x0, SDWORD y0, SDWORD x1, SDWORD y1)
 {
-	return mouseX() > x0 && mouseX() < x1 && mouseY() > y0 && mouseY() < y1;
+	return pointInBox(Vector2i(mouseX(), mouseY()), x0, y0, x1, y1);
 }
 
 bool DrawnInLastFrame(int32_t frame)
@@ -1682,17 +1689,45 @@ bool DrawnInLastFrame(int32_t frame)
 }
 
 
+WorldPoint WorldPoint::at(Vector2i screen)
+{
+	SDWORD tileX = -1, tileY = -1;
+	Vector2i ground(0, 0);
+	screenCoordToWorld(screen, ground, tileX, tileY);
+	// (screenCoordToWorld() leaves the tile alone, and gives the map's corner, when no terrain is under the point)
+	return WorldPoint(screen, (tileX >= 0) ? nonstd::optional<Vector2i>(ground) : nonstd::nullopt);
+}
+
+WorldPoint WorldPoint::pointer()
+{
+	return WorldPoint(Vector2i(mouseX(), mouseY()), (mouseOverTerrain) ? nonstd::optional<Vector2i>(mousePos) : nonstd::nullopt);
+}
+
+nonstd::optional<Vector2i> WorldPoint::tile() const
+{
+	if (!groundPos.has_value())
+	{
+		return nonstd::nullopt;
+	}
+	return Vector2i(map_coord(groundPos->x), map_coord(groundPos->y));
+}
+
+BASE_OBJECT *mouseTarget()
+{
+	return objectAt(WorldPoint::pointer());
+}
+
 /*
-	Returns what the mouse was clicked on. Only called if there was a mouse pressed message
-	on MOUSE_LMB. We aren't concerned here with setting selection flags - just what it
+	Returns what is at a point. We aren't concerned here with setting selection flags - just what it
 	actually was
 */
-BASE_OBJECT *mouseTarget()
+BASE_OBJECT *objectAt(const WorldPoint &at)
 {
 	BASE_OBJECT *psReturn = nullptr;
 	int dispX, dispY, dispR;
+	const auto tile = at.tile();
 
-	if (mouseTileX < 0 || mouseTileY < 0 || mouseTileX > gameWorld.map.width - 1 || mouseTileY > gameWorld.map.height - 1)
+	if (tile.has_value() && !tileOnMap(gameWorld.map, tile->x, tile->y))
 	{
 		return (nullptr);
 	}
@@ -1709,7 +1744,7 @@ BASE_OBJECT *mouseTarget()
 			// Has the droid been drawn since the start of the last frame
 			if (psDroid->visibleForLocalDisplay() && DrawnInLastFrame(psDroid->sDisplay.frameNumber))
 			{
-				if (mouseInBox(dispX - dispR, dispY - dispR, dispX + dispR, dispY + dispR))
+				if (pointInBox(at.screen(), dispX - dispR, dispY - dispR, dispX + dispR, dispY + dispR))
 				{
 					/* We HAVE clicked on droid! */
 					psReturn = (BASE_OBJECT *) psDroid;
@@ -1722,16 +1757,15 @@ BASE_OBJECT *mouseTarget()
 
 	/*	Not a droid, so maybe a structure or feature?
 		If still NULL after this then nothing */
-	if (!mouseOverTerrain)
+	if (!tile.has_value())
 	{
-		// (the tile is the last one that had terrain, not one under the pointer)
 		return nullptr;
 	}
-	psReturn = getTileOccupier(gameWorld.map, mouseTileX, mouseTileY);
+	psReturn = getTileOccupier(gameWorld.map, tile->x, tile->y);
 
 	if (psReturn == nullptr)
 	{
-		psReturn = getTileBlueprintStructure(mouseTileX, mouseTileY);
+		psReturn = getTileBlueprintStructure(tile->x, tile->y);
 	}
 
 	/* Send the result back - if it's null then we clicked on an area of terrain */
@@ -2544,6 +2578,11 @@ static void dealWithLMBDClick()
  */
 static FLAG_POSITION *findMouseDeliveryPoint()
 {
+	return deliveryPointAt(Vector2i(mouseX(), mouseY()));
+}
+
+static FLAG_POSITION *deliveryPointAt(Vector2i screen)
+{
 	if (selectedPlayer >= MAX_PLAYERS)
 	{
 		return nullptr;
@@ -2560,7 +2599,7 @@ static FLAG_POSITION *findMouseDeliveryPoint()
 		auto dispR = psPoint->screenR;
 		if (DrawnInLastFrame(psPoint->frameNumber) == true)	// Only check DP's that are on screen
 		{
-			if (mouseInBox(dispX - dispR, dispY - dispR, dispX + dispR, dispY + dispR))
+			if (pointInBox(screen, dispX - dispR, dispY - dispR, dispX + dispR, dispY + dispR))
 			{
 				// We HAVE clicked on DP!
 				return psPoint;
