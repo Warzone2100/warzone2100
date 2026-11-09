@@ -600,6 +600,7 @@ src/titleui/lobby/lobbycards.cpp
 src/titleui/lobby/lobbychat.cpp
 src/titleui/lobby/lobbymenus.cpp
 src/titleui/lobby/lobbymodel.cpp
+src/titleui/lobby/lobbyscreen.cpp
 src/titleui/lobby/lobbywidgets.cpp
 src/titleui/mainmenu.cpp
 src/titleui/mapbrowser.cpp
