@@ -68,6 +68,7 @@ void radarInitVars();			///< Recalculate minimap variables. For initialization c
 
 std::shared_ptr<WIDGET> getRadarWidget();
 bool isMouseOverRadar();
+bool CoordInRadar(int x, int y);
 bool isRadarDragging();
 
 extern PIELIGHT clanColours[];

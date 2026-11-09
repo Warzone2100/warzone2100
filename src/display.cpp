@@ -138,12 +138,11 @@ static bool bPanTouchGesture = true;
 static bool bDrawShadows = true;
 static bool bEdgeScrollOutsideWindowBounds = DEFAULT_EDGE_SCROLL_OUTSIDE_WINDOW;
 static SELECTION_TYPE	establishSelection(UDWORD selectedPlayer);
-static void	dealWithLMB();
-static void	dealWithLMBDClick();
-static void	dealWithRMB();
+static void	dealWithLMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rightClickOrders);
+static void	dealWithLMBDClick(BASE_OBJECT *psClickedOn);
+static void	dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rightClickOrders);
 static void	handleDeselectionClick();
 static bool	mouseInBox(SDWORD x0, SDWORD y0, SDWORD x1, SDWORD y1);
-static FLAG_POSITION *findMouseDeliveryPoint();
 static FLAG_POSITION *deliveryPointAt(Vector2i screen);
 
 void finishDeliveryPosition();
@@ -829,13 +828,59 @@ static void updateGamepadCursorMagnet()
 	}
 }
 
-/// Mints an order source for the click event currently being dispatched. The record carries the cursor
-/// position at the time the event was consumed, in screen space and as this frame's screen->world pick.
-static OrderSource pointerOrderSource()
+/// Mints an order source for a click on the world. The record carries the point, in screen space and as the
+/// ground under it (-1 without terrain there).
+static OrderSource pointerOrderSource(const WorldPoint &at)
 {
-	return OrderSource::pointer(mintPointerEventInfo(mouseX(), mouseY(),
+	const Vector2i ground = at.ground().value_or(Vector2i(-1, -1));
+	return OrderSource::pointer(mintPointerEventInfo(at.screen().x, at.screen().y,
 	                                               pie_GetVideoBufferWidth(), pie_GetVideoBufferHeight(),
-	                                               mousePos.x, mousePos.y));
+	                                               ground.x, ground.y));
+}
+
+void worldPrimaryAction(const WorldPoint &at, BASE_OBJECT *target, bool rightClickOrders)
+{
+	if (rightClickOrders)
+	{
+		dealWithRMB(at, target, rightClickOrders);
+	}
+	else
+	{
+		if (!bMultiPlayer && establishSelection(selectedPlayer) == SC_DROID_SUPERTRANSPORTER)
+		{
+			// Never, *ever* let user control the transport in SP games--it breaks the scripts!
+			ASSERT(game.type == LEVEL_TYPE::CAMPAIGN, "Game type was set incorrectly!");
+		}
+		else
+		{
+			dealWithLMB(at, target, rightClickOrders);
+		}
+	}
+}
+
+void worldSecondaryAction(const WorldPoint &at, BASE_OBJECT *target, bool rightClickOrders)
+{
+	dragBox3D.status = DRAG_INACTIVE;
+	// Pretty sure we wan't set walldrag status here aswell.
+	wallDrag.status = DRAG_INACTIVE;
+	if (rightClickOrders)
+	{
+		dealWithLMB(at, target, rightClickOrders);
+	}
+	else
+	{
+		dealWithRMB(at, target, rightClickOrders);
+	}
+	// Why?
+	if (getWarCamStatus())
+	{
+		camToggleStatus();
+	}
+}
+
+void worldDoubleAction(BASE_OBJECT *target)
+{
+	dealWithLMBDClick(target);
 }
 
 //don't want to do any of these whilst in the Intelligence Screen
@@ -879,50 +924,23 @@ void processMouseClickInput()
 
 	if (mouseReleased(MOUSE_LMB) && !OverRadar && dragBox3D.status != DRAG_RELEASED && !ignoreOrder && !bDisplayMultiJoiningStatus)
 	{
-		OrderSourceScope orderScope(pointerOrderSource());
-		if (bEffectiveRightClickOrders)
-		{
-			dealWithRMB();
-		}
-		else
-		{
-			if (!bMultiPlayer && establishSelection(selectedPlayer) == SC_DROID_SUPERTRANSPORTER)
-			{
-				// Never, *ever* let user control the transport in SP games--it breaks the scripts!
-				ASSERT(game.type == LEVEL_TYPE::CAMPAIGN, "Game type was set incorrectly!");
-			}
-			else
-			{
-				dealWithLMB();
-			}
-		}
+		const WorldPoint at = WorldPoint::pointer();
+		OrderSourceScope orderScope(pointerOrderSource(at));
+		worldPrimaryAction(at, objectAt(at), bEffectiveRightClickOrders);
 	}
 
 	if (mouseDClicked(MOUSE_LMB))
 	{
-		OrderSourceScope orderScope(pointerOrderSource());
-		dealWithLMBDClick();
+		const WorldPoint at = WorldPoint::pointer();
+		OrderSourceScope orderScope(pointerOrderSource(at));
+		worldDoubleAction(objectAt(at));
 	}
 
 	if (mouseReleased(MOUSE_RMB) && !rotActive && !panActive && !ignoreRMBC)
 	{
-		OrderSourceScope orderScope(pointerOrderSource());
-		dragBox3D.status = DRAG_INACTIVE;
-		// Pretty sure we wan't set walldrag status here aswell.
-		wallDrag.status = DRAG_INACTIVE;
-		if (bEffectiveRightClickOrders)
-		{
-			dealWithLMB();
-		}
-		else
-		{
-			dealWithRMB();
-		}
-		// Why?
-		if (getWarCamStatus())
-		{
-			camToggleStatus();
-		}
+		const WorldPoint at = WorldPoint::pointer();
+		OrderSourceScope orderScope(pointerOrderSource(at));
+		worldSecondaryAction(at, objectAt(at), bEffectiveRightClickOrders);
 	}
 
 	/* Right mouse click kills a building placement */
@@ -2037,7 +2055,7 @@ static void printDroidClickInfo(DROID *psDroid)
 	dealWithDroidSelect(psDroid, false);
 }
 
-static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection)
+static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i screen, bool rightClickOrders)
 {
 	bool ownDroid; // Not an allied droid
 	const bool isSpectator = bMultiPlayer && NetPlay.players[selectedPlayer].isSpectator;
@@ -2080,7 +2098,7 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection)
 	ownDroid = (selectedPlayer == psDroid->player);
 	// Hack to detect if sensor was assigned
 	bSensorAssigned = true;
-	if (!bEffectiveRightClickOrders && ctrlShiftDown() && ownDroid)
+	if (!rightClickOrders && ctrlShiftDown() && ownDroid)
 	{
 		// select/deselect etc. the droid
 		dealWithDroidSelect(psDroid, false);
@@ -2096,7 +2114,7 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection)
 		if (selection == SC_INVALID)
 		{
 			//in multiPlayer mode we RMB to get the interface up
-			if (bMultiPlayer && !bEffectiveRightClickOrders)
+			if (bMultiPlayer && !rightClickOrders)
 			{
 				psDroid->selected = true;
 				triggerEventSelected();
@@ -2181,11 +2199,11 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection)
 	// Clicked on a damaged unit? Will repair it.
 	else if (psDroid->isDamaged() && repairDroidSelected(gameWorld.objects, selectedPlayer))
 	{
-		assignDestTarget();
+		assignDestTarget(screen);
 		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psDroid, ctrlShiftDown());
 		FeedbackOrderGiven();
 	}
-	else if (bEffectiveRightClickOrders && ownDroid)
+	else if (rightClickOrders && ownDroid)
 	{
 		if (!(psDroid->selected))
 		{
@@ -2207,7 +2225,7 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection)
 	}
 }
 
-static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selection)
+static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selection, bool rightClickOrders)
 {
 	bool ownStruct = (psStructure->player == selectedPlayer);
 	const bool isSpectator = bMultiPlayer && NetPlay.players[selectedPlayer].isSpectator;
@@ -2241,7 +2259,7 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 	/* We've clicked on allied or own building */
 
 	//print some info at the top of the screen for the specific structure
-	if (!bEffectiveRightClickOrders)
+	if (!rightClickOrders)
 	{
 		printStructureInfo(psStructure);
 	}
@@ -2255,7 +2273,7 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 	if (!specialOrderKeyDown() && (psStructure->status == SS_BUILT) && !psStructure->flags.test(OBJECT_FLAG_UNSELECTABLE) &&
 	    (psStructure->pStructureType->type != REF_RESOURCE_EXTRACTOR) && ownStruct)
 	{
-		if (bEffectiveRightClickOrders)
+		if (rightClickOrders)
 		{
 			if (psStructure->isFactory() && selection != SC_DROID_CONSTRUCT)
 			{
@@ -2380,8 +2398,8 @@ static void dealWithLMBFeature(FEATURE *psFeature)
 		case FEAT_GEN_ARTE:
 		case FEAT_OIL_DRUM:
 			{
-				DROID *psNearestUnit = getNearestDroid(gameWorld.objects, mouseTileX * TILE_UNITS + TILE_UNITS / 2,
-				                                       mouseTileY * TILE_UNITS + TILE_UNITS / 2, true);
+				DROID *psNearestUnit = getNearestDroid(gameWorld.objects, map_coord(psFeature->pos.x) * TILE_UNITS + TILE_UNITS / 2,
+				                                       map_coord(psFeature->pos.y) * TILE_UNITS + TILE_UNITS / 2, true);
 				/* If so then find the nearest unit! */
 				if (psNearestUnit)	// bloody well should be!!!
 				{
@@ -2406,7 +2424,7 @@ debugOuput:
 	}
 }
 
-static void dealWithLMBObject(BASE_OBJECT *psClickedOn)
+static void dealWithLMBObject(BASE_OBJECT *psClickedOn, Vector2i screen, bool rightClickOrders)
 {
 	SELECTION_TYPE selection = establishSelection(selectedPlayer);
 	OBJECT_TYPE type = psClickedOn->type;
@@ -2414,11 +2432,11 @@ static void dealWithLMBObject(BASE_OBJECT *psClickedOn)
 	switch (type)
 	{
 	case OBJ_DROID:
-		dealWithLMBDroid((DROID *)psClickedOn, selection);
+		dealWithLMBDroid((DROID *)psClickedOn, selection, screen, rightClickOrders);
 		break;
 
 	case OBJ_STRUCTURE:
-		dealWithLMBStructure((STRUCTURE *)psClickedOn, selection);
+		dealWithLMBStructure((STRUCTURE *)psClickedOn, selection, rightClickOrders);
 		break;
 
 	case OBJ_FEATURE:
@@ -2432,23 +2450,20 @@ static void dealWithLMBObject(BASE_OBJECT *psClickedOn)
 	}
 }
 
-void	dealWithLMB()
+static void dealWithLMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rightClickOrders)
 {
-	BASE_OBJECT         *psClickedOn;
 	STRUCTURE			*psStructure;
 
 	/* Don't process if in game options are on screen */
-	if (isMouseOverRadar() ||
+	if ((radarVisible() && CoordInRadar(at.screen().x, at.screen().y)) ||
 	    InGameOpUp == true || widgGetFromID(psWScreen, INTINGAMEOP))
 	{
 		return;
 	}
 
-	/* What have we clicked on? */
-	psClickedOn = mouseTarget();
 	if (psClickedOn)
 	{
-		dealWithLMBObject(psClickedOn);
+		dealWithLMBObject(psClickedOn, at.screen(), rightClickOrders);
 
 		return;
 	}
@@ -2458,10 +2473,10 @@ void	dealWithLMB()
 		return; // shortcut the rest (for now)
 	}
 
-	if (auto deliveryPoint = findMouseDeliveryPoint())
+	if (auto deliveryPoint = deliveryPointAt(at.screen()))
 	{
 		if (selNumSelected(gameWorld.objects, selectedPlayer) == 0) {
-			if (bEffectiveRightClickOrders)
+			if (rightClickOrders)
 			{
 				//centre the view on the owning Factory
 				psStructure = findDeliveryFactory(deliveryPoint);
@@ -2478,26 +2493,28 @@ void	dealWithLMB()
 		}
 	}
 
-	if (!mouseOverTerrain)
+	if (!at.ground().has_value())
 	{
 		return;
 	}
+	const Vector2i ground = at.ground().value();
+	const Vector2i tile = at.tile().value();
 
 	// now changed to use the multiple order stuff
 	// clicked on a destination.
-	orderSelectedLoc(selectedPlayer, mousePos.x, mousePos.y, ctrlShiftDown());  // ctrlShiftDown() = ctrl clicked a destination, add an order
+	orderSelectedLoc(selectedPlayer, ground.x, ground.y, ctrlShiftDown());  // ctrlShiftDown() = ctrl clicked a destination, add an order
 	/* Otherwise send them all */
 	if (getNumDroidsSelected())
 	{
-		assignDestTarget();
+		assignDestTarget(at.screen());
 		audio_PlayTrack(ID_SOUND_SELECT);
 	}
 
 	const DebugInputManager& dbgInputManager = gInputManager.debugManager();
-	if (dbgInputManager.debugMappingsAllowed() && tileOnMap(gameWorld.map, mouseTileX, mouseTileY))
+	if (dbgInputManager.debugMappingsAllowed() && tileOnMap(gameWorld.map, tile.x, tile.y))
 	{
-		MAPTILE *psTile = mapTile(gameWorld.map, mouseTileX, mouseTileY);
-		uint8_t aux = auxTile(gameWorld.map, mouseTileX, mouseTileY, selectedPlayer);
+		MAPTILE *psTile = mapTile(gameWorld.map, tile.x, tile.y);
+		uint8_t aux = auxTile(gameWorld.map, tile.x, tile.y, selectedPlayer);
 
 		int flipVal = 0;
 		if (TileNumber_texture(psTile->texture) & TILE_XFLIP)
@@ -2511,9 +2528,9 @@ void	dealWithLMB()
 
 		console("%s tile %d, %d [%d, %d] continent(l%d, h%d) level %g illum %d ao %d col %x %s %s w=%d s=%d j=%d tile#%d (decal=%s, ground [#%d, size=%.3f], f%d r%d)",
 		        tileIsExplored(psTile) ? "Explored" : "Unexplored",
-		        mouseTileX, mouseTileY, world_coord(mouseTileX), world_coord(mouseTileY),
+		        tile.x, tile.y, world_coord(tile.x), world_coord(tile.y),
 		        (int)psTile->limitedContinent, (int)psTile->hoverContinent, psTile->level, (int)psTile->illumination,
-				(int)psTile->ambientOcclusion, getCurrentLightmapData()(mouseTileX, mouseTileY).rgba(),
+				(int)psTile->ambientOcclusion, getCurrentLightmapData()(tile.x, tile.y).rgba(),
 		        aux & AUXBITS_DANGER ? "danger" : "", aux & AUXBITS_THREAT ? "threat" : "",
 		        (int)psTile->watchers[selectedPlayer], (int)psTile->sensors[selectedPlayer], (int)psTile->jammers[selectedPlayer],
 				TileNumber_tile(psTile->texture), (TILE_HAS_DECAL(psTile)) ? "y" : "n",
@@ -2528,14 +2545,12 @@ bool	getRotActive()
 }
 
 // process LMB double clicks
-static void dealWithLMBDClick()
+static void dealWithLMBDClick(BASE_OBJECT *psClickedOn)
 {
-	BASE_OBJECT		*psClickedOn;
 	DROID			*psDroid;
 	STRUCTURE		*psStructure;
 
 	/* What have we clicked on? */
-	psClickedOn = mouseTarget();
 	/* If not NULL, then it's a droid or a structure */
 	if (psClickedOn != nullptr)
 	{
@@ -2576,11 +2591,6 @@ static void dealWithLMBDClick()
 /**
  * Find a delivery point, owned by `selectedPlayer`, pointed by the mouse.
  */
-static FLAG_POSITION *findMouseDeliveryPoint()
-{
-	return deliveryPointAt(Vector2i(mouseX(), mouseY()));
-}
-
 static FLAG_POSITION *deliveryPointAt(Vector2i screen)
 {
 	if (selectedPlayer >= MAX_PLAYERS)
@@ -2610,19 +2620,17 @@ static FLAG_POSITION *deliveryPointAt(Vector2i screen)
 	return nullptr;
 }
 
-static void dealWithRMB()
+static void dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rightClickOrders)
 {
-	BASE_OBJECT			*psClickedOn;
 	DROID				*psDroid;
 	STRUCTURE			*psStructure;
 
-	if (isMouseOverRadar() || InGameOpUp == true || widgGetFromID(psWScreen, INTINGAMEOP))
+	if ((radarVisible() && CoordInRadar(at.screen().x, at.screen().y)) || InGameOpUp == true || widgGetFromID(psWScreen, INTINGAMEOP))
 	{
 		return;
 	}
 
 	/* What have we clicked on? */
-	psClickedOn = mouseTarget();
 	/* If not NULL, then it's a droid or a structure */
 	if (psClickedOn != nullptr)
 	{
@@ -2633,14 +2641,14 @@ static void dealWithRMB()
 			psDroid = (DROID *) psClickedOn;
 			if (psDroid->player == selectedPlayer)
 			{
-				if (bEffectiveRightClickOrders && ctrlShiftDown())
+				if (rightClickOrders && ctrlShiftDown())
 				{
 					dealWithDroidSelect(psDroid, false);
 				}
 				// Not a transporter
 				else if (!psDroid->isTransporter())
 				{
-					if (bEffectiveRightClickOrders)
+					if (rightClickOrders)
 					{
 						/* We've clicked on one of our own droids */
 						printDroidClickInfo(psDroid);
@@ -2660,7 +2668,7 @@ static void dealWithRMB()
 				{
 					if (bMultiPlayer)
 					{
-						if (bEffectiveRightClickOrders && !(psDroid->selected))
+						if (rightClickOrders && !(psDroid->selected))
 						{
 							clearSelection();
 							SelectDroid(psDroid);
@@ -2690,7 +2698,7 @@ static void dealWithRMB()
 			if (psStructure->player == selectedPlayer)
 			{
 				/* We've clicked on our own building */
-				if (bEffectiveRightClickOrders && intDemolishSelectMode())
+				if (rightClickOrders && intDemolishSelectMode())
 				{
 					orderSelectedObjAdd(selectedPlayer, psClickedOn, ctrlShiftDown());
 					FeedbackOrderGiven();
@@ -2715,7 +2723,7 @@ static void dealWithRMB()
 				{
 					clearSelection();
 
-					if (bEffectiveRightClickOrders)
+					if (rightClickOrders)
 					{
 						if ((psStructure->status == SS_BUILT) &&
 						    (psStructure->pStructureType->type != REF_RESOURCE_EXTRACTOR))
@@ -2753,9 +2761,9 @@ static void dealWithRMB()
 	}
 	else
 	{
-		if (auto deliveryPoint = findMouseDeliveryPoint())
+		if (auto deliveryPoint = deliveryPointAt(at.screen()))
 		{
-			if (bEffectiveRightClickOrders)
+			if (rightClickOrders)
 			{
 				startDeliveryPosition(deliveryPoint);
 			}

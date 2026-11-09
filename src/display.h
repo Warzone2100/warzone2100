@@ -57,6 +57,15 @@ void processGamepadCameraInput();
 /*don't want to do any of these whilst in the Intelligence Screen*/
 void processMouseClickInput();
 
+/* Clicks in the 3D view. With rightClickOrders, the primary and secondary clicks swap meanings, as with
+ * the "right-click orders" option. The caller picks the target (ex. objectAt(at)) and sets the order source. */
+/// The primary click (the left button): selects, or orders the selection
+void worldPrimaryAction(const WorldPoint &at, BASE_OBJECT *target, bool rightClickOrders);
+/// The secondary click (the right button)
+void worldSecondaryAction(const WorldPoint &at, BASE_OBJECT *target, bool rightClickOrders);
+/// The primary double-click
+void worldDoubleAction(BASE_OBJECT *target);
+
 void resetScroll();
 
 bool DrawnInLastFrame(SDWORD Frame);
