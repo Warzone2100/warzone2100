@@ -110,7 +110,8 @@ extern bool selectAttempt;
 
 extern SDWORD scrollSpeed;
 void assignSensorTarget(BASE_OBJECT *psObj);
-void assignDestTarget();
+/// Shows the destination marker at a screen position
+void assignDestTarget(Vector2i screen);
 UDWORD getWaterTileNum();
 void setUnderwaterTile(UDWORD num);
 UDWORD getRubbleTileNum();

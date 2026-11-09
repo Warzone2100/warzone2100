@@ -332,7 +332,6 @@ static bool	bSensorTargetting = false;
 static bool	bDestTargetting = false;
 static BASE_OBJECT *psSensorObj = nullptr;
 static UDWORD	destTargetX, destTargetY;
-static UDWORD	destTileX = 0, destTileY = 0;
 
 struct Blueprint
 {
@@ -4292,14 +4291,12 @@ void assignSensorTarget(BASE_OBJECT *psObj)
 }
 
 /// Set everything up for when the player selects the destination
-void	assignDestTarget()
+void assignDestTarget(Vector2i screen)
 {
 	bDestTargetting = true;
 	lastDestAssignation = realTime;
-	destTargetX = mouseX();
-	destTargetY = mouseY();
-	destTileX = mouseTileX;
-	destTileY = mouseTileY;
+	destTargetX = screen.x;
+	destTargetY = screen.y;
 }
 
 /// Draw a graphical effect after selecting a sensor target
