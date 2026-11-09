@@ -95,6 +95,8 @@ public:
 
 	/// Reads the room again at the next run (else it does a few times a second)
 	void refresh();
+	/// Reads the room now (not while the screen's frame runs, as reading changes the frame's actions)
+	void readRoom();
 	/// The host's swap of a spectator who asked to play while no player slot is open: player rows offer Swap here
 	void startSpectatorSwap(uint32_t spectator);
 	nonstd::optional<uint32_t> spectatorSwap() const { return swappingSpectator; }
@@ -119,7 +121,6 @@ public:
 
 private:
 	void initialize(const LobbyScreenActions &actions);
-	void readRoom();
 	void apply();
 	/// The tabs and the rules cards, which differ between shapes
 	void applyShape();

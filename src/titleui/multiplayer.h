@@ -32,6 +32,8 @@ using nonstd::optional;
 using nonstd::nullopt;
 
 class IntFormAnimated; // forward-declare
+class LobbyScreen;
+class MenuScreenFrame;
 struct LEVEL_DATASET; // forward-declare
 
 class WzMultiplayerOptionsTitleUI : public WzTitleUI
@@ -106,6 +108,9 @@ public:
 	/// Takes the name for this computer's player (and loads that name's profile)
 	void changePlayerName(const char *name);
 
+	/// The lobby screen (when up)
+	const std::shared_ptr<LobbyScreen> &getLobbyScreen() const { return lobbyScreen; }
+
 private:
 	/**
 	 * Initializes a chooser, preparing to add it on a single line on player list. This involves removing
@@ -131,11 +136,17 @@ private:
 
 	void handleKickRedirect(uint8_t kickerPlayerIdx, const std::string& redirectString);
 
+	/// Puts up the lobby screen, and points the room's messages at its chat
+	void makeLobbyScreen(bool bReenter);
+	void dropLobbyScreen();
+
 	std::shared_ptr<W_SCREEN> psInlineChooserOverlayScreen = nullptr;
 	std::shared_ptr<WzTitleUI> parent;
 	std::vector<std::shared_ptr<WIDGET>> playerRows;
 	std::shared_ptr<WIDGET> multiLobbyOptionsForm;
 	std::shared_ptr<W_BUTTON> startHostingButton;
+	std::shared_ptr<LobbyScreen> lobbyScreen;
+	std::shared_ptr<MenuScreenFrame> lobbyFrame;
 	bool performedFirstStart = false;
 
 	int8_t inlineChooserUp;

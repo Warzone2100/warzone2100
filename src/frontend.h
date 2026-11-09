@@ -205,6 +205,7 @@ enum
 	FRONTEND_DONATELINK,
 	FRONTEND_CHATLINK,
 	FRONTEND_ABOUT,						// copyright notice that opens the About screen
+	FRONTEND_SCREEN_FRAME,				// a menu screen's frame, on the root form (outside the backdrop)
 	// begin menu
 	FRONTEND_SINGLEPLAYER	= 20100,	// title screen
 	FRONTEND_MULTIPLAYER,
