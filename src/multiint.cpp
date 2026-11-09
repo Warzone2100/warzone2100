@@ -116,7 +116,10 @@
 #include "multilimit.h"
 #include "multigifts.h"
 
+#include "titleui/lobby/lobbychat.h"
+#include "titleui/lobby/lobbyscreen.h"
 #include "titleui/mapbrowser.h"
+#include "titleui/menu/menuframe.h"
 #include "titleui/titleui.h"
 #include "titleui/campaign/challengebrowser.h"
 #include "titleui/multiplayerhub.h"
@@ -184,6 +187,18 @@ static inline bool isFullscreenMapPreviewActive()
 }
 
 static std::weak_ptr<WzMultiplayerOptionsTitleUI> currentMultiOptionsTitleUI;
+static std::weak_ptr<LobbyScreen> activeLobbyScreen;
+
+/// Has the lobby screen read the room again, if it is up (it then stands in for the old forms)
+static bool refreshLobbyScreen()
+{
+	if (auto screen = activeLobbyScreen.lock())
+	{
+		screen->refresh();
+		return true;
+	}
+	return false;
+}
 
 /// end of globals.
 // ////////////////////////////////////////////////////////////////////////////
@@ -1305,6 +1320,10 @@ static bool updatePlayerNameBox()
 
 void multiLobbyHandleHostOptionsChanges(const std::array<bool, MAX_CONNECTED_PLAYERS>& priorHostChatPermissions)
 {
+	if (refreshLobbyScreen())
+	{
+		return;
+	}
 	updatePlayerNameBox();
 	// Possible future TODO: Update other UI if locked options changed?
 }
@@ -1312,6 +1331,10 @@ void multiLobbyHandleHostOptionsChanges(const std::array<bool, MAX_CONNECTED_PLA
 // need to check for side effects.
 void WzMultiplayerOptionsTitleUI::addGameOptions()
 {
+	if (refreshLobbyScreen())
+	{
+		return;
+	}
 	auto psExistingOptions = widgGetFromID(psWScreen, MULTIOP_OPTIONS);
 	if (psExistingOptions)
 	{
@@ -2121,6 +2144,10 @@ void WzMultiplayerOptionsTitleUI::updatePlayers()
 
 void WzMultiplayerOptionsTitleUI::updateGameOptions()
 {
+	if (refreshLobbyScreen())
+	{
+		return;
+	}
 	updatePlayerNameBox();
 
 	auto psMultiLobbyOptionsForm = std::dynamic_pointer_cast<WzMultiLobbyOptionsWidgetBase>(multiLobbyOptionsForm);
@@ -3875,6 +3902,11 @@ static SwapPlayerIndexesResult recvSwapPlayerIndexes(NETQUEUE queue, const std::
 
 void WzMultiplayerOptionsTitleUI::openPlayerSlotSwapChooser(uint32_t playerIndex)
 {
+	if (lobbyScreen)
+	{
+		lobbyScreen->startSpectatorSwap(playerIndex);
+		return;
+	}
 	// remove any choosers already up
 	closeAllChoosers();
 
@@ -3978,6 +4010,11 @@ void WzMultiplayerOptionsTitleUI::openPlayerSlotSwapChooser(uint32_t playerIndex
 
 void WzMultiplayerOptionsTitleUI::closePlayerSlotSwapChooser()
 {
+	if (lobbyScreen)
+	{
+		lobbyScreen->endMove();
+		return;
+	}
 	WIDGET *psInlineChooserOverlayRootForm = widgGetFromID(psInlineChooserOverlayScreen, MULTIOP_INLINE_OVERLAY_ROOT_FRM);
 	std::shared_ptr<W_FULLSCREENOVERLAY_CLICKFORM> chooserParent = std::dynamic_pointer_cast<W_FULLSCREENOVERLAY_CLICKFORM>(psInlineChooserOverlayRootForm->shared_from_this());
 	if (chooserParent)
@@ -3994,6 +4031,10 @@ void WzMultiplayerOptionsTitleUI::closePlayerSlotSwapChooser()
 
 optional<uint32_t> WzMultiplayerOptionsTitleUI::playerSlotSwapChooserOpenForPlayer() const
 {
+	if (lobbyScreen)
+	{
+		return lobbyScreen->spectatorSwap();
+	}
 	return playerSlotSwapChooserUp;
 }
 
@@ -4002,6 +4043,10 @@ optional<uint32_t> WzMultiplayerOptionsTitleUI::playerSlotSwapChooserOpenForPlay
 
 void WzMultiplayerOptionsTitleUI::addPlayerBox(bool players)
 {
+	if (refreshLobbyScreen())
+	{
+		return;
+	}
 	// if background isn't there, then return since were not ready to draw the box yet!
 	if (widgGetFromID(psWScreen, FRONTEND_BACKDROP) == nullptr)
 	{
@@ -5069,6 +5114,10 @@ void ChatBoxWidget::displayParagraphContextualMenu(const std::string& textToCopy
 
 static void addChatBox(bool preserveOldChat)
 {
+	if (refreshLobbyScreen())
+	{
+		return;
+	}
 	if (widgGetFromID(psWScreen, FRONTEND_TOPFORM))
 	{
 		widgDelete(psWScreen, FRONTEND_TOPFORM);
@@ -5982,6 +6031,13 @@ void WzMultiplayerOptionsTitleUI::leave()
 			sendLobbyChangeVoteData(0);
 		}
 		NETGameLocked(false);		// reset status on a cancel
+		if (!NetPlay.bComms && NetPlay.isHost)
+		{
+			// A skirmish's room was opened at once (start()): close it, so leaving goes back instead of opening a
+			// new skirmish as a host's Close lobby does
+			NETclose();
+			ingame.localJoiningInProgress = false;
+		}
 		stopJoining(parent, ERROR_NOERROR);
 	}
 	else
@@ -6989,7 +7045,7 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 	}
 
 	// if we don't have the focus, then autoclick in the chatbox.
-	if (!isHeadless && psWScreen->psFocus.expired() && !isMouseOverScreenOverlayChild(mouseX(), mouseY()) && !mouseDown(MOUSE_LMB))
+	if (!isHeadless && !lobbyScreen && psWScreen->psFocus.expired() && !isMouseOverScreenOverlayChild(mouseX(), mouseY()) && !mouseDown(MOUSE_LMB))
 	{
 		auto pChatBox = dynamic_cast<ChatBoxWidget *>(widgGetFromID(psWScreen, MULTIOP_CHATBOX));
 		if (pChatBox)
@@ -7086,7 +7142,7 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 		}
 	}
 
-	if (CancelPressed())
+	if (!lobbyScreen && CancelPressed()) // (the lobby screen's frame takes Esc)
 	{
 		processMultiopWidgets(CON_CANCEL);  // "Press" the cancel button to clean up net connections and stuff.
 	}
@@ -7129,6 +7185,7 @@ WzMultiplayerOptionsTitleUI::WzMultiplayerOptionsTitleUI(std::shared_ptr<WzTitle
 
 WzMultiplayerOptionsTitleUI::~WzMultiplayerOptionsTitleUI()
 {
+	dropLobbyScreen();
 	closeMultiRequester();
 	widgRemoveOverlayScreen(psInlineChooserOverlayScreen);
 	closeAllChoosers();
@@ -7244,8 +7301,8 @@ void WzMultiplayerOptionsTitleUI::start()
 	performedFirstStart = true;
 	netPlayersUpdated = true;
 
-	addBackdrop()->setCalcLayout(calcBackdropLayoutForMultiplayerOptionsTitleUI);
-	addTopForm(true);
+	addBackdrop();
+	makeLobbyScreen(bReenter);
 
 	/* Entering the first time */
 	if (!bReenter)
@@ -7349,6 +7406,11 @@ void WzMultiplayerOptionsTitleUI::start()
 				return;
 			}
 		}
+		else if (!NetPlay.bComms && ingame.side == InGameSide::HOST_OR_SINGLEPLAYER && !headlessGameMode())
+		{
+			// A skirmish's room is only this computer: open it at once, so the players show
+			startHost();
+		}
 	}
 
 	requestMapPreviewLoad(false);
@@ -7385,6 +7447,12 @@ void WzMultiplayerOptionsTitleUI::start()
 		updateGameOptions();
 	}
 
+	// (it was made before the room was set up above, ex. a challenge's players)
+	if (lobbyScreen)
+	{
+		lobbyScreen->readRoom();
+	}
+
 	if (autogame_enabled() || getHostLaunch() == HostLaunch::Autohost)
 	{
 		if (!ingame.localJoiningInProgress)
@@ -7407,6 +7475,131 @@ void WzMultiplayerOptionsTitleUI::start()
 #if defined(__GNUC__) && !defined(__INTEL_COMPILER) && !defined(__clang__) && (12 <= __GNUC__)
 # pragma GCC diagnostic pop
 #endif
+
+void WzMultiplayerOptionsTitleUI::makeLobbyScreen(bool bReenter)
+{
+	dropLobbyScreen();
+	if (!bReenter)
+	{
+		LobbyChat::clearHistory();
+	}
+	if (headlessGameMode())
+	{
+		return; // (nobody would see it: no screen, rows or chat to keep up)
+	}
+
+	std::weak_ptr<WzMultiplayerOptionsTitleUI> weakSelf = std::static_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this());
+	LobbyScreenActions actions;
+	actions.leave = [weakSelf]() {
+		if (auto self = weakSelf.lock())
+		{
+			self->leave();
+		}
+	};
+	actions.startHosting = [weakSelf]() {
+		auto self = weakSelf.lock();
+		if (!self || !LobbyRules::canStartHosting(currentLobbyRulesState()))
+		{
+			return false;
+		}
+		return self->startHost();
+	};
+	actions.changeMap = [weakSelf]() {
+		auto self = weakSelf.lock();
+		if (self && LobbyRules::canChangeOption(currentLobbyRulesState(), LobbyRules::Option::Map))
+		{
+			self->openMapChooser();
+		}
+	};
+	actions.openLimits = [weakSelf]() {
+		if (LobbyRules::canChangeOption(currentLobbyRulesState(), LobbyRules::Option::StructureLimits))
+		{
+			if (auto self = weakSelf.lock())
+			{
+				changeTitleUI(std::make_shared<WzMultiLimitTitleUI>(self));
+			}
+			return;
+		}
+		printStructureLimitsInfo(ingame.structureLimits, [](const std::string& line) {
+			displayRoomSystemMessage(line.c_str());
+		});
+	};
+	actions.spectatorHost = [weakSelf]() {
+		auto self = weakSelf.lock();
+		return self && self->getOption_SpectatorHost();
+	};
+	// Host role and blind mode are fixed once hosting starts
+	actions.setHostRole = [weakSelf](bool spectator) {
+		auto self = weakSelf.lock();
+		if (self && LobbyRules::canStartHosting(currentLobbyRulesState()))
+		{
+			self->setOption_SpectatorHost(spectator);
+		}
+	};
+	actions.setBlindMode = [weakSelf](BLIND_MODE mode) {
+		auto self = weakSelf.lock();
+		if (!self || !LobbyRules::canStartHosting(currentLobbyRulesState()))
+		{
+			return;
+		}
+		if (mode != BLIND_MODE::NONE && !self->getOption_SpectatorHost())
+		{
+			return; // blind modes need a spectator host
+		}
+		game.blindMode = mode;
+	};
+	actions.changeName = [weakSelf](const WzString &name) {
+		if (auto self = weakSelf.lock())
+		{
+			self->changePlayerName(name.toUtf8().c_str());
+		}
+	};
+
+	lobbyScreen = LobbyScreen::make(actions);
+	lobbyFrame = lobbyScreen->takeFrame();
+	lobbyFrame->id = FRONTEND_SCREEN_FRAME; // (removed with the screen when the title screen changes)
+	psWScreen->psForm->attach(lobbyFrame);
+	activeLobbyScreen = lobbyScreen;
+
+	multiLobbySetPreviewOffBackdrop(true);
+	std::weak_ptr<LobbyChat> weakChat = lobbyScreen->chat();
+	multiLobbySetRoomMessageSink([weakChat](const RoomMessage &message) {
+		if (auto chat = weakChat.lock())
+		{
+			chat->addMessage(message);
+		}
+	});
+	setHiddenFreeChatListener([weakChat](uint32_t sender) {
+		if (auto chat = weakChat.lock())
+		{
+			chat->noteHidden(sender);
+		}
+	});
+
+	if (!bReenter && !getModList().empty())
+	{
+		WzString modListMessage = _("Mod: ");
+		modListMessage += getModList().c_str();
+		displayRoomSystemMessage(modListMessage.toUtf8().c_str());
+	}
+}
+
+void WzMultiplayerOptionsTitleUI::dropLobbyScreen()
+{
+	if (!lobbyScreen)
+	{
+		return;
+	}
+	multiLobbySetRoomMessageSink(nullptr);
+	setHiddenFreeChatListener(nullptr);
+	multiLobbySetPreviewOffBackdrop(false);
+	if (lobbyFrame && lobbyFrame->parent())
+	{
+		lobbyFrame->parent()->detach(lobbyFrame);
+	}
+	lobbyFrame.reset();
+	lobbyScreen.reset();
+}
 
 std::shared_ptr<WzTitleUI> WzMultiplayerOptionsTitleUI::getParentTitleUI()
 {

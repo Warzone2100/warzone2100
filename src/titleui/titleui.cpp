@@ -47,6 +47,7 @@ void changeTitleUI(std::shared_ptr<WzTitleUI> target)
 		widgDelete(psWScreen, FRONTEND_BACKDROP);
 		// The main menu's copyright notice is attached to the root form (outside the backdrop)
 		widgDelete(psWScreen, FRONTEND_ABOUT);
+		widgDelete(psWScreen, FRONTEND_SCREEN_FRAME);
 	}
 	closeAboutScreen();
 	if (target)
