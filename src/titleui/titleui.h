@@ -69,6 +69,8 @@ private:
 class WzMultiplayerOptionsTitleUI;
 
 // - multilimit.cpp -
+class MenuScreenFrame;
+
 class WzMultiLimitTitleUI: public WzTitleUI
 {
 public:
@@ -77,8 +79,14 @@ public:
 	virtual TITLECODE run() override;
 	virtual void render() override;
 private:
+	/// Keeps the limits (Done, Esc)
+	void accept();
+	/// Puts back the default limits, and goes back
+	void resetToDefaults();
 	// The parent WzMultiplayerOptionsTitleUI to return to.
 	std::shared_ptr<WzMultiplayerOptionsTitleUI> parent;
+	std::shared_ptr<MenuScreenFrame> frame;
+	bool forceLimits = false; ///< the structures the map places must keep to the limits
 };
 
 // - msgbox.cpp -
