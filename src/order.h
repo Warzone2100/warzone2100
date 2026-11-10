@@ -27,6 +27,7 @@
 #ifndef __INCLUDED_SRC_ORDER_H__
 #define __INCLUDED_SRC_ORDER_H__
 
+#include "clickmodifiers.h"
 #include "orderdef.h"
 
 struct WorldObjectState;
@@ -88,12 +89,14 @@ void orderDroidStatsTwoLocDir(DROID *psDroid, DROID_ORDER order, STRUCTURE_STATS
 /** \brief Sends an order with two locations and a stat to a droid. */
 void orderDroidStatsTwoLocDirAdd(DROID *psDroid, DROID_ORDER order, STRUCTURE_STATS *psStats, UDWORD x1, UDWORD y1, UDWORD x2, UDWORD y2, uint16_t direction);
 
-/** \brief Sends an order with a location target to all selected droids. add = true queues the order. */
-void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, bool add);
+/** \brief Sends an order with a location target to all selected droids. modifiers.add queues the order. */
+void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, const ClickModifiers &modifiers);
 
-/** \brief Sends an order with an object target to all selected droids. add = true queues the order. */
-void orderSelectedObj(UDWORD player, BASE_OBJECT *psObj);
-void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, bool add);
+/** \brief Sends an order with an object target to all selected droids. The modifiers choose which order it is
+ * (ex. the special order key's alternative). */
+void orderSelectedObj(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &modifiers);
+/** \brief As orderSelectedObj(), but modifiers.add queues the order. */
+void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &modifiers);
 
 /** \brief Adds an order to a droids order list. */
 void orderDroidAdd(DROID *psDroid, DROID_ORDER_DATA *psOrder);
@@ -155,6 +158,6 @@ void orderClearTargetFromDroidList(DROID *psDroid, BASE_OBJECT *psTarget);
 DROID_ORDER chooseOrderLoc(DROID *psDroid, UDWORD x, UDWORD y, bool altOrder);
 
 /** \brief Chooses an order from an object. */
-DroidOrder chooseOrderObj(DROID *psDroid, BASE_OBJECT *psObj, bool altOrder);
+DroidOrder chooseOrderObj(DROID *psDroid, BASE_OBJECT *psObj, const ClickModifiers &modifiers);
 
 #endif // __INCLUDED_SRC_ORDER_H__
