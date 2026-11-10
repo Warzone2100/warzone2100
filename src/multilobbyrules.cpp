@@ -838,6 +838,19 @@ Result canSetEveryonesFreeChat(const State &state)
 	return Result::ok();
 }
 
+Result canSetPresence(const State &state)
+{
+	if (!state.online)
+	{
+		return Result::no(Reason::Offline);
+	}
+	if (!isValidSlot(state.self) || !state.slots[state.self].human)
+	{
+		return Result::no(Reason::NotHuman);
+	}
+	return Result::ok();
+}
+
 // MARK: - Hosting
 
 Result canStartHosting(const State &state)

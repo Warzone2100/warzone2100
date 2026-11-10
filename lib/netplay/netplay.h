@@ -119,6 +119,7 @@ enum MESSAGE_TYPES
 	NET_TEAM_STRATEGY,				///< Player is sending an updated strategy notice to team members
 	NET_QUICK_CHAT_MSG,				///< Quick chat message
 	NET_HOST_CONFIG,				///< Host configuration sent both before the game has started (in lobby), and after the game has started
+	NET_LOBBY_STATUS_REQUEST,		///< A player in the lobby asks the host to show them as stepped away (or back)
 	NET_MAX_TYPE,                   ///< Maximum+1 valid NET_ type, *MUST* be last.
 
 	// Game-state-related messages, must be processed by all clients at the same game time.
@@ -223,6 +224,15 @@ enum class NET_LOBBY_OPT_FIELD
 };
 
 // ////////////////////////////////////////////////////////////////////////
+/// Whether a player in the lobby stepped away. The values go over the network.
+enum class LOBBY_PRESENCE : uint8_t
+{
+	HERE = 0,
+	BE_RIGHT_BACK = 1,
+	AWAY = 2,
+};
+constexpr uint32_t LOBBY_PRESENCE_MAX_BACK_IN = 60 * 60; ///< seconds
+
 // Player information. Filled when players join, never re-ordered. selectedPlayer global points to
 // currently controlled player.
 struct PLAYER
@@ -241,6 +251,8 @@ struct PLAYER
 	FactionID			faction;			///< which faction the player has
 	bool				isSpectator;		///< whether this slot is a spectator slot
 	bool				isAdmin;			///< whether this slot has admin privs
+	LOBBY_PRESENCE		presence;			///< whether the player stepped away, in the lobby
+	uint32_t			presenceBackAt;		///< wzGetTicks() when they said they'd be back (0: not said)
 
 	// used on host-ONLY (not transmitted to other clients):
 	std::shared_ptr<std::vector<WZFile>> wzFiles = std::make_shared<std::vector<WZFile>>();            ///< for each player, we keep track of map/mod download progress
@@ -269,6 +281,8 @@ struct PLAYER
 		faction = FACTION_NORMAL;
 		isSpectator = false;
 		isAdmin = false;
+		presence = LOBBY_PRESENCE::HERE;
+		presenceBackAt = 0;
 	}
 };
 
