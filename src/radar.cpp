@@ -980,7 +980,7 @@ void RadarWidget::released(W_CONTEXT *context, WIDGET_KEY key)
 				// MARKER
 				// Send all droids to that location
 				orderSelectedLoc(selectedPlayer, (PosX * TILE_UNITS) + TILE_UNITS / 2,
-								 (PosY * TILE_UNITS) + TILE_UNITS / 2, ctrlShiftDown()); // ctrlShiftDown() = ctrl clicked a destination, add an order
+								 (PosY * TILE_UNITS) + TILE_UNITS / 2, ClickModifiers::fromKeyboard());
 
 			}
 			CheckScrollLimits(gameWorld.map);

@@ -138,9 +138,9 @@ static bool bPanTouchGesture = true;
 static bool bDrawShadows = true;
 static bool bEdgeScrollOutsideWindowBounds = DEFAULT_EDGE_SCROLL_OUTSIDE_WINDOW;
 static SELECTION_TYPE	establishSelection(UDWORD selectedPlayer);
-static void	dealWithLMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rightClickOrders);
+static void	dealWithLMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, const ClickModifiers &modifiers, bool rightClickOrders);
 static void	dealWithLMBDClick(BASE_OBJECT *psClickedOn);
-static void	dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rightClickOrders);
+static void	dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, const ClickModifiers &modifiers, bool rightClickOrders);
 static void	handleDeselectionClick();
 static bool	mouseInBox(SDWORD x0, SDWORD y0, SDWORD x1, SDWORD y1);
 static FLAG_POSITION *deliveryPointAt(Vector2i screen);
@@ -613,7 +613,7 @@ static void handleAreaDemolition()
 		if (psObj->type == OBJ_STRUCTURE && psObj->player == selectedPlayer)
 		{
 			// add demolish order to queue for every selected unit
-			orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psObj, true);
+			orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psObj, ClickModifiers::fromKeyboard());
 		}
 	}
 }
@@ -838,11 +838,11 @@ static OrderSource pointerOrderSource(const WorldPoint &at)
 	                                               ground.x, ground.y));
 }
 
-void worldPrimaryAction(const WorldPoint &at, BASE_OBJECT *target, bool rightClickOrders)
+void worldPrimaryAction(const WorldPoint &at, BASE_OBJECT *target, const ClickModifiers &modifiers, bool rightClickOrders)
 {
 	if (rightClickOrders)
 	{
-		dealWithRMB(at, target, rightClickOrders);
+		dealWithRMB(at, target, modifiers, rightClickOrders);
 	}
 	else
 	{
@@ -853,23 +853,23 @@ void worldPrimaryAction(const WorldPoint &at, BASE_OBJECT *target, bool rightCli
 		}
 		else
 		{
-			dealWithLMB(at, target, rightClickOrders);
+			dealWithLMB(at, target, modifiers, rightClickOrders);
 		}
 	}
 }
 
-void worldSecondaryAction(const WorldPoint &at, BASE_OBJECT *target, bool rightClickOrders)
+void worldSecondaryAction(const WorldPoint &at, BASE_OBJECT *target, const ClickModifiers &modifiers, bool rightClickOrders)
 {
 	dragBox3D.status = DRAG_INACTIVE;
 	// Pretty sure we wan't set walldrag status here aswell.
 	wallDrag.status = DRAG_INACTIVE;
 	if (rightClickOrders)
 	{
-		dealWithLMB(at, target, rightClickOrders);
+		dealWithLMB(at, target, modifiers, rightClickOrders);
 	}
 	else
 	{
-		dealWithRMB(at, target, rightClickOrders);
+		dealWithRMB(at, target, modifiers, rightClickOrders);
 	}
 	// Why?
 	if (getWarCamStatus())
@@ -926,7 +926,7 @@ void processMouseClickInput()
 	{
 		const WorldPoint at = WorldPoint::pointer();
 		OrderSourceScope orderScope(pointerOrderSource(at));
-		worldPrimaryAction(at, objectAt(at), bEffectiveRightClickOrders);
+		worldPrimaryAction(at, objectAt(at), ClickModifiers::fromKeyboard(), bEffectiveRightClickOrders);
 	}
 
 	if (mouseDClicked(MOUSE_LMB))
@@ -940,7 +940,7 @@ void processMouseClickInput()
 	{
 		const WorldPoint at = WorldPoint::pointer();
 		OrderSourceScope orderScope(pointerOrderSource(at));
-		worldSecondaryAction(at, objectAt(at), bEffectiveRightClickOrders);
+		worldSecondaryAction(at, objectAt(at), ClickModifiers::fromKeyboard(), bEffectiveRightClickOrders);
 	}
 
 	/* Right mouse click kills a building placement */
@@ -1982,7 +1982,7 @@ static bool droidHasLeader(DROID *psDroid)
 
 
 // deal with selecting a droid
-void dealWithDroidSelect(DROID *psDroid, bool bDragBox)
+void dealWithDroidSelect(DROID *psDroid, bool bDragBox, const ClickModifiers &modifiers)
 {
 	/*	Toggle selection on and off - allows you drag around a big
 		area of droids and then exclude certain individuals */
@@ -1990,9 +1990,9 @@ void dealWithDroidSelect(DROID *psDroid, bool bDragBox)
 	{
 		DeSelectDroid(psDroid);
 	}
-	else if (ctrlShiftDown() || !droidHasLeader(psDroid))
+	else if (modifiers.add || !droidHasLeader(psDroid))
 	{
-		if (specialOrderKeyDown())
+		if (modifiers.special)
 		{
 			/* We only want to select weapon units if ALT is down on a drag */
 			if (psDroid->asWeaps[0].nStat > 0)
@@ -2020,6 +2020,14 @@ static void FeedbackOrderGiven()
 	}
 }
 
+ClickModifiers ClickModifiers::fromKeyboard()
+{
+	ClickModifiers modifiers;
+	modifiers.add = ctrlShiftDown();
+	modifiers.special = specialOrderKeyDown();
+	return modifiers;
+}
+
 // check whether the queue order keys are pressed
 bool ctrlShiftDown()
 {
@@ -2034,7 +2042,7 @@ void AddDerrickBurningMessage()
 	}
 }
 
-static void printDroidClickInfo(DROID *psDroid)
+static void printDroidClickInfo(DROID *psDroid, const ClickModifiers &modifiers)
 {
 	const DebugInputManager& dbgInputManager = gInputManager.debugManager();
 	if (dbgInputManager.debugMappingsAllowed()) // cheating on, so output debug info
@@ -2052,10 +2060,10 @@ static void printDroidClickInfo(DROID *psDroid)
 		FeedbackOrderGiven();
 	}
 	clearSelection();
-	dealWithDroidSelect(psDroid, false);
+	dealWithDroidSelect(psDroid, false, modifiers);
 }
 
-static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i screen, bool rightClickOrders)
+static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i screen, const ClickModifiers &modifiers, bool rightClickOrders)
 {
 	bool ownDroid; // Not an allied droid
 	const bool isSpectator = bMultiPlayer && NetPlay.players[selectedPlayer].isSpectator;
@@ -2083,7 +2091,7 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i 
 			        getDroidActionName(psDroid->action), droidSensorRange(psDroid), objJammerPower(psDroid), UNDEG(psDroid->rot.pitch));
 			FeedbackOrderGiven();
 		}
-		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psDroid, ctrlShiftDown());
+		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psDroid, modifiers);
 
 		//lasSat structure can select a target - in multiPlayer only
 		if (bMultiPlayer && bLasSatStruct)
@@ -2098,15 +2106,15 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i 
 	ownDroid = (selectedPlayer == psDroid->player);
 	// Hack to detect if sensor was assigned
 	bSensorAssigned = true;
-	if (!rightClickOrders && ctrlShiftDown() && ownDroid)
+	if (!rightClickOrders && modifiers.add && ownDroid)
 	{
 		// select/deselect etc. the droid
-		dealWithDroidSelect(psDroid, false);
+		dealWithDroidSelect(psDroid, false, modifiers);
 	}
-	else if (specialOrderKeyDown() && ownDroid)
+	else if (modifiers.special && ownDroid)
 	{
 		// try to attack your own unit
-		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psDroid, ctrlShiftDown());
+		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psDroid, modifiers);
 		FeedbackOrderGiven();
 	}
 	else if (psDroid->isTransporter())
@@ -2136,7 +2144,7 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i 
 			{
 				// TODO add special processing for cyborgDroids
 			}
-			orderSelectedObj(selectedPlayer, (BASE_OBJECT *)psDroid);
+			orderSelectedObj(selectedPlayer, (BASE_OBJECT *)psDroid, modifiers);
 			FeedbackOrderGiven();
 		}
 	}
@@ -2144,14 +2152,14 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i 
 	else if (psDroid->droidType == DROID_COMMAND && selection != SC_INVALID &&
 	         selection != SC_DROID_COMMAND &&
 	         selection != SC_DROID_CONSTRUCT &&
-	         !ctrlShiftDown() && ownDroid)
+	         !modifiers.add && ownDroid)
 	{
 		turnOffMultiMsg(true);
-		orderSelectedObj(selectedPlayer, (BASE_OBJECT *)psDroid);
+		orderSelectedObj(selectedPlayer, (BASE_OBJECT *)psDroid, modifiers);
 		FeedbackOrderGiven();
 		clearSelection();
 		assignSensorTarget((BASE_OBJECT *)psDroid);
-		dealWithDroidSelect(psDroid, false);
+		dealWithDroidSelect(psDroid, false, modifiers);
 		turnOffMultiMsg(false);
 	}
 	// Clicked on a sensor? Will assign to it.
@@ -2193,14 +2201,14 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i 
 	          psDroid->droidType == DROID_COMMAND)
 	         && selection == SC_DROID_DIRECT)
 	{
-		orderSelectedObj(selectedPlayer, (BASE_OBJECT *)psDroid);
+		orderSelectedObj(selectedPlayer, (BASE_OBJECT *)psDroid, modifiers);
 		FeedbackOrderGiven();
 	}
 	// Clicked on a damaged unit? Will repair it.
 	else if (psDroid->isDamaged() && repairDroidSelected(gameWorld.objects, selectedPlayer))
 	{
 		assignDestTarget(screen);
-		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psDroid, ctrlShiftDown());
+		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psDroid, modifiers);
 		FeedbackOrderGiven();
 	}
 	else if (rightClickOrders && ownDroid)
@@ -2215,7 +2223,7 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i 
 	// Just plain clicked on?
 	else if (ownDroid)
 	{
-		printDroidClickInfo(psDroid);
+		printDroidClickInfo(psDroid, modifiers);
 	}
 	else // Clicked on allied unit with no other possible actions
 	{
@@ -2225,7 +2233,7 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i 
 	}
 }
 
-static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selection, bool rightClickOrders)
+static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selection, const ClickModifiers &modifiers, bool rightClickOrders)
 {
 	bool ownStruct = (psStructure->player == selectedPlayer);
 	const bool isSpectator = bMultiPlayer && NetPlay.players[selectedPlayer].isSpectator;
@@ -2246,7 +2254,7 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 			console(_("(Enemy!) %s, ref: %d, ID: %d Hitpoints: %d/%d"), getID(psStructure->pStructureType), psStructure->pStructureType->ref,
 			        psStructure->id, psStructure->body, psStructure->pStructureType->upgrade[psStructure->player].hitpoints);
 		}
-		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psStructure, ctrlShiftDown());
+		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psStructure, modifiers);
 		//lasSat structure can select a target - in multiPlayer only
 		if (bMultiPlayer && bLasSatStruct)
 		{
@@ -2270,7 +2278,7 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 	}
 
 	/* Got to be built. Also, you can't 'select' derricks */
-	if (!specialOrderKeyDown() && (psStructure->status == SS_BUILT) && !psStructure->flags.test(OBJECT_FLAG_UNSELECTABLE) &&
+	if (!modifiers.special && (psStructure->status == SS_BUILT) && !psStructure->flags.test(OBJECT_FLAG_UNSELECTABLE) &&
 	    (psStructure->pStructureType->type != REF_RESOURCE_EXTRACTOR) && ownStruct)
 	{
 		if (rightClickOrders)
@@ -2321,7 +2329,7 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 		jsDebugSelected(psStructure);
 	}
 	bSensorAssigned = false;
-	orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psStructure, ctrlShiftDown());
+	orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psStructure, modifiers);
 	FeedbackOrderGiven();
 	if (bSensorAssigned)
 	{
@@ -2331,7 +2339,7 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 	if (intDemolishSelectMode())
 	{
 		// we were demolishing something - now we're done
-		if (ctrlShiftDown())
+		if (modifiers.add)
 		{
 			quickQueueMode = true;
 		}
@@ -2342,7 +2350,7 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 	}
 }
 
-static void dealWithLMBFeature(FEATURE *psFeature)
+static void dealWithLMBFeature(FEATURE *psFeature, const ClickModifiers &modifiers)
 {
 	if (selectedPlayer >= MAX_PLAYERS)
 	{
@@ -2352,7 +2360,7 @@ static void dealWithLMBFeature(FEATURE *psFeature)
 	//go on to check for
 	if (psFeature->psStats->damageable)
 	{
-		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psFeature, ctrlShiftDown());
+		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psFeature, modifiers);
 		//lasSat structure can select a target - in multiPlayer only
 		if (bMultiPlayer && bLasSatStruct)
 		{
@@ -2385,7 +2393,7 @@ static void dealWithLMBFeature(FEATURE *psFeature)
 						AddDerrickBurningMessage();
 					}
 
-					sendDroidInfo(psCurr, DroidOrder(DORDER_BUILD, &asStructureStats[i], psFeature->pos.xy(), playerPos.r.y), ctrlShiftDown(), currentOrderSource());
+					sendDroidInfo(psCurr, DroidOrder(DORDER_BUILD, &asStructureStats[i], psFeature->pos.xy(), playerPos.r.y), modifiers.add, currentOrderSource());
 					FeedbackOrderGiven();
 				}
 			}
@@ -2403,7 +2411,7 @@ static void dealWithLMBFeature(FEATURE *psFeature)
 				/* If so then find the nearest unit! */
 				if (psNearestUnit)	// bloody well should be!!!
 				{
-					sendDroidInfo(psNearestUnit, DroidOrder(DORDER_RECOVER, psFeature), ctrlShiftDown(), currentOrderSource());
+					sendDroidInfo(psNearestUnit, DroidOrder(DORDER_RECOVER, psFeature), modifiers.add, currentOrderSource());
 					FeedbackOrderGiven();
 				}
 				break;
@@ -2424,7 +2432,7 @@ debugOuput:
 	}
 }
 
-static void dealWithLMBObject(BASE_OBJECT *psClickedOn, Vector2i screen, bool rightClickOrders)
+static void dealWithLMBObject(BASE_OBJECT *psClickedOn, Vector2i screen, const ClickModifiers &modifiers, bool rightClickOrders)
 {
 	SELECTION_TYPE selection = establishSelection(selectedPlayer);
 	OBJECT_TYPE type = psClickedOn->type;
@@ -2432,15 +2440,15 @@ static void dealWithLMBObject(BASE_OBJECT *psClickedOn, Vector2i screen, bool ri
 	switch (type)
 	{
 	case OBJ_DROID:
-		dealWithLMBDroid((DROID *)psClickedOn, selection, screen, rightClickOrders);
+		dealWithLMBDroid((DROID *)psClickedOn, selection, screen, modifiers, rightClickOrders);
 		break;
 
 	case OBJ_STRUCTURE:
-		dealWithLMBStructure((STRUCTURE *)psClickedOn, selection, rightClickOrders);
+		dealWithLMBStructure((STRUCTURE *)psClickedOn, selection, modifiers, rightClickOrders);
 		break;
 
 	case OBJ_FEATURE:
-		dealWithLMBFeature((FEATURE *)psClickedOn);
+		dealWithLMBFeature((FEATURE *)psClickedOn, modifiers);
 		break;
 
 	default:
@@ -2450,7 +2458,7 @@ static void dealWithLMBObject(BASE_OBJECT *psClickedOn, Vector2i screen, bool ri
 	}
 }
 
-static void dealWithLMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rightClickOrders)
+static void dealWithLMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, const ClickModifiers &modifiers, bool rightClickOrders)
 {
 	STRUCTURE			*psStructure;
 
@@ -2463,7 +2471,7 @@ static void dealWithLMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rig
 
 	if (psClickedOn)
 	{
-		dealWithLMBObject(psClickedOn, at.screen(), rightClickOrders);
+		dealWithLMBObject(psClickedOn, at.screen(), modifiers, rightClickOrders);
 
 		return;
 	}
@@ -2502,7 +2510,7 @@ static void dealWithLMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rig
 
 	// now changed to use the multiple order stuff
 	// clicked on a destination.
-	orderSelectedLoc(selectedPlayer, ground.x, ground.y, ctrlShiftDown());  // ctrlShiftDown() = ctrl clicked a destination, add an order
+	orderSelectedLoc(selectedPlayer, ground.x, ground.y, modifiers);  // modifiers.add = ctrl clicked a destination, add an order
 	/* Otherwise send them all */
 	if (getNumDroidsSelected())
 	{
@@ -2620,7 +2628,7 @@ static FLAG_POSITION *deliveryPointAt(Vector2i screen)
 	return nullptr;
 }
 
-static void dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rightClickOrders)
+static void dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, const ClickModifiers &modifiers, bool rightClickOrders)
 {
 	DROID				*psDroid;
 	STRUCTURE			*psStructure;
@@ -2641,9 +2649,9 @@ static void dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rig
 			psDroid = (DROID *) psClickedOn;
 			if (psDroid->player == selectedPlayer)
 			{
-				if (rightClickOrders && ctrlShiftDown())
+				if (rightClickOrders && modifiers.add)
 				{
-					dealWithDroidSelect(psDroid, false);
+					dealWithDroidSelect(psDroid, false, modifiers);
 				}
 				// Not a transporter
 				else if (!psDroid->isTransporter())
@@ -2651,7 +2659,7 @@ static void dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rig
 					if (rightClickOrders)
 					{
 						/* We've clicked on one of our own droids */
-						printDroidClickInfo(psDroid);
+						printDroidClickInfo(psDroid, modifiers);
 					}
 					else
 					{
@@ -2700,10 +2708,10 @@ static void dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, bool rig
 				/* We've clicked on our own building */
 				if (rightClickOrders && intDemolishSelectMode())
 				{
-					orderSelectedObjAdd(selectedPlayer, psClickedOn, ctrlShiftDown());
+					orderSelectedObjAdd(selectedPlayer, psClickedOn, modifiers);
 					FeedbackOrderGiven();
 					// we were demolishing something - now we're done
-					if (ctrlShiftDown())
+					if (modifiers.add)
 					{
 						quickQueueMode = true;
 					}

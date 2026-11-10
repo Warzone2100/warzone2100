@@ -4054,7 +4054,7 @@ void calcScreenCoords(DROID *psDroid, const glm::mat4 &perspectiveViewMatrix)
 			//unless we're in multiPlayer mode!!!!
 			if (!psDroid->isTransporter() || bMultiPlayer)
 			{
-				dealWithDroidSelect(psDroid, true);
+				dealWithDroidSelect(psDroid, true, ClickModifiers::fromKeyboard());
 			}
 		}
 	}

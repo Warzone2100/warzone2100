@@ -2670,7 +2670,7 @@ DROID_ORDER chooseOrderLoc(DROID *psDroid, UDWORD x, UDWORD y, bool altOrder)
  * If add is true then the order is queued.
  * This function should only be called from UI.
  */
-void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, bool add)
+void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, const ClickModifiers &modifiers)
 {
 	DROID_ORDER		order;
 
@@ -2697,9 +2697,9 @@ void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, bool add)
 				continue;
 			}
 
-			order = chooseOrderLoc(psCurr, x, y, specialOrderKeyDown());
+			order = chooseOrderLoc(psCurr, x, y, modifiers.special);
 			// see if the order can be added to the list
-			if (order != DORDER_NONE && !(add && orderDroidLocAdd(psCurr, order, x, y)))
+			if (order != DORDER_NONE && !(modifiers.add && orderDroidLocAdd(psCurr, order, x, y)))
 			{
 				// if not just do it straight off
 				orderDroidLoc(psCurr, order, x, y, ModeQueue);
@@ -2749,7 +2749,7 @@ static int highestQueuedModule(DROID const *droid, STRUCTURE const *structure)
 }
 
 /** This function returns an order according to the droid, object (target) and altOrder.*/
-DroidOrder chooseOrderObj(DROID *psDroid, BASE_OBJECT *psObj, bool altOrder)
+DroidOrder chooseOrderObj(DROID *psDroid, BASE_OBJECT *psObj, const ClickModifiers &modifiers)
 {
 	DroidOrder order(DORDER_NONE);
 
@@ -2773,7 +2773,7 @@ DroidOrder chooseOrderObj(DROID *psDroid, BASE_OBJECT *psObj, bool altOrder)
 		return DroidOrder(DORDER_NONE);
 	}
 
-	if (altOrder && (psObj->type == OBJ_DROID || psObj->type == OBJ_STRUCTURE) && psDroid->player == psObj->player)
+	if (modifiers.special && (psObj->type == OBJ_DROID || psObj->type == OBJ_STRUCTURE) && psDroid->player == psObj->player)
 	{
 		if (psDroid->droidType == DROID_SENSOR)
 		{
@@ -2886,7 +2886,7 @@ DroidOrder chooseOrderObj(DROID *psDroid, BASE_OBJECT *psObj, bool altOrder)
 		if (psDroid->droidType == DROID_CONSTRUCT ||
 		    psDroid->droidType == DROID_CYBORG_CONSTRUCT)
 		{
-			int moduleIndex = nextModuleToBuild(psStruct, ctrlShiftDown() ? highestQueuedModule(psDroid, psStruct) : -1);
+			int moduleIndex = nextModuleToBuild(psStruct, modifiers.add ? highestQueuedModule(psDroid, psStruct) : -1);
 			if (moduleIndex > 0 && !moduleAvailableToPlayer(psStruct, psDroid->player))
 			{
 				moduleIndex = 0;
@@ -3021,7 +3021,7 @@ static void orderPlayOrderObjAudio(UDWORD player, BASE_OBJECT *psObj)
  * If add is true, the orders are queued.
  * @todo this function runs through all the player's droids, but only uses the selected ones. Consider an efficiency improvement in here.
  */
-void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, bool add)
+void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &modifiers)
 {
 	ASSERT_PLAYER_OR_RETURN(, player);
 
@@ -3043,7 +3043,7 @@ void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, bool add)
 # pragma GCC diagnostic push
 # pragma GCC diagnostic ignored "-Wnull-dereference"
 #endif
-					orderDroidStatsLocDirAdd(psCurr, DORDER_BUILD, castStructure(psObj)->pStructureType, psObj->pos.x, psObj->pos.y, castStructure(psObj)->rot.direction, add);
+					orderDroidStatsLocDirAdd(psCurr, DORDER_BUILD, castStructure(psObj)->pStructureType, psObj->pos.x, psObj->pos.y, castStructure(psObj)->rot.direction, modifiers.add);
 #if defined(WZ_CC_GNU) && !defined(WZ_CC_INTEL) && !defined(WZ_CC_CLANG) && (7 <= __GNUC__)
 # pragma GCC diagnostic pop
 #endif
@@ -3051,14 +3051,14 @@ void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, bool add)
 				else
 				{
 					// Help watch the structure being built.
-					orderDroidLocAdd(psCurr, DORDER_MOVE, psObj->pos.x, psObj->pos.y, add);
+					orderDroidLocAdd(psCurr, DORDER_MOVE, psObj->pos.x, psObj->pos.y, modifiers.add);
 				}
 				continue;
 			}
 
-			DroidOrder order = chooseOrderObj(psCurr, psObj, specialOrderKeyDown());
+			DroidOrder order = chooseOrderObj(psCurr, psObj, modifiers);
 			// see if the order can be added to the list
-			if (order.type != DORDER_NONE && !orderDroidObjAdd(psCurr, order, add))
+			if (order.type != DORDER_NONE && !orderDroidObjAdd(psCurr, order, modifiers.add))
 			{
 				// if not just do it straight off
 				orderDroidObj(psCurr, order.type, order.psObj, ModeQueue);
@@ -3071,10 +3071,12 @@ void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, bool add)
 
 
 /** This function just calls orderSelectedObjAdd with add = false.*/
-void orderSelectedObj(UDWORD player, BASE_OBJECT *psObj)
+void orderSelectedObj(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &modifiers)
 {
 	ASSERT_PLAYER_OR_RETURN(, player);
-	orderSelectedObjAdd(player, psObj, false);
+	ClickModifiers unqueued = modifiers;
+	unqueued.add = false;
+	orderSelectedObjAdd(player, psObj, unqueued);
 }
 
 

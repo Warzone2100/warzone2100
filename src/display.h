@@ -32,6 +32,7 @@
 #include "structure.h"
 #include "input/manager.h"
 #include "input/keyconfig.h"
+#include "clickmodifiers.h"
 #include <glm/fwd.hpp>
 
 #include <nonstd/optional.hpp>
@@ -57,12 +58,13 @@ void processGamepadCameraInput();
 /*don't want to do any of these whilst in the Intelligence Screen*/
 void processMouseClickInput();
 
-/* Clicks in the 3D view. With rightClickOrders, the primary and secondary clicks swap meanings, as with
- * the "right-click orders" option. The caller picks the target (ex. objectAt(at)) and sets the order source. */
+/* Clicks in the 3D view. The modifiers are the keys held (ClickModifiers::fromKeyboard() for the mouse). With
+ * rightClickOrders, the primary and secondary clicks swap meanings, as with the "right-click orders" option. The
+ * caller picks the target (ex. objectAt(at)) and sets the order source. */
 /// The primary click (the left button): selects, or orders the selection
-void worldPrimaryAction(const WorldPoint &at, BASE_OBJECT *target, bool rightClickOrders);
+void worldPrimaryAction(const WorldPoint &at, BASE_OBJECT *target, const ClickModifiers &modifiers, bool rightClickOrders);
 /// The secondary click (the right button)
-void worldSecondaryAction(const WorldPoint &at, BASE_OBJECT *target, bool rightClickOrders);
+void worldSecondaryAction(const WorldPoint &at, BASE_OBJECT *target, const ClickModifiers &modifiers, bool rightClickOrders);
 /// The primary double-click
 void worldDoubleAction(BASE_OBJECT *target);
 
@@ -73,7 +75,7 @@ bool DrawnInLastFrame(SDWORD Frame);
 // Clear all selections
 void clearSelection();
 // deal with selecting a droid
-void dealWithDroidSelect(DROID *psDroid, bool bDragBox);
+void dealWithDroidSelect(DROID *psDroid, bool bDragBox, const ClickModifiers &modifiers);
 
 void	setInvertMouseStatus(bool val);
 bool	getInvertMouseStatus();
