@@ -76,7 +76,7 @@
 #include "lighting.h"
 #include "scene_effect_surfaces.h"
 
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 
 #include "game_world.h"
 

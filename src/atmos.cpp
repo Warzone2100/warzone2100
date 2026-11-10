@@ -33,7 +33,7 @@
 #include "loop.h"
 #include "map.h"
 #include "miscimd.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "lib/gamelib/gtime.h"
 #include "game_world.h"
 #include <cmath>

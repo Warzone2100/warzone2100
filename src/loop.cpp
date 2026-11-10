@@ -103,7 +103,7 @@
 #include "scores.h"
 #include "clparse.h"
 #include "gamehistorylogger.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "wzapi.h"
 
 #include "warzoneconfig.h"

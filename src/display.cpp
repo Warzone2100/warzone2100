@@ -40,7 +40,7 @@
 #include "lib/framework/wzapp.h"
 #include "lib/widget/virtualkeyboard.h"
 #include "lib/widget/widget.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 
 #include "action.h"
 #include "display.h"

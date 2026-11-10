@@ -58,7 +58,7 @@
 #include "mapgrid.h"
 #include "random.h"
 #include "display3d.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "game_world.h"
 #include "wrappers.h"
 #include "perfcounters.h"

@@ -81,7 +81,7 @@
 
 #include "multiplay.h"
 #include "component.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "game_world.h"
 #include "wrappers.h"
 #include "perfcounters.h"

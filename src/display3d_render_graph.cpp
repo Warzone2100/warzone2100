@@ -35,7 +35,7 @@
 #include "display3d_render_internal.h"
 #include "lighting.h"
 #include "loop.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "scene_prepass.h"
 #include "ssao.h"
 #include "ssr.h"

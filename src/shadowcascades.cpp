@@ -46,7 +46,7 @@
 
 #include "shadowcascades.h"
 #include "display3d.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "lib/framework/fixedpoint.h"
 #include "lib/ivis_opengl/piematrix.h"
 

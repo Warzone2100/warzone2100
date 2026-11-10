@@ -50,7 +50,7 @@
 #include "multiplay.h"
 #include "qtscript.h"
 #include "wavecast.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "perfcounters.h"
 #include "game_world.h"
 #include "mission.h"
