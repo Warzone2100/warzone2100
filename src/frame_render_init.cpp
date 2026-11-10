@@ -42,7 +42,7 @@
 #include "game_pipeline_prewarm.h"
 #include "hci.h"
 #include "loop.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "titleui/titleui.h"
 #include "wrappers.h"
 

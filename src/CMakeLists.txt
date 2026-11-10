@@ -155,10 +155,6 @@ find_package(SQLite3 3.14 REQUIRED)
 target_link_libraries(warzone2100 SQLite::SQLite3)
 target_link_libraries(warzone2100 SQLiteCpp)
 
-if (WZ_PROFILING_NVTX)
-	target_link_libraries(warzone2100 nvtx3-cpp)
-endif()
-
 include(CheckAtomic)
 TARGET_LINK_ATOMICS_IF_NEEDED(warzone2100)
 

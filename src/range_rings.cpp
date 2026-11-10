@@ -31,7 +31,7 @@
 #include "game_world.h"
 #include "map.h"
 #include "projectile.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "stats.h"
 #include "structure.h"
 #include "visibility.h"

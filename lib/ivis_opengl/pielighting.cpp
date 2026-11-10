@@ -28,7 +28,7 @@
 #include <functional>
 #include <unordered_map>
 #include "culling.h"
-#include "src/profiling.h"
+#include "lib/framework/profiling.h"
 
 
 PIELIGHT& LightMap::operator()(int32_t x, int32_t y)

@@ -26,7 +26,7 @@
 #include "lib/framework/frame.h"
 
 #include "advvis.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "map.h"
 #include "game_world.h"
 
