@@ -324,6 +324,8 @@ Result canSendFreeChat(const State &state);
 Result canSetFreeChat(const State &state, uint32_t slot);
 /// You may set free chat for everyone in the room at once, and the free chat new players start with
 Result canSetEveryonesFreeChat(const State &state);
+/// You may tell the room you stepped away (Be right back, Away), or that you're back
+Result canSetPresence(const State &state);
 
 // MARK: - Hosting
 

@@ -678,6 +678,8 @@ static void initPlayerNetworkProps(int playerIndex)
 	NetPlay.players[playerIndex].heartattacktime = 0;
 	NetPlay.players[playerIndex].heartbeat = false;
 	NetPlay.players[playerIndex].ready = false;
+	NetPlay.players[playerIndex].presence = LOBBY_PRESENCE::HERE;
+	NetPlay.players[playerIndex].presenceBackAt = 0;
 
 	if (NetPlay.players[playerIndex].wzFiles)
 	{
@@ -780,6 +782,17 @@ void NET_InitPlayers(bool initTeams, bool initSpectator)
 	debug(LOG_NET, "Players initialized");
 }
 
+// The seconds until a player said they'd be back (0: not said, or the time passed)
+static uint32_t presenceSecondsLeft(const PLAYER &player)
+{
+	const uint32_t now = wzGetTicks();
+	if (player.presenceBackAt == 0 || static_cast<int32_t>(player.presenceBackAt - now) <= 0)
+	{
+		return 0;
+	}
+	return std::min<uint32_t>((player.presenceBackAt - now + 999) / 1000, LOBBY_PRESENCE_MAX_BACK_IN);
+}
+
 static void NETSendNPlayerInfoTo(uint32_t *index, uint32_t indexLen, unsigned to)
 {
 	ASSERT_HOST_ONLY(return);
@@ -830,6 +843,8 @@ static void NETSendNPlayerInfoTo(uint32_t *index, uint32_t indexLen, unsigned to
 		NETuint8_t(w, static_cast<uint8_t>(NetPlay.players[index[n]].faction));
 		NETbool(w, NetPlay.players[index[n]].isSpectator);
 		NETbool(w, NetPlay.players[index[n]].isAdmin);
+		NETuint8_t(w, static_cast<uint8_t>(NetPlay.players[index[n]].presence));
+		NETuint32_t(w, presenceSecondsLeft(NetPlay.players[index[n]]));
 	}
 	NETend(w);
 	ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
@@ -2305,6 +2320,7 @@ static inline bool NETFilterMessageWhileSwappingPlayer(uint8_t sender, uint8_t t
 	case NET_POSITIONREQUEST:            ///< position in GUI player list
 	case NET_DATA_CHECK:                 ///< Data integrity check
 	case NET_DATA_CHECK2:
+	case NET_LOBBY_STATUS_REQUEST:       ///< (its player index may be the old one)
 		return true; // filter / ignore
 
 	// one slot / index change at a time...
@@ -2785,6 +2801,8 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 			uint8_t faction = FACTION_NORMAL;
 			bool isSpectator = false;
 			bool isAdmin = false;
+			uint8_t presence = 0;
+			uint32_t presenceSeconds = 0;
 			bool error = false;
 			const bool gameStarted = !ingame.localJoiningInProgress;
 
@@ -2851,6 +2869,8 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 				NETuint8_t(r, faction);
 				NETbool(r, isSpectator);
 				NETbool(r, isAdmin);
+				NETuint8_t(r, presence);
+				NETuint32_t(r, presenceSeconds);
 
 				auto newFactionId = uintToFactionID(faction);
 				if (!newFactionId.has_value())
@@ -2858,6 +2878,15 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 					if (recordInvalidMessage(playerQueue.index, NET_PLAYER_INFO))
 					{
 						debug(LOG_INFO, "MSG_PLAYER_INFO from %u: Faction ID (%u) out of range (max %u) - further ones will not be logged", playerQueue.index, (unsigned int)faction, (unsigned int)MAX_FACTION_ID);
+					}
+					error = true;
+					break;
+				}
+				if (presence > static_cast<uint8_t>(LOBBY_PRESENCE::AWAY) || presenceSeconds > LOBBY_PRESENCE_MAX_BACK_IN)
+				{
+					if (recordInvalidMessage(playerQueue.index, NET_PLAYER_INFO))
+					{
+						debug(LOG_INFO, "MSG_PLAYER_INFO from %u: Lobby status (%u, %" PRIu32 " seconds) out of range - further ones will not be logged", playerQueue.index, (unsigned int)presence, presenceSeconds);
 					}
 					error = true;
 					break;
@@ -2889,6 +2918,8 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 						NetPlay.players[index].difficulty = static_cast<AIDifficulty>(difficulty);
 						NetPlay.players[index].faction = newFactionId.value();
 						NetPlay.players[index].isSpectator = isSpectator;
+						NetPlay.players[index].presence = static_cast<LOBBY_PRESENCE>(presence);
+						NetPlay.players[index].presenceBackAt = (presence != static_cast<uint8_t>(LOBBY_PRESENCE::HERE) && presenceSeconds > 0) ? wzGetTicks() + presenceSeconds * 1000 : 0;
 					}
 					else if (allocated != NetPlay.players[index].allocated || isSpectator != NetPlay.players[index].isSpectator)
 					{
@@ -5441,6 +5472,7 @@ const char *messageTypeToString(unsigned messageType_)
 	case NET_TEAM_STRATEGY:				return "NET_TEAM_STRATEGY";
 	case NET_QUICK_CHAT_MSG:			return "NET_QUICK_CHAT_MSG";
 	case NET_HOST_CONFIG:				return "NET_HOST_CONFIG";
+	case NET_LOBBY_STATUS_REQUEST:		return "NET_LOBBY_STATUS_REQUEST";
 	case NET_MAX_TYPE:                  return "NET_MAX_TYPE";
 
 	// Game-state-related messages, must be processed by all clients at the same game time.

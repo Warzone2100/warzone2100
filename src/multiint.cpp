@@ -2172,6 +2172,91 @@ void WzMultiplayerOptionsTitleUI::updateGameOptions()
 	}
 }
 
+// MARK: - Stepping away
+
+// On the host: sets a player's status, and tells everyone
+static void setPresence(uint32_t player, LOBBY_PRESENCE status, uint32_t backInSeconds)
+{
+	NetPlay.players[player].presence = status;
+	NetPlay.players[player].presenceBackAt = (status != LOBBY_PRESENCE::HERE && backInSeconds > 0) ? wzGetTicks() + backInSeconds * 1000 : 0;
+	NETBroadcastPlayerInfo(player);
+	netPlayersUpdated = true;
+}
+
+MultiLobbyPresence multiLobbyPresence(uint32_t player)
+{
+	if (player >= MAX_CONNECTED_PLAYERS || !NetPlay.players[player].allocated)
+	{
+		return MultiLobbyPresence();
+	}
+	MultiLobbyPresence presence;
+	presence.status = NetPlay.players[player].presence;
+	presence.backAt = NetPlay.players[player].presenceBackAt;
+	return presence;
+}
+
+bool multiLobbySetPresence(LOBBY_PRESENCE status, uint32_t backInSeconds)
+{
+	if (!lobbyActionAllowed(LobbyRules::canSetPresence(currentLobbyRulesState()), "status change", selectedPlayer))
+	{
+		return false;
+	}
+	backInSeconds = std::min(backInSeconds, LOBBY_PRESENCE_MAX_BACK_IN);
+	if (NetPlay.isHost)
+	{
+		setPresence(selectedPlayer, status, backInSeconds);
+		return true;
+	}
+	auto w = NETbeginEncode(NETnetQueue(NetPlay.hostPlayer), NET_LOBBY_STATUS_REQUEST);
+	uint32_t player = selectedPlayer;
+	uint8_t statusValue = static_cast<uint8_t>(status);
+	NETuint32_t(w, player);
+	NETuint8_t(w, statusValue);
+	NETuint32_t(w, backInSeconds);
+	NETend(w);
+	return true;
+}
+
+bool recvLobbyPresenceRequest(NETQUEUE queue)
+{
+	auto r = NETbeginDecode(queue, NET_LOBBY_STATUS_REQUEST);
+	uint32_t player = 0;
+	uint8_t status = 0;
+	uint32_t seconds = 0;
+	NETuint32_t(r, player);
+	NETuint8_t(r, status);
+	NETuint32_t(r, seconds);
+	if (!NETend(r))
+	{
+		return false;
+	}
+	if (!NetPlay.isHost)
+	{
+		debug(LOG_INFO, "Ignoring NET_LOBBY_STATUS_REQUEST from %" PRIu8 ": we aren't the host", queue.index);
+		return false;
+	}
+	if (player >= MAX_CONNECTED_PLAYERS || status > static_cast<uint8_t>(LOBBY_PRESENCE::AWAY) || seconds > LOBBY_PRESENCE_MAX_BACK_IN)
+	{
+		debug(LOG_INFO, "Bad NET_LOBBY_STATUS_REQUEST from %" PRIu8 " (player: %" PRIu32 ", status: %" PRIu8 ")", queue.index, player, status);
+		return false;
+	}
+	// Only the player's own computer may ask
+	LobbyRules::State state = currentLobbyRulesState();
+	state.self = player;
+	if (player != queue.index || !LobbyRules::canSetPresence(state))
+	{
+		debug(LOG_INFO, "Ignoring NET_LOBBY_STATUS_REQUEST from %" PRIu8 " for player %" PRIu32, queue.index, player);
+		return false;
+	}
+	if (!lobbyPresenceRequestAllowed(player))
+	{
+		debug(LOG_NET, "Too many NET_LOBBY_STATUS_REQUEST from %" PRIu32, player);
+		return false;
+	}
+	setPresence(player, static_cast<LOBBY_PRESENCE>(status), seconds);
+	return true;
+}
+
 // MARK: - The lobby's actions
 
 bool multiLobbyChooseTeam(uint32_t player, uint32_t team)
@@ -2907,12 +2992,14 @@ private:
 static LobbyRequestRateLimit teamRequestLimit(3, std::chrono::seconds(5));
 static LobbyRequestRateLimit slotTypeRequestLimit(1, std::chrono::seconds(5));
 static LobbyRequestRateLimit nameChangeRequestLimit(3, std::chrono::seconds(10));
+static LobbyRequestRateLimit presenceRequestLimit(5, std::chrono::seconds(10));
 
 void lobbyRequestRateLimitsNotifyIndexSwap(uint32_t playerIndexA, uint32_t playerIndexB)
 {
 	teamRequestLimit.swap(playerIndexA, playerIndexB);
 	slotTypeRequestLimit.swap(playerIndexA, playerIndexB);
 	nameChangeRequestLimit.swap(playerIndexA, playerIndexB);
+	presenceRequestLimit.swap(playerIndexA, playerIndexB);
 }
 
 void lobbyRequestRateLimitsReset(uint32_t playerIndex)
@@ -2920,11 +3007,17 @@ void lobbyRequestRateLimitsReset(uint32_t playerIndex)
 	teamRequestLimit.reset(playerIndex);
 	slotTypeRequestLimit.reset(playerIndex);
 	nameChangeRequestLimit.reset(playerIndex);
+	presenceRequestLimit.reset(playerIndex);
 }
 
 bool lobbyNameChangeRequestAllowed(uint32_t sender)
 {
 	return nameChangeRequestLimit.allow(sender);
+}
+
+bool lobbyPresenceRequestAllowed(uint32_t sender)
+{
+	return presenceRequestLimit.allow(sender);
 }
 
 bool recvTeamRequest(NETQUEUE queue)
@@ -3079,6 +3172,9 @@ static bool changeReadyStatusImpl(UBYTE player, bool bReady, bool skipBroadcastU
 	{
 		if (bReady)
 		{
+			// (a player who's ready is back)
+			NetPlay.players[player].presence = LOBBY_PRESENCE::HERE;
+			NetPlay.players[player].presenceBackAt = 0;
 			auto now = std::chrono::steady_clock::now();
 			if (ingame.lastNotReadyTimes[player].has_value())
 			{
@@ -6941,6 +7037,10 @@ WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::fr
 			{
 				recvVoteRequest(queue);
 			}
+			break;
+
+		case NET_LOBBY_STATUS_REQUEST:
+			recvLobbyPresenceRequest(queue);
 			break;
 
 		case NET_PLAYER_SLOTTYPE_REQUEST:

@@ -271,6 +271,7 @@ void multiClearHostRequestMoveToPlayer(uint32_t playerIdx);
 void lobbyRequestRateLimitsNotifyIndexSwap(uint32_t playerIndexA, uint32_t playerIndexB);
 void lobbyRequestRateLimitsReset(uint32_t playerIndex);
 bool lobbyNameChangeRequestAllowed(uint32_t sender);
+bool lobbyPresenceRequestAllowed(uint32_t sender);
 
 // MARK: - The lobby's actions, as the lobby screens take them
 
@@ -298,6 +299,19 @@ bool multiLobbyToggleReady(uint32_t player, const std::function<void ()> &before
 
 /// Room messages go to the sink instead of the lobby's chat box, while one is set
 typedef std::function<void (const RoomMessage &)> RoomMessageSink;
+
+struct MultiLobbyPresence
+{
+	LOBBY_PRESENCE status = LOBBY_PRESENCE::HERE;
+	uint32_t backAt = 0; ///< realTime they said they'd be back (0: not said)
+};
+
+/// The player's lobby status (HERE for an empty slot)
+MultiLobbyPresence multiLobbyPresence(uint32_t player);
+/// Asks the host to show this computer's player as stepped away, or back (through the lobby rules)
+bool multiLobbySetPresence(LOBBY_PRESENCE status, uint32_t backInSeconds);
+/// NET_LOBBY_STATUS_REQUEST (host only)
+bool recvLobbyPresenceRequest(NETQUEUE queue);
 void multiLobbySetRoomMessageSink(const RoomMessageSink &sink);
 RoomMessage buildMessage(int32_t sender, const char *text);
 

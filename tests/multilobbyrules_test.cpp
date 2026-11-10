@@ -742,6 +742,11 @@ static void runScenarios()
 		no("admin sets everyone's chat", admin, canSetEveryonesFreeChat, Reason::HostOnly),
 		no("client sets everyone's chat", client, canSetEveryonesFreeChat, Reason::HostOnly),
 		no("everyone's chat offline", skirmish(), canSetEveryonesFreeChat, Reason::Offline),
+		yes("client steps away", client, canSetPresence),
+		yes("host steps away", host, canSetPresence),
+		yes("spectator steps away", asSpectator(onlineHost()), canSetPresence),
+		no("no stepping away offline", skirmish(), canSetPresence, Reason::Offline),
+		no("an empty slot can't step away", [] { State s = asClient(onlineHost()); s.slots[CLIENT].human = false; return s; }(), canSetPresence, Reason::NotHuman),
 
 		// Hosting
 		yes("host button before hosting", [] { State s = skirmish(); s.isHost = false; return s; }(), canStartHosting),
