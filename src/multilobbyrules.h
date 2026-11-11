@@ -316,8 +316,6 @@ Result canSetScavengers(const State &state, bool on);
 
 // MARK: - Names and chat
 
-/// You may change your name
-Result canRename(const State &state);
 /// You may type free chat (otherwise only Quick Chat and messages to the host)
 Result canSendFreeChat(const State &state);
 /// You may switch the slot's player between free chat and Quick Chat only

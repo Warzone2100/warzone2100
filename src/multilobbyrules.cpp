@@ -778,23 +778,6 @@ Result canSetScavengers(const State &state, bool on)
 
 // MARK: - Names and chat
 
-Result canRename(const State &state)
-{
-	if (state.blindMode != BLIND_MODE::NONE)
-	{
-		return Result::no(Reason::BlindMode);
-	}
-	if (!isValidSlot(state.self) || !state.slots[state.self].freeChat)
-	{
-		return Result::no(Reason::Muted);
-	}
-	if (state.locks.name)
-	{
-		return Result::no(Reason::Locked, Lock::Name);
-	}
-	return Result::ok();
-}
-
 Result canSendFreeChat(const State &state)
 {
 	if (!isValidSlot(state.self) || !state.slots[state.self].freeChat)

@@ -25,14 +25,15 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 /** \file
- *  Blind lobby waiting room widgets
+ *  The host's lobby options form
  */
 
 #pragma once
 
-#include "lib/widget/widget.h"
+#include <memory>
 
+class OptionsForm;
 class WzMultiplayerOptionsTitleUI;
 
-std::shared_ptr<WIDGET> makeWzPlayerBlindWaitingRoom(const std::shared_ptr<WzMultiplayerOptionsTitleUI>& titleUI);
-int getWzPlayerBlindWaitingRoomPlayerRowY0(const std::shared_ptr<WIDGET>& blindWaitingRoomWidget);
+/// The host's lobby options: spectator join, the locks, the timeouts and who may join
+std::shared_ptr<OptionsForm> makeLobbyHostOptionsForm(const std::weak_ptr<WzMultiplayerOptionsTitleUI>& weakTitleUI);

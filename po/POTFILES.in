@@ -626,15 +626,11 @@ src/titleui/options/windowoptions.cpp
 src/titleui/optionstitleui.cpp
 src/titleui/titleui.cpp
 src/titleui/widgets/advcheckbox.cpp
-src/titleui/widgets/blindwaitingroom.cpp
 src/titleui/widgets/frontendimagebutton.cpp
 src/titleui/widgets/infobutton.cpp
-src/titleui/widgets/lobbyplayerboxtabs.cpp
-src/titleui/widgets/lobbyplayerrow.cpp
-src/titleui/widgets/multilobbyoptions.cpp
+src/titleui/widgets/lobbyhostoptionsform.cpp
 src/titleui/widgets/optionsbrowserparts.cpp
 src/titleui/widgets/optionsform.cpp
-src/titleui/widgets/starthostingbutton.cpp
 src/titleui/widgets/titleformwrapper.cpp
 src/transporter.cpp
 src/updatemanager.cpp

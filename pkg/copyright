@@ -753,7 +753,7 @@ Files: data/base/menuscene/*
        src/titleui/menu/*
        src/titleui/menuscene/*
        src/titleui/multiplayerhub.*
-       src/titleui/widgets/blindwaitingroom.*
+       src/titleui/widgets/lobbyhostoptionsform.*
        src/titleui/widgets/optionsbrowserparts.*
        src/titleui/widgets/optionsform.*
        src/titleui/widgets/optionspickers.*

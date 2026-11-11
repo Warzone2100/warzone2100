@@ -679,11 +679,11 @@ bool MultiPlayerJoin(UDWORD playerIndex, optional<EcKey::Key> verifiedJoinIdenti
 		audio_QueueTrack(ID_CLAN_ENTER);
 	}
 
-	if (widgGetFromID(psWScreen, MULTIOP_PLAYERS))	// if in multimenu.
+	if (std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent))	// if in the lobby.
 	{
-		if (!multiRequestUp && (NetPlay.isHost || ingame.localJoiningInProgress))
+		if (NetPlay.isHost || ingame.localJoiningInProgress)
 		{
-			netPlayersUpdated = true;	// update the player box.
+			netPlayersUpdated = true;	// update the players.
 		}
 	}
 
