@@ -24,6 +24,7 @@
 
 #include "lib/widget/widget.h"
 
+class OptionsForm;
 class WzMultiplayerOptionsTitleUI;
 class WzPlayerBoxTabButton;
 class WzPlayerBoxOptionsButton;
@@ -69,3 +70,6 @@ private:
 	std::shared_ptr<W_SCREEN> optionsOverlayScreen;
 	PlayerDisplayView playerDisplayView = PlayerDisplayView::Players;
 };
+
+/// The host's lobby options: spectator join, the locks, the timeouts and who may join
+std::shared_ptr<OptionsForm> makeLobbyHostOptionsForm(const std::weak_ptr<WzMultiplayerOptionsTitleUI>& weakTitleUI);

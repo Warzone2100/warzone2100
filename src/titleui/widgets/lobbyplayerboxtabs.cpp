@@ -236,8 +236,12 @@ static bool lobbyHostJoinOptionEnabled(netlobby::HostJoinOptionType optType)
 
 std::shared_ptr<OptionsForm> LobbyHostOptionsForm::makeHostOptionsForm()
 {
+	return makeLobbyHostOptionsForm(weakTitleUI);
+}
+
+std::shared_ptr<OptionsForm> makeLobbyHostOptionsForm(const std::weak_ptr<WzMultiplayerOptionsTitleUI>& weakTitleUI)
+{
 	std::weak_ptr<WzMultiplayerOptionsTitleUI> weakTitleUICopy = weakTitleUI;
-	std::weak_ptr<LobbyHostOptionsForm> psWeakParent = std::dynamic_pointer_cast<LobbyHostOptionsForm>(shared_from_this());
 	auto result = OptionsForm::make();
 
 	// Slot Options

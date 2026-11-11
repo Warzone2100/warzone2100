@@ -67,6 +67,7 @@ struct LobbyScreenActions
 	std::function<bool ()> startHosting;
 	std::function<void ()> changeMap;
 	std::function<void ()> openLimits;
+	std::function<void ()> openHostOptions;
 	std::function<bool ()> spectatorHost;
 	std::function<void (bool spectator)> setHostRole;
 	std::function<void (BLIND_MODE mode)> setBlindMode;

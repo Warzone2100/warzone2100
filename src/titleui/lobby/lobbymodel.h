@@ -178,6 +178,7 @@ struct LobbyView
 	bool canSendFreeChat = true;
 	bool canChangeMap = false;
 	bool canChangeLimits = false;
+	bool canChangeHostOptions = false;     ///< the host's Lobby options (who may join, the locks and timeouts)
 	bool canEditGameName = false;
 	bool canEditPassword = false;
 	bool canChangeHostRole = false;        ///< Player or Spectator (before hosting starts)
