@@ -70,7 +70,6 @@ struct LobbyScreenActions
 	std::function<bool ()> spectatorHost;
 	std::function<void (bool spectator)> setHostRole;
 	std::function<void (BLIND_MODE mode)> setBlindMode;
-	std::function<void (const WzString &name)> changeName;
 };
 
 class LobbyScreen : public WIDGET
@@ -109,6 +108,8 @@ public:
 	void openSlotMenu(uint32_t slot);
 	/// Opens the difficulty menu of the slot's AI, as its row's difficulty button does
 	void openSlotDifficultyMenu(uint32_t slot);
+	/// Opens your status menu, as the button beside your Ready does
+	void openYourStatusMenu();
 	void showPane(Pane pane);
 	Pane pane() const { return shownPane; }
 
@@ -134,6 +135,10 @@ private:
 	void openPlayerMenu(uint32_t slot, WIDGET &anchor);
 	void openSeatMenu(uint32_t slot, WIDGET &anchor);
 	void openDifficultyMenu(uint32_t slot, WIDGET &anchor);
+	/// Your Ready (Ready also ends Be right back or Away)
+	void toggleReady();
+	/// Your status: Here, Be right back, Away, Back in N minutes
+	void openStatusMenu(WIDGET &anchor);
 	bool compact() const;
 	/// How the screen is split: the players beside the map, the rules and the chat (Columns), the players beside the
 	/// map over the rules and the chat (Stacked, when the columns don't fit), or a tab for each (Tabs, when neither does)

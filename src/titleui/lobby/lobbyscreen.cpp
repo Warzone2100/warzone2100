@@ -380,10 +380,15 @@ void LobbyScreen::initialize(const LobbyScreenActions &newActions)
 		}
 	};
 	rowActions.toggleReady = [weak]() {
-		multiLobbyToggleReady(selectedPlayer);
 		if (auto self = weak.lock())
 		{
-			self->refresh();
+			self->toggleReady();
+		}
+	};
+	rowActions.openStatusMenu = [weak](WIDGET &anchor) {
+		if (auto self = weak.lock())
+		{
+			self->openStatusMenu(anchor);
 		}
 	};
 	rowActions.openMenu = [weak](uint32_t slot, WIDGET &anchor) {
@@ -1365,10 +1370,66 @@ void LobbyScreen::primaryAction()
 		break;
 	case LobbyMode::Host:
 	case LobbyMode::Client:
-		multiLobbyToggleReady(selectedPlayer);
+		if (current.youReady || current.canCheckReady) // (Enter, as the disabled button)
+		{
+			toggleReady();
+		}
 		break;
 	}
 	refresh();
+}
+
+void LobbyScreen::toggleReady()
+{
+	multiLobbyToggleReady(selectedPlayer);
+	refresh();
+}
+
+void LobbyScreen::openYourStatusMenu()
+{
+	for (const auto *rows : {&playerRows, &spectatorRows})
+	{
+		for (const auto &row : *rows)
+		{
+			if (row->slotView().you)
+			{
+				openStatusMenu(*row);
+				return;
+			}
+		}
+	}
+}
+
+void LobbyScreen::openStatusMenu(WIDGET &anchor)
+{
+	const LobbySlotView *you = current.yourSlot();
+	if (you == nullptr || !you->canSetPresence)
+	{
+		return;
+	}
+	auto weak = weakSelf();
+	auto set = [weak](LOBBY_PRESENCE status, uint32_t seconds) {
+		return [weak, status, seconds]() {
+			multiLobbySetPresence(status, seconds);
+			if (auto self = weak.lock())
+			{
+				self->refresh();
+			}
+		};
+	};
+	auto menu = LobbyMenu::make(300);
+	menu->addHeader(WzString::fromUtf8(_("Your status")), WzString(), MenuTone::Accent, WzString::fromUtf8(_("Others see it on your row")));
+	menu->addPick(WzString::fromUtf8(_("Here")), WzString(), you->presence == LobbyPresence::None, set(LOBBY_PRESENCE::HERE, 0), MenuIcon::User);
+	menu->addPick(WzString::fromUtf8(_("Be right back")), WzString(), you->presence == LobbyPresence::BeRightBack && you->presenceUntil == 0, set(LOBBY_PRESENCE::BE_RIGHT_BACK, 0), MenuIcon::Clock);
+	menu->addPick(WzString::fromUtf8(_("Away")), WzString(), you->presence == LobbyPresence::Away, set(LOBBY_PRESENCE::AWAY, 0), MenuIcon::Moon);
+	menu->addSection(WzString::fromUtf8(_("Back in")));
+	for (uint32_t minutes : {2u, 5u, 10u, 15u})
+	{
+		const WzString label = WzString::fromUtf8(astringf(ngettext("%u minute", "%u minutes", minutes), minutes));
+		menu->addPick(label, WzString(), false, set(LOBBY_PRESENCE::BE_RIGHT_BACK, minutes * 60));
+	}
+	menu->addParagraph(WzString::fromUtf8(_("Checking Ready sets you back to Here.")));
+	menu->open(anchor);
 }
 
 void LobbyScreen::numberClicked(uint32_t slot)
@@ -1503,21 +1564,6 @@ void LobbyScreen::openPlayerMenu(uint32_t slot, WIDGET &anchor)
 	}
 	const WzString right = row.spectator ? WzString() : WzString::fromUtf8(astringf(_("Slot %u"), row.number));
 	menu->addHeader(row.name, badge, tone, row.detail, right);
-
-	if (row.you && current.canRename && actions.changeName)
-	{
-		auto field = LobbyTextField::make(_("Your name"), nonstd::nullopt, 15);
-		field->setText(WzString::fromUtf8(sPlayer));
-		auto changeName = actions.changeName;
-		field->setOnCommit([changeName, refreshLater](LobbyTextField &, const WzString &text) {
-			if (!text.isEmpty() && text.toUtf8() != sPlayer)
-			{
-				changeName(text);
-				refreshLater();
-			}
-		}, true);
-		menu->addRow(WzString::fromUtf8(_("Name")), WzString(), field);
-	}
 
 	if (row.canChangeTeam && current.teamsShown && current.teamCount > 1)
 	{
