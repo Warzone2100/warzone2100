@@ -36,7 +36,7 @@
 #include "src/titleui/menu/menulayout.h"
 #include "src/titleui/menu/menuskin.h"
 #include "src/titleui/menu/menuwidgets.h"
-#include "src/titleui/widgets/lobbyplayerboxtabs.h"
+#include "src/titleui/widgets/lobbyhostoptionsform.h"
 #include "src/titleui/widgets/optionsform.h"
 
 #include <algorithm>

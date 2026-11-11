@@ -37,7 +37,6 @@
 #include "multiint.h"
 #include "multilobbycommands.h"
 #include "multiplay.h"
-#include "titleui/widgets/multilobbyoptions.h"
 
 #include <algorithm>
 #include <string>

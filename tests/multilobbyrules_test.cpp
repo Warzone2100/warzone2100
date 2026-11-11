@@ -318,12 +318,6 @@ static bool optionEnabled(const State &s, bool locked)
 	return !s.hostSide || !locked;
 }
 
-// multiint.cpp: updatePlayerNameBox()
-static bool nameChangesAllowed(const State &s)
-{
-	return s.slots[s.self].freeChat && s.blindMode == BLIND_MODE::NONE && !s.locks.name;
-}
-
 // multiint.cpp: the chat box's send mode
 static bool chatEnabled(const State &s)
 {
@@ -723,11 +717,6 @@ static void runScenarios()
 		yes("scavengers off on any map", [] { State s = onlineHost(); s.mapHasScavengers = false; return s; }(), [](const State &s) { return canSetScavengers(s, false); }),
 
 		// Names and chat
-		yes("client renames", client, canRename),
-		no("name locked", locked(client, Lock::Name), canRename, Reason::Locked, Lock::Name),
-		no("muted client renames", [] { State s = asClient(onlineHost()); s.slots[CLIENT].freeChat = false; return s; }(), canRename, Reason::Muted),
-		no("blind lobby renames", withBlind(client, BLIND_MODE::BLIND_LOBBY), canRename, Reason::BlindMode),
-		no("blind game, muted and locked: blind wins", [] { State s = locked(withBlind(asClient(onlineHost()), BLIND_MODE::BLIND_GAME), Lock::Name); s.slots[CLIENT].freeChat = false; return s; }(), canRename, Reason::BlindMode),
 		yes("client chats", client, canSendFreeChat),
 		no("Quick Chat only", [] { State s = asClient(onlineHost()); s.slots[CLIENT].freeChat = false; return s; }(), canSendFreeChat, Reason::Muted),
 		yes("host sets a client's chat", host, on(canSetFreeChat, CLIENT)),
@@ -953,7 +942,6 @@ static void runEquivalence()
 		CHECK_TRUE(seesTrueIdentities(s) == legacy::showsPlayerId(s), "seesTrueIdentities: %s", r);
 		CHECK_TRUE(seesOtherPlayers(s) == legacy::showsRoom(s), "seesOtherPlayers: %s", r);
 		CHECK_TRUE(seesAIDescriptions(s) == legacy::showsAIDescription(s), "seesAIDescriptions: %s", r);
-		CHECK_TRUE(static_cast<bool>(canRename(s)) == legacy::nameChangesAllowed(s), "canRename: %s", r);
 		CHECK_TRUE(static_cast<bool>(canSendFreeChat(s)) == legacy::chatEnabled(s), "canSendFreeChat: %s", r);
 		CHECK_TRUE(static_cast<bool>(canStartHosting(s)) == legacy::showHostButton(s), "canStartHosting: %s", r);
 

@@ -144,7 +144,7 @@ struct MULTIPLAYERINGAME
 	bool				muteChat[MAX_CONNECTED_PLAYERS] = {false};		// the local client-set mute status for this player
 	std::vector<MULTISTRUCTLIMITS> structureLimits;
 	uint8_t				flags;  ///< Bitmask, shows which structures are disabled.
-	// NOTE: Must match up with limitIcons in multilobbyoptions.h !!!
+	// NOTE: Must match up with limitIcons in multiint.cpp !!!
 #define MPFLAGS_NO_TANKS	0x01  		///< Flag for tanks disabled
 #define MPFLAGS_NO_CYBORGS	0x02  		///< Flag for cyborgs disabled
 #define MPFLAGS_NO_VTOLS	0x04  		///< Flag for VTOLs disabled

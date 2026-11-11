@@ -171,9 +171,6 @@ bool updateLockedOptionsFromHost(const MultiplayOptionsLocked& newOpts);
 
 const char* getDifficultyListStr(size_t idx);
 size_t getDifficultyListCount();
-int difficultyIcon(int difficulty);
-
-std::set<uint32_t> validPlayerIdxTargetsForPlayerPositionMove(uint32_t player);
 
 bool isHostOrAdmin();
 bool isPlayerHostOrAdmin(uint32_t playerIdx);
@@ -201,9 +198,6 @@ bool sendReadyRequest(UBYTE player, bool bReady);
  */
 void updateStructureDisabledFlags();
 
-void intDisplayFeBox(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
-void intDisplayFeBox_Spectator(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
-
 std::shared_ptr<W_BUTTON> addMultiBut(WIDGET &parent, UDWORD id, UDWORD x, UDWORD y, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, unsigned tc = MAX_PLAYERS, uint8_t alpha = 255);
 /**
  * @deprecated use `addMultiBut(WIDGET &parent, UDWORD id, UDWORD x, UDWORD y, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, unsigned tc = MAX_PLAYERS, uint8_t alpha = 255)` instead
@@ -229,6 +223,12 @@ void multiLobbyHostSetSlotAI(uint32_t player, int8_t ai);
 void multiLobbyHostCopyAIToOthers(uint32_t player);
 /// Set the slot's AI difficulty
 void multiLobbyHostSetDifficulty(uint32_t player, AIDifficulty difficulty);
+/// Set a match option, without checking the locks. Screens call them through the checks in multilobbyactions.h.
+void multiLobbyApplyScavengers(int value);
+void multiLobbyApplyAlliances(int value);
+void multiLobbyApplyPower(int value);
+void multiLobbyApplyBases(int value);
+void multiLobbyApplyTechLevel(int value);
 /// Host only: what the /mute and /unmute lobby commands do
 bool multiLobbyHostSetFreeChat(uint32_t player, bool freeChatEnabled);
 void sendRoomChatMessage(char const *text, bool skipLocalDisplay = false);
