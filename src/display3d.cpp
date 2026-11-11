@@ -3245,10 +3245,10 @@ static void	drawDragBox()
 		return;
 	}
 
-	int X1 = MIN(dragBox3D.x1, mouseX());
-	int X2 = MAX(dragBox3D.x1, mouseX());
-	int Y1 = MIN(dragBox3D.y1, mouseY());
-	int Y2 = MAX(dragBox3D.y1, mouseY());
+	int X1 = MIN(dragBox3D.x1, dragBox3D.x2);
+	int X2 = MAX(dragBox3D.x1, dragBox3D.x2);
+	int Y1 = MIN(dragBox3D.y1, dragBox3D.y2);
+	int Y2 = MAX(dragBox3D.y1, dragBox3D.y2);
 
 	// draw static box
 
@@ -4054,7 +4054,7 @@ void calcScreenCoords(DROID *psDroid, const glm::mat4 &perspectiveViewMatrix)
 			//unless we're in multiPlayer mode!!!!
 			if (!psDroid->isTransporter() || bMultiPlayer)
 			{
-				dealWithDroidSelect(psDroid, true, ClickModifiers::fromKeyboard());
+				dealWithDroidSelect(psDroid, true, dragBox3D.modifiers);
 			}
 		}
 	}

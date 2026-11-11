@@ -68,6 +68,13 @@ void worldSecondaryAction(const WorldPoint &at, BASE_OBJECT *target, const Click
 /// The primary double-click
 void worldDoubleAction(BASE_OBJECT *target);
 
+/* The selection box, in screen coordinates */
+void worldSelectionBoxDrag(int x1, int y1, int x2, int y2);
+/// Selects what the box covers, replacing the selection unless the modifiers add to it
+void worldSelectionBoxEnd(int x, int y, const ClickModifiers &modifiers);
+/// Removes the box without selecting anything
+void worldSelectionBoxCancel();
+
 void resetScroll();
 
 bool DrawnInLastFrame(SDWORD Frame);
@@ -135,6 +142,7 @@ struct DragBox3D
 	int y2;
 	DragState status;
 	float pulse = 0;
+	ClickModifiers modifiers;   ///< (once released) what the selection is done with
 };
 
 struct WallDrag

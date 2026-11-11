@@ -546,6 +546,49 @@ static bool OverRadarAndNotDragging()
 	return isMouseOverRadar() && dragBox3D.status != DRAG_DRAGGING && wallDrag.status != DRAG_DRAGGING;
 }
 
+void worldSelectionBoxDrag(int x1, int y1, int x2, int y2)
+{
+	dragBox3D.x1 = x1;
+	dragBox3D.y1 = y1;
+	dragBox3D.x2 = x2;
+	dragBox3D.y2 = y2;
+	dragBox3D.status = DRAG_DRAGGING;
+}
+
+static void finishSelectionBox(int x, int y, const ClickModifiers &modifiers, SELECTION_TYPE selection)
+{
+	/* Only clear if shift isn't down - this is for the drag selection box for units*/
+	if (!modifiers.add && wallDrag.status == DRAG_INACTIVE)
+	{
+		clearSelection();
+	}
+	dragBox3D.status = DRAG_RELEASED;
+	dragBox3D.x2 = x;
+	dragBox3D.y2 = y;
+	// (the units in the box are selected as it is next drawn)
+	dragBox3D.modifiers = modifiers;
+	if (selection == SC_DROID_DEMOLISH && modifiers.add)
+	{
+		handleAreaDemolition();
+	}
+}
+
+void worldSelectionBoxEnd(int x, int y, const ClickModifiers &modifiers)
+{
+	if (dragBox3D.status == DRAG_DRAGGING)
+	{
+		finishSelectionBox(x, y, modifiers, establishSelection(selectedPlayer));
+	}
+}
+
+void worldSelectionBoxCancel()
+{
+	if (dragBox3D.status == DRAG_DRAGGING)
+	{
+		dragBox3D.status = DRAG_INACTIVE;
+	}
+}
+
 static void CheckFinishedDrag(SELECTION_TYPE selection)
 {
 	if (mouseReleased(MOUSE_LMB) || mouseDown(MOUSE_RMB))
@@ -567,18 +610,7 @@ static void CheckFinishedDrag(SELECTION_TYPE selection)
 				}
 			}
 
-			/* Only clear if shift isn't down - this is for the drag selection box for units*/
-			if (!ctrlShiftDown() && wallDrag.status == DRAG_INACTIVE)
-			{
-				clearSelection();
-			}
-			dragBox3D.status = DRAG_RELEASED;
-			dragBox3D.x2 = mouseX();
-			dragBox3D.y2 = mouseY();
-			if (selection == SC_DROID_DEMOLISH && ctrlShiftDown())
-			{
-				handleAreaDemolition();
-			}
+			finishSelectionBox(mouseX(), mouseY(), ClickModifiers::fromKeyboard(), selection);
 		}
 		else
 		{
@@ -677,15 +709,15 @@ static void HandleDrag()
 {
 	UDWORD dragX = 0, dragY = 0;
 
-	if (mouseDrag(MOUSE_LMB, &dragX, &dragY) && !isMouseOverRadar() && !mouseDown(MOUSE_RMB))
+	if (mouseDrag(MOUSE_LMB, &dragX, &dragY) && !mouseDown(MOUSE_RMB))
 	{
-		dragBox3D.x1 = dragX;
-		dragBox3D.x2 = mouseX();
-		dragBox3D.y1 = dragY;
-		dragBox3D.y2 = mouseY();
-		dragBox3D.status = DRAG_DRAGGING;
+		// A box already being dragged follows the pointer over the radar too
+		if (!isMouseOverRadar() || dragBox3D.status == DRAG_DRAGGING)
+		{
+			worldSelectionBoxDrag(dragX, dragY, mouseX(), mouseY());
+		}
 
-		if (buildState == BUILD3D_VALID && canLineBuild())
+		if (!isMouseOverRadar() && buildState == BUILD3D_VALID && canLineBuild())
 		{
 			wallDrag.pos2 = mousePos;
 			wallDrag.status = DRAG_DRAGGING;
