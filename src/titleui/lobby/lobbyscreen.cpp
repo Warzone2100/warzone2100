@@ -436,6 +436,13 @@ void LobbyScreen::initialize(const LobbyScreenActions &newActions)
 			self->actions.openLimits();
 		}
 	};
+	cardActions.openHostOptions = [weak]() {
+		auto self = weak.lock();
+		if (self && self->actions.openHostOptions)
+		{
+			self->actions.openHostOptions();
+		}
+	};
 	cardActions.setHostRole = [weak](bool spectator) {
 		auto self = weak.lock();
 		if (self && self->actions.setHostRole)

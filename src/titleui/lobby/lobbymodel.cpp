@@ -583,6 +583,7 @@ LobbyView lobbyCurrentView(bool spectatorHost)
 	view.canSendFreeChat = static_cast<bool>(LobbyRules::canSendFreeChat(rules));
 	view.canChangeMap = static_cast<bool>(LobbyRules::canChangeOption(rules, LobbyRules::Option::Map));
 	view.canChangeLimits = static_cast<bool>(LobbyRules::canChangeOption(rules, LobbyRules::Option::StructureLimits));
+	view.canChangeHostOptions = view.online && static_cast<bool>(LobbyRules::canChangeLocks(rules));
 	view.canEditGameName = static_cast<bool>(LobbyRules::canChangeOption(rules, LobbyRules::Option::GameName)) && NetPlay.bComms;
 	view.canEditPassword = static_cast<bool>(LobbyRules::canChangeOption(rules, LobbyRules::Option::Password)) && NetPlay.bComms;
 	view.canChangeHostRole = view.mode == LobbyMode::Setup;

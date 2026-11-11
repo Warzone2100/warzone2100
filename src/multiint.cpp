@@ -117,6 +117,7 @@
 #include "multigifts.h"
 
 #include "titleui/lobby/lobbychat.h"
+#include "titleui/lobby/lobbyhostoptions.h"
 #include "titleui/lobby/lobbyscreen.h"
 #include "titleui/mapbrowser.h"
 #include "titleui/menu/menuframe.h"
@@ -7620,6 +7621,12 @@ void WzMultiplayerOptionsTitleUI::makeLobbyScreen(bool bReenter)
 		printStructureLimitsInfo(ingame.structureLimits, [](const std::string& line) {
 			displayRoomSystemMessage(line.c_str());
 		});
+	};
+	actions.openHostOptions = [weakSelf]() {
+		if (LobbyRules::canChangeLocks(currentLobbyRulesState()))
+		{
+			lobbyShowHostOptions(weakSelf, psWScreen);
+		}
 	};
 	actions.spectatorHost = [weakSelf]() {
 		auto self = weakSelf.lock();
