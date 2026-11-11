@@ -486,12 +486,14 @@ void LobbyRow::update(const LobbySlotView &newView, const LobbyRowContext &newCo
 		if (view.presence == LobbyPresence::Away)
 		{
 			stateIcon = MenuIcon::Moon;
-			stateText.setText(left.isEmpty() ? WzString::fromUtf8(_("Away")) : WzString::fromUtf8(astringf(_("Back %s"), left.toUtf8().c_str())));
+			// TRANSLATORS: %s is a short time, ex. "4m" or "45s"
+			stateText.setText(left.isEmpty() ? WzString::fromUtf8(_("Away")) : WzString::fromUtf8(astringf(_("Back in %s"), left.toUtf8().c_str())));
 		}
 		else
 		{
 			stateIcon = MenuIcon::Clock;
-			stateText.setText(left.isEmpty() ? WzString::fromUtf8(_("BRB")) : WzString::fromUtf8(astringf(_("Back %s"), left.toUtf8().c_str())));
+			// TRANSLATORS: %s is a short time, ex. "4m" or "45s"
+			stateText.setText(left.isEmpty() ? WzString::fromUtf8(_("BRB")) : WzString::fromUtf8(astringf(_("Back in %s"), left.toUtf8().c_str())));
 		}
 		stateColour = skin.colors().gold;
 	}
@@ -524,9 +526,22 @@ void LobbyRow::update(const LobbySlotView &newView, const LobbyRowContext &newCo
 		readyButton->setSelected(view.ready);
 		readyButton->setIcon(view.ready ? nonstd::optional<MenuIcon>(MenuIcon::Check) : nonstd::nullopt);
 		readyButton->setLabel(WzString::fromUtf8(_("Ready")));
-		readyButton->setTip(view.ready ? _("Click to take back Ready") : _("Click when you're ready to play"));
+		// Ready waits while players can't check it (ex. alone, or all on one team), but taking it back never waits
+		const bool waits = !view.readyCheckable && !view.ready;
+		readyButton->setDisabled(waits);
+		readyButton->setPulsing(view.readyNeeded);
+		if (waits)
+		{
+			readyButton->setTip(_("Ready opens once the game can start"));
+		}
+		else
+		{
+			readyButton->setTip(view.ready ? _("Click to take back Ready") : _("Click when you're ready to play"));
+		}
 	}
-	statusButton->show(false);
+	// Your status (Be right back, Away), beside your Ready
+	statusButton->show(view.canSetPresence && !context.moving.has_value());
+	statusButton->setSelected(view.presence != LobbyPresence::None);
 
 	// The host picks who plays in an empty slot from its menu, which also offers the move
 	const bool seatPicker = (view.kind == LobbySlotKind::Open || view.kind == LobbySlotKind::Closed) && view.canChangeAI;

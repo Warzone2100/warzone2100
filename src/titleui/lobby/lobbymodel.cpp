@@ -57,7 +57,8 @@ bool LobbySlotView::operator==(const LobbySlotView &o) const
 		&& canMoveToSpectators == o.canMoveToSpectators && canMoveToPlayers == o.canMoveToPlayers
 		&& canMoveSlot == o.canMoveSlot && canChangeAI == o.canChangeAI
 		&& canChangeDifficulty == o.canChangeDifficulty && canSetFreeChat == o.canSetFreeChat
-		&& canMute == o.canMute && canToggleReady == o.canToggleReady && canCloseSeat == o.canCloseSeat
+		&& canMute == o.canMute && canToggleReady == o.canToggleReady && canSetPresence == o.canSetPresence
+		&& canCloseSeat == o.canCloseSeat
 		&& canCopyPlayerId == o.canCopyPlayerId && youCanMoveHere == o.youCanMoveHere && moveTargets == o.moveTargets;
 }
 
@@ -243,6 +244,14 @@ static void setActions(LobbySlotView &row, const LobbyRules::State &rules)
 	row.canChangeDifficulty = static_cast<bool>(LobbyRules::canChangeDifficulty(rules, i));
 	row.canSetFreeChat = static_cast<bool>(LobbyRules::canSetFreeChat(rules, i));
 	row.canToggleReady = static_cast<bool>(LobbyRules::canToggleReady(rules, i));
+	row.canSetPresence = row.you && static_cast<bool>(LobbyRules::canSetPresence(rules));
+	if (row.kind == LobbySlotKind::Human)
+	{
+		const MultiLobbyPresence presence = multiLobbyPresence(i);
+		row.presence = (presence.status == LOBBY_PRESENCE::AWAY) ? LobbyPresence::Away
+			: (presence.status == LOBBY_PRESENCE::BE_RIGHT_BACK) ? LobbyPresence::BeRightBack : LobbyPresence::None;
+		row.presenceUntil = (row.presence != LobbyPresence::None) ? presence.backAt : 0;
+	}
 	row.canMute = row.kind == LobbySlotKind::Human && !row.you && rules.online;
 	row.canCopyPlayerId = row.kind == LobbySlotKind::Human && LobbyRules::seesTrueIdentities(rules)
 		&& !getOutputPlayerIdentity(i).empty();
@@ -572,7 +581,6 @@ LobbyView lobbyCurrentView(bool spectatorHost)
 	view.canOpenSpectatorSeat = view.canChangeSpectatorSeats && rules.canOpenSpectatorSlot;
 	view.canSetEveryonesFreeChat = static_cast<bool>(LobbyRules::canSetEveryonesFreeChat(rules));
 	view.canSendFreeChat = static_cast<bool>(LobbyRules::canSendFreeChat(rules));
-	view.canRename = static_cast<bool>(LobbyRules::canRename(rules));
 	view.canChangeMap = static_cast<bool>(LobbyRules::canChangeOption(rules, LobbyRules::Option::Map));
 	view.canChangeLimits = static_cast<bool>(LobbyRules::canChangeOption(rules, LobbyRules::Option::StructureLimits));
 	view.canEditGameName = static_cast<bool>(LobbyRules::canChangeOption(rules, LobbyRules::Option::GameName)) && NetPlay.bComms;

@@ -118,6 +118,7 @@ struct LobbySlotView
 	bool canSetFreeChat = false;
 	bool canMute = false;          ///< "Show their chat" (any other human)
 	bool canToggleReady = false;
+	bool canSetPresence = false;   ///< your own row: Be right back, Away
 	bool canCloseSeat = false;     ///< an empty spectator seat the host may close
 	bool canCopyPlayerId = false;
 	bool youCanMoveHere = false;   ///< an open slot you may move to
@@ -175,7 +176,6 @@ struct LobbyView
 	bool canOpenSpectatorSeat = false;
 	bool canSetEveryonesFreeChat = false;
 	bool canSendFreeChat = true;
-	bool canRename = false;
 	bool canChangeMap = false;
 	bool canChangeLimits = false;
 	bool canEditGameName = false;

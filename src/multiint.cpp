@@ -7648,12 +7648,6 @@ void WzMultiplayerOptionsTitleUI::makeLobbyScreen(bool bReenter)
 		}
 		game.blindMode = mode;
 	};
-	actions.changeName = [weakSelf](const WzString &name) {
-		if (auto self = weakSelf.lock())
-		{
-			self->changePlayerName(name.toUtf8().c_str());
-		}
-	};
 
 	lobbyScreen = LobbyScreen::make(actions);
 	lobbyFrame = lobbyScreen->takeFrame();

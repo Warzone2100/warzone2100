@@ -2732,7 +2732,6 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 			}
 
 			uint8_t player = 0;
-			WzString oldName;
 			WzString newName;
 
 			// Encoded in NETchangePlayerName() in netplay.cpp.
@@ -2748,17 +2747,6 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 				break;
 			}
 
-			if (NetPlay.isHost && (!ingame.hostChatPermissions[player] || getLockedOptions().name))
-			{
-				// Name changes are denied when the host has muted a player (or name changes are locked)
-				// Inform the player that their name is still what it was (resets their local display)
-				if (NetPlay.players[player].allocated)
-				{
-					NETSendPlayerInfoTo(player, player);
-				}
-				break;
-			}
-
 			if (playerQueue.index != NetPlay.hostPlayer && !lobbyNameChangeRequestAllowed(playerQueue.index))
 			{
 				debug(LOG_NET, "Ignoring NET_PLAYERNAME_CHANGEREQUEST from %" PRIu8 ": too many requests", playerQueue.index);
@@ -2769,16 +2757,14 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 				break;
 			}
 
-			oldName = NetPlay.players[player].name;
-			setPlayerName(player, newName.toUtf8().c_str());
-			NETfixDuplicatePlayerNames(player);
-
-			if (NetPlay.players[player].allocated && strncmp(oldName.toUtf8().c_str(), NetPlay.players[player].name, sizeof(NetPlay.players[player].name)) != 0)
+			char requestedName[sizeof(NetPlay.players[player].name)];
+			sstrcpy(requestedName, newName.toUtf8().c_str());
+			if (strcmp(requestedName, NetPlay.players[player].name) != 0 && NetPlay.players[player].allocated)
 			{
-				printConsoleNameChange(oldName.toUtf8().c_str(), NetPlay.players[player].name);
-				// Send the updated data to all other clients as well.
-				NETBroadcastPlayerInfo(player); // ultimately triggers updateMultiplayGameData inside NETSendNPlayerInfoTo
-				netPlayersUpdated = true;
+				// A player's name is fixed once they join
+				// Inform the player that their name is still what it was (resets their local display)
+				debug(LOG_NET, "Refusing NET_PLAYERNAME_CHANGEREQUEST from %" PRIu8 ": names are fixed once joined", playerQueue.index);
+				NETSendPlayerInfoTo(player, player);
 			}
 
 			break;
