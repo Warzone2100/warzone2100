@@ -493,6 +493,7 @@ LobbyView lobbyCurrentView(bool spectatorHost)
 		view.hostName = WzString::fromUtf8(getPlayerName(NetPlay.hostPlayer));
 	}
 	view.passwordSet = NetPlay.GamePassworded;
+	view.listing = NetPlay.isHost ? NETgetLobbyListing() : LOBBY_LISTING::NONE;
 
 	const LobbyRules::Result checkReady = LobbyRules::canCheckReady(rules);
 	const bool canCheckReady = static_cast<bool>(checkReady);

@@ -497,6 +497,16 @@ bool NETGameIsLocked();
 void NETGameLocked(bool flag);
 void NETresetGamePassword();
 
+/// Whether the hosted game is listed in the lobby
+enum class LOBBY_LISTING : uint8_t
+{
+	NONE,       ///< not hosting
+	PENDING,    ///< asked the lobby server, no answer yet
+	LISTED,
+	NOT_LISTED, ///< refused or unreachable: players join by address (or on the LAN)
+};
+LOBBY_LISTING NETgetLobbyListing();
+
 void NETsetPlayerConnectionStatus(CONNECTION_STATUS status, unsigned player);    ///< Cumulative, except that CONNECTIONSTATUS_NORMAL resets.
 bool NETcheckPlayerConnectionStatus(CONNECTION_STATUS status, unsigned player);  ///< True iff connection status icon hasn't expired for this player. CONNECTIONSTATUS_NORMAL means any status, NET_ALL_PLAYERS means all players.
 
