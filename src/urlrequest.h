@@ -261,6 +261,17 @@ struct URLFileDownloadRequest : public URLRequestBase
 {
 	std::string outFilePath;
 
+	// Continue an earlier, interrupted download of the same file.
+	// If outFilePath already holds part of it, only the rest is requested (an HTTP Range request) and appended.
+	// If the server can't send just the rest, the whole file is downloaded again from the start.
+	// The progress callback counts the bytes already on disk.
+	// Only the file's own bytes are written to outFilePath, never the body of an error response
+	// (and while continuing, only a 206 Partial Content response). onResponse still reports every response.
+	// The caller should verify the result (ex. against a known hash): the file on the server may have changed.
+	// Once urlRequestSetCancelFlag() returns, nothing more is written to outFilePath, so another request can continue it.
+	// NOTE: Only supported with cURL backend.
+	bool resumePartialFile = false;
+
 	// MARK: callbacks
 	// IMPORTANT:
 	// - callbacks will be called on a background thread
