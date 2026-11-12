@@ -70,6 +70,7 @@
 #include "power.h"
 #include "hci.h"
 #include "display.h"
+#include "effects_chips.h"
 #include "input/manager.h"
 #include "input/debugmappings.h"
 #include "keybind.h"
@@ -1144,6 +1145,11 @@ public:
 		prevButton = panel->createButton(0, "Reload Object Textures", [](){
 			debug(LOG_INFO, "Reloading all model textures");
 			modelReloadAllModelTextures();
+			debug(LOG_INFO, "Done");
+		}, prevButton);
+		prevButton = panel->createButton(0, "Reload Effects Data", [](){
+			debug(LOG_INFO, "Reloading the particle data folder");
+			chipsReloadData();
 			debug(LOG_INFO, "Done");
 		}, prevButton);
 

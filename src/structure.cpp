@@ -46,6 +46,8 @@
 #include "power.h"
 #include "miscimd.h"
 #include "effects.h"
+#include "effects_chips.h"
+#include "weapon_effects.h"
 #include "combat.h"
 #include "lib/sound/audio.h"
 #include "lib/sound/audio_id.h"
@@ -4992,6 +4994,12 @@ bool destroyStruct(STRUCTURE *psDel, unsigned impactTime, GameWorld& world)
 		{
 			addEffect(&pos, EFFECT_DESTRUCTION, DESTRUCTION_TYPE_STRUCTURE, false, nullptr, 0, impactTime);
 		}
+		ImpactContext object;
+		object.surface = ImpactSurface::Structure;
+		object.objectType = static_cast<uint8_t>(psDel->pStructureType->type);
+		object.shade = DESTROYED_STRUCTURE_CHIP_SHADE;
+		object.seed = psDel->id * 2654435761u ^ impactTime;
+		chipsSpawnDestruction(object, pos, impactTime);
 
 		// shake the screen if we're near enough and it is explosive in nature
 		if (clipXY(pos.x, pos.z))

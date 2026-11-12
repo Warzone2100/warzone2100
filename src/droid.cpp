@@ -49,6 +49,8 @@
 #include "hci.h"
 #include "power.h"
 #include "effects.h"
+#include "effects_chips.h"
+#include "weapon_effects.h"
 #include "feature.h"
 #include "action.h"
 #include "order.h"
@@ -724,6 +726,14 @@ static void removeDroidFX(DROID *psDel, unsigned impactTime)
 		else
 		{
 			addEffect(&pos, EFFECT_DESTRUCTION, DESTRUCTION_TYPE_DROID, false, nullptr, 0, impactTime);
+			if (!psDel->isCyborg())
+			{
+				ImpactContext object;
+				object.surface = ImpactSurface::Droid;
+				object.paint = pal_GetTeamColour(getPlayerColour(psDel->player));
+				object.seed = psDel->id * 2654435761u ^ impactTime;
+				chipsSpawnDestruction(object, pos, impactTime);
+			}
 		}
 		audio_PlayStaticTrack(psDel->pos.x, psDel->pos.y, ID_SOUND_EXPLOSION);
 	}

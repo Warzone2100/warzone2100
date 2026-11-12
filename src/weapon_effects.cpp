@@ -71,11 +71,13 @@ ImpactContext makeImpactContext(const PROJECTILE *psObj)
 	{
 		impact.surface = ImpactSurface::Structure;
 		const STRUCTURE *structure = static_cast<const STRUCTURE *>(dest);
+		impact.objectType = static_cast<uint8_t>(structure->pStructureType->type);
 		impact.shade = glm::mix(OBJECT_CHIP_SHADE, DESTROYED_STRUCTURE_CHIP_SHADE, static_cast<float>(getStructureDamage(structure)) / 65536.f);
 	}
 	else
 	{
 		impact.surface = ImpactSurface::Feature;
+		impact.objectType = static_cast<uint8_t>(static_cast<const FEATURE *>(dest)->psStats->subType);
 		impact.shade = OBJECT_CHIP_SHADE;
 	}
 	return impact;

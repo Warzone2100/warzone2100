@@ -42,6 +42,8 @@
 #include "miscimd.h"
 #include "visibility.h"
 #include "effects.h"
+#include "effects_chips.h"
+#include "weapon_effects.h"
 #include "scores.h"
 #include "combat.h"
 #include "multiplay.h"
@@ -539,6 +541,12 @@ bool destroyFeature(FEATURE *psDel, unsigned impactTime, GameWorld& world)
 		pos.z = psDel->pos.y;
 		pos.y = map_Height(world.map, pos.x, pos.z);
 		addEffect(&pos, EFFECT_DESTRUCTION, DESTRUCTION_TYPE_FEATURE, false, nullptr, 0, impactTime);
+		ImpactContext object;
+		object.surface = ImpactSurface::Feature;
+		object.objectType = static_cast<uint8_t>(psDel->psStats->subType);
+		object.shade = OBJECT_CHIP_SHADE;
+		object.seed = psDel->id * 2654435761u ^ impactTime;
+		chipsSpawnDestruction(object, pos, impactTime);
 
 		//play sound
 		// ffs gj

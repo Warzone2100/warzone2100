@@ -54,10 +54,16 @@ void chipsDeclarePipelines(MeshDepthPassMode depthPassMode, std::vector<void (*)
 /// Throws chips from an impact at `position` (x, height, map y)
 void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const ImpactContext& impact, unsigned effectTime);
 
+/// Throws chips out of a destroyed droid, structure or feature at `position` (x, height, map y)
+void chipsSpawnDestruction(const ImpactContext& object, const Vector3i& position, unsigned effectTime);
+
+/// Re-reads the chip sections of the particle data folder
+void chipsReloadData();
+
 /// Once per frame: uploads this frame's spawns and expires old chips
 void chipsBeginFrame();
 
-/// Clears every chip (level load, mission swaps, save load)
+/// Clears every chip and re-reads the particle data folder (level load, mission swaps, save load)
 void chipsReset();
 
 /// Releases GPU resources (program shutdown)
