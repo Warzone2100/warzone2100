@@ -28,6 +28,8 @@
 #include "lib/framework/frame.h"
 #include "effects_chips.h"
 
+#include "lib/framework/file.h"
+#include "lib/framework/physfs_ext.h"
 #include "lib/gamelib/gtime.h"
 #include "lib/ivis_opengl/gfx_api.h"
 #include "lib/ivis_opengl/gfx_pipelines.h"
@@ -35,18 +37,24 @@
 #include "lib/ivis_opengl/pietypes.h"
 #include "chip_motion.h"
 #include "display3d.h"
+#include "featuredef.h"
 #include "game_world.h"
 #include "map.h"
 #include "spawn_ring.h"
+#include "stats.h"
 #include "statsdef.h"
+#include "structuredef.h"
 #include "warzoneconfig.h"
 #include "weapon_effects.h"
 #include "wrappers.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <array>
+#include <map>
+#include <nlohmann/json.hpp>
 #include <random>
+#include <string>
 
 static constexpr uint32_t TIME_WRAP = 1u << 24;  // record times are milliseconds modulo 2^24 (exact in a float)
 static constexpr size_t RING_CAPACITY = 8192;
@@ -77,41 +85,56 @@ struct Range
 
 struct ChipMaterial
 {
-	uint8_t lo[3], hi[3];
-	ChipFamily family;
-	float bounce;       // scales restitution
-	bool crumble;       // breaks up on landing
-	float paintShare;   // share of chips in the hit droid's player color
-	float scorchShare;  // share of chips burned dark by explosive rounds
+	std::string name;
+	uint8_t lo[3] = {128, 128, 128};
+	uint8_t hi[3] = {128, 128, 128};
+	ChipFamily family = FAMILY_CLOD;
+	bool glossy = false;
+	float bounce = 1.f;        // scales restitution
+	bool crumble = false;      // breaks up on landing
+	float paintShare = 0.f;    // share of chips in the hit droid's player color
+	float scorchShare = 0.f;   // share of chips burned dark by explosive rounds
 };
 
-enum MaterialId
+/// How a weapon or a destruction throws its chips
+struct ChipProfile
 {
-	MAT_SAND, MAT_EARTH, MAT_ROCK, MAT_CONCRETE, MAT_SNOW, MAT_METAL, MAT_COUNT
-};
-
-// Ground materials are darker than the terrain they come from, like freshly turned soil
-static const ChipMaterial materials[MAT_COUNT] = {
-	{{150, 124, 88},  {178, 150, 110}, FAMILY_CLOD, 0.8f, true, 0.f, 0.f},    // sand
-	{{66, 50, 38},    {100, 76, 58},   FAMILY_CLOD, 0.85f, false, 0.f, 0.f},  // earth, clay, mud
-	{{84, 78, 72},    {124, 114, 104}, FAMILY_ROCK, 1.f, false, 0.f, 0.f},    // rock
-	{{108, 106, 100}, {148, 144, 138}, FAMILY_ROCK, 0.95f, false, 0.f, 0.f},  // concrete, asphalt
-	{{168, 178, 190}, {204, 212, 222}, FAMILY_CLOD, 0.6f, true, 0.f, 0.f},    // snow, ice
-	{{92, 94, 98},    {150, 152, 158}, FAMILY_FLAKE, 1.15f, false, 0.4f, 0.15f} // metal
-};
-
-struct ChipSettings
-{
+	Range count = {3.f, 6.f};
+	float chance = 1.f;               // that the impact throws any chips at all
 	Range size = {6.f, 24.f};         // across, world units
 	float sizeExponent = 1.5f;        // of the truncated power law sizes are drawn from
-	Range restitution = {0.4f, 0.5f};
-	float retention = 0.55f;
-	Range count = {3.f, 6.f};
 	Range speed = {220.f, 380.f};
 	float cone = 45.f;                // half-angle around the spray axis, degrees
-	float skew = 0.6f;                // how far the spray leans along the shot
+	float skew = 0.6f;                // how far an impact's spray leans along the shot
 	Range life = {1.8f, 3.0f};        // seconds
 	Range spin = {6.f, 19.f};         // rad/s
+	Range restitution = {0.4f, 0.5f};
+	float retention = 0.55f;
+	float lift = 0.f;                 // spawn height above the impact or object position
+	float spread = 0.f;               // radius of the disc chips spawn from
+};
+
+static constexpr size_t TILESET_COUNT = 3;
+
+/// Everything loaded from the particle data folder's chip sections.
+/// Material and profile indices are into `materials` and `profiles`.
+struct ChipData
+{
+	bool loaded = false;
+	std::vector<ChipMaterial> materials;
+	std::vector<ChipProfile> profiles;
+	int terrainDefault = -1;
+	std::array<std::array<int, TER_MAX>, TILESET_COUNT> terrain;
+	int droidMaterial = -1;
+	int structureDefault = -1;
+	std::array<int, NUM_DIFF_BUILDINGS> structure;
+	int featureDefault = -1;
+	std::array<int, FEAT_COUNT> feature;
+	std::array<int, WSC_NUM_WEAPON_SUBCLASSES> subclassProfile;
+	std::map<std::string, int> weaponProfile;
+	int droidDestroyed = -1;
+	int structureDestroyed = -1;
+	int featureDestroyed = -1;
 };
 
 static const std::vector<uint32_t> RING_LIFETIMES = {1600, 2000, 2800}; // ms (see LifetimeRings)
@@ -144,13 +167,500 @@ struct ChipsState
 	bool gpuReady = false;
 	bool gpuFailed = false;
 	bool drawRegistered = false;
-	ChipSettings settings;
+	bool loadAttempted = false;
+	ChipData data;
 };
 
 static ChipsState& chipsState()
 {
 	static ChipsState s;
 	return s;
+}
+
+// ---------------------------------------------------------------- data
+
+static const char *DATA_FOLDER = "particles";
+
+static const std::array<std::pair<const char *, TYPE_OF_TERRAIN>, 12> terrainNames = {{
+	{"TER_SAND", TER_SAND}, {"TER_SANDYBRUSH", TER_SANDYBRUSH}, {"TER_BAKEDEARTH", TER_BAKEDEARTH},
+	{"TER_GREENMUD", TER_GREENMUD}, {"TER_REDBRUSH", TER_REDBRUSH}, {"TER_PINKROCK", TER_PINKROCK},
+	{"TER_ROAD", TER_ROAD}, {"TER_WATER", TER_WATER}, {"TER_CLIFFFACE", TER_CLIFFFACE},
+	{"TER_RUBBLE", TER_RUBBLE}, {"TER_SHEETICE", TER_SHEETICE}, {"TER_SLUSH", TER_SLUSH},
+}};
+
+static const std::array<std::pair<const char *, MAP_TILESET>, TILESET_COUNT> tilesetNames = {{
+	{"arizona", MAP_TILESET::ARIZONA}, {"urban", MAP_TILESET::URBAN}, {"rockies", MAP_TILESET::ROCKIES},
+}};
+
+// As in the feature and structure stats
+static const std::array<std::pair<const char *, FEATURE_TYPE>, 9> featureNames = {{
+	{"TANK WRECK", FEAT_TANK}, {"GENERIC ARTEFACT", FEAT_GEN_ARTE}, {"OIL RESOURCE", FEAT_OIL_RESOURCE},
+	{"BOULDER", FEAT_BOULDER}, {"VEHICLE", FEAT_VEHICLE}, {"BUILDING", FEAT_BUILDING},
+	{"OIL DRUM", FEAT_OIL_DRUM}, {"TREE", FEAT_TREE}, {"SKYSCRAPER", FEAT_SKYSCRAPER},
+}};
+
+static const std::array<std::pair<const char *, STRUCTURE_TYPE>, 24> structureNames = {{
+	{"HQ", REF_HQ}, {"FACTORY", REF_FACTORY}, {"FACTORY MODULE", REF_FACTORY_MODULE}, {"RESEARCH", REF_RESEARCH},
+	{"RESEARCH MODULE", REF_RESEARCH_MODULE}, {"POWER GENERATOR", REF_POWER_GEN}, {"POWER MODULE", REF_POWER_MODULE},
+	{"RESOURCE EXTRACTOR", REF_RESOURCE_EXTRACTOR}, {"DEFENSE", REF_DEFENSE}, {"WALL", REF_WALL},
+	{"CORNER WALL", REF_WALLCORNER}, {"REPAIR FACILITY", REF_REPAIR_FACILITY}, {"COMMAND RELAY", REF_COMMAND_CONTROL},
+	{"DEMOLISH", REF_DEMOLISH}, {"CYBORG FACTORY", REF_CYBORG_FACTORY}, {"VTOL FACTORY", REF_VTOL_FACTORY},
+	{"LAB", REF_LAB}, {"GENERIC", REF_GENERIC}, {"REARM PAD", REF_REARM_PAD}, {"MISSILE SILO", REF_MISSILE_SILO},
+	{"SAT UPLINK", REF_SAT_UPLINK}, {"GATE", REF_GATE}, {"LASSAT", REF_LASSAT}, {"FORTRESS", REF_FORTRESS},
+}};
+
+template<typename Names, typename Value>
+static bool lookupName(const Names& names, const std::string& name, Value& value)
+{
+	for (const auto& entry : names)
+	{
+		if (name == entry.first)
+		{
+			value = entry.second;
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool isCommentKey(const std::string& key)
+{
+	return !key.empty() && key[0] == '_';
+}
+
+static float readNumber(const nlohmann::json& obj, const std::string& key, float def, float lo, float hi, const std::string& where)
+{
+	auto it = obj.find(key);
+	if (it == obj.end())
+	{
+		return def;
+	}
+	if (!it->is_number() || it->get<float>() < lo || it->get<float>() > hi)
+	{
+		debug(LOG_ERROR, "%s: \"%s\" must be a number from %g to %g", where.c_str(), key.c_str(), lo, hi);
+		return def;
+	}
+	return it->get<float>();
+}
+
+static Range readRange(const nlohmann::json& obj, const std::string& key, Range def, float lo, float hi, const std::string& where)
+{
+	auto it = obj.find(key);
+	if (it == obj.end())
+	{
+		return def;
+	}
+	Range r = def;
+	if (it->is_number())
+	{
+		r = {it->get<float>(), it->get<float>()};
+	}
+	else if (it->is_array() && it->size() == 2 && (*it)[0].is_number() && (*it)[1].is_number())
+	{
+		r = {(*it)[0].get<float>(), (*it)[1].get<float>()};
+	}
+	else
+	{
+		debug(LOG_ERROR, "%s: \"%s\" must be a number or [min, max]", where.c_str(), key.c_str());
+		return def;
+	}
+	if (r.lo > r.hi || r.lo < lo || r.hi > hi)
+	{
+		debug(LOG_ERROR, "%s: \"%s\" must be within %g to %g, min first", where.c_str(), key.c_str(), lo, hi);
+		return def;
+	}
+	return r;
+}
+
+static bool readBool(const nlohmann::json& obj, const std::string& key, bool def, const std::string& where)
+{
+	auto it = obj.find(key);
+	if (it == obj.end())
+	{
+		return def;
+	}
+	if (!it->is_boolean())
+	{
+		debug(LOG_ERROR, "%s: \"%s\" must be true or false", where.c_str(), key.c_str());
+		return def;
+	}
+	return it->get<bool>();
+}
+
+static bool readColor(const nlohmann::json& value, uint8_t (&out)[3])
+{
+	if (!value.is_array() || value.size() != 3)
+	{
+		return false;
+	}
+	for (size_t i = 0; i < 3; ++i)
+	{
+		if (!value[i].is_number_integer() || value[i].get<int>() < 0 || value[i].get<int>() > 255)
+		{
+			return false;
+		}
+		out[i] = static_cast<uint8_t>(value[i].get<int>());
+	}
+	return true;
+}
+
+static void reportUnknownKeys(const nlohmann::json& obj, std::initializer_list<const char *> known, const std::string& where)
+{
+	for (auto it = obj.begin(); it != obj.end(); ++it)
+	{
+		if (isCommentKey(it.key()))
+		{
+			continue;
+		}
+		if (std::find_if(known.begin(), known.end(), [&](const char *k) { return it.key() == k; }) == known.end())
+		{
+			debug(LOG_ERROR, "%s: unknown key \"%s\"", where.c_str(), it.key().c_str());
+		}
+	}
+}
+
+static bool readMaterial(const std::string& name, const nlohmann::json& def, ChipMaterial& m)
+{
+	const std::string where = "chipMaterials." + name;
+	if (!def.is_object())
+	{
+		debug(LOG_ERROR, "%s: expecting an object", where.c_str());
+		return false;
+	}
+	reportUnknownKeys(def, {"color", "shape", "glossy", "bounce", "crumble", "paintShare", "scorchShare"}, where);
+	m.name = name;
+	auto color = def.find("color");
+	if (color == def.end() || !color->is_array() || color->size() != 2 || !readColor((*color)[0], m.lo) || !readColor((*color)[1], m.hi))
+	{
+		debug(LOG_ERROR, "%s: \"color\" must be [[r, g, b], [r, g, b]] (0-255)", where.c_str());
+		return false;
+	}
+	auto shapeIt = def.find("shape");
+	if (shapeIt != def.end() && !shapeIt->is_string())
+	{
+		debug(LOG_ERROR, "%s: \"shape\" must be a string", where.c_str());
+		return false;
+	}
+	const std::string shape = (shapeIt != def.end()) ? shapeIt->get<std::string>() : std::string("clod");
+	static const std::array<std::pair<const char *, ChipFamily>, 4> shapes = {{
+		{"clod", FAMILY_CLOD}, {"rock", FAMILY_ROCK}, {"flake", FAMILY_FLAKE}, {"splinter", FAMILY_SPLINTER},
+	}};
+	if (!lookupName(shapes, shape, m.family))
+	{
+		debug(LOG_ERROR, "%s: unknown shape \"%s\" (clod, rock, flake or splinter)", where.c_str(), shape.c_str());
+		return false;
+	}
+	m.glossy = readBool(def, "glossy", false, where);
+	m.crumble = readBool(def, "crumble", false, where);
+	m.bounce = readNumber(def, "bounce", 1.f, 0.f, 2.f, where);
+	m.paintShare = readNumber(def, "paintShare", 0.f, 0.f, 1.f, where);
+	m.scorchShare = readNumber(def, "scorchShare", 0.f, 0.f, 1.f, where);
+	return true;
+}
+
+static ChipProfile readProfile(const std::string& name, const nlohmann::json& def)
+{
+	const std::string where = "chipProfiles." + name;
+	ChipProfile p;
+	if (!def.is_object())
+	{
+		debug(LOG_ERROR, "%s: expecting an object", where.c_str());
+		return p;
+	}
+	reportUnknownKeys(def, {"count", "chance", "size", "sizeExponent", "speed", "cone", "skew", "life", "spin",
+		"restitution", "retention", "lift", "spread"}, where);
+	p.count = readRange(def, "count", p.count, 0.f, 64.f, where);
+	p.chance = readNumber(def, "chance", p.chance, 0.f, 1.f, where);
+	p.size = readRange(def, "size", p.size, 1.f, 128.f, where);
+	p.sizeExponent = readNumber(def, "sizeExponent", p.sizeExponent, 0.f, 5.f, where);
+	p.speed = readRange(def, "speed", p.speed, 0.f, 2000.f, where);
+	p.cone = readNumber(def, "cone", p.cone, 0.f, 90.f, where);
+	p.skew = readNumber(def, "skew", p.skew, 0.f, 1.f, where);
+	p.life = readRange(def, "life", p.life, 0.1f, 20.f, where);
+	p.spin = readRange(def, "spin", p.spin, 0.f, 100.f, where);
+	p.restitution = readRange(def, "restitution", p.restitution, 0.05f, 0.8f, where);
+	p.retention = readNumber(def, "retention", p.retention, 0.05f, 0.95f, where);
+	p.lift = readNumber(def, "lift", p.lift, 0.f, 512.f, where);
+	p.spread = readNumber(def, "spread", p.spread, 0.f, 512.f, where);
+	return p;
+}
+
+/// Puts the entries of `from` into `into`, replacing those with the same name. With `tables`, an entry that is an object in
+/// both is a table, and its own entries are merged the same way.
+static void mergeEntries(nlohmann::json& into, const nlohmann::json& from, bool tables)
+{
+	for (auto e = from.begin(); e != from.end(); ++e)
+	{
+		if (isCommentKey(e.key()))
+		{
+			continue;
+		}
+		nlohmann::json& entry = into[e.key()];
+		if (tables && entry.is_object() && e->is_object())
+		{
+			mergeEntries(entry, *e, false);
+		}
+		else
+		{
+			entry = *e;
+		}
+	}
+}
+
+/// Every *.json in the particle data folder, in name order, merged key by key within each chip section,
+/// and within each table of the terrain, object and binding sections
+static std::map<std::string, nlohmann::json> readChipSections()
+{
+	std::vector<std::string> files;
+	WZ_PHYSFS_enumerateFiles(DATA_FOLDER, [&](const char *file) -> bool {
+		std::string name(file);
+		if (name.size() > 5 && name.compare(name.size() - 5, 5, ".json") == 0)
+		{
+			files.push_back(name);
+		}
+		return true;
+	});
+	std::sort(files.begin(), files.end());
+
+	std::map<std::string, nlohmann::json> sections;
+	for (const auto& file : files)
+	{
+		const std::string path = std::string(DATA_FOLDER) + "/" + file;
+		std::vector<char> buffer;
+		if (!loadFileToBufferVector(path.c_str(), buffer, false, false))
+		{
+			continue;
+		}
+		nlohmann::json root;
+		try
+		{
+			root = nlohmann::json::parse(buffer.begin(), buffer.end());
+		}
+		catch (const std::exception& e)
+		{
+			debug(LOG_ERROR, "%s is not valid JSON, ignoring it: %s", path.c_str(), e.what());
+			continue;
+		}
+		if (!root.is_object())
+		{
+			continue;
+		}
+		for (auto it = root.begin(); it != root.end(); ++it)
+		{
+			if (it.key().rfind("chip", 0) != 0)
+			{
+				continue;
+			}
+			if (!it->is_object())
+			{
+				debug(LOG_ERROR, "%s: \"%s\" must be an object", path.c_str(), it.key().c_str());
+				continue;
+			}
+			nlohmann::json& section = sections[it.key()];
+			if (!section.is_object())
+			{
+				section = nlohmann::json::object();
+			}
+			mergeEntries(section, *it, it.key() == "chipTerrain" || it.key() == "chipObjects" || it.key() == "chipBindings");
+		}
+	}
+	return sections;
+}
+
+static void loadChipData()
+{
+	ChipsState& s = chipsState();
+	s.loadAttempted = true;
+	ChipData d;
+	auto sections = readChipSections();
+	for (const auto& section : sections)
+	{
+		static const std::array<const char *, 5> known = {"chipMaterials", "chipTerrain", "chipObjects", "chipProfiles", "chipBindings"};
+		if (std::find_if(known.begin(), known.end(), [&](const char *k) { return section.first == k; }) == known.end())
+		{
+			debug(LOG_ERROR, "%s/: unknown section \"%s\"", DATA_FOLDER, section.first.c_str());
+		}
+	}
+
+	std::map<std::string, int> materialIndex;
+	for (auto it = sections["chipMaterials"].begin(); it != sections["chipMaterials"].end(); ++it)
+	{
+		ChipMaterial m;
+		if (readMaterial(it.key(), it.value(), m))
+		{
+			materialIndex[it.key()] = static_cast<int>(d.materials.size());
+			d.materials.push_back(m);
+		}
+	}
+	auto material = [&](const nlohmann::json& value, const std::string& where) -> int {
+		if (!value.is_string() || materialIndex.count(value.get<std::string>()) == 0)
+		{
+			debug(LOG_ERROR, "%s: expecting the name of a chip material", where.c_str());
+			return -1;
+		}
+		return materialIndex[value.get<std::string>()];
+	};
+
+	// Terrain: a default material, then per tileset, terrain type names to materials
+	d.terrain.fill({});
+	for (auto& tileset : d.terrain)
+	{
+		tileset.fill(-1);
+	}
+	for (auto it = sections["chipTerrain"].begin(); it != sections["chipTerrain"].end(); ++it)
+	{
+		const std::string where = "chipTerrain." + it.key();
+		if (it.key() == "default")
+		{
+			d.terrainDefault = material(it.value(), where);
+			continue;
+		}
+		MAP_TILESET tileset;
+		if (!lookupName(tilesetNames, it.key(), tileset) || !it->is_object())
+		{
+			debug(LOG_ERROR, "%s: expecting a tileset (arizona, urban or rockies) mapping terrain types to materials", where.c_str());
+			continue;
+		}
+		for (auto t = it->begin(); t != it->end(); ++t)
+		{
+			TYPE_OF_TERRAIN type;
+			if (isCommentKey(t.key()))
+			{
+				continue;
+			}
+			if (!lookupName(terrainNames, t.key(), type))
+			{
+				debug(LOG_ERROR, "%s: unknown terrain type \"%s\"", where.c_str(), t.key().c_str());
+				continue;
+			}
+			d.terrain[static_cast<size_t>(tileset)][type] = material(t.value(), where + "." + t.key());
+		}
+	}
+
+	// Objects: droids, and structures and features by type, each with a default
+	d.structure.fill(-1);
+	d.feature.fill(-1);
+	const nlohmann::json& objects = sections["chipObjects"];
+	reportUnknownKeys(objects, {"droid", "structure", "feature"}, "chipObjects");
+	if (objects.contains("droid"))
+	{
+		d.droidMaterial = material(objects["droid"], "chipObjects.droid");
+	}
+	auto readObjectTable = [&](const char *key, auto& names, auto& table, int& def) {
+		auto it = objects.find(key);
+		if (it == objects.end())
+		{
+			return;
+		}
+		const std::string where = std::string("chipObjects.") + key;
+		if (!it->is_object())
+		{
+			debug(LOG_ERROR, "%s: expecting an object mapping types to materials", where.c_str());
+			return;
+		}
+		for (auto e = it->begin(); e != it->end(); ++e)
+		{
+			if (isCommentKey(e.key()))
+			{
+				continue;
+			}
+			if (e.key() == "default")
+			{
+				def = material(e.value(), where + ".default");
+				continue;
+			}
+			typename std::decay<decltype(names[0].second)>::type type;
+			if (!lookupName(names, e.key(), type))
+			{
+				debug(LOG_ERROR, "%s: unknown type \"%s\"", where.c_str(), e.key().c_str());
+				continue;
+			}
+			table[type] = material(e.value(), where + "." + e.key());
+		}
+	};
+	readObjectTable("structure", structureNames, d.structure, d.structureDefault);
+	readObjectTable("feature", featureNames, d.feature, d.featureDefault);
+
+	// Profiles, then what uses them
+	std::map<std::string, int> profileIndex;
+	for (auto it = sections["chipProfiles"].begin(); it != sections["chipProfiles"].end(); ++it)
+	{
+		profileIndex[it.key()] = static_cast<int>(d.profiles.size());
+		d.profiles.push_back(readProfile(it.key(), it.value()));
+	}
+	auto profile = [&](const nlohmann::json& value, const std::string& where) -> int {
+		if (value.is_null())
+		{
+			return -1; // explicitly none
+		}
+		if (!value.is_string() || profileIndex.count(value.get<std::string>()) == 0)
+		{
+			debug(LOG_ERROR, "%s: expecting the name of a chip profile, or null", where.c_str());
+			return -1;
+		}
+		return profileIndex[value.get<std::string>()];
+	};
+	d.subclassProfile.fill(-1);
+	const nlohmann::json& bindings = sections["chipBindings"];
+	reportUnknownKeys(bindings, {"subclass", "weapon", "destroyed"}, "chipBindings");
+	if (bindings.contains("subclass") && bindings["subclass"].is_object())
+	{
+		for (auto it = bindings["subclass"].begin(); it != bindings["subclass"].end(); ++it)
+		{
+			if (isCommentKey(it.key()))
+			{
+				continue;
+			}
+			bool found = false;
+			for (int c = 0; c < WSC_NUM_WEAPON_SUBCLASSES; ++c)
+			{
+				if (it.key() == getWeaponSubClass(static_cast<WEAPON_SUBCLASS>(c)))
+				{
+					d.subclassProfile[c] = profile(it.value(), "chipBindings.subclass." + it.key());
+					found = true;
+				}
+			}
+			if (!found)
+			{
+				debug(LOG_ERROR, "chipBindings.subclass: unknown weapon subclass \"%s\"", it.key().c_str());
+			}
+		}
+	}
+	if (bindings.contains("weapon") && bindings["weapon"].is_object())
+	{
+		for (auto it = bindings["weapon"].begin(); it != bindings["weapon"].end(); ++it)
+		{
+			if (!isCommentKey(it.key()))
+			{
+				d.weaponProfile[it.key()] = profile(it.value(), "chipBindings.weapon." + it.key());
+			}
+		}
+	}
+	if (bindings.contains("destroyed") && bindings["destroyed"].is_object())
+	{
+		const nlohmann::json& destroyed = bindings["destroyed"];
+		reportUnknownKeys(destroyed, {"droid", "structure", "feature"}, "chipBindings.destroyed");
+		d.droidDestroyed = destroyed.contains("droid") ? profile(destroyed["droid"], "chipBindings.destroyed.droid") : -1;
+		d.structureDestroyed = destroyed.contains("structure") ? profile(destroyed["structure"], "chipBindings.destroyed.structure") : -1;
+		d.featureDestroyed = destroyed.contains("feature") ? profile(destroyed["feature"], "chipBindings.destroyed.feature") : -1;
+	}
+
+	d.loaded = !d.materials.empty() && !d.profiles.empty();
+	if (!d.loaded)
+	{
+		debug(LOG_WARNING, "No chip materials or profiles in %s/: no debris chips", DATA_FOLDER);
+	}
+	s.data = std::move(d);
+}
+
+static const ChipData& chipData()
+{
+	ChipsState& s = chipsState();
+	if (!s.loadAttempted)
+	{
+		loadChipData();
+	}
+	return s.data;
 }
 
 // ---------------------------------------------------------------- terrain
@@ -182,24 +692,25 @@ static glm::vec3 groundNormal(const glm::vec2& slope)
 	return glm::normalize(glm::vec3(-slope.x, 1.f, -slope.y));
 }
 
-static MaterialId groundMaterial(uint8_t terrainType)
+/// The material for what was hit or destroyed (-1: none)
+static int chipMaterial(const ChipData& d, const ImpactContext& impact)
 {
-	switch (terrainType)
+	switch (impact.surface)
 	{
-	case TER_SAND:
-	case TER_SANDYBRUSH:
-		return MAT_SAND;
-	case TER_PINKROCK:
-	case TER_CLIFFFACE:
-		return MAT_ROCK;
-	case TER_ROAD:
-	case TER_RUBBLE:
-		return MAT_CONCRETE;
-	case TER_SHEETICE:
-	case TER_SLUSH:
-		return MAT_SNOW;
+	case ImpactSurface::Droid:
+		return d.droidMaterial;
+	case ImpactSurface::Structure:
+		return (impact.objectType < d.structure.size() && d.structure[impact.objectType] >= 0) ? d.structure[impact.objectType] : d.structureDefault;
+	case ImpactSurface::Feature:
+		return (impact.objectType < d.feature.size() && d.feature[impact.objectType] >= 0) ? d.feature[impact.objectType] : d.featureDefault;
+	case ImpactSurface::Ground:
+	{
+		const size_t tileset = std::min(static_cast<size_t>(currentMapTileset), TILESET_COUNT - 1);
+		const int m = (impact.terrainType < TER_MAX) ? d.terrain[tileset][impact.terrainType] : -1;
+		return m >= 0 ? m : d.terrainDefault;
+	}
 	default:
-		return MAT_EARTH;
+		return -1;
 	}
 }
 
@@ -228,30 +739,6 @@ static float drawSize(const Range& bounds, float exponent, float u)
 	const float lo = std::pow(bounds.lo, 1.f - exponent);
 	const float hi = std::pow(bounds.hi, 1.f - exponent);
 	return std::pow(lo + u * (hi - lo), 1.f / (1.f - exponent));
-}
-
-/// Chips per impact relative to the setting's count, by weapon class (0: none)
-static float weaponChipScale(const WEAPON_STATS& stats)
-{
-	switch (stats.weaponSubClass)
-	{
-	case WSC_MORTARS:
-	case WSC_HOWITZERS:
-	case WSC_BOMB:
-		return 1.5f;
-	case WSC_CANNON:
-	case WSC_ROCKET:
-	case WSC_MISSILE:
-	case WSC_SLOWMISSILE:
-	case WSC_SLOWROCKET:
-	case WSC_GAUSS:
-	case WSC_AAGUN:
-		return 1.f;
-	case WSC_MGUN:
-		return 1.f;  // a single chip on some hits (see chipsSpawnImpact)
-	default:
-		return 0.f;  // energy, flame, electronic: nothing solid to throw
-	}
 }
 
 static bool weaponIsExplosive(const WEAPON_STATS& stats)
@@ -293,91 +780,39 @@ bool chipsActive()
 	return war_getImpactDebris() && !headlessGameMode() && !chipsState().gpuFailed;
 }
 
-void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const ImpactContext& impact, unsigned effectTime)
+/// Throws one profile's chips of one material from `origin` (drawn coordinates) around `axis`.
+/// Far off screen it throws none, as they would only take space from those that can be seen.
+static void spawnChips(const ChipProfile& profile, const ChipMaterial& material, const ImpactContext& impact,
+                       const glm::vec3& origin, const glm::vec3& axis, float coneAngle, bool explosive, bool landOnStructures,
+                       unsigned effectTime)
 {
-	if (!chipsActive())
+	if (!clipXYNear(static_cast<int>(origin.x), static_cast<int>(-origin.z), SPAWN_MARGIN))
 	{
 		return;
-	}
-	if (!clipXYNear(position.x, position.z, SPAWN_MARGIN))
-	{
-		return; // far off screen they would only take space from those that can be seen
 	}
 	ChipsState& s = chipsState();
-	const ChipSettings& settings = s.settings;
 	std::mt19937 rng(impact.seed);
 	std::uniform_real_distribution<float> unit(0.f, 1.f);
-
-	const float scale = weaponChipScale(stats);
-	if (scale <= 0.f || impact.surface == ImpactSurface::Water || impact.surface == ImpactSurface::Cyborg
-		|| impact.surface == ImpactSurface::Air)
+	if (unit(rng) >= profile.chance)
 	{
 		return;
 	}
-	int count = static_cast<int>(std::round(settings.count.at(unit(rng)) * scale));
-	if (stats.weaponSubClass == WSC_MGUN)
-	{
-		count = (unit(rng) < 0.3f) ? 1 : 0;
-	}
-	if (count <= 0)
-	{
-		return;
-	}
-
-	// Drawn coordinates: x, height, -map y
-	const glm::vec3 impactPos(position.x, position.y, -static_cast<float>(position.z));
-	glm::vec3 travel(impact.direction.x, impact.direction.y, -impact.direction.z);
-	travel = glm::length(travel) > 0.f ? glm::normalize(travel) : glm::vec3(0.f, -1.f, 0.f);
-	const glm::vec3 travelFlat(travel.x, 0.f, travel.z);
-
-	MaterialId materialId;
-	glm::vec3 axis;
-	glm::vec3 start = impactPos;
-	float coneScale = 1.f;
-	switch (impact.surface)
-	{
-	case ImpactSurface::Droid:
-		materialId = MAT_METAL;
-		break;
-	case ImpactSurface::Structure:
-		materialId = MAT_CONCRETE;
-		break;
-	case ImpactSurface::Feature:
-		materialId = MAT_ROCK;
-		break;
-	default:
-		materialId = groundMaterial(impact.terrainType);
-		break;
-	}
-	if (impact.surface == ImpactSurface::Ground)
-	{
-		// Around the ground normal, leaning along the shot: low hits throw forward, steep ones a crown
-		axis = glm::normalize(groundNormal(groundSlope(impactPos.x, impactPos.z)) + settings.skew * travelFlat);
-		start.y = std::max(impactPos.y, groundHeight(impactPos.x, impactPos.z));
-	}
-	else
-	{
-		// Back toward the shooter and up, rather than through the hull
-		axis = glm::normalize(-0.8f * travelFlat + glm::vec3(0.f, 1.f, 0.f));
-		coneScale = 1.3f;
-	}
-	const ChipMaterial& material = materials[materialId];
-	const bool explosive = weaponIsExplosive(stats);
-	const float coneAngle = glm::radians(settings.cone) * coneScale;
-
+	const int count = static_cast<int>(std::round(profile.count.at(unit(rng))));
 	for (int i = 0; i < count; ++i)
 	{
-		const float size = drawSize(settings.size, settings.sizeExponent, unit(rng));
-		const float sizeT = (size - settings.size.lo) / std::max(1.f, settings.size.hi - settings.size.lo);
+		const float size = drawSize(profile.size, profile.sizeExponent, unit(rng));
+		const float sizeT = (size - profile.size.lo) / std::max(1.f, profile.size.hi - profile.size.lo);
+		const float spreadAngle = 6.2831853f * unit(rng);
+		const float spreadRadius = profile.spread * std::sqrt(unit(rng));
 
 		ChipPath path;
 		path.radius = 0.5f * size;
-		path.p0 = start + glm::vec3(0.f, path.radius + 2.f, 0.f);
-		path.v0 = coneDirection(axis, coneAngle, rng) * settings.speed.at(unit(rng)) * (1.f - 0.25f * sizeT);
+		path.p0 = origin + glm::vec3(std::cos(spreadAngle) * spreadRadius, profile.lift + path.radius + 2.f, std::sin(spreadAngle) * spreadRadius);
+		path.v0 = coneDirection(axis, coneAngle, rng) * profile.speed.at(unit(rng)) * (1.f - 0.25f * sizeT);
 		path.maxHops = MAX_HOPS;
-		path.restitution = std::min(0.8f, settings.restitution.at(unit(rng)) * material.bounce);
-		path.retention = settings.retention;
-		path.spin = settings.spin.at(unit(rng)) * (1.f - 0.4f * sizeT);
+		path.restitution = std::min(0.8f, profile.restitution.at(unit(rng)) * material.bounce);
+		path.retention = profile.retention;
+		path.spin = profile.spin.at(unit(rng)) * (1.f - 0.4f * sizeT);
 		if (!chipSolveLanding(path.p0, path.v0, path.radius, CHIP_GRAVITY, groundHeight, path.t1))
 		{
 			continue;
@@ -396,7 +831,7 @@ void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const
 		{
 			flags |= CHIP_SINK;
 		}
-		else if (TileHasStructure(tile))
+		else if (!landOnStructures && TileHasStructure(tile))
 		{
 			flags |= CHIP_VANISH;
 		}
@@ -410,13 +845,14 @@ void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const
 			hops = 0; // too steep to bounce: it slides to rest
 		}
 
-		const float life = std::max(settings.life.at(unit(rng)), path.t1 / 0.6f);
+		const float life = std::max(profile.life.at(unit(rng)), path.t1 / 0.6f);
 		const uint32_t lifeMs = static_cast<uint32_t>(life * 1000.f);
 		const uint32_t packed = static_cast<uint32_t>(material.family)
 			| (flags << 2)
 			| (static_cast<uint32_t>(hops) << 6)
 			| (static_cast<uint32_t>(std::round(path.restitution * 255.f)) << 8)
-			| (static_cast<uint32_t>(std::round(path.retention * 255.f)) << 16);
+			| (static_cast<uint32_t>(std::round(path.retention * 127.f)) << 16)
+			| ((material.glossy ? 1u : 0u) << 23);
 		const uint32_t seed = (impact.seed + static_cast<uint32_t>(i) * 0x9e3779b9u) & 0xffffffu;
 
 		gfx_api::ChipSpawnRecord record;
@@ -426,6 +862,94 @@ void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const
 		record.c3 = glm::vec4(path.radius, path.spin, static_cast<float>(seed), static_cast<float>(chipColor(material, impact, explosive, rng)));
 		(size < SMALL_CHIP_SIZE ? s.smallChips : s.largeChips).rings.append(record, lifeMs, effectTime + lifeMs);
 	}
+}
+
+void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const ImpactContext& impact, unsigned effectTime)
+{
+	if (!chipsActive() || impact.surface == ImpactSurface::Water || impact.surface == ImpactSurface::Cyborg)
+	{
+		return;
+	}
+	const ChipData& d = chipData();
+	if (!d.loaded)
+	{
+		return;
+	}
+	// Weapon, then subclass
+	int profileIndex = d.subclassProfile[std::min<size_t>(stats.weaponSubClass, WSC_NUM_WEAPON_SUBCLASSES - 1)];
+	auto weapon = d.weaponProfile.find(stats.id.toStdString());
+	if (weapon != d.weaponProfile.end())
+	{
+		profileIndex = weapon->second;
+	}
+	const int materialIndex = chipMaterial(d, impact);
+	if (profileIndex < 0 || materialIndex < 0)
+	{
+		return;
+	}
+	const ChipProfile& profile = d.profiles[profileIndex];
+
+	// Drawn coordinates: x, height, -map y
+	const glm::vec3 impactPos(position.x, position.y, -static_cast<float>(position.z));
+	glm::vec3 travel(impact.direction.x, impact.direction.y, -impact.direction.z);
+	travel = glm::length(travel) > 0.f ? glm::normalize(travel) : glm::vec3(0.f, -1.f, 0.f);
+	const glm::vec3 travelFlat(travel.x, 0.f, travel.z);
+
+	glm::vec3 axis;
+	glm::vec3 origin = impactPos;
+	float coneScale = 1.f;
+	if (impact.surface == ImpactSurface::Ground)
+	{
+		// Around the ground normal, leaning along the shot: low hits throw forward, steep ones a crown
+		axis = glm::normalize(groundNormal(groundSlope(impactPos.x, impactPos.z)) + profile.skew * travelFlat);
+		origin.y = std::max(impactPos.y, groundHeight(impactPos.x, impactPos.z));
+	}
+	else
+	{
+		// Back toward the shooter and up, rather than through the hull
+		axis = glm::normalize(-0.8f * travelFlat + glm::vec3(0.f, 1.f, 0.f));
+		coneScale = 1.3f;
+	}
+	spawnChips(profile, d.materials[materialIndex], impact, origin, axis, glm::radians(profile.cone) * coneScale,
+		weaponIsExplosive(stats), false, effectTime);
+}
+
+void chipsSpawnDestruction(const ImpactContext& object, const Vector3i& position, unsigned effectTime)
+{
+	if (!chipsActive())
+	{
+		return;
+	}
+	const ChipData& d = chipData();
+	if (!d.loaded)
+	{
+		return;
+	}
+	int profileIndex = -1;
+	switch (object.surface)
+	{
+	case ImpactSurface::Droid: profileIndex = d.droidDestroyed; break;
+	case ImpactSurface::Structure: profileIndex = d.structureDestroyed; break;
+	case ImpactSurface::Feature: profileIndex = d.featureDestroyed; break;
+	default: break;
+	}
+	const int materialIndex = chipMaterial(d, object);
+	if (profileIndex < 0 || materialIndex < 0)
+	{
+		return;
+	}
+	const ChipProfile& profile = d.profiles[profileIndex];
+	const glm::vec3 origin(position.x, position.y, -static_cast<float>(position.z));
+	// Radially out and up. The object is going, so its own tiles don't swallow the chips.
+	spawnChips(profile, d.materials[materialIndex], object, origin, glm::vec3(0.f, 1.f, 0.f), glm::radians(profile.cone),
+		true, true, effectTime);
+}
+
+void chipsReloadData()
+{
+	ChipsState& s = chipsState();
+	s.clear();
+	loadChipData();
 }
 
 // ---------------------------------------------------------------- GPU resources
@@ -693,7 +1217,13 @@ void chipsBeginFrame()
 
 void chipsReset()
 {
-	chipsState().clear();
+	ChipsState& s = chipsState();
+	s.clear();
+	s.loadAttempted = false;
+	if (chipsActive())
+	{
+		loadChipData();
+	}
 }
 
 void chipsShutdown()

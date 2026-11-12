@@ -500,6 +500,7 @@ Files: data/base/menuscene/*
        data/base/images/hud/icons/research-sensor.svg
        data/base/images/hud/icons/research-weapon.fill.svg
        data/base/images/hud/icons/research-weapon.svg
+       data/base/particles/*
        data/mp/multiplay/maps/MoveBench-*/game.js
        data/mp/multiplay/maps/PathBench/game.js
        data/mp/tests/movebench_blob.js

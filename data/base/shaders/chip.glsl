@@ -215,7 +215,7 @@ ChipVertex chipEvaluate(vec4 corner, vec4 c0, vec4 c1, vec4 c2, vec4 c3, float n
 	uint flags = (bits >> 2u) & 15u;
 	int maxHops = int((bits >> 6u) & 3u);
 	float e = float((bits >> 8u) & 255u) / 255.0;
-	float f = float((bits >> 16u) & 255u) / 255.0;
+	float f = float((bits >> 16u) & 127u) / 127.0;
 	float radius = c3.x;
 	float spin = c3.y;
 	uint seed = uint(c3.z);
@@ -292,7 +292,7 @@ ChipVertex chipEvaluate(vec4 corner, vec4 c0, vec4 c1, vec4 c2, vec4 c3, float n
 
 	// Each triangle spans the grime texture's triangle, in the glossy half for metal
 	vec2 uv = (corner.z < 0.5) ? vec2(0.0, 0.0) : ((corner.z < 1.5) ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
-	bool metal = (family == 2u);
+	bool metal = ((bits >> 23u) & 1u) != 0u;
 	result.texCoord = vec2(uv.x, uv.y * 0.5 + (metal ? 0.5 : 0.0));
 	result.visible = true;
 	return result;

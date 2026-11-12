@@ -1,0 +1,79 @@
+{
+	"_comment": "Debris chips thrown by impacts and destruction (the Debris graphics option). Cosmetic only. See README.md in this folder.",
+	"version": 1,
+	"chipMaterials": {
+		"_comment": "Ground materials are darker than the terrain they come from, like freshly turned soil.",
+		"sand":     { "color": [[150, 124, 88], [178, 150, 110]], "shape": "clod", "bounce": 0.8, "crumble": true },
+		"earth":    { "color": [[66, 50, 38], [100, 76, 58]], "shape": "clod", "bounce": 0.85 },
+		"rock":     { "color": [[84, 78, 72], [124, 114, 104]], "shape": "rock" },
+		"concrete": { "color": [[108, 106, 100], [148, 144, 138]], "shape": "rock", "bounce": 0.95 },
+		"asphalt":  { "color": [[62, 62, 64], [92, 92, 96]], "shape": "rock", "bounce": 0.9 },
+		"snow":     { "color": [[168, 178, 190], [204, 212, 222]], "shape": "clod", "bounce": 0.6, "crumble": true },
+		"ice":      { "color": [[150, 170, 190], [190, 205, 220]], "shape": "flake", "glossy": true },
+		"wood":     { "color": [[96, 70, 44], [140, 104, 68]], "shape": "splinter", "bounce": 0.75 },
+		"metal":    { "color": [[92, 94, 98], [150, 152, 158]], "shape": "flake", "glossy": true, "bounce": 1.15, "paintShare": 0.4, "scorchShare": 0.15 }
+	},
+	"chipTerrain": {
+		"default": "earth",
+		"arizona": {
+			"TER_SAND": "sand", "TER_SANDYBRUSH": "sand", "TER_BAKEDEARTH": "earth", "TER_GREENMUD": "earth",
+			"TER_REDBRUSH": "earth", "TER_PINKROCK": "rock", "TER_ROAD": "concrete", "TER_RUBBLE": "concrete",
+			"TER_CLIFFFACE": "rock", "TER_SHEETICE": "ice", "TER_SLUSH": "snow"
+		},
+		"urban": {
+			"TER_SAND": "sand", "TER_SANDYBRUSH": "earth", "TER_BAKEDEARTH": "earth", "TER_GREENMUD": "earth",
+			"TER_REDBRUSH": "earth", "TER_PINKROCK": "rock", "TER_ROAD": "asphalt", "TER_RUBBLE": "concrete",
+			"TER_CLIFFFACE": "concrete", "TER_SHEETICE": "ice", "TER_SLUSH": "snow"
+		},
+		"rockies": {
+			"TER_SAND": "earth", "TER_SANDYBRUSH": "earth", "TER_BAKEDEARTH": "earth", "TER_GREENMUD": "earth",
+			"TER_REDBRUSH": "earth", "TER_PINKROCK": "rock", "TER_ROAD": "asphalt", "TER_RUBBLE": "concrete",
+			"TER_CLIFFFACE": "rock", "TER_SHEETICE": "ice", "TER_SLUSH": "snow"
+		}
+	},
+	"chipObjects": {
+		"droid": "metal",
+		"structure": {
+			"default": "metal",
+			"WALL": "concrete", "CORNER WALL": "concrete", "DEFENSE": "concrete", "GATE": "concrete",
+			"FORTRESS": "concrete", "HQ": "concrete"
+		},
+		"feature": {
+			"default": "rock",
+			"TREE": "wood", "BOULDER": "rock", "BUILDING": "concrete", "SKYSCRAPER": "concrete",
+			"TANK WRECK": "metal", "VEHICLE": "metal", "OIL DRUM": "metal", "GENERIC ARTEFACT": "metal"
+		}
+	},
+	"chipProfiles": {
+		"_comment": "Sizes are across, in world units (a tile is 128). At the default zoom a unit is about 0.38 px.",
+		"artillery": { "count": [5, 9], "size": [8, 26], "speed": [240, 400], "skew": 0.4, "life": [2.0, 3.2] },
+		"cannon":    { "count": [3, 6], "size": [6, 22], "speed": [220, 380], "skew": 0.6 },
+		"rocket":    { "count": [3, 6], "size": [6, 20], "speed": [220, 380], "skew": 0.5 },
+		"smallArms": { "count": 1, "chance": 0.3, "size": [5, 12], "speed": [180, 300], "life": [1.2, 2.0] },
+		"droidDestroyed": {
+			"count": [10, 16], "size": [6, 26], "speed": [180, 360], "cone": 70, "life": [2.2, 3.5], "lift": 12, "spread": 24
+		},
+		"structureDestroyed": {
+			"count": [16, 26], "size": [8, 32], "speed": [160, 340], "cone": 75, "life": [2.5, 4.0], "lift": 24, "spread": 64
+		},
+		"featureDestroyed": {
+			"count": [8, 14], "size": [6, 26], "speed": [160, 320], "cone": 70, "life": [2.2, 3.5], "lift": 12, "spread": 32
+		}
+	},
+	"chipBindings": {
+		"subclass": {
+			"MORTARS": "artillery", "HOWITZERS": "artillery", "BOMB": "artillery",
+			"CANNON": "cannon", "GAUSS": "cannon",
+			"ROCKET": "rocket", "MISSILE": "rocket", "SLOW ROCKET": "rocket", "SLOW MISSILE": "rocket",
+			"MACHINE GUN": "smallArms", "A-A GUN": "smallArms"
+		},
+		"weapon": {
+			"_comment": "Weapon ids override their subclass, ex. \"Howitzer150Mk1\": \"artillery\", or null for no chips."
+		},
+		"destroyed": {
+			"droid": "droidDestroyed",
+			"structure": "structureDestroyed",
+			"feature": "featureDestroyed"
+		}
+	}
+}

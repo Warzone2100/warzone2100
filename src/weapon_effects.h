@@ -68,6 +68,7 @@ struct ImpactContext
 	Vector3f direction = Vector3f(0.f, 0.f, 0.f);
 	ImpactSurface surface = ImpactSurface::Ground;
 	uint8_t terrainType = 0;                     ///< TYPE_OF_TERRAIN of the impact tile
+	uint8_t objectType = 0;                      ///< STRUCTURE_TYPE or FEATURE_TYPE of what was hit
 	PIELIGHT paint = PIELIGHT();                 ///< The hit droid's player color (alpha 0 if none)
 	float shade = 1.f;                           ///< Darkens the chips to go with what they come from (1: as they are)
 	uint32_t seed = 0;                           ///< Per impact, for the effects' own random numbers
