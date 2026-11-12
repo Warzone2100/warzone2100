@@ -640,6 +640,11 @@ Files: data/base/menuscene/*
        src/corridor_map.*
        src/corridordump.*
        src/depth_aware_blur.h
+       src/downloads/downloadbackend.h
+       src/downloads/downloadmanager.*
+       src/downloads/downloads.*
+       src/downloads/nativefiles.*
+       src/downloads/urlrequestdownloadbackend.*
        src/dynamicresolution.*
        src/effectlights.*
        src/emscripten_helpers.*

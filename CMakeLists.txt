@@ -878,6 +878,8 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	# so the check would succeed - make these availability warnings errors for the following check(s).
 	set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} -Werror=unguarded-availability -Werror=unguarded-availability-new")
 endif()
+CHECK_CXX_SYMBOL_EXISTS(renameat2 "stdio.h" HAVE_RENAMEAT2)
+CHECK_CXX_SYMBOL_EXISTS(renamex_np "stdio.h" HAVE_RENAMEX_NP)
 CHECK_CXX_SOURCE_COMPILES("
 	#include <unistd.h>
 	int main(void) {
