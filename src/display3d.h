@@ -64,6 +64,9 @@ extern bool showUNITCOUNT;
 extern bool showSAMPLES;
 extern bool showORDERS;
 
+/// Shows an enemy's health bar, as holding the order button over it does, until called with null
+void worldSetInspectHeld(const BASE_OBJECT *target);
+
 extern int BlueprintTrackAnimationSpeed;
 
 float getViewDistance();

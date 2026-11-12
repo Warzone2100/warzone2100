@@ -287,6 +287,34 @@ bool showSAMPLES = false;
  *  default OFF, turn ON via console command 'showorders'
  */
 bool showORDERS = false;
+
+// The enemy a touch is holding on to see its health, if any
+static OBJECT_TYPE inspectHeldType = OBJ_NUM_TYPES;
+static uint32_t inspectHeldId = 0;
+static uint32_t inspectHeldPlayer = 0;
+
+void worldSetInspectHeld(const BASE_OBJECT *target)
+{
+	inspectHeldType = (target != nullptr) ? target->type : OBJ_NUM_TYPES;
+	inspectHeldId = (target != nullptr) ? target->id : 0;
+	inspectHeldPlayer = (target != nullptr) ? target->player : 0;
+}
+
+// The object whose health bar shows if it's an enemy: the one a touch holds on, or the one under the pointer while
+// the order button is held
+static BASE_OBJECT *enemyHealthTarget(BASE_OBJECT *underPointer)
+{
+	switch (inspectHeldType)
+	{
+		case OBJ_DROID:
+			return IdToDroid(gameWorld.objects, inspectHeldId, inspectHeldPlayer);
+		case OBJ_STRUCTURE:
+			return IdToStruct(inspectHeldId, inspectHeldPlayer);
+		default:
+			break;
+	}
+	return mouseDown(getRightClickOrders() ? MOUSE_LMB : MOUSE_RMB) ? underPointer : nullptr;
+}
 /**  Show the drawn/undrawn counts for droids
   * default OFF, turn ON by flipping it here
   */
@@ -3475,17 +3503,12 @@ static void	drawStructureSelections()
 {
 	STRUCTURE	*psStruct;
 	BASE_OBJECT	*psClickedOn;
-	bool		bMouseOverStructure = false;
 	bool		bMouseOverOwnStructure = false;
 
 	psClickedOn = mouseTarget();
-	if (psClickedOn != nullptr && psClickedOn->type == OBJ_STRUCTURE)
+	if (psClickedOn != nullptr && psClickedOn->type == OBJ_STRUCTURE && psClickedOn->player == selectedPlayer)
 	{
-		bMouseOverStructure = true;
-		if (psClickedOn->player == selectedPlayer)
-		{
-			bMouseOverOwnStructure = true;
-		}
+		bMouseOverOwnStructure = true;
 	}
 	pie_SetFogStatus(false);
 	const bool isSpectator = bMultiPlayer && NetPlay.players[selectedPlayer].isSpectator;
@@ -3506,13 +3529,11 @@ static void	drawStructureSelections()
 
 	batchedObjectStatusRenderer.addStructureTargetingGfxToRender();
 
-	if (bMouseOverStructure && !bMouseOverOwnStructure)
+	BASE_OBJECT *psShown = enemyHealthTarget(psClickedOn);
+	if (psShown != nullptr && psShown->type == OBJ_STRUCTURE && psShown->player != selectedPlayer)
 	{
-		if (mouseDown(getRightClickOrders() ? MOUSE_LMB : MOUSE_RMB))
-		{
-			psStruct = (STRUCTURE *)psClickedOn;
-			batchedObjectStatusRenderer.addEnemyStructureHealthToRender(psStruct);
-		}
+		psStruct = (STRUCTURE *)psShown;
+		batchedObjectStatusRenderer.addEnemyStructureHealthToRender(psStruct);
 	}
 
 }
@@ -3738,17 +3759,12 @@ static void	drawDroidSelections()
 {
 	BASE_OBJECT		*psClickedOn;
 	bool			bMouseOverDroid = false;
-	bool			bMouseOverOwnDroid = false;
 	UDWORD			index;
 
 	psClickedOn = mouseTarget();
 	if (psClickedOn != nullptr && psClickedOn->type == OBJ_DROID)
 	{
 		bMouseOverDroid = true;
-		if (psClickedOn->player == selectedPlayer && !psClickedOn->selected)
-		{
-			bMouseOverOwnDroid = true;
-		}
 	}
 	const bool isSpectator = bMultiPlayer && NetPlay.players[selectedPlayer].isSpectator;
 
@@ -3770,17 +3786,12 @@ static void	drawDroidSelections()
 
 	batchedObjectStatusRenderer.addDroidSelectionsToRender(selectedPlayer, psClickedOn, bMouseOverDroid);
 
-	/* Are we over an enemy droid */
-	if (bMouseOverDroid && !bMouseOverOwnDroid)
+	BASE_OBJECT *psShown = enemyHealthTarget(psClickedOn);
+	if (psShown != nullptr && psShown->type == OBJ_DROID && psShown->player != selectedPlayer
+		&& psShown->sDisplay.frameNumber == currentGameFrame)
 	{
-		if (mouseDown(getRightClickOrders() ? MOUSE_LMB : MOUSE_RMB))
-		{
-			if (psClickedOn->player != selectedPlayer && psClickedOn->sDisplay.frameNumber == currentGameFrame)
-			{
-				DROID *psDroid = (DROID *)psClickedOn;
-				batchedObjectStatusRenderer.addEnemyDroidHealthToRender(psDroid);
-			}
-		}
+		DROID *psDroid = (DROID *)psShown;
+		batchedObjectStatusRenderer.addEnemyDroidHealthToRender(psDroid);
 	}
 
 	for (int i = 0; i < MAX_PLAYERS; i++)
