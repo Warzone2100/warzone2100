@@ -3587,8 +3587,16 @@ static net::result<void> ignoreExpectedResultValue(const net::result<T>& res)
 	return res.has_value() ? net::result<void>{} : tl::make_unexpected(res.error());
 }
 
+static LOBBY_LISTING lobbyListing = LOBBY_LISTING::NONE;
+
+LOBBY_LISTING NETgetLobbyListing()
+{
+	return lobbyListing;
+}
+
 static void handleLobbyHostingStatusIsKnown(optional<std::string> lobbyGameId)
 {
+	lobbyListing = lobbyGameId.has_value() ? LOBBY_LISTING::LISTED : LOBBY_LISTING::NOT_LISTED;
 	// Now that we know whether a game is listed in the lobby,
 	// send a signal to ActivityManager
 
@@ -4136,6 +4144,7 @@ static void NETallowJoining()
 	{
 		// First time attempting lobby connection for this listing - create lobbyHostingHandler
 		lobbyHostingHandler = NETcreateLobbyHostingHandler();
+		lobbyListing = LOBBY_LISTING::PENDING;
 
 		// Attempt to create game listing
 		if (lobby_disabled || !lobbyHostingHandler->createGameListing(getMultiStats(realSelectedPlayer).identity, gameDetails, hostJoinOptions, buildHostingConnectionDescriptions()))
@@ -5101,6 +5110,7 @@ bool NEThostGame(const char *SessionName, const char *PlayerName, const EcKey& p
 		lobbyHostingHandler->removeGameListing(false);
 		lobbyHostingHandler.reset();
 	}
+	lobbyListing = LOBBY_LISTING::NONE;
 
 	SetupGameStructInfo(SessionName, PlayerName, playerIdentity, spectatorHost, plyrs, gameType, blindMode, alliancesType, techLevel, powerLevel, basesLevel);
 
@@ -5161,6 +5171,7 @@ bool NEThaltJoining(bool matchStarted)
 		// (NETclose() also halts joining, and closes the temp sockets itself.)
 		NETrejectAllTempSocketClients(ERROR_FULL);
 	}
+	lobbyListing = LOBBY_LISTING::NONE;
 	return true;
 }
 

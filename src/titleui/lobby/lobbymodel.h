@@ -148,6 +148,7 @@ struct LobbyView
 	WzString gameName;
 	WzString hostName;
 	bool passwordSet = false;
+	LOBBY_LISTING listing = LOBBY_LISTING::NONE; ///< the host's: whether the game is listed in the lobby
 
 	std::vector<LobbySlotView> players;    ///< by start position
 	std::vector<LobbySlotView> spectators; ///< spectators and open seats
