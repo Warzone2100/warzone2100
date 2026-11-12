@@ -57,6 +57,7 @@
 #include "../faction.h"
 #include "../multilobbycommands.h"
 #include "../multistat.h"
+#include "../titleui/lobby/lobbymodel.h"
 
 #include <array>
 #include <chrono>
@@ -2367,13 +2368,8 @@ namespace INTERNAL_ADMIN_ACTION_NOTICE {
 		{
 			return std::string();
 		}
-		if (targetPlayerIdx >= MAX_CONNECTED_PLAYERS)
-		{
-			return std::string();
-		}
 
 		const char* responsiblePlayerName = getPlayerName(responsiblePlayerIdx);
-		const char* targetPlayerName = getPlayerName(targetPlayerIdx);
 
 		const char* responsiblePlayerType = _("Player");
 		if (responsiblePlayerIdx == NetPlay.hostPlayer)
@@ -2384,6 +2380,32 @@ namespace INTERNAL_ADMIN_ACTION_NOTICE {
 		{
 			responsiblePlayerType = _("Admin");
 		}
+
+		// The match options carry their new value in place of a target player
+		const int value = static_cast<int>(std::min<uint32_t>(targetPlayerIdx, INT32_MAX));
+		switch (messageData.dataContext)
+		{
+			case static_cast<uint32_t>(Context::Scavengers):
+				// TRANSLATORS: "Admin (name) changed the scavengers to: Ultimate"
+				return astringf(_("%s (%s) changed the scavengers to: %s"), responsiblePlayerType, responsiblePlayerName, lobbyScavengersName(value).toUtf8().c_str());
+			case static_cast<uint32_t>(Context::Alliances):
+				// TRANSLATORS: "Admin (name) changed the alliances to: Teams"
+				return astringf(_("%s (%s) changed the alliances to: %s"), responsiblePlayerType, responsiblePlayerName, lobbyAlliancesName(value).toUtf8().c_str());
+			case static_cast<uint32_t>(Context::Power):
+				// TRANSLATORS: "Admin (name) changed the power to: High"
+				return astringf(_("%s (%s) changed the power to: %s"), responsiblePlayerType, responsiblePlayerName, lobbyPowerName(value).toUtf8().c_str());
+			case static_cast<uint32_t>(Context::Bases):
+				// TRANSLATORS: "Admin (name) changed the bases to: Advanced"
+				return astringf(_("%s (%s) changed the bases to: %s"), responsiblePlayerType, responsiblePlayerName, lobbyBasesName(value).toUtf8().c_str());
+			default:
+				break;
+		}
+
+		if (targetPlayerIdx >= MAX_CONNECTED_PLAYERS)
+		{
+			return std::string();
+		}
+		const char* targetPlayerName = getPlayerName(targetPlayerIdx);
 
 		switch (messageData.dataContext)
 		{
@@ -2397,6 +2419,12 @@ namespace INTERNAL_ADMIN_ACTION_NOTICE {
 				return astringf(_("%s (%s) changed color of player (%s) to: %s"), responsiblePlayerType, responsiblePlayerName, targetPlayerName, getPlayerColourName(targetPlayerIdx));
 			case static_cast<uint32_t>(Context::Faction):
 				return astringf(_("%s (%s) changed faction of player (%s) to: %s"), responsiblePlayerType, responsiblePlayerName, targetPlayerName, to_localized_string(static_cast<FactionID>(NetPlay.players[targetPlayerIdx].faction)));
+			case static_cast<uint32_t>(Context::Kicked):
+				// TRANSLATORS: "Admin (name) kicked player (name)"
+				return astringf(_("%s (%s) kicked player (%s)"), responsiblePlayerType, responsiblePlayerName, targetPlayerName);
+			case static_cast<uint32_t>(Context::Banned):
+				// TRANSLATORS: "Admin (name) banned player (name)"
+				return astringf(_("%s (%s) banned player (%s)"), responsiblePlayerType, responsiblePlayerName, targetPlayerName);
 		}
 
 		return ""; // Silence compiler warning
@@ -2554,6 +2582,16 @@ namespace INTERNAL_LOCALIZED_HOST_NOTICE {
 				return _("Limits Reset To Default Values");
 			case static_cast<uint32_t>(Context::LobbySlashCommandsEnabled):
 				return astringf(_("Lobby slash commands enabled. Type %shelp to see details."), LOBBY_COMMAND_PREFIX);
+			case static_cast<uint32_t>(Context::AdminRequestRefused):
+				switch (additionalData)
+				{
+					case static_cast<uint32_t>(LobbyAdminRefusal::Locked):
+						return _("The host didn't make that change: the setting is locked.");
+					case static_cast<uint32_t>(LobbyAdminRefusal::TooManyRequests):
+						return _("The host didn't make that change: too many requests. Try again in a few seconds.");
+					default:
+						return _("The host didn't make that change: it's no longer possible.");
+				}
 		}
 
 		return ""; // Silence compiler warning

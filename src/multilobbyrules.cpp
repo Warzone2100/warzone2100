@@ -66,6 +66,7 @@ const char *reasonName(Reason reason)
 	case Reason::SpectatorsStayReady: return "SpectatorsStayReady";
 	case Reason::AlreadyHosting: return "AlreadyHosting";
 	case Reason::NoScavengersOnMap: return "NoScavengersOnMap";
+	case Reason::TargetIsAdmin: return "TargetIsAdmin";
 	}
 	return "?";
 }
@@ -120,6 +121,11 @@ bool isValidSlot(uint32_t slot)
 bool isHostOrAdmin(const State &state)
 {
 	return state.isHost || (isValidSlot(state.self) && state.slots[state.self].admin);
+}
+
+bool isAdminClient(const State &state)
+{
+	return !state.isHost && !state.hostSide && state.online && isValidSlot(state.self) && state.slots[state.self].admin;
 }
 
 bool isPlayerHostOrAdmin(const State &state, uint32_t slot)
@@ -276,9 +282,9 @@ Result canKick(const State &state, uint32_t slot)
 	{
 		return Result::no(Reason::Offline);
 	}
-	if (!state.isHost)
+	if (!state.isHost && !isAdminClient(state))
 	{
-		return Result::no(Reason::HostOnly);
+		return Result::no(Reason::HostOrAdminOnly);
 	}
 	if (slot == state.self)
 	{
@@ -287,6 +293,18 @@ Result canKick(const State &state, uint32_t slot)
 	if (!state.slots[slot].human)
 	{
 		return Result::no(Reason::NotHuman);
+	}
+	if (!state.isHost)
+	{
+		// An admin asks the host, who stays, as do the other admins
+		if (slot == state.hostPlayer)
+		{
+			return Result::no(Reason::TargetIsHost);
+		}
+		if (state.slots[slot].admin)
+		{
+			return Result::no(Reason::TargetIsAdmin);
+		}
 	}
 	return Result::ok();
 }
@@ -723,9 +741,14 @@ Lock lockFor(Option option)
 	return Lock::None;
 }
 
+bool adminMayChangeOption(Option option)
+{
+	return lockFor(option) != Lock::None;
+}
+
 Result canChangeOption(const State &state, Option option)
 {
-	if (!state.hostSide)
+	if (!state.hostSide && !(isAdminClient(state) && adminMayChangeOption(option)))
 	{
 		return Result::no(Reason::NotHostSide);
 	}
@@ -772,6 +795,31 @@ Result canSetScavengers(const State &state, bool on)
 	if (on && !state.mapHasScavengers)
 	{
 		return Result::no(Reason::NoScavengersOnMap);
+	}
+	return Result::ok();
+}
+
+Result canSetOption(const State &state, Option option, int value)
+{
+	int lowest = 0;
+	int highest = 0;
+	switch (option)
+	{
+	case Option::Scavengers: highest = SCAVENGERS_MAX; break;
+	case Option::Alliances: highest = ALLIANCES_MAX; break;
+	case Option::Power: highest = POWER_MAX; break;
+	case Option::Bases: highest = BASES_MAX; break;
+	case Option::TechLevel: lowest = TECHNOLOGY_MIN; highest = TECHNOLOGY_MAX; break;
+	default: return Result::no(Reason::NotOffered);
+	}
+	Result change = (option == Option::Scavengers) ? canSetScavengers(state, value != 0) : canChangeOption(state, option);
+	if (!change)
+	{
+		return change;
+	}
+	if (value < lowest || value > highest)
+	{
+		return Result::no(Reason::NotOffered);
 	}
 	return Result::ok();
 }

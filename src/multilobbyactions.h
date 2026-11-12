@@ -48,6 +48,9 @@
 
 /// The room as it is now, from this computer
 LobbyRules::State currentLobbyRulesState();
+/// Host: the room as it is now, from the slot of a player who asks for an admin's action. They're an admin only if
+/// their identity is a verified admin's (lobbyCommandSenderHasAdminPrivs()).
+LobbyRules::State lobbyRulesStateForAdmin(uint32_t player);
 
 /// Logs a refused action at LOG_INFO and returns false (for screens that check a rule themselves)
 bool lobbyActionAllowed(const LobbyRules::Result &result, const char *action, uint32_t slot);
@@ -66,7 +69,7 @@ bool lobbyRequestColour(uint32_t slot, uint32_t colour);
 bool lobbyRequestFaction(uint32_t slot, uint8_t faction);
 /// Check or clear Ready for the slot (canSetReady)
 bool lobbyRequestReady(uint32_t slot, bool ready);
-/// Kick or ban the slot's player, with the lobby's usual message to them (canKick)
+/// Kick or ban the slot's player, with the lobby's usual message to them (canKick). An admin asks the host.
 bool lobbyKickPlayer(uint32_t slot, bool ban);
 
 // MARK: - Spectators
@@ -101,8 +104,9 @@ bool lobbyCopyAIToOthers(uint32_t slot);
 /// Set the AI's difficulty (canChangeDifficulty)
 bool lobbySetDifficulty(uint32_t slot, AIDifficulty difficulty);
 
-// MARK: - Game options (host)
+// MARK: - Game options
 
+/// Set a match option (canSetOption). The host sets it at once. An admin asks the host for the options they may change.
 bool lobbySetScavengers(uint8_t value);
 bool lobbySetAlliances(uint8_t value);
 bool lobbySetPower(uint32_t value);

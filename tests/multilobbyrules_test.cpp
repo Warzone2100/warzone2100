@@ -33,7 +33,8 @@
 //     with what each role may do to each kind of slot, and why not.
 //  2. Equivalence: the lobby's checks exactly as the UI code wrote them before the rules layer (the "legacy"
 //     namespace below, transcribed from multiint.cpp, lobbyplayerrow.cpp and multilobbyoptions.cpp), compared
-//     with the rules over many random rooms, for every slot. Any difference fails.
+//     with the rules over many random rooms, for every slot. Any difference fails. What admins may ask the host
+//     for since then (the "adminRequests" namespace) is added to the legacy checks it extends.
 
 #include "src/multilobbyrules.h"
 #include "lib/framework/wzapp.h"
@@ -351,6 +352,37 @@ static bool showsRoom(const State &s)
 
 } // namespace legacy
 
+// MARK: - What admins may ask the host for, on top of the legacy checks
+
+namespace adminRequests
+{
+
+// An admin in someone else's network game
+static bool adminClient(const State &s)
+{
+	return !s.isHost && !s.hostSide && s.online && s.slots[s.self].admin;
+}
+
+// The options with a lock, while they aren't locked
+static bool changesOption(const State &s, bool locked)
+{
+	return adminClient(s) && !locked;
+}
+
+// Any other human but the host and the other admins
+static bool kicks(const State &s, uint32_t i)
+{
+	return adminClient(s) && s.online && s.slots[i].human && i != s.self && i != s.hostPlayer && !s.slots[i].admin;
+}
+
+// The team menu opens for the kick alone, where the legacy menu opened
+static bool teamMenuOpens(const State &s, uint32_t i)
+{
+	return (!s.locks.teams || !s.locks.spectators) && legacy::canChooseTeamFor(s, i) && kicks(s, i);
+}
+
+} // namespace adminRequests
+
 // MARK: - Rooms
 
 static Slot human(int32_t position, int32_t team, int32_t colour)
@@ -610,7 +642,13 @@ static void runScenarios()
 		yes("host kicks a spectator", host, on(canKick, SPECTATOR)),
 		no("host kicks self", host, on(canKick, HOST), Reason::TargetIsSelf),
 		no("host kicks an AI", host, on(canKick, AI), Reason::NotHuman),
-		no("admin kicks from the menu", admin, on(canKick, SPECTATOR), Reason::HostOnly),
+		no("client kicks", client, on(canKick, SPECTATOR), Reason::HostOrAdminOnly),
+		yes("admin kicks a spectator", admin, on(canKick, SPECTATOR)),
+		no("admin kicks self", admin, on(canKick, CLIENT), Reason::TargetIsSelf),
+		no("admin kicks the host", admin, on(canKick, HOST), Reason::TargetIsHost),
+		no("admin kicks another admin", [] { State s = asAdmin(onlineHost()); s.slots[SPECTATOR].admin = true; return s; }(), on(canKick, SPECTATOR), Reason::TargetIsAdmin),
+		yes("host kicks an admin", [] { State s = onlineHost(); s.slots[CLIENT].admin = true; return s; }(), on(canKick, CLIENT)),
+		yes("admin: teams locked, kick still offered", locked(admin, Lock::Teams), on(canOpenTeamMenu, SPECTATOR)),
 		no("kick offline", skirmish(), on(canKick, 1), Reason::Offline),
 		yes("kicks ignore the locks", challengeLocks(host), on(canKick, CLIENT)),
 
@@ -701,7 +739,24 @@ static void runScenarios()
 		// Game options
 		yes("host sets alliances", host, [](const State &s) { return canChangeOption(s, Option::Alliances); }),
 		no("client sets alliances", client, [](const State &s) { return canChangeOption(s, Option::Alliances); }, Reason::NotHostSide),
-		no("admin sets alliances from the options", admin, [](const State &s) { return canChangeOption(s, Option::Alliances); }, Reason::NotHostSide),
+		yes("admin sets alliances", admin, [](const State &s) { return canChangeOption(s, Option::Alliances); }),
+		yes("admin sets bases", admin, [](const State &s) { return canChangeOption(s, Option::Bases); }),
+		no("admin, power locked", locked(admin, Lock::Power), [](const State &s) { return canChangeOption(s, Option::Power); }, Reason::Locked, Lock::Power),
+		no("admin sets the tech level", admin, [](const State &s) { return canChangeOption(s, Option::TechLevel); }, Reason::NotHostSide),
+		no("admin changes the map", admin, [](const State &s) { return canChangeOption(s, Option::Map); }, Reason::NotHostSide),
+		no("admin names the game", admin, [](const State &s) { return canChangeOption(s, Option::GameName); }, Reason::NotHostSide),
+		yes("host sets high power", host, [](const State &s) { return canSetOption(s, Option::Power, 2); }),
+		no("power past the offered values", host, [](const State &s) { return canSetOption(s, Option::Power, 3); }, Reason::NotOffered),
+		no("negative bases", admin, [](const State &s) { return canSetOption(s, Option::Bases, -1); }, Reason::NotOffered),
+		no("tech level 0", host, [](const State &s) { return canSetOption(s, Option::TechLevel, 0); }, Reason::NotOffered),
+		yes("tech level 4", host, [](const State &s) { return canSetOption(s, Option::TechLevel, 4); }),
+		no("admin sets tech level 2", admin, [](const State &s) { return canSetOption(s, Option::TechLevel, 2); }, Reason::NotHostSide),
+		yes("admin sets ultimate scavengers", admin, [](const State &s) { return canSetOption(s, Option::Scavengers, 2); }),
+		no("admin, scavengers on a map without", [] { State s = asAdmin(onlineHost()); s.mapHasScavengers = false; return s; }(), [](const State &s) { return canSetOption(s, Option::Scavengers, 1); }, Reason::NoScavengersOnMap),
+		yes("admin, scavengers off on a map without", [] { State s = asAdmin(onlineHost()); s.mapHasScavengers = false; return s; }(), [](const State &s) { return canSetOption(s, Option::Scavengers, 0); }),
+		no("admin, alliances locked, value checked after", locked(admin, Lock::Alliances), [](const State &s) { return canSetOption(s, Option::Alliances, 9); }, Reason::Locked, Lock::Alliances),
+		no("client sets power", client, [](const State &s) { return canSetOption(s, Option::Power, 1); }, Reason::NotHostSide),
+		no("the map has no values", host, [](const State &s) { return canSetOption(s, Option::Map, 0); }, Reason::NotOffered),
 		no("scavengers locked", locked(host, Lock::Scavengers), [](const State &s) { return canChangeOption(s, Option::Scavengers); }, Reason::Locked, Lock::Scavengers),
 		no("alliances locked", locked(host, Lock::Alliances), [](const State &s) { return canChangeOption(s, Option::Alliances); }, Reason::Locked, Lock::Alliances),
 		no("power locked", locked(host, Lock::Power), [](const State &s) { return canChangeOption(s, Option::Power); }, Reason::Locked, Lock::Power),
@@ -953,7 +1008,7 @@ static void runEquivalence()
 		};
 		for (const auto &o : lockable)
 		{
-			CHECK_TRUE(static_cast<bool>(canChangeOption(s, o.first)) == legacy::optionCanChoose(s, o.second), "canChangeOption %d: %s", static_cast<int>(o.first), r);
+			CHECK_TRUE(static_cast<bool>(canChangeOption(s, o.first)) == (legacy::optionCanChoose(s, o.second) || adminRequests::changesOption(s, o.second)), "canChangeOption %d: %s", static_cast<int>(o.first), r);
 			CHECK_TRUE(optionShownEnabled(s, o.first) == legacy::optionEnabled(s, o.second), "optionShownEnabled %d: %s", static_cast<int>(o.first), r);
 		}
 		if (!s.challenge)
@@ -967,14 +1022,15 @@ static void runEquivalence()
 		{
 			const auto flags = legacy::teamChooserFlags(s, i);
 			CHECK_TRUE(static_cast<bool>(canEditSlot(s, i)) == legacy::canChooseTeamFor(s, i), "canEditSlot %u: %s", i, r);
-			CHECK_TRUE(static_cast<bool>(canOpenTeamMenu(s, i)) == legacy::teamMenuOpens(s, i), "canOpenTeamMenu %u: %s", i, r);
+			const bool teamMenu = legacy::teamMenuOpens(s, i) || adminRequests::teamMenuOpens(s, i);
+			CHECK_TRUE(static_cast<bool>(canOpenTeamMenu(s, i)) == teamMenu, "canOpenTeamMenu %u: %s", i, r);
 			CHECK_TRUE(blockedTeam(s, i) == flags.disallow, "blockedTeam %u: %s", i, r);
 			CHECK_TRUE(isSpectatorOnlySlot(s, i) == legacy::isSpectatorOnlySlot(s, i), "isSpectatorOnlySlot %u: %s", i, r);
-			if (legacy::teamMenuOpens(s, i))
+			if (teamMenu)
 			{
 				// Inside the team menu, each control as the menu showed it
 				CHECK_TRUE(static_cast<bool>(canChangeTeam(s, i)) == flags.canChangeTeams, "canChangeTeam %u: %s", i, r);
-				CHECK_TRUE(static_cast<bool>(canKick(s, i)) == flags.canKickPlayer, "canKick %u: %s", i, r);
+				CHECK_TRUE(static_cast<bool>(canKick(s, i)) == (flags.canKickPlayer || adminRequests::kicks(s, i)), "canKick %u: %s", i, r);
 				CHECK_TRUE(static_cast<bool>(canMoveToSpectators(s, i)) == flags.displayMoveToSpectatorsButton, "canMoveToSpectators %u: %s", i, r);
 				CHECK_TRUE(static_cast<bool>(canMoveToPlayers(s, i)) == flags.displayMoveToPlayersButton, "canMoveToPlayers %u: %s", i, r);
 				for (uint32_t team = 0; team < MAX_PLAYERS + 1; ++team)

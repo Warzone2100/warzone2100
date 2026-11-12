@@ -86,6 +86,7 @@ enum class Reason : uint8_t
 	SpectatorsStayReady, ///< Spectators can't take back Ready
 	AlreadyHosting,      ///< The game is already hosted
 	NoScavengersOnMap,   ///< The map has no scavengers
+	TargetIsAdmin,       ///< An admin can't target another admin
 };
 
 /// The lockable settings (MultiplayOptionsLocked)
@@ -185,6 +186,9 @@ struct State
 bool isValidSlot(uint32_t slot);
 /// You host, or the host made you an admin (isHostOrAdmin())
 bool isHostOrAdmin(const State &state);
+/// You're an admin in a network game someone else hosts. You ask the host for the host's actions that admins
+/// may take, and the host checks them with these rules as seen from your slot.
+bool isAdminClient(const State &state);
 /// The slot is the host's or an admin's
 bool isPlayerHostOrAdmin(const State &state, uint32_t slot);
 /// A slot only spectators can take (isSpectatorOnlySlot())
@@ -220,7 +224,7 @@ Result canChangeTeam(const State &state, uint32_t slot);
 int blockedTeam(const State &state, uint32_t slot);
 /// You may move the slot to `team`
 Result canChooseTeam(const State &state, uint32_t slot, uint32_t team);
-/// You may kick or ban the slot's player
+/// You may kick or ban the slot's player. An admin may kick any human but the host and other admins.
 Result canKick(const State &state, uint32_t slot);
 /// You may move the slot's player to the spectators (yourself: ask the host to)
 Result canMoveToSpectators(const State &state, uint32_t slot);
@@ -307,12 +311,26 @@ enum class Option : uint8_t
 	StructureLimits,
 };
 Lock lockFor(Option option);
+/// The highest value the lobby offers for each match option (multiplay.h and ai.h). They start at 0, and the
+/// tech level starts at 1.
+constexpr int SCAVENGERS_MAX = 2;
+constexpr int ALLIANCES_MAX = 3;
+constexpr int POWER_MAX = 2;
+constexpr int BASES_MAX = 2;
+constexpr int TECHNOLOGY_MIN = 1;
+constexpr int TECHNOLOGY_MAX = 4;
+/// An admin may change the options that can be locked (scavengers, alliances, power and bases) while they aren't
+/// locked. The other options stay with the host.
+bool adminMayChangeOption(Option option);
 /// You may change the option
 Result canChangeOption(const State &state, Option option);
 /// The option's buttons look enabled. Clients see them enabled, to star the values they'd like.
 bool optionShownEnabled(const State &state, Option option);
 /// You may set scavengers on or off
 Result canSetScavengers(const State &state, bool on);
+/// You may set the match option (scavengers, alliances, power, bases or tech level) to `value`, one of the values
+/// the lobby offers (canSetScavengers for scavengers, else canChangeOption)
+Result canSetOption(const State &state, Option option, int value);
 
 // MARK: - Names and chat
 

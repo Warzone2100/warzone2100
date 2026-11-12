@@ -120,6 +120,7 @@ enum MESSAGE_TYPES
 	NET_QUICK_CHAT_MSG,				///< Quick chat message
 	NET_HOST_CONFIG,				///< Host configuration sent both before the game has started (in lobby), and after the game has started
 	NET_LOBBY_STATUS_REQUEST,		///< A player in the lobby asks the host to show them as stepped away (or back)
+	NET_ADMIN_ACTION_REQUEST,		///< A lobby admin asks the host to change a match option, or to kick or ban a player
 	NET_MAX_TYPE,                   ///< Maximum+1 valid NET_ type, *MUST* be last.
 
 	// Game-state-related messages, must be processed by all clients at the same game time.

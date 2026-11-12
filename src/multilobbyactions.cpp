@@ -95,6 +95,20 @@ LobbyRules::State currentLobbyRulesState()
 	return state;
 }
 
+LobbyRules::State lobbyRulesStateForAdmin(uint32_t player)
+{
+	LobbyRules::State state = currentLobbyRulesState();
+	state.self = player;
+	state.isHost = false;
+	state.hostSide = false;
+	state.canOpenSpectatorSlot = false;
+	if (LobbyRules::isValidSlot(player))
+	{
+		state.slots[player].admin = lobbyCommandSenderHasAdminPrivs(player);
+	}
+	return state;
+}
+
 bool lobbyActionAllowed(const LobbyRules::Result &result, const char *action, uint32_t slot)
 {
 	if (result)
@@ -183,6 +197,10 @@ bool lobbyKickPlayer(uint32_t slot, bool ban)
 	if (!lobbyActionAllowed(LobbyRules::canKick(currentLobbyRulesState(), slot), (ban) ? "ban" : "kick", slot))
 	{
 		return false;
+	}
+	if (!NetPlay.isHost)
+	{
+		return sendLobbyAdminActionRequest((ban) ? LobbyAdminAction::BanPlayer : LobbyAdminAction::KickPlayer, slot, 0);
 	}
 	if (ban)
 	{
@@ -349,54 +367,52 @@ static bool lobbyOptionAllowed(LobbyRules::Option option, const char *action)
 	return lobbyActionAllowed(LobbyRules::canChangeOption(currentLobbyRulesState(), option), action, selectedPlayer);
 }
 
-bool lobbySetScavengers(uint8_t value)
+static_assert(LobbyRules::SCAVENGERS_MAX == SCAV_TYPE_MAX, "SCAVENGERS_MAX must match SCAV_TYPE_MAX");
+static_assert(LobbyRules::ALLIANCES_MAX == ALLIANCE_TYPE_MAX, "ALLIANCES_MAX must match ALLIANCE_TYPE_MAX");
+static_assert(LobbyRules::POWER_MAX == POWER_SETTING_MAX, "POWER_MAX must match POWER_SETTING_MAX");
+static_assert(LobbyRules::BASES_MAX == CAMP_TYPE_MAX, "BASES_MAX must match CAMP_TYPE_MAX");
+static_assert(LobbyRules::TECHNOLOGY_MIN == TECH_LEVEL_MIN, "TECHNOLOGY_MIN must match TECH_LEVEL_MIN");
+static_assert(LobbyRules::TECHNOLOGY_MAX == TECH_LEVEL_MAX, "TECHNOLOGY_MAX must match TECH_LEVEL_MAX");
+
+/// The host sets the option. An admin asks the host, who checks the same rule from the admin's slot.
+static bool lobbySetOption(LobbyRules::Option option, int value, const char *action, void (*apply)(int), optional<LobbyAdminAction> adminAction)
 {
-	if (!lobbyActionAllowed(LobbyRules::canSetScavengers(currentLobbyRulesState(), value != NO_SCAVENGERS), "scavengers change", selectedPlayer))
+	const LobbyRules::State state = currentLobbyRulesState();
+	if (!lobbyActionAllowed(LobbyRules::canSetOption(state, option, value), action, selectedPlayer))
 	{
 		return false;
 	}
-	multiLobbyApplyScavengers(value);
+	if (!state.hostSide)
+	{
+		return adminAction.has_value() && sendLobbyAdminActionRequest(adminAction.value(), selectedPlayer, value);
+	}
+	apply(value);
 	return true;
+}
+
+bool lobbySetScavengers(uint8_t value)
+{
+	return lobbySetOption(LobbyRules::Option::Scavengers, value, "scavengers change", multiLobbyApplyScavengers, LobbyAdminAction::SetScavengers);
 }
 
 bool lobbySetAlliances(uint8_t value)
 {
-	if (!lobbyOptionAllowed(LobbyRules::Option::Alliances, "alliances change"))
-	{
-		return false;
-	}
-	multiLobbyApplyAlliances(value);
-	return true;
+	return lobbySetOption(LobbyRules::Option::Alliances, value, "alliances change", multiLobbyApplyAlliances, LobbyAdminAction::SetAlliances);
 }
 
 bool lobbySetPower(uint32_t value)
 {
-	if (!lobbyOptionAllowed(LobbyRules::Option::Power, "power change"))
-	{
-		return false;
-	}
-	multiLobbyApplyPower(value);
-	return true;
+	return lobbySetOption(LobbyRules::Option::Power, static_cast<int>(std::min<uint32_t>(value, INT32_MAX)), "power change", multiLobbyApplyPower, LobbyAdminAction::SetPower);
 }
 
 bool lobbySetBases(uint8_t value)
 {
-	if (!lobbyOptionAllowed(LobbyRules::Option::Bases, "bases change"))
-	{
-		return false;
-	}
-	multiLobbyApplyBases(value);
-	return true;
+	return lobbySetOption(LobbyRules::Option::Bases, value, "bases change", multiLobbyApplyBases, LobbyAdminAction::SetBases);
 }
 
 bool lobbySetTechLevel(uint32_t value)
 {
-	if (!lobbyOptionAllowed(LobbyRules::Option::TechLevel, "tech level change"))
-	{
-		return false;
-	}
-	multiLobbyApplyTechLevel(value);
-	return true;
+	return lobbySetOption(LobbyRules::Option::TechLevel, static_cast<int>(std::min<uint32_t>(value, INT32_MAX)), "tech level change", multiLobbyApplyTechLevel, nullopt);
 }
 
 bool lobbySetGameName(const char *name)
