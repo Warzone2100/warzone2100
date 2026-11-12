@@ -872,6 +872,8 @@ CHECK_CXX_SYMBOL_EXISTS(setenv "stdlib.h" HAVE_SETENV)
 CHECK_CXX_SYMBOL_EXISTS(posix_spawn "spawn.h" HAVE_POSIX_SPAWN)
 CHECK_CXX_SYMBOL_EXISTS(posix_spawnp "spawn.h" HAVE_POSIX_SPAWNP)
 CHECK_CXX_SYMBOL_EXISTS(environ "unistd.h" HAVE_ENVIRON_DECL)
+CHECK_CXX_SYMBOL_EXISTS(renameat2 "stdio.h" HAVE_RENAMEAT2)
+CHECK_CXX_SYMBOL_EXISTS(renamex_np "stdio.h" HAVE_RENAMEX_NP)
 CHECK_CXX_SOURCE_COMPILES("
 	#include <unistd.h>
 	int main(void) {

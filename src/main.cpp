@@ -124,6 +124,7 @@
 #include "gamestate_harness.h"
 #include "urlhelpers.h"
 #include "urlrequest.h"
+#include "downloads/downloads.h"
 #include <time.h>
 #include <LaunchInfo.h>
 #include <sodium.h>
@@ -2342,6 +2343,9 @@ int realmain(int argc, char *argv[])
 
 	// Find out where to find the data
 	scanDataDirs();
+
+	// Downloads of optional content (ex. campaign videos): continues any that were in progress
+	downloadsInitialize();
 
 	// Now we check the mods to see if they exist or not (specified on the command line)
 	// FIX ME: I know this is a bit hackish, but better than nothing for now?

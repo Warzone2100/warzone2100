@@ -133,6 +133,7 @@
 #include "titleui/campaign.h"
 #include "wzapi.h"
 #include "urlrequest.h"
+#include "downloads/downloads.h"
 #include "mapgencachedb.h"
 #include "mapsdatabaseclient.h"
 
@@ -1195,6 +1196,7 @@ void systemShutdown()
 
 	mapBrowserShutdown();
 	WzMapsDatabase::cancelAll(); // its callbacks may still fire, as failures, until urlRequestShutdown()
+	downloadsShutdown(); // before urlRequestShutdown: downloads it stops continue on the next start
 	urlRequestShutdown(); // MUST come after NETclose(), as hosts need a chance to inform lobby they are gone
 
 	seqReleaseAll();
