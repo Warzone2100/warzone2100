@@ -185,7 +185,13 @@ namespace INTERNAL_ADMIN_ACTION_NOTICE {
 		Team,
 		Position,
 		Color,
-		Faction
+		Faction,
+		Scavengers, ///< (the target is the new value, as for the other match options)
+		Alliances,
+		Power,
+		Bases,
+		Kicked,
+		Banned
 	};
 	WzQuickChatMessageData constructMessageData(Context ctx, uint32_t responsiblePlayerIdx, uint32_t targetPlayerIdx);
 } // namespace INTERNAL_ADMIN_ACTION_NOTICE
@@ -237,7 +243,15 @@ namespace INTERNAL_LOCALIZED_HOST_NOTICE {
 		HostStartingGame,
 		MinPlayersToStart,
 		LimitsReset,
-		LobbySlashCommandsEnabled
+		LobbySlashCommandsEnabled,
+		AdminRequestRefused ///< (additional data: a LobbyAdminRefusal)
+	};
+	/// Why the host refused an admin's request
+	enum class LobbyAdminRefusal : uint32_t
+	{
+		NotPossible = 0,
+		Locked,
+		TooManyRequests
 	};
 	WzQuickChatMessageData constructMessageData(Context ctx, uint32_t additionalData = 0, optional<uint32_t> targetPlayerIdx = nullopt);
 } // namespace INTERNAL_LOCALIZED_HOST_NOTICE

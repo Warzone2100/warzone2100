@@ -1440,6 +1440,10 @@ bool multiLobbyKickPlayer(uint32_t player, bool ban)
 	{
 		return false;
 	}
+	if (!NetPlay.isHost)
+	{
+		return true; // (an admin asked the host, who tells the room)
+	}
 	auto notice = (ban) ? WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostBannedPlayer
 		: WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostKickedPlayer;
 	sendHostNotice(notice, 0, player);
@@ -1798,6 +1802,7 @@ private:
 static LobbyRequestRateLimit teamRequestLimit(3, std::chrono::seconds(5));
 static LobbyRequestRateLimit slotTypeRequestLimit(1, std::chrono::seconds(5));
 static LobbyRequestRateLimit nameChangeRequestLimit(3, std::chrono::seconds(10));
+static LobbyRequestRateLimit adminActionRequestLimit(10, std::chrono::seconds(5));
 static LobbyRequestRateLimit presenceRequestLimit(5, std::chrono::seconds(10));
 
 void lobbyRequestRateLimitsNotifyIndexSwap(uint32_t playerIndexA, uint32_t playerIndexB)
@@ -1805,6 +1810,7 @@ void lobbyRequestRateLimitsNotifyIndexSwap(uint32_t playerIndexA, uint32_t playe
 	teamRequestLimit.swap(playerIndexA, playerIndexB);
 	slotTypeRequestLimit.swap(playerIndexA, playerIndexB);
 	nameChangeRequestLimit.swap(playerIndexA, playerIndexB);
+	adminActionRequestLimit.swap(playerIndexA, playerIndexB);
 	presenceRequestLimit.swap(playerIndexA, playerIndexB);
 }
 
@@ -1813,7 +1819,161 @@ void lobbyRequestRateLimitsReset(uint32_t playerIndex)
 	teamRequestLimit.reset(playerIndex);
 	slotTypeRequestLimit.reset(playerIndex);
 	nameChangeRequestLimit.reset(playerIndex);
+	adminActionRequestLimit.reset(playerIndex);
 	presenceRequestLimit.reset(playerIndex);
+}
+
+// MARK: - Admins' requests
+
+bool sendLobbyAdminActionRequest(LobbyAdminAction action, uint32_t target, int32_t value)
+{
+	ASSERT_OR_RETURN(false, NetPlay.bComms && !NetPlay.isHost, "Only a client asks the host");
+	auto w = NETbeginEncode(NETnetQueue(NetPlay.hostPlayer), NET_ADMIN_ACTION_REQUEST);
+	uint8_t actionValue = static_cast<uint8_t>(action);
+	std::string name; // (a name, which none of these actions uses)
+	NETuint8_t(w, actionValue);
+	NETuint32_t(w, target);
+	NETint32_t(w, value);
+	NETstring(w, name, MAX_LEN_AI_NAME);
+	NETend(w);
+	return true;
+}
+
+static LobbyRules::Option adminActionOption(LobbyAdminAction action)
+{
+	switch (action)
+	{
+	case LobbyAdminAction::SetScavengers: return LobbyRules::Option::Scavengers;
+	case LobbyAdminAction::SetAlliances: return LobbyRules::Option::Alliances;
+	case LobbyAdminAction::SetPower: return LobbyRules::Option::Power;
+	default: return LobbyRules::Option::Bases;
+	}
+}
+
+static int currentOptionValue(LobbyAdminAction action)
+{
+	switch (action)
+	{
+	case LobbyAdminAction::SetScavengers: return game.scavengers;
+	case LobbyAdminAction::SetAlliances: return game.alliance;
+	case LobbyAdminAction::SetPower: return game.power;
+	default: return game.base;
+	}
+}
+
+static void refuseAdminRequest(uint32_t admin, WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::LobbyAdminRefusal why)
+{
+	sendHostNoticeToPlayer(admin, WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::AdminRequestRefused, static_cast<uint32_t>(why));
+}
+
+static void refuseAdminRequest(uint32_t admin, LobbyAdminAction action, const LobbyRules::Result &result)
+{
+	debug(LOG_INFO, "Refused admin action %u from player %" PRIu32 ": %s", static_cast<unsigned>(action), admin, LobbyRules::reasonName(result.reason));
+	refuseAdminRequest(admin, (result.reason == LobbyRules::Reason::Locked) ? WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::LobbyAdminRefusal::Locked
+		: WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::LobbyAdminRefusal::NotPossible);
+}
+
+static void tellRoomOfAdminAction(WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::Context ctx, uint32_t admin, uint32_t targetOrValue)
+{
+	sendQuickChat(WzQuickChatMessage::INTERNAL_ADMIN_ACTION_NOTICE, realSelectedPlayer, WzQuickChatTargeting::targetAll(), WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::constructMessageData(ctx, admin, targetOrValue));
+}
+
+/// Does what the admin asked, if the rules allow it from their slot
+static void doAdminAction(uint32_t admin, LobbyAdminAction action, uint32_t target, int32_t value)
+{
+	using AdminNotice = WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::Context;
+	const LobbyRules::State state = lobbyRulesStateForAdmin(admin);
+	const std::string adminKey = base64Encode(getOutputPlayerIdentity(admin).toBytes(EcKey::Public));
+	switch (action)
+	{
+	case LobbyAdminAction::SetScavengers:
+	case LobbyAdminAction::SetAlliances:
+	case LobbyAdminAction::SetPower:
+	case LobbyAdminAction::SetBases:
+		{
+			const LobbyRules::Result result = LobbyRules::canSetOption(state, adminActionOption(action), value);
+			if (!result)
+			{
+				refuseAdminRequest(admin, action, result);
+				return;
+			}
+			if (value == currentOptionValue(action))
+			{
+				return; // (nothing to change)
+			}
+			AdminNotice notice = AdminNotice::Bases;
+			switch (action)
+			{
+			case LobbyAdminAction::SetScavengers: multiLobbyApplyScavengers(value); notice = AdminNotice::Scavengers; break;
+			case LobbyAdminAction::SetAlliances: multiLobbyApplyAlliances(value); notice = AdminNotice::Alliances; break;
+			case LobbyAdminAction::SetPower: multiLobbyApplyPower(value); notice = AdminNotice::Power; break;
+			default: multiLobbyApplyBases(value); break;
+			}
+			tellRoomOfAdminAction(notice, admin, static_cast<uint32_t>(value));
+			debug(LOG_INFO, "Admin %s (%s) set match option %u to %d", getPlayerName(admin), adminKey.c_str(), static_cast<unsigned>(action), value);
+			break;
+		}
+	case LobbyAdminAction::KickPlayer:
+	case LobbyAdminAction::BanPlayer:
+		{
+			const LobbyRules::Result result = LobbyRules::canKick(state, target);
+			if (!result)
+			{
+				refuseAdminRequest(admin, action, result);
+				return;
+			}
+			const bool ban = action == LobbyAdminAction::BanPlayer;
+			// (the room hears it before the player leaves, while their name is known)
+			tellRoomOfAdminAction((ban) ? AdminNotice::Banned : AdminNotice::Kicked, admin, target);
+			debug(LOG_INFO, "Admin %s (%s) %s player %" PRIu32 " (%s)", getPlayerName(admin), adminKey.c_str(), (ban) ? "banned" : "kicked", target, getPlayerName(target));
+			kickPlayer(target, (ban) ? _("An admin has banned you from the game.") : _("An admin has kicked you from the game."), ERROR_KICKED, ban);
+			resetReadyStatus(true);
+			break;
+		}
+	}
+	wz_command_interface_output_room_status_json(true);
+}
+
+bool recvLobbyAdminActionRequest(NETQUEUE queue)
+{
+	auto r = NETbeginDecode(queue, NET_ADMIN_ACTION_REQUEST);
+	uint8_t actionValue = 0;
+	uint32_t target = 0;
+	int32_t value = 0;
+	std::string name;
+	NETuint8_t(r, actionValue);
+	NETuint32_t(r, target);
+	NETint32_t(r, value);
+	NETstring(r, name, MAX_LEN_AI_NAME);
+	if (!NETend(r) || actionValue > static_cast<uint8_t>(LOBBY_ADMIN_ACTION_LAST))
+	{
+		if (recordInvalidMessage(queue.index, NET_ADMIN_ACTION_REQUEST))
+		{
+			debug(LOG_INFO, "Bad NET_ADMIN_ACTION_REQUEST from %" PRIu8 " (action: %" PRIu8 ")", queue.index, actionValue);
+		}
+		return false;
+	}
+	if (!NetPlay.isHost)
+	{
+		debug(LOG_INFO, "Ignoring NET_ADMIN_ACTION_REQUEST from %" PRIu8 ": we aren't the host", queue.index);
+		return false;
+	}
+	const uint32_t sender = queue.index;
+	// Not an admin: ignored and logged, but not a reason to kick (they may have just lost admin rights)
+	if (sender == NetPlay.hostPlayer || !lobbyCommandSenderHasAdminPrivs(sender))
+	{
+		debug(LOG_INFO, "Ignoring NET_ADMIN_ACTION_REQUEST from %" PRIu32 ", who isn't a verified admin", sender);
+		return false;
+	}
+	// (after the admin check, so others can't use up an admin's requests)
+	if (!adminActionRequestLimit.allow(sender))
+	{
+		debug(LOG_NET, "Too many NET_ADMIN_ACTION_REQUESTs from %" PRIu32, sender);
+		refuseAdminRequest(sender, WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::LobbyAdminRefusal::TooManyRequests);
+		return false;
+	}
+	doAdminAction(sender, static_cast<LobbyAdminAction>(actionValue), target, value);
+	return true;
 }
 
 bool lobbyNameChangeRequestAllowed(uint32_t sender)
@@ -4676,6 +4836,15 @@ WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::fr
 
 		case NET_LOBBY_STATUS_REQUEST:
 			recvLobbyPresenceRequest(queue);
+			break;
+
+		case NET_ADMIN_ACTION_REQUEST:
+			if (multiplayIsStartingGame())
+			{
+				debug(LOG_NET, "Ignoring %s while the game is starting", messageTypeToString(type));
+				break;
+			}
+			recvLobbyAdminActionRequest(queue);
 			break;
 
 		case NET_PLAYER_SLOTTYPE_REQUEST:

@@ -312,6 +312,24 @@ MultiLobbyPresence multiLobbyPresence(uint32_t player);
 bool multiLobbySetPresence(LOBBY_PRESENCE status, uint32_t backInSeconds);
 /// NET_LOBBY_STATUS_REQUEST (host only)
 bool recvLobbyPresenceRequest(NETQUEUE queue);
+
+/// What a lobby admin asks the host to do (NET_ADMIN_ACTION_REQUEST). The values go over the network.
+enum class LobbyAdminAction : uint8_t
+{
+	SetScavengers = 0,
+	SetAlliances = 1,
+	SetPower = 2,
+	SetBases = 3,
+	KickPlayer = 4,
+	BanPlayer = 5,
+};
+constexpr LobbyAdminAction LOBBY_ADMIN_ACTION_LAST = LobbyAdminAction::BanPlayer;
+/// An admin's computer asks the host: `value` is the match option's new value, and `target` the player to kick or
+/// ban. Screens call it through the checks in multilobbyactions.h.
+bool sendLobbyAdminActionRequest(LobbyAdminAction action, uint32_t target, int32_t value);
+/// NET_ADMIN_ACTION_REQUEST, on the host: the sender must be a verified admin, and is limited in how often they
+/// ask. The host then does what they ask if the lobby rules allow it from their slot, and tells the room.
+bool recvLobbyAdminActionRequest(NETQUEUE queue);
 void multiLobbySetRoomMessageSink(const RoomMessageSink &sink);
 RoomMessage buildMessage(int32_t sender, const char *text);
 

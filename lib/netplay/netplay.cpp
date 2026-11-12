@@ -2321,6 +2321,7 @@ static inline bool NETFilterMessageWhileSwappingPlayer(uint8_t sender, uint8_t t
 	case NET_DATA_CHECK:                 ///< Data integrity check
 	case NET_DATA_CHECK2:
 	case NET_LOBBY_STATUS_REQUEST:       ///< (its player index may be the old one)
+	case NET_ADMIN_ACTION_REQUEST:       ///< (its target is a player index)
 		return true; // filter / ignore
 
 	// one slot / index change at a time...
@@ -5459,6 +5460,7 @@ const char *messageTypeToString(unsigned messageType_)
 	case NET_QUICK_CHAT_MSG:			return "NET_QUICK_CHAT_MSG";
 	case NET_HOST_CONFIG:				return "NET_HOST_CONFIG";
 	case NET_LOBBY_STATUS_REQUEST:		return "NET_LOBBY_STATUS_REQUEST";
+	case NET_ADMIN_ACTION_REQUEST:		return "NET_ADMIN_ACTION_REQUEST";
 	case NET_MAX_TYPE:                  return "NET_MAX_TYPE";
 
 	// Game-state-related messages, must be processed by all clients at the same game time.
