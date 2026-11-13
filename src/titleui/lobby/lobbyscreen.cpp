@@ -57,7 +57,7 @@ static const uint32_t LOBBY_READ_INTERVAL = 250; ///< ms between reads of the ro
 
 // MARK: - Header badges
 
-/// The header's badges at the right: the player and spectator counts, "Not listed yet", the blind mode
+/// The header's badges at the right: "Not listed yet", the blind mode
 class LobbyHeaderBadges : public WIDGET
 {
 public:
@@ -122,6 +122,238 @@ public:
 
 private:
 	std::vector<std::pair<MenuText, MenuTone>> items;
+};
+
+// MARK: - Room header
+
+/// A chip with an icon, and a label after it if it has one (a ghost draws no chip until it's hovered)
+class LobbyIconChip : public MenuControl
+{
+public:
+	static std::shared_ptr<LobbyIconChip> make(MenuIcon icon, const WzString &label, bool ghost)
+	{
+		auto chip = std::make_shared<LobbyIconChip>();
+		chip->icon = icon;
+		chip->label.setText(label);
+		chip->ghost = ghost;
+		return chip;
+	}
+	void set(MenuIcon newIcon, const WzString &newLabel)
+	{
+		icon = newIcon;
+		if (label.getText() != newLabel)
+		{
+			label.setText(newLabel);
+		}
+	}
+	void display(int xOffset, int yOffset) override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const MenuMetrics &m = skin.metrics();
+		const WzRect rect = lobbyScreenRect(*this, xOffset, yOffset);
+		const MenuState state = menuState();
+		if (!ghost || state.hover || state.pressed)
+		{
+			skin.drawChip(rect, state);
+		}
+		const PIELIGHT colour = state.disabled ? skin.colors().label : (state.hover ? skin.colors().text : skin.colors().text2);
+		const int size = m.smallIconSize;
+		const int x = label.empty() ? rect.x() + (rect.width() - size) / 2 : rect.x() + m.chipPadX;
+		skin.drawIcon(icon, WzRect(x, rect.y() + (rect.height() - size) / 2, size, size), colour);
+		if (!label.empty())
+		{
+			const int lx = x + size + m.gap / 2;
+			label.drawLeft(skin, WzRect(lx, rect.y(), std::max(0, rect.right() - m.chipPadX - lx), rect.height()), state.disabled ? colour : skin.colors().text);
+		}
+		drawFocus(rect);
+	}
+	int32_t idealWidth() override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const MenuMetrics &m = skin.metrics();
+		if (label.empty())
+		{
+			return idealHeight();
+		}
+		return 2 * m.chipPadX + m.smallIconSize + m.gap / 2 + label.naturalWidth(skin);
+	}
+	int32_t idealHeight() override { return currentMenuSkin().metrics().chipHeight; }
+	MenuShapeKind focusShape() const override { return MenuShapeKind::Pill; }
+
+private:
+	MenuIcon icon = MenuIcon::Edit;
+	MenuText label{MenuFont::SmallBold};
+	bool ghost = false;
+};
+
+/// An icon and a line of text (ex. whether the game is listed), or the icon alone with the text as its tip
+class LobbyStatusLine : public MenuControl
+{
+public:
+	static std::shared_ptr<LobbyStatusLine> make()
+	{
+		return std::make_shared<LobbyStatusLine>();
+	}
+	/// `tone`: the icon's color, and the text's unless `plainText`
+	void set(MenuIcon newIcon, const WzString &newText, PIELIGHT newTone, bool newPlainText)
+	{
+		icon = newIcon;
+		tone = newTone;
+		plainText = newPlainText;
+		if (text.getText() != newText)
+		{
+			text.setText(newText);
+		}
+		setTip(iconOnly ? newText.toUtf8() : std::string());
+	}
+	void setIconOnly(bool value)
+	{
+		iconOnly = value;
+		setTip(iconOnly ? text.getText().toUtf8() : std::string());
+	}
+	void setFont(MenuFont font) { text.setRole(font); }
+	bool focusable() const override { return false; }
+	void display(int xOffset, int yOffset) override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const MenuMetrics &m = skin.metrics();
+		const WzRect rect = lobbyScreenRect(*this, xOffset, yOffset);
+		const int size = m.smallIconSize;
+		skin.drawIcon(icon, WzRect(rect.x(), rect.y() + (rect.height() - size) / 2, size, size), tone);
+		if (!iconOnly)
+		{
+			const int x = rect.x() + size + m.gap / 2;
+			text.drawLeft(skin, WzRect(x, rect.y(), std::max(0, rect.right() - x), rect.height()), plainText ? skin.colors().text2 : tone);
+		}
+	}
+	int32_t idealWidth() override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const MenuMetrics &m = skin.metrics();
+		return iconOnly ? m.smallIconSize : m.smallIconSize + m.gap / 2 + text.naturalWidth(skin);
+	}
+	int32_t idealHeight() override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		return std::max(skin.metrics().smallIconSize, text.lineSize(skin));
+	}
+
+private:
+	MenuIcon icon = MenuIcon::Info;
+	MenuText text{MenuFont::Small};
+	PIELIGHT tone = WZCOL_WHITE;
+	bool plainText = false;
+	bool iconOnly = false;
+};
+
+/// A text field and a button after it (ex. a popover's OK)
+class LobbyFieldRow : public WIDGET
+{
+public:
+	static std::shared_ptr<LobbyFieldRow> make(const std::shared_ptr<LobbyTextField> &field, const std::shared_ptr<MenuButton> &button)
+	{
+		auto row = std::make_shared<LobbyFieldRow>();
+		row->field = field;
+		row->button = button;
+		row->attach(field);
+		row->attach(button);
+		return row;
+	}
+	int32_t idealWidth() override { return field->idealWidth() + currentMenuSkin().metrics().gap + button->idealWidth(); }
+	int32_t idealHeight() override { return std::max(field->idealHeight(), button->idealHeight()); }
+	void geometryChanged() override
+	{
+		const int gap = currentMenuSkin().metrics().gap;
+		const int bw = button->idealWidth();
+		const int bh = std::min(button->idealHeight(), height());
+		const int fh = std::min(field->idealHeight(), height());
+		button->setGeometry(width() - bw, (height() - bh) / 2, bw, bh);
+		field->setGeometry(0, (height() - fh) / 2, std::max(0, width() - bw - gap), fh);
+	}
+
+private:
+	std::shared_ptr<LobbyTextField> field;
+	std::shared_ptr<MenuButton> button;
+};
+
+/// The header's right side in a network game: the blind mode, then for the host whether the game is listed in the
+/// lobby, the join password and the lobby options, or for a player who joined, who hosts
+class LobbyRoomHeader : public WIDGET
+{
+public:
+	std::shared_ptr<LobbyHeaderBadges> badges;
+	std::shared_ptr<LobbyStatusLine> status;
+	std::shared_ptr<LobbyIconChip> password;
+	std::shared_ptr<LobbyIconChip> gear;
+
+	void update(const LobbyView &view)
+	{
+		const MenuSkin &skin = currentMenuSkin();
+		const MenuColors &c = skin.colors();
+		const bool hosting = view.mode == LobbyMode::Host;
+		if (hosting)
+		{
+			switch (view.listing)
+			{
+			case LOBBY_LISTING::LISTED:
+				status->set(MenuIcon::Globe, WzString::fromUtf8(_("Listed in the lobby")), c.good, true);
+				break;
+			case LOBBY_LISTING::NOT_LISTED:
+				status->set(MenuIcon::CloudOff, WzString::fromUtf8(_("Not listed: join by address or LAN")), c.gold, false);
+				break;
+			case LOBBY_LISTING::PENDING:
+			case LOBBY_LISTING::NONE:
+				status->set(MenuIcon::Clock, WzString::fromUtf8(_("Listing in the lobby…")), c.label, true);
+				break;
+			}
+			password->set(view.passwordSet ? MenuIcon::Lock : MenuIcon::LockOpen, WzString::fromUtf8(view.passwordSet ? _("Password required") : _("Open room")));
+			password->setTip(view.canEditPassword ? _("The join password") : _("Only the host can set the join password"));
+			password->setDisabled(!view.canEditPassword);
+		}
+		else
+		{
+			status->set(MenuIcon::User, WzString::fromUtf8(astringf(_("Host: %s"), view.hostName.toUtf8().c_str())), c.text2, true);
+		}
+		status->setIconOnly(hosting && skin.size() == MenuSize::Compact);
+		password->show(hosting);
+		gear->show(hosting && view.canChangeHostOptions);
+	}
+	int32_t idealWidth() override
+	{
+		const MenuMetrics &m = currentMenuSkin().metrics();
+		int w = status->idealWidth();
+		for (const auto &part : std::initializer_list<std::shared_ptr<WIDGET>>{password, gear, badges})
+		{
+			if (part->visible() && part->idealWidth() > 0)
+			{
+				w += part->idealWidth() + (part == gear ? m.gap / 2 : m.gap);
+			}
+		}
+		return w;
+	}
+	int32_t idealHeight() override { return currentMenuSkin().metrics().chipHeight; }
+	void geometryChanged() override
+	{
+		const MenuMetrics &m = currentMenuSkin().metrics();
+		const int h = height();
+		int x = width();
+		auto place = [&](const std::shared_ptr<WIDGET> &part, int gapAfter) {
+			if (!part->visible())
+			{
+				return;
+			}
+			const int w = std::min(part->idealWidth(), std::max(0, x));
+			const int ph = std::min(part->idealHeight(), h);
+			x -= w;
+			part->setGeometry(x, (h - ph) / 2, w, ph);
+			x -= gapAfter;
+		};
+		place(gear, m.gap / 2);
+		place(password, m.gap);
+		place(status, m.gap);
+		const int bw = badges->idealWidth();
+		badges->setGeometry(std::max(0, x - bw), 0, std::min(bw, std::max(0, x)), h);
+	}
 };
 
 // MARK: - Waiting room
@@ -334,6 +566,37 @@ void LobbyScreen::initialize(const LobbyScreenActions &newActions)
 	});
 	headerBadges = std::make_shared<LobbyHeaderBadges>();
 	heldFrame->setHeaderAccessory(headerBadges);
+	roomHeader = std::make_shared<LobbyRoomHeader>();
+	roomHeader->badges = std::make_shared<LobbyHeaderBadges>();
+	roomHeader->attach(roomHeader->badges);
+	roomHeader->status = LobbyStatusLine::make();
+	roomHeader->attach(roomHeader->status);
+	roomHeader->password = LobbyIconChip::make(MenuIcon::Lock, WzString(), false);
+	roomHeader->password->setOnClick([weak](MenuControl &chip) {
+		if (auto self = weak.lock())
+		{
+			self->openPasswordMenu(chip);
+		}
+	});
+	roomHeader->attach(roomHeader->password);
+	roomHeader->gear = LobbyIconChip::make(MenuIcon::Settings, WzString(), false);
+	roomHeader->gear->setTip(_("Lobby options: who may join, locks and timeouts"));
+	roomHeader->gear->setOnClick([weak](MenuControl &) {
+		auto self = weak.lock();
+		if (self && self->actions.openHostOptions)
+		{
+			widgScheduleTask(self->actions.openHostOptions);
+		}
+	});
+	roomHeader->attach(roomHeader->gear);
+	titleEdit = LobbyIconChip::make(MenuIcon::Edit, WzString(), true);
+	titleEdit->setTip(_("Rename the game"));
+	titleEdit->setOnClick([weak](MenuControl &chip) {
+		if (auto self = weak.lock())
+		{
+			self->openGameNameMenu(chip);
+		}
+	});
 
 	tabs = MenuChoiceBar::makeTabs({WzString()});
 	tabs->setOnChange([weak](MenuChoiceBar &, size_t index) {
@@ -434,13 +697,6 @@ void LobbyScreen::initialize(const LobbyScreenActions &newActions)
 		if (self && self->actions.openLimits)
 		{
 			self->actions.openLimits();
-		}
-	};
-	cardActions.openHostOptions = [weak]() {
-		auto self = weak.lock();
-		if (self && self->actions.openHostOptions)
-		{
-			self->actions.openHostOptions();
 		}
 	};
 	cardActions.setHostRole = [weak](bool spectator) {
@@ -755,10 +1011,11 @@ void LobbyScreen::applyHeader()
 		break;
 	case LobbyMode::Host:
 		crumb = WzString::fromUtf8(astringf("%s · %s", _("Multiplayer"), _("You are hosting")));
-		title = WzString::fromUtf8(_("Host game"));
+		title = current.gameName;
 		break;
 	case LobbyMode::Client:
-		crumb = WzString::fromUtf8(astringf(_("Multiplayer lobby · Hosted by %s"), current.hostName.toUtf8().c_str()));
+		// (the header's right side says who hosts, but not in a waiting room)
+		crumb = current.waitingRoom ? WzString::fromUtf8(astringf(_("Multiplayer lobby · Hosted by %s"), current.hostName.toUtf8().c_str())) : WzString::fromUtf8(_("Multiplayer lobby"));
 		title = current.gameName;
 		break;
 	}
@@ -766,10 +1023,38 @@ void LobbyScreen::applyHeader()
 	{
 		badges.emplace_back(lobbyBlindModeName(current.blindMode), MenuTone::Accent);
 	}
-	if ((current.mode == LobbyMode::Host || current.mode == LobbyMode::Client) && !current.waitingRoom)
+	// (a network game's header has the room's state at the right: listing, password and lobby options, or the host)
+	const bool room = (current.mode == LobbyMode::Host || current.mode == LobbyMode::Client) && !current.waitingRoom;
+	if (room != roomHeaderShown)
 	{
-		badges.emplace_back(WzString::fromUtf8(astringf(_("%d / %d players"), current.playersTaken, current.playerSlots)), MenuTone::Accent);
-		badges.emplace_back(WzString::fromUtf8(astringf(_("%d / %d spectators"), current.spectatorsTaken, current.spectatorSeats)), MenuTone::Muted);
+		if (auto frame = frameRef())
+		{
+			roomHeaderShown = room;
+			frame->setHeaderAccessory(room ? std::static_pointer_cast<WIDGET>(roomHeader) : std::static_pointer_cast<WIDGET>(headerBadges));
+		}
+	}
+	const bool rename = current.mode == LobbyMode::Host && current.canEditGameName;
+	if (rename != titleEditShown)
+	{
+		if (auto frame = frameRef())
+		{
+			titleEditShown = rename;
+			frame->setTitleAccessory(rename ? titleEdit : nullptr);
+		}
+	}
+	if (room)
+	{
+		const int before = roomHeader->idealWidth();
+		roomHeader->badges->setItems(badges);
+		roomHeader->update(current);
+		if (roomHeader->idealWidth() != before || title != shownTitle)
+		{
+			if (auto frame = frameRef())
+			{
+				frame->geometryChanged(); // (the frame places the right side and the rename button)
+			}
+		}
+		badges.clear();
 	}
 	if (title != shownTitle || crumb != shownCrumb)
 	{
@@ -1390,6 +1675,90 @@ void LobbyScreen::toggleReady()
 {
 	multiLobbyToggleReady(selectedPlayer);
 	refresh();
+}
+
+void LobbyScreen::openPasswordMenu(WIDGET &anchor)
+{
+	const bool locked = current.passwordSet;
+	auto menu = LobbyMenu::make(380);
+	menu->addHeader(WzString::fromUtf8(_("Join Password")));
+	auto state = LobbyStatusLine::make();
+	state->setFont(MenuFont::Body);
+	state->set(locked ? MenuIcon::Lock : MenuIcon::LockOpen, WzString::fromUtf8(locked ? _("Password required to join") : _("Open room (anyone can join)")), locked ? currentMenuSkin().colors().gold : currentMenuSkin().colors().good, true);
+	menu->addSpace(0.5f);
+	menu->addWidget(state);
+	menu->addSpace();
+	std::weak_ptr<LobbyMenu> weakMenu = menu;
+	auto set = [weakMenu](const WzString &text) {
+		lobbySetPassword(text.toUtf8().c_str());
+		if (auto strongMenu = weakMenu.lock())
+		{
+			strongMenu->close();
+		}
+	};
+	auto field = LobbyTextField::make(_("Type a password"), MenuIcon::Lock, static_cast<int>(sizeof(NetPlay.gamePassword)) - 1);
+	if (locked)
+	{
+		field->setText(WzString::fromUtf8(NetPlay.gamePassword));
+	}
+	field->setOnCommit([set](LobbyTextField &, const WzString &text) {
+		set(text);
+	});
+	auto ok = MenuButton::make(_("OK"), MenuButtonKind::Primary);
+	std::weak_ptr<LobbyTextField> weakField = field;
+	ok->setOnClick([set, weakField](MenuControl &) {
+		if (auto strongField = weakField.lock())
+		{
+			set(strongField->getText());
+		}
+	});
+	menu->addWidget(LobbyFieldRow::make(field, ok));
+	menu->addSpace(0.5f);
+	if (locked)
+	{
+		menu->addAction(MenuIcon::LockOpen, WzString::fromUtf8(_("Remove the password")), WzString::fromUtf8(_("Anyone can join")), []() {
+			lobbySetPassword("");
+		});
+	}
+	menu->open(anchor);
+}
+
+void LobbyScreen::openGameNameMenu(WIDGET &anchor)
+{
+	auto menu = LobbyMenu::make(420);
+	menu->addHeader(WzString::fromUtf8(_("Game name")));
+	std::weak_ptr<LobbyMenu> weakMenu = menu;
+	auto set = [weakMenu](const WzString &text) {
+		lobbySetGameName(text.toUtf8().c_str()); // (refuses an empty or unchanged name)
+		if (auto strongMenu = weakMenu.lock())
+		{
+			strongMenu->close();
+		}
+	};
+	auto field = LobbyTextField::make(_("Game name"), nonstd::nullopt, static_cast<int>(sizeof(game.name)) - 1);
+	field->setText(current.gameName);
+	field->setOnCommit([set](LobbyTextField &, const WzString &text) {
+		set(text);
+	});
+	auto ok = MenuButton::make(_("OK"), MenuButtonKind::Primary);
+	std::weak_ptr<LobbyTextField> weakField = field;
+	ok->setOnClick([set, weakField](MenuControl &) {
+		if (auto strongField = weakField.lock())
+		{
+			set(strongField->getText());
+		}
+	});
+	menu->addSpace(0.5f);
+	menu->addWidget(LobbyFieldRow::make(field, ok));
+	menu->addSpace(0.5f);
+	menu->open(anchor, false);
+	// (after the popover's own task, which puts the menu on the screen, where the field can take the focus)
+	widgScheduleTask([weakField]() {
+		if (auto strongField = weakField.lock())
+		{
+			strongField->startEditing();
+		}
+	});
 }
 
 void LobbyScreen::openYourStatusMenu()
