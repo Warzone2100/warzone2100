@@ -49,6 +49,10 @@ target_compile_definitions(inih PRIVATE
 	"-DINI_INITIAL_ALLOC=1024"
 )
 
+# mldsa-native (ML-DSA-65), built by mldsa-native-wz
+add_subdirectory(mldsa-native-wz EXCLUDE_FROM_ALL)
+set_property(TARGET mldsa-native PROPERTY FOLDER "3rdparty")
+
 # re2
 SET(RE2_BUILD_TESTING OFF CACHE BOOL "enable testing for RE2" FORCE)
 add_subdirectory(re2 EXCLUDE_FROM_ALL)
