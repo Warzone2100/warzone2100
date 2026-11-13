@@ -36,13 +36,14 @@
 #include "../../clparse.h"
 #include "../../frend.h"
 #include "../campaign.h"
+#include "../lobby/lobbywidgets.h"
 
 #include <fmt/core.h>
 
 // MARK: -
 
-/// Draws a unit color's flag: the game's flag sprite in the Classic skin, a simple flag in the Modern one, or a question
-/// mark for Random (`randomMark`, which the picker owns, so that its texture goes with the picker)
+/// Draws a unit color's flag: the game's flag sprite in the Classic skin, the lobby's flag in the Modern one, or a
+/// question mark for Random (`randomMark`, which the picker owns, so that its texture goes with the picker)
 static void drawUnitColorFlag(const WzRect& rect, optional<unsigned> tc, const MenuState& state, MenuText& randomMark)
 {
 	MenuSkin& skin = currentMenuSkin();
@@ -59,29 +60,8 @@ static void drawUnitColorFlag(const WzRect& rect, optional<unsigned> tc, const M
 		iV_DrawImageTc(FrontImages, IMAGE_PLAYERN, IMAGE_PLAYERN + 1, rect.x() + (rect.width() - w) / 2, rect.y() + (rect.height() - h) / 2, colour);
 		return;
 	}
-	// A steel pole with a ball on top, and the flag in the color
-	const float size = static_cast<float>(std::min(rect.width(), rect.height()));
-	const float x0 = static_cast<float>(rect.x()) + (static_cast<float>(rect.width()) - size) / 2.f;
-	const float y0 = static_cast<float>(rect.y()) + (static_cast<float>(rect.height()) - size) / 2.f;
-	const PIELIGHT steel = pal_RGBA(196, 204, 214, 255);
-	const float poleW = std::max(1.5f, size * 0.09f);
-	const float poleX = x0 + size * 0.22f;
-	UiBoxStyle pole;
-	pole.fill = steel;
-	pie_DrawRoundedBox(poleX, y0 + size * 0.12f, poleX + poleW, y0 + size * 0.96f, pole);
-	UiBoxStyle ball;
-	const float ballD = poleW * 1.8f;
-	ball.corners = glm::vec4(ballD / 2.f);
-	ball.fill = steel;
-	pie_DrawRoundedBox(poleX + poleW / 2.f - ballD / 2.f, y0 + size * 0.04f, poleX + poleW / 2.f + ballD / 2.f, y0 + size * 0.04f + ballD, ball);
-	UiBoxStyle flag;
-	flag.corners = glm::vec4(0.f, size * 0.12f, 0.f, size * 0.12f);
-	flag.fill = colour;
-	// (a light edge on the dark colors, which would vanish on the panel)
-	const int luma = (299 * colour.byte.r + 587 * colour.byte.g + 114 * colour.byte.b) / 1000;
-	flag.border = luma < 64 ? pal_RGBA(255, 255, 255, 120) : pal_RGBA(0, 0, 0, 110);
-	flag.borderWidth = 1.f;
-	pie_DrawRoundedBox(poleX + poleW, y0 + size * 0.16f, x0 + size * 0.86f, y0 + size * 0.58f, flag);
+	// (the same flag as the players' rows in the lobby)
+	lobbyDrawColourFlag(rect, colour);
 }
 
 /// The unit color choices: the colors, and Random for none
