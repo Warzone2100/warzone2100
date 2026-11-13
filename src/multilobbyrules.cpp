@@ -87,6 +87,7 @@ const char *lockName(Lock lock)
 	case Lock::Spectators: return "Spectators";
 	case Lock::Name: return "Name";
 	case Lock::ReadyBeforeFull: return "ReadyBeforeFull";
+	case Lock::UnitLimit: return "UnitLimit";
 	}
 	return "?";
 }
@@ -107,6 +108,7 @@ static bool isLocked(const Locks &locks, Lock lock)
 	case Lock::Spectators: return locks.spectators;
 	case Lock::Name: return locks.name;
 	case Lock::ReadyBeforeFull: return locks.readyBeforeFull;
+	case Lock::UnitLimit: return locks.unitLimit;
 	}
 	return false;
 }
@@ -730,6 +732,7 @@ Lock lockFor(Option option)
 	case Option::Alliances: return Lock::Alliances;
 	case Option::Power: return Lock::Power;
 	case Option::Bases: return Lock::Bases;
+	case Option::UnitLimit: return Lock::UnitLimit;
 	case Option::TechLevel:
 	case Option::Map:
 	case Option::Randomize:
@@ -743,7 +746,7 @@ Lock lockFor(Option option)
 
 bool adminMayChangeOption(Option option)
 {
-	return lockFor(option) != Lock::None;
+	return lockFor(option) != Lock::None && option != Option::UnitLimit;
 }
 
 Result canChangeOption(const State &state, Option option)
@@ -818,6 +821,20 @@ Result canSetOption(const State &state, Option option, int value)
 		return change;
 	}
 	if (value < lowest || value > highest)
+	{
+		return Result::no(Reason::NotOffered);
+	}
+	return Result::ok();
+}
+
+Result canSetUnitLimit(const State &state, int value)
+{
+	Result change = canChangeOption(state, Option::UnitLimit);
+	if (!change)
+	{
+		return change;
+	}
+	if (value < UNIT_LIMIT_MIN || value > UNIT_LIMIT_MAX)
 	{
 		return Result::no(Reason::NotOffered);
 	}

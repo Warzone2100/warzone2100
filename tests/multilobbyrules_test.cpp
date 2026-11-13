@@ -525,7 +525,7 @@ static State withBlind(State s, BLIND_MODE mode)
 static State challengeLocks(State s)
 {
 	s.locks.power = s.locks.alliances = s.locks.teams = s.locks.difficulty = s.locks.ai = true;
-	s.locks.scavengers = s.locks.position = s.locks.bases = s.locks.spectators = true;
+	s.locks.scavengers = s.locks.position = s.locks.bases = s.locks.spectators = s.locks.unitLimit = true;
 	return s;
 }
 
@@ -565,6 +565,7 @@ static State locked(State s, Lock lock)
 	case Lock::Spectators: s.locks.spectators = true; break;
 	case Lock::Name: s.locks.name = true; break;
 	case Lock::ReadyBeforeFull: s.locks.readyBeforeFull = true; break;
+	case Lock::UnitLimit: s.locks.unitLimit = true; break;
 	}
 	return s;
 }
@@ -766,6 +767,14 @@ static void runScenarios()
 		no("challenge fixes the map", challenge(), [](const State &s) { return canChangeOption(s, Option::Map); }, Reason::Challenge),
 		no("no randomizing a challenge", challenge(), [](const State &s) { return canChangeOption(s, Option::Randomize); }, Reason::Challenge),
 		yes("challenge still offers structure limits", challenge(), [](const State &s) { return canChangeOption(s, Option::StructureLimits); }),
+		yes("host sets the unit limit", host, [](const State &s) { return canSetUnitLimit(s, 300); }),
+		yes("skirmish sets the unit limit", skirmish(), [](const State &s) { return canSetUnitLimit(s, UNIT_LIMIT_MAX); }),
+		no("unit limit below the range", host, [](const State &s) { return canSetUnitLimit(s, UNIT_LIMIT_MIN - 1); }, Reason::NotOffered),
+		no("unit limit above the range", host, [](const State &s) { return canSetUnitLimit(s, UNIT_LIMIT_MAX + 1); }, Reason::NotOffered),
+		no("unit limit locked", locked(host, Lock::UnitLimit), [](const State &s) { return canSetUnitLimit(s, 200); }, Reason::Locked, Lock::UnitLimit),
+		no("challenge fixes the unit limit", challenge(), [](const State &s) { return canSetUnitLimit(s, 200); }, Reason::Locked, Lock::UnitLimit),
+		no("admin sets the unit limit", admin, [](const State &s) { return canSetUnitLimit(s, 200); }, Reason::NotHostSide),
+		no("client sets the unit limit", client, [](const State &s) { return canSetUnitLimit(s, 200); }, Reason::NotHostSide),
 		no("no game name offline", skirmish(), [](const State &s) { return canChangeOption(s, Option::GameName); }, Reason::Offline),
 		yes("host names the game", host, [](const State &s) { return canChangeOption(s, Option::GameName); }),
 		no("no scavengers on this map", [] { State s = onlineHost(); s.mapHasScavengers = false; return s; }(), [](const State &s) { return canSetScavengers(s, true); }, Reason::NoScavengersOnMap),

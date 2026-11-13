@@ -112,6 +112,8 @@ bool lobbySetAlliances(uint8_t value);
 bool lobbySetPower(uint32_t value);
 bool lobbySetBases(uint8_t value);
 bool lobbySetTechLevel(uint32_t value);
+/// Set the unit limit the host asks for (canSetUnitLimit), which the game uses within the cap for the slots in use
+bool lobbySetUnitLimit(uint32_t value);
 
 /// A game name: ASCII punctuation as removeWildcards() leaves it, and at most the 59 bytes it keeps
 static constexpr DisplayNameLimits GAME_NAME_LIMITS = {59, 59, 3, true, false};
