@@ -104,6 +104,7 @@ enum class Lock : uint8_t
 	Spectators,
 	Name,
 	ReadyBeforeFull,
+	UnitLimit,
 };
 
 struct Result
@@ -158,6 +159,7 @@ struct Locks
 	bool name = false;
 	bool readyBeforeFull = false;
 	bool cheats = false;
+	bool unitLimit = false;
 };
 
 /// The room, seen from one computer
@@ -309,6 +311,7 @@ enum class Option : uint8_t
 	GameName,
 	Password,
 	StructureLimits,
+	UnitLimit,
 };
 Lock lockFor(Option option);
 /// The highest value the lobby offers for each match option (multiplay.h and ai.h). They start at 0, and the
@@ -320,7 +323,7 @@ constexpr int BASES_MAX = 2;
 constexpr int TECHNOLOGY_MIN = 1;
 constexpr int TECHNOLOGY_MAX = 4;
 /// An admin may change the options that can be locked (scavengers, alliances, power and bases) while they aren't
-/// locked. The other options stay with the host.
+/// locked. The other options stay with the host (the unit limit too, which can be locked).
 bool adminMayChangeOption(Option option);
 /// You may change the option
 Result canChangeOption(const State &state, Option option);
@@ -331,6 +334,8 @@ Result canSetScavengers(const State &state, bool on);
 /// You may set the match option (scavengers, alliances, power, bases or tech level) to `value`, one of the values
 /// the lobby offers (canSetScavengers for scavengers, else canChangeOption)
 Result canSetOption(const State &state, Option option, int value);
+/// You may set the unit limit to `value` (from UNIT_LIMIT_MIN to UNIT_LIMIT_MAX)
+Result canSetUnitLimit(const State &state, int value);
 
 // MARK: - Names and chat
 

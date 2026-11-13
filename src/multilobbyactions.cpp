@@ -73,6 +73,7 @@ LobbyRules::State currentLobbyRulesState()
 	state.locks.name = locked.name;
 	state.locks.readyBeforeFull = locked.readybeforefull;
 	state.locks.cheats = locked.cheats;
+	state.locks.unitLimit = locked.unitLimit;
 
 	state.openSpectatorSlots = NETGameGetSpectatorInfo().availableSpectatorSlots();
 	state.canOpenSpectatorSlot = NetPlay.isHost && NETcanOpenNewSpectatorSlot();
@@ -413,6 +414,17 @@ bool lobbySetBases(uint8_t value)
 bool lobbySetTechLevel(uint32_t value)
 {
 	return lobbySetOption(LobbyRules::Option::TechLevel, static_cast<int>(std::min<uint32_t>(value, INT32_MAX)), "tech level change", multiLobbyApplyTechLevel, nullopt);
+}
+
+bool lobbySetUnitLimit(uint32_t value)
+{
+	const int limit = static_cast<int>(std::min<uint32_t>(value, INT32_MAX));
+	if (!lobbyActionAllowed(LobbyRules::canSetUnitLimit(currentLobbyRulesState(), limit), "unit limit change", selectedPlayer))
+	{
+		return false;
+	}
+	multiLobbyApplyUnitLimit(limit);
+	return true;
 }
 
 bool lobbySetGameName(const char *name)

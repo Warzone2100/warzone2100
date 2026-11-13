@@ -1327,6 +1327,21 @@ void multiLobbyApplyPower(int value)
 	}
 }
 
+void multiLobbyApplyUnitLimit(int value)
+{
+	if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
+	{
+		setDesiredUnitLimitSetting(clampUnitLimitSetting(static_cast<uint32_t>(std::max(value, 0))));
+		war_setMPUnitLimitSetting(getDesiredUnitLimitSetting());
+		resetReadyStatus(false);
+
+		if (NetPlay.isHost)
+		{
+			sendOptions();
+		}
+	}
+}
+
 void multiLobbyApplyBases(int value)
 {
 	if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)

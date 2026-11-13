@@ -246,6 +246,7 @@ void multiLobbyApplyAlliances(int value);
 void multiLobbyApplyPower(int value);
 void multiLobbyApplyBases(int value);
 void multiLobbyApplyTechLevel(int value);
+void multiLobbyApplyUnitLimit(int value);
 /// Host only: what the /mute and /unmute lobby commands do
 bool multiLobbyHostSetFreeChat(uint32_t player, bool freeChatEnabled);
 void sendRoomChatMessage(char const *text, bool skipLocalDisplay = false);
