@@ -542,7 +542,7 @@ bool LobbyRulesCard::shows(Part part, const LobbyView &view)
 {
 	if (part == Part::Setup)
 	{
-		return view.mode == LobbyMode::Setup || view.mode == LobbyMode::Host;
+		return view.mode == LobbyMode::Setup; // (once hosting starts, the header has the name and password)
 	}
 	return true;
 }
@@ -692,7 +692,6 @@ static std::string rowsKey(LobbyRulesCard::Part part, const LobbyView &view)
 		add(option->shown);
 	}
 	add(view.canChangeLimits);
-	add(view.canChangeHostOptions);
 	return key;
 }
 
@@ -743,20 +742,6 @@ void LobbyRulesCard::rebuild(const LobbyView &view)
 			lobbySetPassword(text.toUtf8().c_str());
 		}, true);
 		addRow(_("Password"), passwordField);
-
-		if (view.canChangeHostOptions)
-		{
-			auto chip = MenuChip::make(WzString::fromUtf8(_("Edit")), false);
-			chip->setOnClick([weak](MenuControl &) {
-				auto self = weak.lock();
-				if (self && self->actions.openHostOptions)
-				{
-					widgScheduleTask(self->actions.openHostOptions);
-				}
-			});
-			auto row = addRow(_("Lobby options"), chip);
-			row->setSubtitle(_("Who may join, locks and timeouts"));
-		}
 
 		// The host role and blind mode in one row, with their popover (fixed once hosting starts)
 		if (view.canChangeHostRole)

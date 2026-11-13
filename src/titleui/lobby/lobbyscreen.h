@@ -58,6 +58,8 @@ class LobbyRulesCard;
 class LobbyChat;
 class LobbyWaitingRoom;
 class LobbyHeaderBadges;
+class LobbyRoomHeader;
+class LobbyIconChip;
 class MenuTextLine;
 
 /// What the screen asks of the lobby's controller
@@ -140,6 +142,8 @@ private:
 	void toggleReady();
 	/// Your status: Here, Be right back, Away, Back in N minutes
 	void openStatusMenu(WIDGET &anchor);
+	void openPasswordMenu(WIDGET &anchor);
+	void openGameNameMenu(WIDGET &anchor);
 	bool compact() const;
 	/// How the screen is split: the players beside the map, the rules and the chat (Columns), the players beside the
 	/// map over the rules and the chat (Stacked, when the columns don't fit), or a tab for each (Tabs, when neither does)
@@ -167,6 +171,10 @@ private:
 	std::weak_ptr<MenuScreenFrame> screenFrame;
 	std::shared_ptr<MenuScreenFrame> heldFrame; ///< until takeFrame()
 	std::shared_ptr<LobbyHeaderBadges> headerBadges;
+	std::shared_ptr<LobbyRoomHeader> roomHeader;   ///< a network game's header at the right (in place of the badges)
+	std::shared_ptr<LobbyIconChip> titleEdit;      ///< renames the game, after its name in the title (the host's)
+	bool roomHeaderShown = false;
+	bool titleEditShown = false;
 	std::shared_ptr<MenuChoiceBar> tabs;
 	std::vector<Pane> tabPanes;
 	std::shared_ptr<MenuButton> watchButton;
