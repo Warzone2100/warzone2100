@@ -174,6 +174,12 @@ Files: 3rdparty/inih/*
 Copyright: 2009-2020 Ben Hoyt
 License: BSD-3-clause-inih
 
+Files: 3rdparty/mldsa-native/*
+       3rdparty/mldsa-native-wz/*
+Copyright: 2024-2026 The mldsa-native project authors
+License: ISC
+Comment: Also available under Apache-2.0 or Expat (see 3rdparty/mldsa-native/LICENSE).
+
 Files: 3rdparty/libplum/*
 Copyright: 2020-2021, Paul-Louis Ageneau
 License: MPL-2.0
