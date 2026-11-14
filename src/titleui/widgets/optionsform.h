@@ -80,6 +80,8 @@ public:
 	typedef std::function<void (int32_t newValue)> OnChangeValueFunc;
 public:
 	static std::shared_ptr<OptionsSlider> make(int32_t minValue, int32_t maxValue, int32_t stepValue, CurrentValueFunc currentValFunc, OnChangeValueFunc onChange, bool needsStateUpdates);
+	/// A slider over these values, in ascending order
+	static std::shared_ptr<OptionsSlider> make(const std::vector<int32_t>& values, CurrentValueFunc currentValFunc, OnChangeValueFunc onChange, bool needsStateUpdates);
 
 	void display(int xOffset, int yOffset) override;
 	void geometryChanged() override;
@@ -93,10 +95,14 @@ public:
 	void setMenuStyled(bool value) override;
 
 	int32_t currentValue() const;
+	/// Marks this value's stop with a line (ex. the default), in the menu style
+	void setMarkValue(int32_t value);
 
 private:
 	void handleSliderPosChanged();
-	void updateSliderValueText();
+	/// The stop of the last value at or below it
+	UWORD posForValue(int32_t value) const;
+	void updateSliderValueText(int32_t value);
 	void cacheIdealTextSize();
 	size_t maxNumValueCharacters();
 
@@ -118,10 +124,8 @@ private:
 	std::shared_ptr<MenuSlider> menuSlider;
 	MenuText menuValueText{MenuFont::SmallBold};
 	std::vector<std::function<void(WIDGET&)>> onChangeHandlers;
-	int32_t minValue = 0;
-	int32_t maxValue = 0;
-	uint32_t totalRange = 0;
-	int32_t stepValue = 1;
+	std::vector<int32_t> values;
+	nonstd::optional<int32_t> markValue;
 	bool needsStateUpdates;
 };
 
