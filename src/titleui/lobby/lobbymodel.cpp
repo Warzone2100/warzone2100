@@ -630,6 +630,7 @@ LobbyView lobbyCurrentView(bool spectatorHost)
 	view.techLevel = optionView(rules, LobbyRules::Option::TechLevel, game.techLevel);
 	view.mapHasScavengers = game.mapHasScavengers;
 	view.customLimits = customLimitCount();
+	view.unitLimit = game.unitLimitSetting;
 	view.forceLimits = (ingame.flags & MPFLAGS_FORCELIMITS) != 0;
 
 	view.mapName = WzString::fromUtf8(game.map);

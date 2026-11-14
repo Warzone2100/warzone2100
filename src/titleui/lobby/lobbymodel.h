@@ -200,6 +200,7 @@ struct LobbyView
 	LobbyOptionView techLevel;             ///< TechLevel
 	bool mapHasScavengers = true;
 	int customLimits = 0;                  ///< structures whose limits differ from the default
+	uint16_t unitLimit = UNIT_LIMIT_DEFAULT;  ///< per player
 	bool forceLimits = false;
 
 	WzString mapName;
