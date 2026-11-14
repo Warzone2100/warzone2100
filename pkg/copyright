@@ -545,6 +545,7 @@ Files: data/base/menuscene/*
        data/mp/tests/pathbench.js
        lib/framework/gamepad_input.h
        lib/framework/hash_combine.h
+       lib/framework/identity.*
        lib/framework/memory_pool.*
        lib/framework/object_list_iteration.h
        lib/framework/paged_entity_container.h
@@ -785,6 +786,7 @@ Files: data/base/menuscene/*
        tests/hud/contract.sh
        tests/hud/geometry.sh
        tests/hud/imgcmp.py
+       tests/identity_test.cpp
        tests/multilobbyrules_test.cpp
        tools/menuscene/*
 Copyright: 2020-2026, Warzone 2100 Project

@@ -1031,6 +1031,13 @@ if(WZ_BUILD_LOBBY_RULES_TEST)
 	target_link_libraries(multilobbyrules_test PRIVATE framework)
 endif()
 
+option(WZ_BUILD_IDENTITY_TEST "Build the hybrid identity test (tests/identity_test.cpp)" OFF)
+if(WZ_BUILD_IDENTITY_TEST)
+	add_executable(identity_test "${PROJECT_SOURCE_DIR}/tests/identity_test.cpp")
+	target_include_directories(identity_test PRIVATE "${PROJECT_SOURCE_DIR}")
+	target_link_libraries(identity_test PRIVATE framework mldsa-native)
+endif()
+
 # The map browser's data layer that needs no game state (src/stringrelevance.cpp, src/mapbrowsermodel.cpp, src/mapfavorites.cpp)
 option(WZ_BUILD_MAPBROWSER_TEST "Build the map browser data unit test (tests/mapbrowser_test.cpp)" OFF)
 if(WZ_BUILD_MAPBROWSER_TEST)
