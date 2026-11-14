@@ -32,6 +32,7 @@
 
 #include "lib/framework/wzapp.h"
 
+#include <chrono>
 #include <coroutine>
 #include <cstdint>
 #include <memory>
@@ -58,6 +59,7 @@
 /// * `FramePolicy` selects `ConsumeFrame` vs `ContinueMainLoop` and whether the loading
 ///   screen is shown (`presentResourceLoadingScreenIfNeeded()`).
 /// * Nested work uses `co_await child_task` (see `loading_task_controller_ops`).
+/// * CPU work started with `wz::runInBackground()` is awaited with `co_await controller.waitFor(task)`.
 ///
 /// Usage constraints:
 /// * Call `yieldFrame()` only from inside a `LoadingTask` that the controller is driving
@@ -72,6 +74,11 @@
 /// * Query `currentFrameProcessingMode()` and `loadingScreenHandledByController()` only while
 ///   `active()` (during `step()` / inside a running load).
 /// </summary>
+namespace wz
+{
+class BackgroundTask;
+}
+
 class ResourceLoadingController
 {
 public:
@@ -83,6 +90,7 @@ public:
 	using BetweenQuantumCallback = void (*)(const FramePolicy& policy);
 
 	struct FrameYield;
+	struct BackgroundWait;
 
 	static ResourceLoadingController& instance();
 
@@ -124,10 +132,13 @@ public:
 
 	// Returns an awaitable that suspends the current coroutine until the next `stepOneQuantum()`.
 	FrameYield yieldFrame() noexcept;
+	// Returns an awaitable that suspends the current coroutine until `task` is done.
+	BackgroundWait waitFor(std::shared_ptr<wz::BackgroundTask> task) noexcept;
 
 private:
 
 	friend struct FrameYield;
+	friend struct BackgroundWait;
 	template <typename T>
 	friend class LoadingTask;
 	template <typename T>
@@ -162,6 +173,9 @@ private:
 	void requestImpl(LoadingTaskHandle task, FramePolicy policy);
 	void start(LoadingTaskHandle task, FramePolicy policy);
 	LoadStepStatus stepOneQuantum();
+	// Before resuming a coroutine that waits for a background task: true once the task is done,
+	// false if it is still running at `deadline`.
+	bool waitForAwaitedTask(std::chrono::steady_clock::time_point deadline);
 	void completeActiveSubmission(LoadStepStatus result);
 	void resetTaskState() noexcept;
 
@@ -201,6 +215,7 @@ private:
 	std::vector<LiveFrame> liveFrames;
 	uint64_t nextFrameGeneration = 1; // 0 means never registered
 	std::coroutine_handle<> sessionRootHandle{}; // root handle kept until submission completes
+	std::shared_ptr<wz::BackgroundTask> awaitedTask; // what the paused execution-stack top waits for, if anything
 	bool terminalSucceeded = true;
 	bool sessionFinished = false;
 };
@@ -214,6 +229,21 @@ struct ResourceLoadingController::FrameYield
 	ResourceLoadingController* controller = nullptr;
 
 	bool await_ready() const noexcept { return false; }
+
+	void await_suspend(std::coroutine_handle<> h) const noexcept;
+
+	void await_resume() const noexcept {}
+};
+
+/// <summary>
+/// Awaitable from `waitFor()`: suspends the execution-stack top until a background task is done.
+/// </summary>
+struct ResourceLoadingController::BackgroundWait
+{
+	ResourceLoadingController* controller = nullptr;
+	std::shared_ptr<wz::BackgroundTask> task;
+
+	bool await_ready() const noexcept;
 
 	void await_suspend(std::coroutine_handle<> h) const noexcept;
 
@@ -234,6 +264,14 @@ LoadResult<T> ResourceLoadingController::runTaskToCompletion(LoadingTask<T> task
 	LoadResult<T> result = load_fail();
 	while (active())
 	{
+		// Keep pumping between waits for a background task, as between quanta
+		while (!waitForAwaitedTask(std::chrono::steady_clock::now() + std::chrono::milliseconds(16)))
+		{
+			if (betweenQuantum)
+			{
+				betweenQuantum(policy);
+			}
+		}
 		const LoadStepStatus status = stepOneQuantum();
 		if (betweenQuantum)
 		{
