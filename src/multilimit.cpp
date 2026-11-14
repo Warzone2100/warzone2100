@@ -53,6 +53,8 @@
 #include "multiplay.h"
 #include "multirecv.h"
 #include "multiint.h"
+#include "multilobbyactions.h"
+#include "multilobbyrules.h"
 #include "titleui/menuscene/menuscene.h"
 #include "multilimit.h"
 #include "lib/ivis_opengl/piemode.h"
@@ -62,6 +64,8 @@
 #include "titleui/menu/menuframe.h"
 #include "titleui/menu/menulist.h"
 #include "titleui/menu/menurow.h"
+#include "titleui/menu/menuskin.h"
+#include "titleui/menu/menuwidgets.h"
 #include "titleui/widgets/optionsbrowserparts.h"
 #include "game_world.h"
 #include "hci/quickchat.h"
@@ -71,6 +75,291 @@ static inline void freeLimitSet()
 {
 	// Free the old set if required
 	ingame.structureLimits.clear();
+}
+
+// MARK: - The unit limit card
+
+/// The unit limit, with a slider over UNIT_LIMIT_SETTING_STOPS, and a note on its cap or what sets it
+class UnitLimitCard : public WIDGET
+{
+public:
+	static std::shared_ptr<UnitLimitCard> make(bool editable);
+	/// The value the slider shows (the host's choice, within the cap)
+	uint16_t value() const { return currentValue; }
+	/// Whether the slider moved
+	bool changed() const { return moved; }
+	void display(int xOffset, int yOffset) override;
+	void geometryChanged() override;
+	int32_t idealHeight() override;
+
+private:
+	void initialize(bool isEditable);
+	void updateNote();
+	/// Lays the children out for the card's width, and returns the card's height
+	int layOut();
+	int leftColumnWidth();
+	struct SliderLabel
+	{
+		MenuText *text;
+		WzRect rect;  ///< in the card
+		PIELIGHT colour;
+	};
+	/// The labels under the slider that fit: its ends, the default, and the cap when there is one
+	std::vector<SliderLabel> sliderLabels();
+	static size_t stopFor(uint16_t limit);
+
+	std::shared_ptr<MenuSlider> slider;
+	std::shared_ptr<MenuParagraph> noteLead;
+	std::shared_ptr<MenuParagraph> noteRest;
+	MenuText eyebrow{MenuFont::Eyebrow};
+	MenuText valueText{MenuFont::Title};
+	MenuText unitsText{MenuFont::Small};
+	MenuText firstLabel{MenuFont::Small};
+	MenuText defaultLabel{MenuFont::Small};
+	MenuText maxLabel{MenuFont::Small};
+	MenuText lastLabel{MenuFont::Small};
+	bool editable = false;
+	bool moved = false;
+	uint16_t currentValue = UNIT_LIMIT_DEFAULT;
+	uint16_t chosen = UNIT_LIMIT_DEFAULT;     ///< the host's choice, which the cap may lower
+	uint16_t cap = UNIT_LIMIT_MAX;
+	uint32_t slotsInUse = 0;
+	bool hasNote = false;
+	MenuIcon noteIcon = MenuIcon::Info;
+	int topHeight = 0;
+	int noteTop = 0;
+};
+
+size_t UnitLimitCard::stopFor(uint16_t limit)
+{
+	// The last stop at or below the limit
+	size_t stop = 0;
+	for (size_t i = 0; i < UNIT_LIMIT_SETTING_STOPS.size(); ++i)
+	{
+		if (UNIT_LIMIT_SETTING_STOPS[i] <= limit)
+		{
+			stop = i;
+		}
+	}
+	return stop;
+}
+
+std::shared_ptr<UnitLimitCard> UnitLimitCard::make(bool editable)
+{
+	auto card = std::make_shared<UnitLimitCard>();
+	card->initialize(editable);
+	return card;
+}
+
+void UnitLimitCard::initialize(bool isEditable)
+{
+	editable = isEditable;
+	currentValue = game.unitLimitSetting;
+	chosen = getDesiredUnitLimitSetting();
+	slotsInUse = unitLimitSlotsInUse();
+	cap = unitLimitSettingMaxForSlots(slotsInUse);
+
+	eyebrow.setText(_("Unit limit"));
+	valueText.setText(WzString::number(currentValue));
+	unitsText.setText(_("units per player"));
+	firstLabel.setText(WzString::number(UNIT_LIMIT_MIN));
+	defaultLabel.setText(WzString::fromUtf8(astringf(_("Default %u"), static_cast<unsigned>(UNIT_LIMIT_DEFAULT))));
+	maxLabel.setText(WzString::fromUtf8(astringf(_("Max %u"), static_cast<unsigned>(cap))));
+	lastLabel.setText(WzString::number(UNIT_LIMIT_MAX));
+
+	if (editable)
+	{
+		slider = MenuSlider::make(static_cast<int>(stopFor(currentValue)), static_cast<int>(UNIT_LIMIT_SETTING_STOPS.size()));
+		slider->setMark(static_cast<int>(stopFor(UNIT_LIMIT_DEFAULT)));
+		if (cap < UNIT_LIMIT_MAX)
+		{
+			slider->setHighestAllowed(static_cast<int>(stopFor(cap)));
+		}
+		std::weak_ptr<UnitLimitCard> weakSelf = std::static_pointer_cast<UnitLimitCard>(shared_from_this());
+		slider->setOnChange([weakSelf](MenuSlider &, int stop) {
+			auto self = weakSelf.lock();
+			if (!self || stop < 0 || static_cast<size_t>(stop) >= UNIT_LIMIT_SETTING_STOPS.size())
+			{
+				return;
+			}
+			self->currentValue = UNIT_LIMIT_SETTING_STOPS[static_cast<size_t>(stop)];
+			self->chosen = self->currentValue;
+			self->moved = true;
+			self->valueText.setText(WzString::number(self->currentValue));
+			self->updateNote();
+		});
+		attach(slider);
+	}
+	noteLead = MenuParagraph::make(WzString(), MenuFont::BodyBold, false);
+	noteRest = MenuParagraph::make(WzString(), MenuFont::Body, true);
+	attach(noteLead);
+	attach(noteRest);
+	updateNote();
+}
+
+void UnitLimitCard::updateNote()
+{
+	WzString lead;
+	WzString rest;
+	if (!editable)
+	{
+		noteIcon = MenuIcon::Lock;
+		lead = WzString::fromUtf8(challengeActive ? _("Set by the challenge.") : _("Set by the game's settings."));
+	}
+	else if (cap < UNIT_LIMIT_MAX)
+	{
+		noteIcon = MenuIcon::Info;
+		lead = WzString::fromUtf8(astringf(ngettext("%u player slot is in use, so each player may have at most %u units.",
+			"%u player slots are in use, so each player may have at most %u units.", slotsInUse),
+			static_cast<unsigned>(slotsInUse), static_cast<unsigned>(cap)));
+		rest = (chosen > cap)
+			? WzString::fromUtf8(astringf(_("Maps with fewer slots, or closing slots, will allow a higher per player max (you chose %u)."), static_cast<unsigned>(chosen)))
+			: WzString::fromUtf8(_("Maps with fewer slots, or closing slots, will allow a higher per player max."));
+	}
+	hasNote = !lead.isEmpty();
+	noteLead->setText(lead);
+	noteRest->setText(rest);
+	noteLead->show(hasNote);
+	noteRest->show(hasNote && !rest.isEmpty());
+	layOut();
+}
+
+int UnitLimitCard::leftColumnWidth()
+{
+	MenuSkin &skin = currentMenuSkin();
+	// Wide enough for the largest value, so it doesn't move as the value changes
+	MenuText widest{MenuFont::Title};
+	widest.setText(WzString::number(UNIT_LIMIT_MAX));
+	return std::max({eyebrow.naturalWidth(skin), widest.naturalWidth(skin), unitsText.naturalWidth(skin)});
+}
+
+int UnitLimitCard::layOut()
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const int pad = m.rowPadX + m.gap / 2;
+	const int innerW = std::max(0, width() - pad * 2);
+	topHeight = eyebrow.lineSize(skin) + valueText.lineSize(skin) + unitsText.lineSize(skin);
+	if (slider)
+	{
+		const int sliderX = pad + leftColumnWidth() + m.gap * 3;
+		const int labelsH = firstLabel.lineSize(skin);
+		const int blockH = slider->idealHeight() + labelsH;
+		topHeight = std::max(topHeight, blockH);
+		const int sliderY = pad + (topHeight - blockH) / 2;
+		slider->setGeometry(sliderX, sliderY, std::max(m.sliderWidth / 2, width() - pad - sliderX), slider->idealHeight());
+	}
+	int height = pad + topHeight;
+	if (hasNote)
+	{
+		noteTop = height + m.gap;
+		const int iconW = m.smallIconSize + m.gap;
+		const int textX = pad + iconW;
+		const int textW = std::max(0, innerW - iconW);
+		const int textY = noteTop + 1 + m.gap;
+		noteLead->setGeometry(textX, textY, textW, noteLead->height());
+		noteLead->setGeometry(textX, textY, textW, noteLead->idealHeight());
+		int noteH = noteLead->height();
+		if (noteRest->visible())
+		{
+			noteRest->setGeometry(textX, textY + noteH + 2, textW, noteRest->height());
+			noteRest->setGeometry(textX, textY + noteH + 2, textW, noteRest->idealHeight());
+			noteH += 2 + noteRest->height();
+		}
+		height = textY + noteH;
+	}
+	// (the gap under the card, before the next row)
+	return height + pad + m.sectionGap;
+}
+
+void UnitLimitCard::geometryChanged()
+{
+	layOut();
+}
+
+int32_t UnitLimitCard::idealHeight()
+{
+	return layOut();
+}
+
+std::vector<UnitLimitCard::SliderLabel> UnitLimitCard::sliderLabels()
+{
+	std::vector<SliderLabel> labels;
+	if (!slider)
+	{
+		return labels;
+	}
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const MenuColors &c = skin.colors();
+	const int labelY = slider->y() + slider->height();
+	const int labelH = firstLabel.lineSize(skin);
+	const int sx = slider->x();
+	auto centeredAt = [&](MenuText &text, int stop) {
+		const int w = text.naturalWidth(skin);
+		const int left = std::max(sx, std::min(sx + slider->width() - w, sx + slider->stopCenterX(stop) - w / 2));
+		return WzRect(left, labelY, w, labelH);
+	};
+	const WzRect first(sx, labelY, firstLabel.naturalWidth(skin), labelH);
+	const int lastW = lastLabel.naturalWidth(skin);
+	const WzRect last(sx + slider->width() - lastW, labelY, lastW, labelH);
+	const WzRect def = centeredAt(defaultLabel, static_cast<int>(stopFor(UNIT_LIMIT_DEFAULT)));
+	const bool capped = cap < UNIT_LIMIT_MAX;
+	const WzRect max = centeredAt(maxLabel, static_cast<int>(stopFor(cap)));
+	const bool showDefault = !capped || def.right() + m.gap <= max.left();
+	const int middleLeft = showDefault ? def.left() : max.left();
+	const int middleRight = capped ? max.right() : def.right();
+	if (first.right() + m.gap <= middleLeft)
+	{
+		labels.push_back({&firstLabel, first, c.label});
+	}
+	if (middleRight + m.gap <= last.left())
+	{
+		labels.push_back({&lastLabel, last, capped ? c.divider : c.label});
+	}
+	if (showDefault)
+	{
+		labels.push_back({&defaultLabel, def, c.label});
+	}
+	if (capped)
+	{
+		labels.push_back({&maxLabel, max, c.text});
+	}
+	return labels;
+}
+
+void UnitLimitCard::display(int xOffset, int yOffset)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const MenuColors &c = skin.colors();
+	const int x0 = xOffset + x();
+	const int y0 = yOffset + y();
+	const int pad = m.rowPadX + m.gap / 2;
+	skin.drawCard(WzRect(x0, y0, width(), std::max(0, height() - m.sectionGap)), MenuState());
+
+	// The value, under its label
+	const int leftW = leftColumnWidth();
+	const int blockH = eyebrow.lineSize(skin) + valueText.lineSize(skin) + unitsText.lineSize(skin);
+	int y = y0 + pad + (topHeight - blockH) / 2;
+	eyebrow.drawLeft(skin, WzRect(x0 + pad, y, leftW, eyebrow.lineSize(skin)), c.label);
+	y += eyebrow.lineSize(skin);
+	valueText.drawLeft(skin, WzRect(x0 + pad, y, leftW, valueText.lineSize(skin)), c.text);
+	y += valueText.lineSize(skin);
+	unitsText.drawLeft(skin, WzRect(x0 + pad, y, leftW, unitsText.lineSize(skin)), c.text2);
+
+	for (const auto &label : sliderLabels())
+	{
+		label.text->drawLeft(skin, WzRect(x0 + label.rect.x(), y0 + label.rect.y(), label.rect.width(), label.rect.height()), label.colour);
+	}
+
+	if (hasNote)
+	{
+		skin.drawDivider(x0 + pad, x0 + width() - pad, y0 + noteTop);
+		const int iconSize = m.smallIconSize;
+		const int iconY = y0 + noteLead->y() + std::max(0, (iV_GetTextLineSize(skin.font(MenuFont::BodyBold)) - iconSize) / 2);
+		skin.drawIcon(noteIcon, WzRect(x0 + pad, iconY, iconSize, iconSize), noteIcon == MenuIcon::Lock ? c.label : c.accentText);
+	}
 }
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -109,7 +398,7 @@ void WzMultiLimitTitleUI::start()
 	const bool viewOnly = challengeActive;
 
 	std::weak_ptr<WzMultiLimitTitleUI> weakSelf = std::static_pointer_cast<WzMultiLimitTitleUI>(shared_from_this());
-	frame = MenuScreenFrame::make(_("Structure limits"), MenuPanelWidth::Wide);
+	frame = MenuScreenFrame::make(_("Limits"), MenuPanelWidth::Wide);
 	frame->setBreadcrumb({NetPlay.bComms ? _("Multiplayer") : _("Skirmish")});
 	frame->setOnBack([weakSelf]() {
 		widgScheduleTask([weakSelf]() {
@@ -121,6 +410,9 @@ void WzMultiLimitTitleUI::start()
 	});
 
 	auto list = MenuFadeScrollList::make();
+	unitLimitCard = UnitLimitCard::make(!viewOnly && LobbyRules::canChangeOption(currentLobbyRulesState(), LobbyRules::Option::UnitLimit));
+	list->addItem(unitLimitCard);
+	list->addItem(MenuSectionLabel::make(_("Structures")));
 	auto forceRow = MenuRow::make(_("At the start"), _("Whether the map's own structures must keep to the limits"));
 	if (viewOnly)
 	{
@@ -230,6 +522,10 @@ void WzMultiLimitTitleUI::accept()
 	{
 		ingame.flags &= ~MPFLAGS_FORCELIMITS;
 	}
+	if (unitLimitCard && unitLimitCard->changed())
+	{
+		lobbySetUnitLimit(unitLimitCard->value());
+	}
 	resetReadyStatus(false);
 	createLimitSet();
 	changeTitleUI(parent);
@@ -249,6 +545,11 @@ void WzMultiLimitTitleUI::resetToDefaults()
 	if (forceLimits)
 	{
 		ingame.flags &= ~MPFLAGS_FORCELIMITS;
+	}
+	if (getDesiredUnitLimitSetting() != UNIT_LIMIT_DEFAULT
+		&& LobbyRules::canChangeOption(currentLobbyRulesState(), LobbyRules::Option::UnitLimit))
+	{
+		lobbySetUnitLimit(UNIT_LIMIT_DEFAULT);
 	}
 	//inform others
 	if (NetPlay.isHost)
