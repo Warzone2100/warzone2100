@@ -40,7 +40,7 @@
 #include <tuple>
 #include <vector>
 
-// The fingers on each side (the UI or the 3D view) are recognized on their own
+// The fingers on one side (the UI or the 3D view), recognized apart from the other side's
 struct TouchLane
 {
 	TouchGestureRecognizer recognizer;
@@ -54,11 +54,6 @@ static TouchLane &laneOf(TouchRoute route)
 	return lanes[(route == TouchRoute::World) ? 1 : 0];
 }
 
-static bool anyTouchFingerDown()
-{
-	return !lanes[0].recognizer.idle() || !lanes[1].recognizer.idle();
-}
-
 // A finger that is down, with the id the recognizers know it by
 struct TrackedFinger
 {
@@ -69,6 +64,30 @@ struct TrackedFinger
 };
 static std::vector<TrackedFinger> fingers;
 static uint64_t nextFingerId = 1;
+
+// The world side's gestures since its last take, and whether a reset cancelled what they were doing
+static std::vector<TouchGesture> worldGestures;
+static bool worldCancelPending = false;
+
+static bool anyTouchFingerDown()
+{
+	return !lanes[0].recognizer.idle() || !lanes[1].recognizer.idle();
+}
+
+std::vector<TouchGesture> inputTakeTouchGestures()
+{
+	std::vector<TouchGesture> result;
+	if (worldCancelPending)
+	{
+		TouchGesture cancelled;
+		cancelled.kind = TouchGestureKind::Cancelled;
+		result.push_back(cancelled);
+		worldCancelPending = false;
+	}
+	result.insert(result.end(), worldGestures.begin(), worldGestures.end());
+	worldGestures.clear();
+	return result;
+}
 
 static std::function<TouchRoute (int x, int y)> routeQuery;
 
@@ -142,28 +161,27 @@ static void cancelPointerPress()
 	}
 }
 
-// The first finger to land while none is down moves the pointer and holds the primary button, as a mouse would. Other
-// fingers on its side leave it alone, and a cancel releases the button without a click.
-static void updatePointer(const TouchEvent &event, TouchRoute route)
+// The first finger on the UI moves the pointer and holds the primary button, as a mouse would. Other fingers leave
+// the pointer alone, and a cancel releases the button without a click.
+static void updatePointer(const TouchEvent &event)
 {
 	switch (event.kind)
 	{
 		case TouchEventKind::Down:
 		{
-			if (!laneOf(route).recognizer.idle() || pointerFinger.has_value())
+			if (!laneOf(TouchRoute::Ui).recognizer.idle())
 			{
 				return;
 			}
-			std::ignore = wzGamepadNotifyNonGamepadInput();
 			pointerFinger = event.fingerId;
-			pointerPressed = true;
 			const Vector2i pos = logicalPos(event.x, event.y);
 			inputSetMousePos(pos.x, pos.y);
+			pointerPressed = true;
 			inputSetMouseButton(MOUSE_LMB, true, pos);
 			return;
 		}
 		case TouchEventKind::Move:
-			if (pointerPressed && pointerFinger == event.fingerId)
+			if (pointerFinger == event.fingerId && pointerPressed)
 			{
 				const Vector2i pos = logicalPos(event.x, event.y);
 				inputSetMousePos(pos.x, pos.y);
@@ -181,28 +199,34 @@ static void updatePointer(const TouchEvent &event, TouchRoute route)
 			}
 			return;
 		case TouchEventKind::Cancel:
+			cancelPointerPress();
 			if (pointerFinger == event.fingerId)
 			{
-				cancelPointerPress();
 				pointerFinger.reset();
 			}
 			return;
 	}
 }
 
+
 void resetTouchGestureState()
 {
 	cancelPointerPress();
 	pointerFinger.reset();
 	fingers.clear();
+	worldCancelPending = worldCancelPending || !laneOf(TouchRoute::World).recognizer.idle();
 	const uint64_t now = eventTimeMs(SDL_GetTicksNS());
 	for (TouchLane &lane : lanes)
 	{
 		lane.recognizer.cancelAll(now);
-		std::ignore = lane.recognizer.takeGestures();
 		lane.pendingTransform.reset();
 		lane.transformActive = false;
 	}
+	for (TouchLane &lane : lanes)
+	{
+		std::ignore = lane.recognizer.takeGestures();
+	}
+	worldGestures.clear();
 	nativePinchActive = false;
 }
 
@@ -220,6 +244,7 @@ void inputHandleTouchFingerEvent(const SDL_TouchFingerEvent &touchFingerEvent)
 	{
 		case SDL_EVENT_FINGER_DOWN:
 			inputNoteTouchPointerInput();
+			std::ignore = wzGamepadNotifyNonGamepadInput();
 			event.kind = TouchEventKind::Down;
 			break;
 		case SDL_EVENT_FINGER_MOTION:
@@ -248,7 +273,10 @@ void inputHandleTouchFingerEvent(const SDL_TouchFingerEvent &touchFingerEvent)
 			TouchEvent lost = event;
 			lost.kind = TouchEventKind::Cancel;
 			lost.fingerId = finger->id;
-			updatePointer(lost, finger->route);
+			if (finger->route == TouchRoute::Ui)
+			{
+				updatePointer(lost);
+			}
 			laneOf(finger->route).recognizer.handleEvent(lost);
 			fingers.erase(finger);
 		}
@@ -266,7 +294,10 @@ void inputHandleTouchFingerEvent(const SDL_TouchFingerEvent &touchFingerEvent)
 	{
 		fingers.erase(finger);
 	}
-	updatePointer(event, route);
+	if (route == TouchRoute::Ui)
+	{
+		updatePointer(event);
+	}
 	laneOf(route).recognizer.handleEvent(event);
 }
 
@@ -276,7 +307,6 @@ void inputTouchEndFrame(Uint64 polledAtNs)
 	for (TouchLane &lane : lanes)
 	{
 		lane.recognizer.endFrame(now);
-		std::ignore = lane.recognizer.takeGestures();
 		TouchTransform transform;
 		if (lane.recognizer.takeTransform(transform))
 		{
@@ -293,6 +323,10 @@ void inputTouchEndFrame(Uint64 polledAtNs)
 			lane.pendingTransform->began = true;
 		}
 	}
+	// The UI side's gestures aren't used, since its first finger drives the pointer. The world side's are kept for
+	// one frame.
+	worldGestures = laneOf(TouchRoute::World).recognizer.takeGestures();
+	std::ignore = laneOf(TouchRoute::Ui).recognizer.takeGestures();
 }
 
 optional<TouchTransformUpdate> consumeTouchTransform(TouchRoute route)

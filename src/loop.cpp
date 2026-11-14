@@ -220,7 +220,10 @@ static GAMECODE renderLoop()
 		hudGeometryDumpFrame();
 
 		/* Run the in game interface and see if it grabbed any mouse clicks */
-		if (!getRotActive() && getWidgetsStatus() && dragBox3D.status != DRAG_DRAGGING && wallDrag.status != DRAG_DRAGGING)
+		// (a box or wall dragged by touch leaves the interface running for the other hand)
+		const bool mouseDragging = (dragBox3D.status == DRAG_DRAGGING || wallDrag.status == DRAG_DRAGGING)
+			&& inputActiveSource() != InputSource::Touch;
+		if (!getRotActive() && getWidgetsStatus() && !mouseDragging)
 		{
 			intRetVal = intRunWidgets();
 			screen_FlipIfBackDropTransition();

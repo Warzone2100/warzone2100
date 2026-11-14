@@ -48,5 +48,6 @@ void inputTouchEndFrame(Uint64 polledAtNs);
 #if defined(WZ_SDL_PINCH_EVENTS_SUPPORTED)
 void inputHandlePinchEvent(SDL_PinchFingerEvent *pinchEvent);
 #endif
-// Ends every touch and gesture in progress, without reporting any of them
+// Ends every touch and gesture in progress. If fingers were down on the 3D view, the world side gets a Cancelled
+// gesture.
 void resetTouchGestureState();

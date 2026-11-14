@@ -36,6 +36,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 #include <nonstd/optional.hpp>
 
@@ -61,3 +62,5 @@ struct TouchTransformUpdate
 /** The two-finger transform (or trackpad pinch) on a side since the last call, while one is in progress and in the
  * frame it ends. Coordinates are logical pixels. */
 nonstd::optional<TouchTransformUpdate> consumeTouchTransform(TouchRoute route);
+/** The gestures of the fingers on the 3D view, recognized since the last call. */
+std::vector<TouchGesture> inputTakeTouchGestures();

@@ -31,6 +31,7 @@
 #include "lib/framework/touch_input.h"
 #include "lib/framework/gamepad_input.h"
 #include "input/gamepadbindings.h"
+#include "input/touchbindings.h"
 #include "lib/framework/strres.h"
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/pietypes.h"
@@ -539,6 +540,7 @@ void processInput()
 		gInputManager.processMappings(allowMouseWheelEvents);
 		gamepadProcessBindings();
 	}
+	touchProcessWorldBindings();
 }
 
 static bool OverRadarAndNotDragging()
@@ -860,9 +862,7 @@ static void updateGamepadCursorMagnet()
 	}
 }
 
-/// Mints an order source for a click on the world. The record carries the point, in screen space and as the
-/// ground under it (-1 without terrain there).
-static OrderSource pointerOrderSource(const WorldPoint &at)
+OrderSource pointerOrderSource(const WorldPoint &at)
 {
 	const Vector2i ground = at.ground().value_or(Vector2i(-1, -1));
 	return OrderSource::pointer(mintPointerEventInfo(at.screen().x, at.screen().y,
@@ -937,6 +937,12 @@ void processMouseClickInput()
 		// clear certain mouse input state if gesture is active, and skip processing
 		kill3DBuilding();
 		cancelDeliveryRepos();
+		return;
+	}
+
+	if (inputActiveSource() == InputSource::Touch)
+	{
+		// Fingers on the 3D view act through the touch bindings, and one that landed on the UI doesn't act on it
 		return;
 	}
 
@@ -1258,8 +1264,7 @@ static void cameraZoomByScale(float scale)
 	updateViewDistanceAnimation();
 }
 
-// Moves the camera so the view follows a drag of (dx, dy) logical pixels
-static void cameraPanByScreenDelta(double dx, double dy)
+void cameraPanByScreenDelta(double dx, double dy)
 {
 	const double panZoomFactor = 1.0 + ((getViewDistance() - MINDISTANCE) / static_cast<double>(MAXDISTANCE - MINDISTANCE));
 
@@ -3285,6 +3290,7 @@ static TouchRoute touchRouteAt(int x, int y)
 bool dispInitialise()
 {
 	flagReposVarsValid = false;
+	touchBindingsGameStarted();
 	gInputManager.contexts().resetStates();
 	inputSetTouchRouteQuery(touchRouteAt);
 	return true;
