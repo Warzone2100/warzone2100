@@ -403,7 +403,7 @@ public:
 		pie_DrawRoundedBox(x, y, x + knob, y + knob, dot);
 	}
 
-	void drawSlider(const WzRect &rect, float value, const MenuState &state) override
+	void drawSlider(const WzRect &rect, float value, const MenuState &state, const MenuSliderMarks &marks) override
 	{
 		value = std::max(0.f, std::min(1.f, value));
 		const float knob = fx(sizes.sliderKnob);
@@ -416,6 +416,13 @@ public:
 		track.border = palette.divider;
 		track.borderWidth = 1.f;
 		pie_DrawRoundedBox(x0, cy - trackH / 2.f, x1, cy + trackH / 2.f, track);
+		const float highest = std::max(0.f, std::min(1.f, marks.highestAllowed));
+		const float limitX = std::round(x0 + (x1 - x0) * highest);
+		// Past the highest allowed stop, the track is striped
+		for (float stripe = limitX + 4.f; stripe < x1 - 2.f; stripe += 4.f)
+		{
+			pie_BoxFillf(stripe, cy - trackH / 2.f + 1.f, stripe + 1.f, cy + trackH / 2.f - 1.f, palette.panelBorder);
+		}
 		const float at = x0 + (x1 - x0) * value;
 		if (at > x0 + 1.f)
 		{
@@ -423,12 +430,26 @@ public:
 			filled.fill = state.disabled ? palette.label : palette.accent;
 			pie_DrawRoundedBox(x0, cy - trackH / 2.f, at, cy + trackH / 2.f, filled);
 		}
+		if (marks.mark.has_value())
+		{
+			const float markX = std::round(x0 + (x1 - x0) * std::max(0.f, std::min(1.f, marks.mark.value())));
+			pie_BoxFillf(markX, cy - knob * 0.6f, markX + 1.f, cy + knob * 0.6f, palette.text2);
+		}
+		if (highest < 1.f)
+		{
+			pie_BoxFillf(limitX - 1.f, cy - knob * 0.75f, limitX + 1.f, cy + knob * 0.75f, state.disabled ? palette.label : palette.text);
+		}
 		const float size = knob + ((state.hover || state.pressed) && !state.disabled ? 2.f : 0.f);
 		UiBoxStyle dot = shape(MenuShapeKind::Pill, size, size);
 		dot.fill = state.disabled ? palette.label : palette.text;
 		dot.border = state.disabled ? palette.divider : palette.litBorder;
 		dot.borderWidth = sizes.primaryBorderWidth;
 		pie_DrawRoundedBox(at - size / 2.f, cy - size / 2.f, at + size / 2.f, cy + size / 2.f, dot);
+	}
+
+	int sliderKnobInset() const override
+	{
+		return sizes.sliderKnob / 2;
 	}
 
 	void drawField(const WzRect &rect, const MenuState &state) override

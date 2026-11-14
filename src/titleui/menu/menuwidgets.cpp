@@ -823,7 +823,7 @@ std::shared_ptr<MenuSlider> MenuSlider::make(int value, int stops)
 
 void MenuSlider::setValue(int newValue, bool notify)
 {
-	newValue = std::max(0, std::min(stops - 1, newValue));
+	newValue = std::max(0, std::min(highestStop(), newValue));
 	const bool changed = newValue != value;
 	value = newValue;
 	if (changed && notify && onChange)
@@ -846,11 +846,33 @@ bool MenuSlider::handleKey(MenuKey key)
 	return false;
 }
 
+void MenuSlider::setHighestAllowed(nonstd::optional<int> stop)
+{
+	highestAllowed = stop;
+	setValue(value);
+}
+
+int MenuSlider::highestStop() const
+{
+	return highestAllowed.has_value() ? std::max(0, std::min(stops - 1, highestAllowed.value())) : stops - 1;
+}
+
+float MenuSlider::fraction(int stop) const
+{
+	return static_cast<float>(stop) / static_cast<float>(stops - 1);
+}
+
+int MenuSlider::stopCenterX(int stop) const
+{
+	const int inset = currentMenuSkin().sliderKnobInset();
+	return inset + static_cast<int>(std::lround(fraction(stop) * static_cast<float>(std::max(0, width() - inset * 2))));
+}
+
 void MenuSlider::setFromX(int localX)
 {
-	const int knob = currentMenuSkin().metrics().sliderKnob;
-	const float span = static_cast<float>(std::max(1, width() - knob));
-	const float t = std::max(0.f, std::min(1.f, static_cast<float>(localX - knob / 2) / span));
+	const int inset = currentMenuSkin().sliderKnobInset();
+	const float span = static_cast<float>(std::max(1, width() - inset * 2));
+	const float t = std::max(0.f, std::min(1.f, static_cast<float>(localX - inset) / span));
 	setValue(static_cast<int>(std::lround(t * static_cast<float>(stops - 1))), true);
 }
 
@@ -880,7 +902,13 @@ void MenuSlider::display(int xOffset, int yOffset)
 {
 	MenuSkin &skin = currentMenuSkin();
 	const WzRect rect = screenRect(*this, xOffset, yOffset);
-	skin.drawSlider(rect, static_cast<float>(value) / static_cast<float>(stops - 1), menuState());
+	MenuSliderMarks marks;
+	if (mark.has_value())
+	{
+		marks.mark = fraction(mark.value());
+	}
+	marks.highestAllowed = fraction(highestStop());
+	skin.drawSlider(rect, fraction(value), menuState(), marks);
 	drawFocus(rect);
 }
 

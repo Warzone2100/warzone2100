@@ -186,6 +186,13 @@ struct MenuColors
 	PIELIGHT focusRing;
 };
 
+/// The lines drawn across a slider's track, as fractions of it from 0 to 1
+struct MenuSliderMarks
+{
+	nonstd::optional<float> mark;  ///< a line at a stop (ex. the default)
+	float highestAllowed = 1.f;    ///< the highest allowed stop (the track past it is unavailable)
+};
+
 /// Sizes, in UI pixels, for the current MenuSize
 struct MenuMetrics
 {
@@ -363,8 +370,10 @@ public:
 	virtual void drawSegment(const WzRect &rect, const MenuState &state) = 0;
 	/// An on/off switch, `position` 0 (off) to 1 (on) as it moves
 	virtual void drawToggle(const WzRect &rect, float position, const MenuState &state) = 0;
-	/// A slider's track and knob, `value` 0 to 1
-	virtual void drawSlider(const WzRect &rect, float value, const MenuState &state) = 0;
+	/// A slider's track and knob, `value` 0 to 1, with its marks
+	virtual void drawSlider(const WzRect &rect, float value, const MenuState &state, const MenuSliderMarks &marks) = 0;
+	/// How far in from each end of a slider the knob's center stops
+	virtual int sliderKnobInset() const = 0;
 	/// A text field's (or a stepper's) box
 	virtual void drawField(const WzRect &rect, const MenuState &state) = 0;
 	/// The text cursor in a field
