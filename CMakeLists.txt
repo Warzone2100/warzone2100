@@ -947,6 +947,15 @@ if(WZ_BUILD_MAINTHREADEXEC_TEST)
 	target_link_libraries(mainthreadexec_test PRIVATE Threads::Threads)
 endif()
 
+# Unit test for the background tasks (lib/framework/background_tasks.h), with stub threads and logging
+option(WZ_BUILD_BACKGROUND_TASKS_TEST "Build the background tasks unit test (tests/background_tasks_test.cpp)" OFF)
+if(WZ_BUILD_BACKGROUND_TASKS_TEST)
+	find_package(Threads REQUIRED)
+	add_executable(background_tasks_test "${PROJECT_SOURCE_DIR}/tests/background_tasks_test.cpp" "${PROJECT_SOURCE_DIR}/lib/framework/background_tasks.cpp")
+	target_include_directories(background_tasks_test PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/3rdparty/optional-lite/include")
+	target_link_libraries(background_tasks_test PRIVATE Threads::Threads)
+endif()
+
 # Unit test for solveDifferential2ndOrder() (lib/framework/math_ext.h)
 option(WZ_BUILD_MATH_EXT_TEST "Build the math_ext unit test (tests/math_ext_test.cpp)" OFF)
 if(WZ_BUILD_MATH_EXT_TEST)
