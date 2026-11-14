@@ -39,6 +39,7 @@
 using nonstd::optional;
 using nonstd::nullopt;
 
+class OrderSource;
 class WorldPoint;
 
 /* Initialise the display system */
@@ -67,6 +68,13 @@ void worldPrimaryAction(const WorldPoint &at, BASE_OBJECT *target, const ClickMo
 void worldSecondaryAction(const WorldPoint &at, BASE_OBJECT *target, const ClickModifiers &modifiers, bool rightClickOrders);
 /// The primary double-click
 void worldDoubleAction(BASE_OBJECT *target);
+
+/// Mints an order source for a click in the 3D view. The record carries the point, in screen space and as the
+/// ground under it (-1 without terrain there).
+OrderSource pointerOrderSource(const WorldPoint &at);
+
+/// Moves the camera so the view follows a drag of (dx, dy) logical pixels
+void cameraPanByScreenDelta(double dx, double dy);
 
 /* The selection box, in screen coordinates */
 void worldSelectionBoxDrag(int x1, int y1, int x2, int y2);
