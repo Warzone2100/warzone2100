@@ -316,6 +316,12 @@ public:
 	void setValue(int newValue, bool notify = false);
 	int getValue() const { return value; }
 	void setOnChange(const OnChange &handler) { onChange = handler; }
+	/// A line across the track at a stop (ex. the default)
+	void setMark(nonstd::optional<int> stop) { mark = stop; }
+	/// The highest stop it may take: the track past it is drawn as unavailable (none: the last stop)
+	void setHighestAllowed(nonstd::optional<int> stop);
+	/// Where the knob's center is at a stop, from its left edge
+	int stopCenterX(int stop) const;
 	bool handleKey(MenuKey key) override;
 	void activate() override {}
 
@@ -331,8 +337,12 @@ public:
 
 private:
 	void setFromX(int localX);
+	int highestStop() const;
+	float fraction(int stop) const;
 	int value = 0;
 	int stops = 2;
+	nonstd::optional<int> mark;
+	nonstd::optional<int> highestAllowed;
 	OnChange onChange;
 };
 

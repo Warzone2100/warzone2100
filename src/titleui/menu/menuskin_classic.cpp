@@ -200,11 +200,11 @@ public:
 		}
 	}
 
-	void drawSlider(const WzRect &rect, float value, const MenuState &state) override
+	void drawSlider(const WzRect &rect, float value, const MenuState &state, const MenuSliderMarks &marks) override
 	{
 		// A sunken track and a block handle, in the original's slider colors
 		value = std::max(0.f, std::min(1.f, value));
-		const float handleW = std::max(6.f, std::round(fx(sizes.sliderKnob) * 0.6f));
+		const float handleW = static_cast<float>(sliderKnobInset() * 2);
 		const float handleH = std::round(fx(sizes.sliderKnob) * 1.3f);
 		const float x0 = fx(rect.left()) + handleW / 2.f;
 		const float x1 = fx(rect.right()) - handleW / 2.f;
@@ -213,9 +213,30 @@ public:
 		const float x1Track = x1 + handleW / 2.f;
 		pie_BoxFillf(x0Track, cy - 4.f, x1Track, cy + 4.f, pal_RGBA(0x0a, 0x0a, 0x0a, 255));
 		pie_BoxFillf(x0Track + 1.f, cy - 3.f, x1Track - 1.f, cy + 3.f, SLIDER_TRACK);
+		const float highest = std::max(0.f, std::min(1.f, marks.highestAllowed));
+		const float limitX = std::round(x0 + (x1 - x0) * highest);
+		// Past the highest allowed stop, the track is striped
+		for (float stripe = limitX + 4.f; stripe < x1Track - 2.f; stripe += 4.f)
+		{
+			pie_BoxFillf(stripe, cy - 3.f, stripe + 2.f, cy + 3.f, pal_RGBA(0x0a, 0x0a, 0x0a, 255));
+		}
+		if (marks.mark.has_value())
+		{
+			const float markX = std::round(x0 + (x1 - x0) * std::max(0.f, std::min(1.f, marks.mark.value())));
+			pie_BoxFillf(markX, cy - handleH / 2.f, markX + 1.f, cy + handleH / 2.f, TEXT_MEDIUM);
+		}
+		if (highest < 1.f)
+		{
+			pie_BoxFillf(limitX - 1.f, cy - handleH / 2.f - 2.f, limitX + 1.f, cy + handleH / 2.f + 2.f, state.disabled ? TEXT_DARK : palette.gold);
+		}
 		const float at = std::round(x0 + (x1 - x0) * value);
 		const PIELIGHT handle = state.disabled ? TEXT_DARK : ((state.hover || state.pressed) ? TEXT_BRIGHT : SLIDER_KNOB);
 		pie_BoxFillf(at - handleW / 2.f, cy - handleH / 2.f, at + handleW / 2.f, cy + handleH / 2.f, handle);
+	}
+
+	int sliderKnobInset() const override
+	{
+		return static_cast<int>(std::max(6.f, std::round(fx(sizes.sliderKnob) * 0.6f))) / 2;
 	}
 
 	void drawField(const WzRect &rect, const MenuState &state) override
