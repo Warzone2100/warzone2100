@@ -1705,6 +1705,35 @@ void WIDGET::processMouseDragEvent(const W_CONTEXT &sContext, WIDGET_KEY wkey, W
 	}
 }
 
+// The widget at a point (global coordinates) that takes touch transforms: the one under it, or an ancestor
+static std::shared_ptr<WIDGET> touchTransformTargetAt(const std::shared_ptr<W_SCREEN> &psScreen, int x, int y)
+{
+	for (std::shared_ptr<WIDGET> target = widgetUnderPoint(psScreen, x, y); target != nullptr; target = target->parent())
+	{
+		if (target->visible() && target->acceptsTouchTransform())
+		{
+			return target;
+		}
+	}
+	return nullptr;
+}
+
+// A two-finger transform on the UI, or a trackpad pinch over it, goes to the widget under it that takes transforms
+static void widgDeliverTouchTransform(const std::shared_ptr<W_SCREEN> &psScreen)
+{
+	const auto update = consumeTouchTransform(TouchRoute::Ui);
+	if (!update.has_value())
+	{
+		return;
+	}
+	const int x = (update->fromTouchscreen) ? static_cast<int>(update->transform.focalX) : mouseX();
+	const int y = (update->fromTouchscreen) ? static_cast<int>(update->transform.focalY) : mouseY();
+	if (auto target = touchTransformTargetAt(psScreen, x, y))
+	{
+		target->touchTransform(update.value());
+	}
+}
+
 // Ends a press without activating anything: the pressed widget, and a widget that captured the drag, get
 // pressCancelled() rather than a release
 static void widgCancelPress(WIDGET_KEY key)
@@ -1828,6 +1857,8 @@ WidgetTriggers const &widgRunScreen(const std::shared_ptr<W_SCREEN> &psScreen)
 			lastReleasedKey_DEPRECATED = wkey;
 		}
 	}
+
+	widgDeliverTouchTransform(psScreen);
 
 	sContext = W_CONTEXT::ZeroContext();
 	sContext.mx = mouseX();
@@ -2206,12 +2237,6 @@ std::chrono::milliseconds widgGetClickHoldMS()
 
 static std::function<std::chrono::milliseconds ()> touchLongPressDelay;
 static std::function<bool (WIDGET &)> touchLongPressHandler;
-
-bool widgTouchHeldInList()
-{
-	const auto &state = widgetKeyCurrentState[WKEY_PRIMARY];
-	return state.pressed && (state.touchPressedWidget.lock() != nullptr || state.touchDragContainer.lock() != nullptr);
-}
 
 bool widgTouchPressedLookWaits(bool pressMayBeTakenOver, const optional<std::chrono::steady_clock::time_point> &pressStart)
 {

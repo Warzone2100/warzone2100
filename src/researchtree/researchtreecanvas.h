@@ -135,6 +135,8 @@ public:
 protected:
 	void display(int xOffset, int yOffset) override;
 	void run(W_CONTEXT *psContext) override;
+	bool acceptsTouchTransform() const override { return true; }
+	void touchTransform(const TouchTransformUpdate &update) override;
 	void geometryChanged() override;
 	void released(W_CONTEXT *psContext, WIDGET_KEY key) override;
 	void highlightLost() override;
@@ -208,7 +210,6 @@ private:
 	// The middle of one step's pip, in layout coordinates
 	Vector2f pipCenter(uint32_t unit, size_t member) const;
 	void applyGamepadZoom();
-	void applyGestureInput();
 	// The step a progression has reached, which is what its fill summarizes.
 	// (What a panel describes and acts on is whichever step is being pointed at.)
 	optional<uint16_t> actionableTopic(uint32_t unit) const;

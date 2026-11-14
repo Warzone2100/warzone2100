@@ -1785,17 +1785,14 @@ void WzResearchTreeCanvas::applyGamepadZoom()
 }
 
 // Consume gesture input when the research tree is up, so that it (a) handles it and (b) doesn't leave it for the game world
-void WzResearchTreeCanvas::applyGestureInput()
+void WzResearchTreeCanvas::touchTransform(const TouchTransformUpdate &update)
 {
 	bool moved = false;
-	// (a second finger while the first scrolls a list: the gesture is dropped)
-	const bool fingerInList = widgTouchHeldInList();
-
-	const auto update = consumeTouchTransform(TouchRoute::Ui);
-	if (update && !fingerInList)
+	const TouchTransform &t = update.transform;
+	if (t.scale != 1.f && t.scale > 0.f)
 	{
 		const float before = m_zoom;
-		m_zoom = std::clamp(m_zoom * update->transform.scale, minimumZoom(), ZOOM_MAX);
+		m_zoom = std::clamp(m_zoom * t.scale, minimumZoom(), ZOOM_MAX);
 		if (m_zoom != before)
 		{
 			// The middle of the view, since the gesture carries a scale but no center point
@@ -1805,14 +1802,10 @@ void WzResearchTreeCanvas::applyGestureInput()
 		}
 	}
 
-	if (update && update->fromTouchscreen && !fingerInList)
+	if (update.fromTouchscreen && (t.translateX != 0.f || t.translateY != 0.f))
 	{
-		const TouchTransform &t = update->transform;
-		if (t.translateX != 0.f || t.translateY != 0.f)
-		{
-			m_pan -= Vector2f(t.translateX / m_zoom, t.translateY / m_zoom);
-			moved = true;
-		}
+		m_pan -= Vector2f(t.translateX / m_zoom, t.translateY / m_zoom);
+		moved = true;
 	}
 
 	if (!moved)
@@ -1829,7 +1822,6 @@ void WzResearchTreeCanvas::applyGestureInput()
 void WzResearchTreeCanvas::run(W_CONTEXT *psContext)
 {
 	applyGamepadZoom();
-	applyGestureInput();
 	tickLabels();
 	tickState();
 
