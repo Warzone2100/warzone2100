@@ -558,6 +558,8 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        lib/ivis_opengl/render_graph/read_scope.*
        lib/ivis_opengl/render_graph/render_pass.h
        lib/ivis_opengl/render_graph/scene_post_effect_id.h
+       lib/ivis_opengl/render_graph/separable_blur_prepare.*
+       lib/ivis_opengl/scene_lighting_inputs.h
        lib/ivis_opengl/vectorimage.*
        lib/ivis_opengl/vk/handle_storage.h
        lib/ivis_opengl/vk/layout_key_builder.*
@@ -617,6 +619,7 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        src/buildprovenance/*
        src/cameratrace.*
        src/console_history.*
+       src/contact_shadows.*
        src/corridor_gate.*
        src/corridor_map.*
        src/corridordump.*
