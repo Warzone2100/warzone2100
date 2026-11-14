@@ -970,8 +970,21 @@ void LobbyRulesCard::refresh(const LobbyView &view)
 		}
 	}
 
-	const WzString limits = (view.customLimits == 0) ? WzString::fromUtf8(_("Default"))
-		: WzString::fromUtf8(astringf(ngettext("%d changed", "%d changed", view.customLimits), view.customLimits));
+	WzString limits;
+	if (view.unitLimit != UNIT_LIMIT_DEFAULT)
+	{
+		// TRANSLATORS: the unit limit, ex. "250 per player"
+		limits = WzString::fromUtf8(astringf(_("%u per player"), static_cast<unsigned>(view.unitLimit)));
+	}
+	if (view.customLimits != 0)
+	{
+		const WzString structures = WzString::fromUtf8(astringf(ngettext("%d changed", "%d changed", view.customLimits), view.customLimits));
+		limits = limits.isEmpty() ? structures : limits + WzString::fromUtf8(" · ") + structures;
+	}
+	if (limits.isEmpty())
+	{
+		limits = WzString::fromUtf8(_("Default"));
+	}
 	if (limitsChip)
 	{
 		limitsChip->setLabel(limits);
