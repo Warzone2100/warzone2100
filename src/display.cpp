@@ -1283,13 +1283,11 @@ void processGestureInput()
 	}
 
 	bool processedGesture = false;
-	// (a second finger while the first scrolls a list: the gesture is dropped)
-	const bool fingerInList = widgTouchHeldInList();
 
 	if (auto update = consumeTouchTransform(TouchRoute::World))
 	{
 		const TouchTransform &transform = update->transform;
-		if (bPinchToZoomTouchGesture && !fingerInList)
+		if (bPinchToZoomTouchGesture)
 		{
 			if (transform.scale != 1.0f && transform.scale > 0.f)
 			{
@@ -1297,7 +1295,7 @@ void processGestureInput()
 			}
 			processedGesture = true;
 		}
-		if (bPanTouchGesture && !fingerInList && update->fromTouchscreen)
+		if (bPanTouchGesture && update->fromTouchscreen)
 		{
 			if (transform.translateX != 0.f || transform.translateY != 0.f)
 			{

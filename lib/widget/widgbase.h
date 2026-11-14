@@ -51,6 +51,7 @@ class StateButton;
 class ListWidget;
 class ScrollBarWidget;
 struct WIDGET_KEYSTATE;
+struct TouchTransformUpdate;
 
 /* The display function prototype */
 typedef void (*WIDGET_DISPLAY)(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
@@ -249,6 +250,10 @@ public:
 	virtual bool interceptsTouchPress() { return false; }
 	// Touch: whether this widget is still scrolling after a flick (the pointer's hover stays on it meanwhile)
 	virtual bool isTouchScrolling() const { return false; }
+	// Touch: whether two-finger transforms over this widget, and trackpad pinches, go to it
+	virtual bool acceptsTouchTransform() const { return false; }
+	// Touch: a transform over this widget (coordinates are screen coordinates)
+	virtual void touchTransform(const TouchTransformUpdate &) { }
 	// A press this widget got was taken over by a touch drag: no click or hold follows (by default, as when the pointer
 	// leaves it)
 	virtual void pressCancelled(WIDGET_KEY) { highlightLost(); }

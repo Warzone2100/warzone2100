@@ -439,9 +439,6 @@ std::chrono::milliseconds widgGetClickHoldMS();
 /// the button is). If it takes it, the press ends there for the button, with no click and no hold
 void widgSetTouchLongPress(std::function<std::chrono::milliseconds ()> delay, std::function<bool (WIDGET &)> handler);
 
-/// A finger is down in a list that scrolls by touch (its press, or its drag): a second finger is no gesture for the
-/// world (ex. pinch to zoom)
-bool widgTouchHeldInList();
 /// A touch press that a list may still take over as a scroll only looks pressed after a moment: true while it waits
 bool widgTouchPressedLookWaits(bool pressMayBeTakenOver, const optional<std::chrono::steady_clock::time_point> &pressStart);
 
