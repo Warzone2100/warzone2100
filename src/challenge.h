@@ -70,6 +70,7 @@ struct ChallengeEntry
 	int scavengers = -1;		// as game.scavengers (a ScavType)
 	int techLevel = -1;
 	int powerLevel = -1;
+	int unitLimit = -1;			// per player
 	bool positionsLocked = false;
 	bool hasHighScore = false;
 	ChallengeHighScore highScore;	// valid when hasHighScore

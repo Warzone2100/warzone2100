@@ -118,6 +118,7 @@ std::vector<ChallengeEntry> enumerateChallenges()
 		entry.scavengers = challenge.value("scavengers", -1).toInt();
 		entry.techLevel = challenge.value("techLevel", -1).toInt();
 		entry.powerLevel = challenge.value("powerLevel", -1).toInt();
+		entry.unitLimit = challenge.value("unitLimit", -1).toInt();
 		const bool allowPositionChange = challenge.value("allowPositionChange", true).toBool();
 		challenge.endGroup();
 		challenge.beginGroup("locked");
