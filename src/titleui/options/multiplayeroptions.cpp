@@ -271,6 +271,18 @@ std::shared_ptr<OptionsForm> makeMultiplayerOptionsForm(bool inGame)
 		);
 		result->addOption(optionInfo, valueChanger, true);
 	}
+	{
+		auto optionInfo = OptionInfo("defaults.hosting.unitLimit", N_("Unit Limit"), N_("The most units each player may have. With many player slots in use, a game may allow fewer."));
+		optionInfo.addAvailabilityCondition(IsNotInGame);
+		auto valueChanger = OptionsSlider::make(std::vector<int32_t>(UNIT_LIMIT_SETTING_STOPS.begin(), UNIT_LIMIT_SETTING_STOPS.end()),
+			[]() { return static_cast<int32_t>(war_getMPUnitLimitSetting()); },
+			[](int32_t newValue) {
+				war_setMPUnitLimitSetting(static_cast<uint32_t>(newValue));
+			}, false
+		);
+		valueChanger->setMarkValue(UNIT_LIMIT_DEFAULT);
+		result->addOption(optionInfo, valueChanger, true);
+	}
 
 	return result;
 }
