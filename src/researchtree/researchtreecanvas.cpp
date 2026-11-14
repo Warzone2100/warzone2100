@@ -1795,9 +1795,11 @@ void WzResearchTreeCanvas::touchTransform(const TouchTransformUpdate &update)
 		m_zoom = std::clamp(m_zoom * t.scale, minimumZoom(), ZOOM_MAX);
 		if (m_zoom != before)
 		{
-			// The middle of the view, since the gesture carries a scale but no center point
-			const Vector2f center(static_cast<float>(width()) / 2.f, static_cast<float>(height()) / 2.f);
-			m_pan += Vector2f(center.x / before - center.x / m_zoom, center.y / before - center.y / m_zoom);
+			// The point between the fingers (or under the pointer, for a trackpad) stays where it is
+			const float fx = (update.fromTouchscreen) ? t.focalX : static_cast<float>(mouseX());
+			const float fy = (update.fromTouchscreen) ? t.focalY : static_cast<float>(mouseY());
+			const Vector2f focal(fx - static_cast<float>(screenPosX()), fy - static_cast<float>(screenPosY()));
+			m_pan += Vector2f(focal.x / before - focal.x / m_zoom, focal.y / before - focal.y / m_zoom);
 			moved = true;
 		}
 	}
