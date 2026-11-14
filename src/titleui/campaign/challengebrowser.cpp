@@ -622,6 +622,8 @@ void ChallengeDetail::setChallenge(const std::shared_ptr<const ChallengeEntry> &
 	facts->addFact(_("Power"), powerText(entry->powerLevel));
 	// TRANSLATORS: a technology level, ex. "T1"
 	facts->addFact(_("Technology"), entry->techLevel > 0 ? playFromUtf8(astringf(_("T%d"), entry->techLevel)) : WzString());
+	// TRANSLATORS: the unit limit, ex. "250 per player"
+	facts->addFact(_("Unit limit"), entry->unitLimit > 0 ? playFromUtf8(astringf(_("%u per player"), static_cast<unsigned>(entry->unitLimit))) : WzString());
 	facts->addFact(_("Positions"), entry->positionsLocked ? WzString(_("Locked")) : WzString(_("Free")));
 	body->addItem(facts);
 	body->addItem(MenuParagraph::make(_("Settings and structure limits are fixed by the challenge."), MenuFont::Small));
