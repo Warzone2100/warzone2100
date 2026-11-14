@@ -30,6 +30,7 @@
 #include <string.h>
 #include <utility>
 
+#include "lib/framework/background_tasks.h"
 #include "lib/framework/frameresource.h"
 #include "lib/framework/file.h"
 #include "lib/framework/physfs_ext.h"
@@ -1215,6 +1216,9 @@ void systemShutdown()
 		debug(LOG_FATAL, "Unable to audio_Shutdown() cleanly!");
 		abort();
 	}
+
+	// Background work (such as textures still being prepared) reads files: finish it before anything is torn down
+	wz::shutdownBackgroundWorkers();
 
 	debug(LOG_MAIN, "shutting down graphics subsystem");
 	levShutDown();
