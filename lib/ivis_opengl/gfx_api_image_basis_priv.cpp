@@ -20,9 +20,11 @@
 #include "gfx_api_image_basis_priv.h"
 #include "gfx_api_image_compress_priv.h"
 #include "gfx_api.h"
+#include "gfx_api_texture_prepare.h"
 #include "pietypes.h"
 
 #include "lib/framework/physfs_ext.h"
+#include "lib/framework/profiling.h"
 
 #include <vector>
 #include <array>
@@ -285,7 +287,7 @@ static void checkTransferFunctionMatchesTextureType(uint32_t dfd_transfer_func, 
 }
 
 // Determine the best available live compressed image format for the current system (+ textureType)
-static optional<gfx_api::pixel_format> getBestAvailableTranscodeFormatForBasisFile(gfx_api::pixel_format_target target, const basist::ktx2_df_channel_id channel_id, gfx_api::texture_type textureType)
+static optional<gfx_api::pixel_format> getBestAvailableTranscodeFormatForBasisFile(const gfx_api::TextureLoadEnvironment& env, gfx_api::pixel_format_target target, const basist::ktx2_df_channel_id channel_id, gfx_api::texture_type textureType)
 {
 	auto target_idx = static_cast<size_t>(target);
 	switch (textureType)
@@ -294,18 +296,18 @@ static optional<gfx_api::pixel_format> getBestAvailableTranscodeFormatForBasisFi
 			// FUTURE TODO:
 			break;
 		case gfx_api::texture_type::game_texture: // a RGB / RGBA texture, generally
-			if (bestAvailableBasisCompressionFormat_GameTextureRGBA[target_idx].forCurrentLighting().has_value())
+			if (env.forLighting(bestAvailableBasisCompressionFormat_GameTextureRGBA[target_idx]).has_value())
 			{
 				// just use the best available RGBA format (if one is available)
-				return bestAvailableBasisCompressionFormat_GameTextureRGBA[target_idx].forCurrentLighting();
+				return env.forLighting(bestAvailableBasisCompressionFormat_GameTextureRGBA[target_idx]);
 			}
-			else if (bestAvailableBasisCompressionFormat_GameTextureRGB[target_idx].forCurrentLighting().has_value())
+			else if (env.forLighting(bestAvailableBasisCompressionFormat_GameTextureRGB[target_idx]).has_value())
 			{
 				// verify the input file is RGB
 				switch (channel_id)
 				{
 					case basist::KTX2_DF_CHANNEL_UASTC_RGB:
-						return bestAvailableBasisCompressionFormat_GameTextureRGB[target_idx].forCurrentLighting();
+						return env.forLighting(bestAvailableBasisCompressionFormat_GameTextureRGB[target_idx]);
 					default:
 						break;
 				}
@@ -327,7 +329,7 @@ static optional<gfx_api::pixel_format> getBestAvailableTranscodeFormatForBasisFi
 	return nullopt;
 }
 
-optional<gfx_api::pixel_format> gfx_api::getBestAvailableTranscodeFormatForBasis(gfx_api::pixel_format_target target, gfx_api::texture_type textureType)
+optional<gfx_api::pixel_format> gfx_api::getBestAvailableTranscodeFormatForBasis(const TextureLoadEnvironment& env, gfx_api::pixel_format_target target, gfx_api::texture_type textureType)
 {
 	switch (textureType)
 	{
@@ -336,7 +338,7 @@ optional<gfx_api::pixel_format> gfx_api::getBestAvailableTranscodeFormatForBasis
 			break;
 		case gfx_api::texture_type::game_texture: // a RGB / RGBA texture, generally
 			// just use the best available RGBA format (if one is available)
-			return bestAvailableBasisCompressionFormat_GameTextureRGBA[static_cast<size_t>(target)].forCurrentLighting();
+			return env.forLighting(bestAvailableBasisCompressionFormat_GameTextureRGBA[static_cast<size_t>(target)]);
 		case gfx_api::texture_type::alpha_mask:	// a single-channel texture, containing the alpha values
 			return bestAvailableBasisCompressionFormat_AlphaMask[static_cast<size_t>(target)];
 		case gfx_api::texture_type::normal_map:
@@ -353,7 +355,12 @@ optional<gfx_api::pixel_format> gfx_api::getBestAvailableTranscodeFormatForBasis
 	return nullopt;
 }
 
-static bool iVImage_Basis_Convert_Channels(gfx_api::pixel_format_target target, gfx_api::texture_type textureType, std::unique_ptr<iV_Image>& uncompressedImage)
+optional<gfx_api::pixel_format> gfx_api::getBestAvailableTranscodeFormatForBasis(gfx_api::pixel_format_target target, gfx_api::texture_type textureType)
+{
+	return getBestAvailableTranscodeFormatForBasis(TextureLoadEnvironment::capture(), target, textureType);
+}
+
+static bool iVImage_Basis_Convert_Channels(const gfx_api::TextureLoadEnvironment& env, gfx_api::pixel_format_target target, gfx_api::texture_type textureType, std::unique_ptr<iV_Image>& uncompressedImage)
 {
 	// Convert to expected # (and arrangement) of channels based on textureType
 	switch (textureType)
@@ -367,7 +374,7 @@ static bool iVImage_Basis_Convert_Channels(gfx_api::pixel_format_target target, 
 			// TODO: the following must match how the build process encodes normal maps - currently, this assumes they are just encoded as RGBA (with no swizzling)
 			if (uncompressedImage->channels() > 3)
 			{
-				if (gfx_api::context::get().textureFormatIsSupported(target, gfx_api::pixel_format::FORMAT_RGB8_UNORM_PACK8, gfx_api::pixel_format_usage::flags::sampled_image))
+				if (env.formatSupported(target, gfx_api::pixel_format::FORMAT_RGB8_UNORM_PACK8))
 				{
 					return uncompressedImage->convert_channels({0,1,2});
 				}
@@ -400,7 +407,7 @@ static bool checkFormatVersusMaxCompressionLevel_Basis(optional<gfx_api::max_tex
 // - normal_map: TODO
 // - specular_map: A compressed single-channel format, or R8 uncompressed
 // Pass `nullopt` to desiredFormat to use the "best available" format for the current system
-static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Data(const void* pData, uint32_t dataSize, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/, optional<size_t> maxMips = nullopt)
+static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Data(const gfx_api::TextureLoadEnvironment& env, const void* pData, uint32_t dataSize, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/, optional<size_t> maxMips = nullopt)
 {
 	basist::ktx2_transcoder transcoder;
 	if (!transcoder.init(pData, dataSize))
@@ -421,11 +428,11 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Dat
 	auto internalFormat = gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8;
 	if (!desiredFormat.has_value())
 	{
-		desiredFormat = getBestAvailableTranscodeFormatForBasisFile(target, transcoder.get_dfd_channel_id0(), textureType);
+		desiredFormat = getBestAvailableTranscodeFormatForBasisFile(env, target, transcoder.get_dfd_channel_id0(), textureType);
 	}
 	if (desiredFormat.has_value() && !gfx_api::is_uncompressed_format(desiredFormat.value()))
 	{
-		if (checkFormatVersusMaxCompressionLevel_Basis(gfx_api::getMaxTextureCompressionLevelOverride(filename), desiredFormat.value()))
+		if (checkFormatVersusMaxCompressionLevel_Basis(env.compressionOverride(filename), desiredFormat.value()))
 		{
 			auto basisFormat = to_basis_format(desiredFormat.value());
 			if (basisFormat.has_value())
@@ -525,7 +532,7 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Dat
 		if (basist::basis_transcoder_format_is_uncompressed(format))
 		{
 			// Convert to expected # (and arrangement) of channels based on textureType
-			iVImage_Basis_Convert_Channels(target, textureType, uncompressedOutput);
+			iVImage_Basis_Convert_Channels(env, target, textureType, uncompressedOutput);
 			if (desiredFormat.has_value())
 			{
 				// The transcoder outputs UNORM bytes, which are also valid for the sRGB format
@@ -551,7 +558,7 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Dat
 }
 
 // Returns an iV_BaseImage for each mipLevel in a basis file, in the desiredFormat (if supported by the basis transcoder)
-static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_internal(const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target,  optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/, optional<size_t> maxMips)
+static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_internal(const gfx_api::TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target,  optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/, optional<size_t> maxMips)
 {
 	PHYSFS_file	*fp = PHYSFS_openRead(filename.c_str());
 	debug(LOG_3D, "Reading...[directory: %s] %s", PHYSFS_getRealDir(filename.c_str()), filename.c_str());
@@ -568,61 +575,70 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_int
 		return {};
 	}
 	PHYSFS_close(fp);
-	return loadiVImagesFromFile_Basis_Data(buffer.data(), static_cast<uint32_t>(filesize), filename, textureType, target, desiredFormat, maxWidth, maxHeight, maxMips);
+	return loadiVImagesFromFile_Basis_Data(env, buffer.data(), static_cast<uint32_t>(filesize), filename, textureType, target, desiredFormat, maxWidth, maxHeight, maxMips);
 }
 
 // Returns an iV_BaseImage for each mipLevel in a basis file, in the desiredFormat (if supported by the basis transcoder)
-std::vector<std::unique_ptr<iV_BaseImage>> gfx_api::loadiVImagesFromFile_Basis(const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/)
+std::vector<std::unique_ptr<iV_BaseImage>> gfx_api::loadiVImagesFromFile_Basis(const TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/)
 {
-	return loadiVImagesFromFile_Basis_internal(filename, textureType, target, desiredFormat, maxWidth, maxHeight, nullopt);
+	return loadiVImagesFromFile_Basis_internal(env, filename, textureType, target, desiredFormat, maxWidth, maxHeight, nullopt);
 }
 
-gfx_api::texture* gfx_api::loadImageTextureFromFile_KTX2(const std::string& filename, gfx_api::texture_type textureType, int maxWidth /*= -1*/, int maxHeight /*= -1*/)
+std::vector<std::unique_ptr<iV_BaseImage>> gfx_api::loadiVImagesFromFile_Basis(const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/)
 {
+	return loadiVImagesFromFile_Basis(TextureLoadEnvironment::capture(), filename, textureType, target, desiredFormat, maxWidth, maxHeight);
+}
+
+gfx_api::PreparedTexture gfx_api::prepareTextureFromFile_KTX2(const TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, int maxWidth /*= -1*/, int maxHeight /*= -1*/)
+{
+	WZ_PROFILE_SCOPE(prepareTextureFromFile_KTX2);
+	PreparedTexture prepared;
+	prepared.filename = filename;
+	prepared.textureType = textureType;
+
 	uint32_t maxWidth_u32 = (maxWidth > 0) ? static_cast<uint32_t>(maxWidth) : UINT32_MAX;
 	uint32_t maxHeight_u32 = (maxHeight > 0) ? static_cast<uint32_t>(maxHeight) : UINT32_MAX;
 
-	auto images = gfx_api::loadiVImagesFromFile_Basis(filename.c_str(), textureType, gfx_api::pixel_format_target::texture_2d, nullopt /* auto-detect best possible format */, maxWidth_u32, maxHeight_u32);
+	auto images = gfx_api::loadiVImagesFromFile_Basis(env, filename, textureType, gfx_api::pixel_format_target::texture_2d, nullopt /* auto-detect best possible format */, maxWidth_u32, maxHeight_u32);
 	if (images.empty())
 	{
 		// Failed to load
-		return nullptr;
+		return prepared;
 	}
 
-	// Create a new compatible gpu texture object
-	size_t mipmap_levels = images.size();
 	unsigned int toplevel_width = images[0]->width();
 	unsigned int toplevel_height = images[0]->height();
 	auto uploadFormat = images[0]->pixel_format();
 	if (textureType == gfx_api::texture_type::game_texture)
 	{
 		// The transcode falls back to an uncompressed format, which comes back as UNORM
-		uploadFormat = gfx_api::colorTextureFormat(gfx_api::pixel_format_target::texture_2d, uploadFormat);
-		gfx_api::noteColorTextureFormat(uploadFormat, filename);
+		uploadFormat = gfx_api::colorTextureFormat(env, gfx_api::pixel_format_target::texture_2d, uploadFormat);
 	}
-	std::unique_ptr<gfx_api::texture> pTexture = std::unique_ptr<gfx_api::texture>(gfx_api::context::get().create_texture(mipmap_levels, toplevel_width, toplevel_height, uploadFormat, filename));
 
-	// Upload image levels to texture
-	for (size_t i = 0; i < mipmap_levels; i++)
+	for (size_t i = 0; i < images.size(); i++)
 	{
 		unsigned int expected_width = std::max<unsigned int>(1, toplevel_width >> i);
 		unsigned int expected_height = std::max<unsigned int>(1, toplevel_height >> i);
 
-		ASSERT_OR_RETURN(nullptr, images[i]->width() == expected_width && images[i]->height() == expected_height, "Actual mip-level dimensions (%u x %u) do not match expected dimensions (%u x %u) for level[%zu] in image: %s", images[i]->width(), images[i]->height(), expected_width, expected_height, i, filename.c_str());
-
-		bool uploadResult = pTexture->upload(i, *(images[i]));
-		ASSERT_OR_RETURN(nullptr, uploadResult, "Failed to upload buffer to image");
+		ASSERT_OR_RETURN(prepared, images[i]->width() == expected_width && images[i]->height() == expected_height, "Actual mip-level dimensions (%u x %u) do not match expected dimensions (%u x %u) for level[%zu] in image: %s", images[i]->width(), images[i]->height(), expected_width, expected_height, i, filename.c_str());
 	}
 
-	return pTexture.release();
+	prepared.uploadFormat = uploadFormat;
+	prepared.levels = std::move(images);
+	return prepared;
 }
 
-std::unique_ptr<iV_Image> gfx_api::loadUncompressedImageFromFile_KTX2(const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, int maxWidth /*= -1*/, int maxHeight /*= -1*/)
+gfx_api::texture* gfx_api::loadImageTextureFromFile_KTX2(const std::string& filename, gfx_api::texture_type textureType, int maxWidth /*= -1*/, int maxHeight /*= -1*/)
+{
+	return createTextureFromPrepared(prepareTextureFromFile_KTX2(TextureLoadEnvironment::capture(), filename, textureType, maxWidth, maxHeight));
+}
+
+std::unique_ptr<iV_Image> gfx_api::loadUncompressedImageFromFile_KTX2(const TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, int maxWidth /*= -1*/, int maxHeight /*= -1*/)
 {
 	uint32_t maxWidth_u32 = (maxWidth > 0) ? static_cast<uint32_t>(maxWidth) : UINT32_MAX;
 	uint32_t maxHeight_u32 = (maxHeight > 0) ? static_cast<uint32_t>(maxHeight) : UINT32_MAX;
 
-	auto images = loadiVImagesFromFile_Basis_internal(filename.c_str(), textureType, target, WZ_BASIS_UNCOMPRESSED_FORMAT, maxWidth_u32, maxHeight_u32, 1);
+	auto images = loadiVImagesFromFile_Basis_internal(env, filename.c_str(), textureType, target, WZ_BASIS_UNCOMPRESSED_FORMAT, maxWidth_u32, maxHeight_u32, 1);
 	if (images.empty())
 	{
 		// Failed to load
