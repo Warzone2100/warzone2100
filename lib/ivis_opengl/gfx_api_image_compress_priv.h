@@ -30,16 +30,21 @@ using nonstd::nullopt;
 
 namespace gfx_api
 {
+	class TextureLoadEnvironment; // forward-declare
+
 	void initBestRealTimeCompressionFormats();
 
 	// True while every real-time compression format this device would use has an sRGB counterpart
 	bool realTimeCompressionSrgbComplete();
 
 	// Determine the best available live compressed image format for the current system (+ textureType)
+	// The environment overload is safe to call from a background thread
+	optional<gfx_api::pixel_format> bestRealTimeCompressionFormatForImage(const TextureLoadEnvironment& env, gfx_api::pixel_format_target target, const iV_Image& image, gfx_api::texture_type textureType);
 	optional<gfx_api::pixel_format> bestRealTimeCompressionFormatForImage(gfx_api::pixel_format_target target, const iV_Image& image, gfx_api::texture_type textureType);
 	optional<gfx_api::pixel_format> bestRealTimeCompressionFormat(gfx_api::pixel_format_target target, gfx_api::texture_type textureType);
 
 	// Compresses an iV_Image to the desired compressed image format (if possible)
+	// Safe to call from a background thread
 	std::unique_ptr<iV_BaseImage> compressImage(const iV_Image& image, gfx_api::pixel_format desiredFormat);
 }
 

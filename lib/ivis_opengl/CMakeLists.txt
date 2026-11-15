@@ -19,6 +19,7 @@ file(GLOB HEADERS
 	"gfx_api_image_basis_priv.h"
 	"gfx_api_image_compress_priv.h"
 	"gfx_api_null.h"
+	"gfx_api_texture_prepare.h"
 	"gfx_api_vk.h"
 	"render_graph/attachment.h"
 	"render_graph/blueprint.h"
