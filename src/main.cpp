@@ -144,6 +144,7 @@
 #include "buildprovenance/wzhashrequest.h"
 #include "3rdparty/gsl_finally.h"
 #include "wzapi.h"
+#include "profiles.h"
 
 #if defined(WZ_OS_UNIX)
 # include <signal.h>
@@ -2303,6 +2304,13 @@ int realmain(int argc, char *argv[])
 
 	// parse the command line
 	if (!ParseCommandLine(utfargc, utfargv))
+	{
+		return EXIT_FAILURE;
+	}
+
+	// Autohost starts never show a profile screen, so they make or import one here, and stop when the configured one
+	// can't be read or a new one can't be saved
+	if (!profilesStartup(getHostLaunch() == HostLaunch::Autohost))
 	{
 		return EXIT_FAILURE;
 	}

@@ -42,6 +42,7 @@
 #include "difficulty.h"
 #include "ingameop.h"
 #include "multiint.h"
+#include "profiles.h"
 #include "multiplay.h"
 #include "multistat.h"
 #include "radar.h"
@@ -547,6 +548,7 @@ bool loadConfig()
 	war_setMPcolour(iniGetInteger("colourMP", -1).value());  // default is random (-1)
 	sstrcpy(game.name, iniGetString("gameName", _("My Game")).value().c_str());
 	sstrcpy(sPlayer, iniGetString("playerName", _("Player")).value().c_str());
+	profilesSetConfiguredId(iniGetString("profile", "").value());
 
 	// Set a default map to prevent hosting games without a map.
 	sstrcpy(game.map, DEFAULTSKIRMISHMAP);
@@ -1214,6 +1216,7 @@ bool saveConfig()
 		}
 		iniSetFromCString("playerName", (char *)sPlayer, 128);		// player name
 	}
+	iniSetString("profile", profilesConfiguredId());
 	iniSetInteger("colourMP", war_getMPcolour());
 	iniSetInteger("inactivityMinutesMP", war_getMPInactivityMinutes());
 	iniSetInteger("gameTimeLimitMinutesMP", war_getMPGameTimeLimitMinutes());

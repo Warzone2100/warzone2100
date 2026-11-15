@@ -38,10 +38,13 @@
 #include "main.h"
 #include "mission.h" // for cheats
 #include "multistat.h"
+#include "profiles.h"
 #include "urlrequest.h"
 #include "stdinreader.h"
 #include "multilobbycommands.h"
+#include "lib/framework/displayname.h"
 
+#include <ctime>
 #include <utility>
 #include <memory>
 #include <chrono>
@@ -575,45 +578,6 @@ bool isHostIdentityFromJoin(const EcKey& identity)
 // ////////////////////////////////////////////////////////////////////////////
 // Load Player Stats
 
-static bool loadMultiStatsFile(const std::string& fileName, PLAYERSTATS *st, bool skipLoadingIdentity = false)
-{
-	char *pFileData = nullptr;
-	UDWORD size = 0;
-
-	if (loadFile(fileName.c_str(), &pFileData, &size))
-	{
-		if (strncmp(pFileData, "WZ.STA.v3", 9) != 0)
-		{
-			free(pFileData);
-			pFileData = nullptr;
-			return false; // wrong version or not a stats file
-		}
-
-		char identity[1001];
-		identity[0] = '\0';
-		if (!skipLoadingIdentity)
-		{
-			sscanf(pFileData, "WZ.STA.v3\n%u %u %u %u %u\n%1000[A-Za-z0-9+/=]",
-			   &st->wins, &st->losses, &st->totalKills, &st->totalScore, &st->played, identity);
-		}
-		else
-		{
-			sscanf(pFileData, "WZ.STA.v3\n%u %u %u %u %u\n",
-				   &st->wins, &st->losses, &st->totalKills, &st->totalScore, &st->played);
-		}
-		free(pFileData);
-		if (identity[0] != '\0')
-		{
-			if (!st->identity.fromBytes(base64Decode(identity), EcKey::Private))
-			{
-				debug(LOG_INFO, "Failed to load profile identity");
-			}
-		}
-	}
-
-	return true;
-}
-
 bool loadMultiStats(char *sPlayerName, PLAYERSTATS *st)
 {
 	// preserve current player identity (if loaded)
@@ -621,67 +585,41 @@ bool loadMultiStats(char *sPlayerName, PLAYERSTATS *st)
 
 	*st = PLAYERSTATS();  // clear in case we don't get to load
 
-	// Prevent an empty player name (where the first byte is a 0x0 terminating char already)
-	if (!*sPlayerName)
+	// (callers pass a buffer of at least StringSize bytes, and a sanitized name always fits)
+	std::string name = sanitizePlayerName(sPlayerName);
+	if (name.empty())
 	{
-		strcpy(sPlayerName, _("Player"));
+		name = sanitizePlayerName(_("Player"));
 	}
-
-	std::string fileName = std::string(MultiPlayersPath) + sPlayerName + ".sta2";
-
-	debug(LOG_WZ, "loadMultiStats: %s", fileName.c_str());
-
-	// check player .sta2 already exists
-	if (PHYSFS_exists(fileName.c_str()))
+	if (name.empty())
 	{
-		if (!loadMultiStatsFile(fileName, st))
-		{
-			return false;
-		}
+		name = "Player";
+	}
+	static_assert(MAX_PLAYER_NAME_BYTES < StringSize, "A sanitized name fits StringSize bytes");
+	memcpy(sPlayerName, name.c_str(), name.size() + 1);
+
+	Profile *profile = activeProfile();
+	if (profile)
+	{
+		profile->useName(sPlayerName, static_cast<int64_t>(std::time(nullptr)));
+		st->played = profile->stats.played;
+		st->wins = profile->stats.wins;
+		st->losses = profile->stats.losses;
+		st->totalKills = profile->stats.kills;
+		st->totalScore = profile->stats.score;
+		st->identity = profile->identity.ed25519Key();
+		saveActiveProfile();
 	}
 	else
 	{
-		// one-time porting of old .sta player files to .sta2
-		fileName = std::string(MultiPlayersPath) + sPlayerName + ".sta";
-		if (PHYSFS_exists(fileName.c_str()))
+		// Before the player has set up a profile (ex. a campaign), one identity lasts for this session only
+		static EcKey sessionIdentity;
+		if (sessionIdentity.empty())
 		{
-			if (!loadMultiStatsFile(fileName, st, true))
-			{
-				return false;
-			}
+			sessionIdentity = !currentIdentity.empty() ? currentIdentity : EcKey::generate();
 		}
+		st->identity = sessionIdentity;
 	}
-
-	if (st->identity.empty() || !st->identity.hasPrivate())
-	{
-		if (!currentIdentity.empty())
-		{
-			st->identity = currentIdentity;  	// Preserve existing identity when creating a new profile
-		}
-		else
-		{
-			st->identity = EcKey::generate();	// Generate new identity
-		}
-
-		saveMultiStats(sPlayerName, sPlayerName, st);  // Save new profile
-	}
-
-	// reset recent scores
-	st->recentKills = 0;
-	st->recentDroidsKilled = 0;
-	st->recentDroidsLost = 0;
-	st->recentDroidsBuilt = 0;
-	st->recentStructuresKilled = 0;
-	st->recentStructuresLost = 0;
-	st->recentStructuresBuilt = 0;
-	st->recentScore = 0;
-	st->recentResearchComplete = 0;
-	st->recentPowerLost = 0;
-	st->recentDroidPowerLost = 0;
-	st->recentStructurePowerLost = 0;
-	st->recentPowerWon = 0;
-	st->recentResearchPerformance = 0;
-	st->recentResearchPotential = 0;
 
 	return true;
 }
@@ -692,24 +630,20 @@ bool saveMultiStats(const char *sFileName, const char *sPlayerName, const PLAYER
 {
 	if (Cheated)
 	{
-	    return false;
-	}
-	char buffer[1000];
-
-	if (st->identity.empty() || !st->identity.hasPrivate())
-	{
-		debug(LOG_INFO, "Refusing to save profile without a private identity: %s", sFileName);
 		return false;
 	}
-
-	ssprintf(buffer, "WZ.STA.v3\n%u %u %u %u %u\n%s\n",
-	         st->wins, st->losses, st->totalKills, st->totalScore, st->played, base64Encode(st->identity.toBytes(EcKey::Private)).c_str());
-
-	std::string fileName = std::string(MultiPlayersPath) + sFileName + ".sta2";
-
-	saveFile(fileName.c_str(), buffer, strlen(buffer));
-
-	return true;
+	Profile *profile = activeProfile();
+	if (!profile || st->identity.empty() || st->identity.toBytes(EcKey::Public) != profile->identity.oldId())
+	{
+		return false;
+	}
+	profile->useName(sPlayerName, static_cast<int64_t>(std::time(nullptr)));
+	profile->stats.played = st->played;
+	profile->stats.wins = st->wins;
+	profile->stats.losses = st->losses;
+	profile->stats.kills = st->totalKills;
+	profile->stats.score = st->totalScore;
+	return saveActiveProfile();
 }
 
 // ////////////////////////////////////////////////////////////////////////////

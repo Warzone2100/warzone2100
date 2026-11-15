@@ -1032,6 +1032,13 @@ if(WZ_BUILD_IDENTITY_TEST)
 	target_link_libraries(identity_test PRIVATE framework mldsa-native)
 endif()
 
+option(WZ_BUILD_PROFILES_TEST "Build the profile file and .sta2 import test (tests/profiles_test.cpp)" OFF)
+if(WZ_BUILD_PROFILES_TEST)
+	add_executable(profiles_test "${PROJECT_SOURCE_DIR}/tests/profiles_test.cpp" "${PROJECT_SOURCE_DIR}/src/profiles.cpp")
+	target_include_directories(profiles_test PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src")
+	target_link_libraries(profiles_test PRIVATE framework nlohmann_json)
+endif()
+
 # The map browser's data layer that needs no game state (src/stringrelevance.cpp, src/mapbrowsermodel.cpp, src/mapfavorites.cpp)
 option(WZ_BUILD_MAPBROWSER_TEST "Build the map browser data unit test (tests/mapbrowser_test.cpp)" OFF)
 if(WZ_BUILD_MAPBROWSER_TEST)
