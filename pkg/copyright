@@ -723,6 +723,7 @@ Files: data/base/menuscene/*
        src/pathbench.*
        src/perfcounters.*
        src/playerstatsgraph.*
+       src/profiles.*
        src/render_topology_game.*
        src/researchlogviewer.*
        src/researchtree/*
@@ -788,6 +789,7 @@ Files: data/base/menuscene/*
        tests/hud/imgcmp.py
        tests/identity_test.cpp
        tests/multilobbyrules_test.cpp
+       tests/profiles_test.cpp
        tools/menuscene/*
 Copyright: 2020-2026, Warzone 2100 Project
 License: GPL-3+-WZ2100-Section-7-1.0+

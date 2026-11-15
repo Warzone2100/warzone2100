@@ -100,6 +100,7 @@
 #include "multiplay.h"
 #include "ordersource.h"
 #include "multistat.h"
+#include "profiles.h"
 #include "notifications.h"
 #include "projectile.h"
 #include "order.h"
@@ -1215,6 +1216,7 @@ void systemShutdown()
 
 	// shut down various databases
 	shutdownKnownPlayers();
+	profilesShutdown();
 	shutdownMapGenCacheDB(); // flushes its writer thread - map browser workers are gone with the title UI
 
 	debug(LOG_MAIN, "shutting down audio subsystems");
