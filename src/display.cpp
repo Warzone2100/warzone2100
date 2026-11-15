@@ -1264,7 +1264,8 @@ static void cameraZoomByScale(float scale)
 	updateViewDistanceAnimation();
 }
 
-void cameraPanByScreenDelta(double dx, double dy)
+// Moves the camera so the view follows a drag of (dx, dy) logical pixels
+static void cameraPanByScreenDelta(double dx, double dy)
 {
 	const double panZoomFactor = 1.0 + ((getViewDistance() - MINDISTANCE) / static_cast<double>(MAXDISTANCE - MINDISTANCE));
 
@@ -1276,6 +1277,24 @@ void cameraPanByScreenDelta(double dx, double dy)
 	playerPos.p.z -= static_cast<int>(sin(rot) * worldDeltaX + cos(rot) * worldDeltaY);
 
 	setWarCamActive(false); // Don't let this thing override the user trying to scroll.
+	CheckScrollLimits(gameWorld.map);
+}
+
+void cameraDragGround(float fromX, float fromY, float toX, float toY)
+{
+	SDWORD fromTileX = -1, fromTileY = -1, toTileX = -1, toTileY = -1;
+	Vector2i fromWorld(0, 0), toWorld(0, 0);
+	screenCoordToWorld(Vector2i(static_cast<int>(fromX), static_cast<int>(fromY)), fromWorld, fromTileX, fromTileY);
+	screenCoordToWorld(Vector2i(static_cast<int>(toX), static_cast<int>(toY)), toWorld, toTileX, toTileY);
+	if (fromTileX < 0 || toTileX < 0)
+	{
+		// (off the terrain)
+		cameraPanByScreenDelta(toX - fromX, toY - fromY);
+		return;
+	}
+	playerPos.p.x -= toWorld.x - fromWorld.x;
+	playerPos.p.z -= toWorld.y - fromWorld.y;
+	setWarCamActive(false);
 	CheckScrollLimits(gameWorld.map);
 }
 

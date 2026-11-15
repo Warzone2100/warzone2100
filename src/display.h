@@ -75,8 +75,8 @@ void worldDeselect();
 /// ground under it (-1 without terrain there).
 OrderSource pointerOrderSource(const WorldPoint &at);
 
-/// Moves the camera so the view follows a drag of (dx, dy) logical pixels
-void cameraPanByScreenDelta(double dx, double dy);
+/// Moves the camera so the ground under one screen point moves to another (both from the last drawn frame)
+void cameraDragGround(float fromX, float fromY, float toX, float toY);
 
 /* The selection box, in screen coordinates */
 void worldSelectionBoxDrag(int x1, int y1, int x2, int y2);
