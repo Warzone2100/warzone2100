@@ -69,6 +69,19 @@ static uint64_t nextFingerId = 1;
 static std::vector<TouchGesture> worldGestures;
 static bool worldCancelPending = false;
 
+const TouchGestureTunables &inputTouchGestureTunables()
+{
+	return lanes[0].recognizer.tunables();
+}
+
+void inputSetTouchGestureTunables(const TouchGestureTunables &tunables)
+{
+	for (TouchLane &lane : lanes)
+	{
+		lane.recognizer.setTunables(tunables);
+	}
+}
+
 static bool anyTouchFingerDown()
 {
 	return !lanes[0].recognizer.idle() || !lanes[1].recognizer.idle();

@@ -190,7 +190,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 		form->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("interface.hud.longPressDelay", N_("Touch Long-Press"), N_("On a touchscreen, with the Modern skin: how long to hold a button for its details and other actions. A shorter press is a tap."));
+		auto optionInfo = OptionInfo("interface.hud.longPressDelay", N_("Touch Long-Press"), N_("On a touchscreen: how long to hold for a long-press, in the 3D view and, with the Modern skin, on a button for its details and other actions. A shorter press is a tap."));
 		auto valueChanger = OptionsDropdown<uint32_t>::make(
 			[]() {
 				OptionChoices<uint32_t> result;

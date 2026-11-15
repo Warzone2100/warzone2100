@@ -40,6 +40,9 @@
 
 #include <nonstd/optional.hpp>
 
+const TouchGestureTunables &inputTouchGestureTunables();
+void inputSetTouchGestureTunables(const TouchGestureTunables &tunables);
+
 /** Each finger on a touchscreen goes, from where it lands, to the UI or to the 3D view, and stays there until
  * it lifts. The fingers on each side make their own gestures and transforms. */
 enum class TouchRoute : uint8_t
