@@ -31,6 +31,8 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
 #include "lib/framework/touch_input.h"
+#include "lib/gamelib/gtime.h"
+#include "lib/ivis_opengl/pieclip.h"
 #include "../ai.h"
 #include "../display.h"
 #include "../display3d.h"
@@ -38,11 +40,64 @@
 #include "../ordersource.h"
 #include "../worldpoint.h"
 
+#include <cmath>
+
 static bool panning = false;
 static float panLastX = 0.f;
 static float panLastY = 0.f;
 static bool boxing = false;
 static bool inspecting = false;
+
+// A pan's release velocity, in logical pixels per second, decaying while the camera glides on
+static constexpr float FLING_TIME_CONSTANT = 0.3f;   // seconds
+static constexpr float FLING_MIN_SPEED = 30.f;
+static constexpr float FLING_MAX_SPEED = 5000.f;
+static float flingVelocityX = 0.f;
+static float flingVelocityY = 0.f;
+
+static void stopFling()
+{
+	flingVelocityX = flingVelocityY = 0.f;
+}
+
+static void startFling(float vx, float vy)
+{
+	const float speed = std::hypot(vx, vy);
+	if (speed < FLING_MIN_SPEED)
+	{
+		stopFling();
+		return;
+	}
+	const float clamp = std::min(1.f, FLING_MAX_SPEED / speed);
+	flingVelocityX = vx * clamp;
+	flingVelocityY = vy * clamp;
+}
+
+// The exact distance an exponentially decaying velocity covers in dt
+static void updateFling()
+{
+	if (flingVelocityX == 0.f && flingVelocityY == 0.f)
+	{
+		return;
+	}
+	if ((inputTouchFingersDown(TouchRoute::World) > 0))
+	{
+		stopFling();
+		return;
+	}
+	const float dt = static_cast<float>(frameTimeDeltaSeconds());
+	const float decay = std::exp(-dt / FLING_TIME_CONSTANT);
+	const float distance = FLING_TIME_CONSTANT * (1.f - decay);
+	const float cx = static_cast<float>(pie_GetVideoBufferWidth()) / 2.f;
+	const float cy = static_cast<float>(pie_GetVideoBufferHeight()) / 2.f;
+	cameraDragGround(cx, cy, cx + flingVelocityX * distance, cy + flingVelocityY * distance);
+	flingVelocityX *= decay;
+	flingVelocityY *= decay;
+	if (std::hypot(flingVelocityX, flingVelocityY) < FLING_MIN_SPEED)
+	{
+		stopFling();
+	}
+}
 
 static void stopInspecting()
 {
@@ -56,6 +111,7 @@ static void stopInspecting()
 static void endGestures()
 {
 	stopInspecting();
+	stopFling();
 	if (boxing)
 	{
 		worldSelectionBoxCancel();
@@ -107,7 +163,7 @@ static void runLongPress(const TouchGesture &gesture)
 
 static void panTo(float x, float y)
 {
-	cameraPanByScreenDelta(x - panLastX, y - panLastY);
+	cameraDragGround(panLastX, panLastY, x, y);
 	panLastX = x;
 	panLastY = y;
 }
@@ -127,6 +183,8 @@ void touchProcessWorldBindings()
 		return;
 	}
 
+	updateFling();
+
 	for (const TouchGesture &gesture : gestures)
 	{
 		switch (gesture.kind)
@@ -140,6 +198,7 @@ void touchProcessWorldBindings()
 					// (the end of the last drag was lost, ex. during a pause)
 					endGestures();
 				}
+				stopFling();
 				if (gesture.mode == TouchDragMode::Pan)
 				{
 					// The ground under the finger follows it from where it touched down
@@ -169,6 +228,7 @@ void touchProcessWorldBindings()
 				{
 					panTo(gesture.x, gesture.y);
 					panning = false;
+					startFling(gesture.velocityX, gesture.velocityY);
 				}
 				else if (boxing)
 				{
