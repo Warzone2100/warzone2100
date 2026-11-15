@@ -30,6 +30,8 @@
 #include "hud.h"
 
 #include "lib/framework/frame.h"
+#include "lib/framework/input.h"
+#include "lib/framework/touch_input.h"
 
 #include "../main.h"
 #include "../qtscript.h"
@@ -133,6 +135,10 @@ void hudSetSettings(const HudSettings &settings)
 {
 	const HudSettings previous = currentSettings;
 	currentSettings = settings;
+	// A long-press in the 3D view takes as long as one on the HUD
+	TouchGestureTunables tunables = inputTouchGestureTunables();
+	tunables.longPressDelayMs = settings.longPressDelay;
+	inputSetTouchGestureTunables(tunables);
 	if (previous.skin != settings.skin || previous.tooltipDelay != settings.tooltipDelay)
 	{
 		hudSkinChanged();

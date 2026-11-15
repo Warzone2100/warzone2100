@@ -31,7 +31,10 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
 #include "lib/framework/touch_input.h"
+#include "../ai.h"
 #include "../display.h"
+#include "../display3d.h"
+#include "../objmem.h"
 #include "../ordersource.h"
 #include "../worldpoint.h"
 
@@ -39,9 +42,20 @@ static bool panning = false;
 static float panLastX = 0.f;
 static float panLastY = 0.f;
 static bool boxing = false;
+static bool inspecting = false;
+
+static void stopInspecting()
+{
+	if (inspecting)
+	{
+		worldSetInspectHeld(nullptr);
+	}
+	inspecting = false;
+}
 
 static void endGestures()
 {
+	stopInspecting();
 	if (boxing)
 	{
 		worldSelectionBoxCancel();
@@ -66,6 +80,28 @@ static void runTap(const TouchGesture &tap)
 	if (tap.count == 2)
 	{
 		worldDoubleAction(target);
+	}
+}
+
+// On one of the player's own objects, a long-press does what a secondary click does with "left-click orders". On an
+// enemy, it shows the health bar while the finger stays down.
+static void runLongPress(const TouchGesture &gesture)
+{
+	const WorldPoint at = pointAt(gesture);
+	BASE_OBJECT *target = objectAt(at);
+	if (target == nullptr || target->type == OBJ_FEATURE || selectedPlayer >= MAX_PLAYERS)
+	{
+		return;
+	}
+	if (target->player == selectedPlayer)
+	{
+		OrderSourceScope orderScope(pointerOrderSource(at));
+		worldSecondaryAction(at, target, ClickModifiers(), false);
+	}
+	else if (!aiCheckAlliances(selectedPlayer, target->player))
+	{
+		worldSetInspectHeld(target);
+		inspecting = true;
 	}
 }
 
@@ -142,6 +178,18 @@ void touchProcessWorldBindings()
 					boxing = false;
 				}
 				break;
+			case TouchGestureKind::LongPress:
+				runLongPress(gesture);
+				break;
+			case TouchGestureKind::LongPressEnd:
+				stopInspecting();
+				break;
+			case TouchGestureKind::TwoFingerTap:
+			{
+				OrderSourceScope orderScope(pointerOrderSource(pointAt(gesture)));
+				worldDeselect();
+				break;
+			}
 			case TouchGestureKind::Cancelled:
 				endGestures();
 				break;
@@ -150,7 +198,7 @@ void touchProcessWorldBindings()
 		}
 	}
 
-	if (inputTouchFingersDown(TouchRoute::World) == 0 && (panning || boxing))
+	if (inputTouchFingersDown(TouchRoute::World) == 0 && (panning || boxing || inspecting))
 	{
 		// (no finger is left to end it, ex. its lift came during a pause)
 		endGestures();

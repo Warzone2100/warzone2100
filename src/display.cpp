@@ -3263,6 +3263,11 @@ static void handleDeselectionClick()
 	intObjectSelected(nullptr);
 }
 
+void worldDeselect()
+{
+	handleDeselectionClick();
+}
+
 //access function for bSensorAssigned variable
 void setSensorAssigned()
 {

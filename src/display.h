@@ -68,6 +68,8 @@ void worldPrimaryAction(const WorldPoint &at, BASE_OBJECT *target, const ClickMo
 void worldSecondaryAction(const WorldPoint &at, BASE_OBJECT *target, const ClickModifiers &modifiers, bool rightClickOrders);
 /// The primary double-click
 void worldDoubleAction(BASE_OBJECT *target);
+/// Clears the selection, as a secondary click on empty ground does
+void worldDeselect();
 
 /// Mints an order source for a click in the 3D view. The record carries the point, in screen space and as the
 /// ground under it (-1 without terrain there).
