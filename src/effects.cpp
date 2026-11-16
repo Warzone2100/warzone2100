@@ -95,6 +95,7 @@
 static const PIELIGHT FIRE_LIGHT_COLOUR = pal_Colour(255, 120, 30);
 
 #define	GRAVITON_GRAVITY	((float)-800)
+#define	GRAVITON_MAX_STEP_MS	50
 #define	EFFECT_X_FLIP		0x1
 #define	EFFECT_Y_FLIP		0x2
 #define	EFFECT_CYCLIC		0x4
@@ -953,35 +954,17 @@ static bool updatePolySmoke(EFFECT *psEffect)
 	return true;
 }
 
-/**
-	Gravitons just fly up for a bit and then drop down and are
-	killed off when they hit the ground
-*/
-static bool updateGraviton(EFFECT *psEffect, LightingData& lightData)
+/// Moves a graviton by the given number of seconds, and returns false if it should be deleted
+static bool stepGraviton(EFFECT *psEffect, float seconds)
 {
 	float	accel;
 	Vector3i dv;
 	MAPTILE	*psTile;
-	LIGHT	light;
-
-	if (psEffect->type != GRAVITON_TYPE_GIBLET)
-	{
-		light.position = psEffect->position;
-		light.range = 128;
-		light.colour = pal_Colour(255, 255, 0);
-		lightData.lights.push_back(light);
-	}
-
-	if (gamePaused())
-	{
-		/* Only update the lights if it's paused */
-		return true;
-	}
 
 	/* Move it about in the world */
-	psEffect->position.x += graphicsTimeAdjustedIncrement(psEffect->velocity.x);
-	psEffect->position.y += graphicsTimeAdjustedIncrement(psEffect->velocity.y);
-	psEffect->position.z += graphicsTimeAdjustedIncrement(psEffect->velocity.z);
+	psEffect->position.x += psEffect->velocity.x * seconds;
+	psEffect->position.y += psEffect->velocity.y * seconds;
+	psEffect->position.z += psEffect->velocity.z * seconds;
 
 	/* If it's bounced/drifted off the map then kill it */
 	if (map_coord(static_cast<int32_t>(psEffect->position.x)) >= gameWorld.map.width || map_coord(static_cast<int32_t>(psEffect->position.z)) >= gameWorld.map.height)
@@ -1034,12 +1017,12 @@ static bool updateGraviton(EFFECT *psEffect, LightingData& lightData)
 	}
 
 	/* Spin it round a bit */
-	psEffect->rotation.x += static_cast<int>(graphicsTimeAdjustedIncrement(psEffect->spin.x));
-	psEffect->rotation.y += static_cast<int>(graphicsTimeAdjustedIncrement(psEffect->spin.y));
-	psEffect->rotation.z += static_cast<int>(graphicsTimeAdjustedIncrement(psEffect->spin.z));
+	psEffect->rotation.x += static_cast<int>(psEffect->spin.x * seconds);
+	psEffect->rotation.y += static_cast<int>(psEffect->spin.y * seconds);
+	psEffect->rotation.z += static_cast<int>(psEffect->spin.z * seconds);
 
 	/* Update velocity (and retarding of descent) according to present frame rate */
-	accel = graphicsTimeAdjustedIncrement(GRAVITON_GRAVITY);
+	accel = GRAVITON_GRAVITY * seconds;
 	psEffect->velocity.y += accel;
 
 	/* If it's bounced/drifted off the map then kill it */
@@ -1088,6 +1071,44 @@ static bool updateGraviton(EFFECT *psEffect, LightingData& lightData)
 			}
 		}
 	}
+	return true;
+}
+
+/**
+	Gravitons just fly up for a bit and then drop down and are
+	killed off when they hit the ground
+*/
+static bool updateGraviton(EFFECT *psEffect, LightingData& lightData)
+{
+	LIGHT	light;
+
+	if (psEffect->type != GRAVITON_TYPE_GIBLET)
+	{
+		light.position = psEffect->position;
+		light.range = 128;
+		light.colour = pal_Colour(255, 255, 0);
+		lightData.lights.push_back(light);
+	}
+
+	if (gamePaused())
+	{
+		/* Only update the lights if it's paused */
+		return true;
+	}
+
+	// A long step overshoots the ground and the bounce gains speed, so move it in short steps.
+	// Some are born partway through the frame, so move them only by the time since then.
+	uint32_t remainingMs = std::min<uint32_t>(deltaGraphicsTime, graphicsTime - psEffect->birthTime);
+	do
+	{
+		const uint32_t stepMs = std::min<uint32_t>(remainingMs, GRAVITON_MAX_STEP_MS);
+		if (!stepGraviton(psEffect, static_cast<float>(stepMs) / static_cast<float>(GAME_TICKS_PER_SEC)))
+		{
+			return false;
+		}
+		remainingMs -= stepMs;
+	}
+	while (remainingMs > 0);
 	return true;
 }
 
