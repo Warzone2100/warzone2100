@@ -20,14 +20,21 @@
 */
 /** @file gfx_api_texture_array_load.cpp
  * C++20 coroutine-based texture array loading from files.
+ *
+ * Each layer is decoded (or transcoded), mipmapped and compressed by a background job that only
+ * reads values captured when it starts. The loading thread takes the layers in order and does
+ * everything that touches the gfx context: the default texture fallback, creating the array, uploading.
  */
 
 #include "gfx_api.h"
 #include "gfx_api_image_basis_priv.h"
 #include "gfx_api_image_compress_priv.h"
 #include "gfx_api_mipmap_priv.h"
+#include "gfx_api_texture_prepare.h"
 
+#include "lib/framework/background_tasks.h"
 #include "lib/framework/loading_task.h"
+#include "lib/framework/profiling.h"
 #include "lib/framework/resource_loading_controller.h"
 #include "lib/framework/wzapp.h"
 #include "lib/sound/audio.h"
@@ -43,13 +50,13 @@ void pumpBlockingResourceLoadWithoutUI(const ResourceLoadingController::FramePol
 	audio_Update();
 }
 
-std::vector<std::unique_ptr<iV_BaseImage>> loadUncompressedImageWithMips(const std::string& imageLoadFilename, gfx_api::texture_type textureType, int maxWidth, int maxHeight, bool forceRGBA8)
+std::vector<std::unique_ptr<iV_BaseImage>> loadUncompressedImageWithMips(const gfx_api::TextureLoadEnvironment& env, const std::string& imageLoadFilename, gfx_api::texture_type textureType, int maxWidth, int maxHeight, bool forceRGBA8)
 {
 	std::vector<std::unique_ptr<iV_BaseImage>> results;
 #if defined(BASIS_ENABLED)
 	if (strEndsWith(imageLoadFilename, ".ktx2"))
 	{
-		results = gfx_api::loadiVImagesFromFile_Basis(imageLoadFilename, textureType, gfx_api::pixel_format_target::texture_2d_array, (forceRGBA8) ? WZ_BASIS_UNCOMPRESSED_FORMAT : gfx_api::context::get().bestUncompressedPixelFormat(gfx_api::pixel_format_target::texture_2d_array, textureType), std::max(0, maxWidth), std::max(0, maxHeight));
+		results = gfx_api::loadiVImagesFromFile_Basis(env, imageLoadFilename, textureType, gfx_api::pixel_format_target::texture_2d_array, (forceRGBA8) ? WZ_BASIS_UNCOMPRESSED_FORMAT : gfx_api::bestUncompressedPixelFormat(env, gfx_api::pixel_format_target::texture_2d_array, textureType), std::max(0, maxWidth), std::max(0, maxHeight));
 
 		if (forceRGBA8)
 		{
@@ -71,7 +78,7 @@ std::vector<std::unique_ptr<iV_BaseImage>> loadUncompressedImageWithMips(const s
 #endif
 	if (strEndsWith(imageLoadFilename, ".png"))
 	{
-		auto pCurrentImage = gfx_api::loadUncompressedImageFromFile(imageLoadFilename.c_str(), gfx_api::pixel_format_target::texture_2d_array, textureType, maxWidth, maxHeight, forceRGBA8);
+		auto pCurrentImage = gfx_api::loadUncompressedImageFromFile(env, imageLoadFilename.c_str(), gfx_api::pixel_format_target::texture_2d_array, textureType, maxWidth, maxHeight, forceRGBA8);
 		if (!pCurrentImage)
 		{
 			debug(LOG_ERROR, "Unable to load image file: %s", imageLoadFilename.c_str());
@@ -91,19 +98,104 @@ std::vector<std::unique_ptr<iV_BaseImage>> loadUncompressedImageWithMips(const s
 	return results;
 }
 
-struct TextureArrayLoadContext
+// What every layer job needs, fixed before the first job starts and shared (read-only) by all of them
+struct TextureArrayLayerSettings
 {
-	const std::vector<WzString>& imageLoadFilenames;
-	gfx_api::texture_type textureType;
-	int maxWidth;
-	int maxHeight;
-	gfx_api::context::GenerateDefaultTextureFunc defaultTextureGenerator;
-	const std::string& debugName;
-
+	gfx_api::TextureLoadEnvironment env;
+	gfx_api::texture_type textureType = gfx_api::texture_type::user_interface;
+	int maxWidth = -1;
+	int maxHeight = -1;
 	gfx_api::pixel_format uploadFormat = gfx_api::pixel_format::invalid;
 	gfx_api::pixel_format desiredImageExtractionFormat = gfx_api::pixel_format::invalid;
 	bool uncompressedExtractionFormat = false;
+};
+
+struct PreparedTextureArrayLayer
+{
+	// Mip levels, already in the upload format
+	std::vector<std::unique_ptr<iV_BaseImage>> levels;
+	// The layer uses the default texture: it has no file, or its file failed to load as an uncompressed image
+	bool useDefaultTexture = false;
+	bool loadFailed = false;
+	bool failed = false;
+};
+
+// Converts uncompressed levels to the upload format when they differ (run-time compression)
+bool convertLevelsToUploadFormat(const TextureArrayLayerSettings& settings, const std::vector<std::unique_ptr<iV_BaseImage>>& levels, std::vector<std::unique_ptr<iV_BaseImage>>& output)
+{
+	ASSERT_OR_RETURN(false, settings.uncompressedExtractionFormat, "Expected uncompressed extraction format, but received: %s", gfx_api::format_to_str(settings.desiredImageExtractionFormat));
+	output.clear();
+	output.reserve(levels.size());
+	for (const auto& level : levels)
+	{
+		const iV_Image* image = dynamic_cast<const iV_Image*>(level.get());
+		ASSERT_OR_RETURN(false, image != nullptr, "Image wasn't an iV_Image?");
+		auto compressedImage = gfx_api::compressImage(*image, settings.uploadFormat);
+		ASSERT_OR_RETURN(false, compressedImage != nullptr, "Failed to compress image to format: %zu", static_cast<size_t>(settings.uploadFormat));
+		output.push_back(std::move(compressedImage));
+	}
+	return true;
+}
+
+// Runs on a background thread: must not touch the gfx context, or anything but its arguments
+PreparedTextureArrayLayer prepareTextureArrayLayer(const TextureArrayLayerSettings& settings, const std::string& imageLoadFilename)
+{
+	WZ_PROFILE_SCOPE(prepareTextureArrayLayer);
+	PreparedTextureArrayLayer prepared;
+	if (imageLoadFilename.empty())
+	{
+		prepared.useDefaultTexture = true;
+		return prepared;
+	}
+
+	if (settings.uncompressedExtractionFormat || strEndsWith(imageLoadFilename, ".png"))
+	{
+		prepared.levels = loadUncompressedImageWithMips(settings.env, imageLoadFilename, settings.textureType, settings.maxWidth, settings.maxHeight, settings.desiredImageExtractionFormat == gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8);
+		if (prepared.levels.empty())
+		{
+			prepared.useDefaultTexture = true;
+			prepared.loadFailed = true;
+			return prepared;
+		}
+	}
+	else
+	{
+#if defined(BASIS_ENABLED)
+		if (strEndsWith(imageLoadFilename, ".ktx2"))
+		{
+			prepared.levels = gfx_api::loadiVImagesFromFile_Basis(settings.env, imageLoadFilename, settings.textureType, gfx_api::pixel_format_target::texture_2d_array, settings.desiredImageExtractionFormat, std::max(0, settings.maxWidth), std::max(0, settings.maxHeight));
+		}
+		else
+#endif
+		{
+			debug(LOG_ERROR, "Unable to load image file: %s", imageLoadFilename.c_str());
+			prepared.failed = true;
+			return prepared;
+		}
+	}
+
+	if (!prepared.levels.empty() && settings.uploadFormat != settings.desiredImageExtractionFormat)
+	{
+		std::vector<std::unique_ptr<iV_BaseImage>> converted;
+		if (!convertLevelsToUploadFormat(settings, prepared.levels, converted))
+		{
+			prepared.failed = true;
+			return prepared;
+		}
+		prepared.levels = std::move(converted);
+	}
+	return prepared;
+}
+
+struct TextureArrayLoadContext
+{
+	const std::vector<WzString>& imageLoadFilenames;
+	gfx_api::context::GenerateDefaultTextureFunc defaultTextureGenerator;
+	const std::string& debugName;
+
+	TextureArrayLayerSettings settings;
 	std::vector<std::unique_ptr<iV_BaseImage>> defaultTextureMips = {};
+	std::vector<std::unique_ptr<iV_BaseImage>> defaultTextureUploadLevels = {};
 
 	std::unique_ptr<gfx_api::texture_array> texture_array = nullptr;
 	unsigned int width = 0;
@@ -119,18 +211,18 @@ std::vector<std::unique_ptr<iV_BaseImage>>* getDefaultTextureMipsP(TextureArrayL
 		ASSERT_OR_RETURN(nullptr, gfx_api::is_uncompressed_format(format), "Expected uncompressed extraction format, but received: %s", gfx_api::format_to_str(format));
 		if (ctx.defaultTextureGenerator)
 		{
-			auto pCurrentImage = ctx.defaultTextureGenerator((layer > 0) ? width : ctx.maxWidth, (layer > 0) ? height : ctx.maxHeight, gfx_api::format_channels(format));
+			auto pCurrentImage = ctx.defaultTextureGenerator((layer > 0) ? width : ctx.settings.maxWidth, (layer > 0) ? height : ctx.settings.maxHeight, gfx_api::format_channels(format));
 			ASSERT_OR_RETURN(nullptr, pCurrentImage != nullptr, "Failed to generate default texture");
 			if (layer > 0)
 			{
 				ASSERT_OR_RETURN(nullptr, pCurrentImage->width() == width && pCurrentImage->height() == height, "Failed to generate matching default texture");
 			}
-			size_t expectedMipLevels = calcMipmapLevelsForUncompressedImage(*pCurrentImage, ctx.textureType);
+			size_t expectedMipLevels = calcMipmapLevelsForUncompressedImage(*pCurrentImage, ctx.settings.textureType);
 			if (layer > 0)
 			{
 				ASSERT_OR_RETURN(nullptr, expectedMipLevels == mipmap_levels, "Failed to generate matching default texture");
 			}
-			auto miplevels = generateMipMapsFromUncompressedImage(*pCurrentImage, expectedMipLevels, ctx.textureType);
+			auto miplevels = generateMipMapsFromUncompressedImage(*pCurrentImage, expectedMipLevels, ctx.settings.textureType);
 			ctx.defaultTextureMips.push_back(std::move(pCurrentImage));
 			ctx.defaultTextureMips.insert(ctx.defaultTextureMips.end(), std::make_move_iterator(miplevels.begin()), std::make_move_iterator(miplevels.end()));
 			miplevels.clear();
@@ -139,43 +231,41 @@ std::vector<std::unique_ptr<iV_BaseImage>>* getDefaultTextureMipsP(TextureArrayL
 	return &ctx.defaultTextureMips;
 }
 
-bool loadTextureArrayLayer(TextureArrayLoadContext& ctx, size_t layer)
+// The default texture, in the upload format (generated, and compressed if needed, on first use)
+std::vector<std::unique_ptr<iV_BaseImage>>* getDefaultTextureUploadLevelsP(TextureArrayLoadContext& ctx, size_t layer)
+{
+	auto* pMips = getDefaultTextureMipsP(ctx, layer, ctx.width, ctx.height, ctx.mipmap_levels, ctx.settings.desiredImageExtractionFormat);
+	if (!pMips || ctx.settings.uploadFormat == ctx.settings.desiredImageExtractionFormat)
+	{
+		return pMips;
+	}
+	if (ctx.defaultTextureUploadLevels.empty())
+	{
+		ASSERT_OR_RETURN(nullptr, convertLevelsToUploadFormat(ctx.settings, *pMips, ctx.defaultTextureUploadLevels), "Failed to convert default texture");
+	}
+	return &ctx.defaultTextureUploadLevels;
+}
+
+// Runs on the loading thread: creates the array (with the first layer) and uploads the layer
+bool finishTextureArrayLayer(TextureArrayLoadContext& ctx, size_t layer, PreparedTextureArrayLayer&& prepared)
 {
 	const WzString& imageLoadFilename = ctx.imageLoadFilenames[layer];
-
-	std::vector<std::unique_ptr<iV_BaseImage>> loadedImagesForLayer;
-	std::vector<std::unique_ptr<iV_BaseImage>>* pImagesForLayer = nullptr;
-	if (imageLoadFilename.isEmpty())
+	if (prepared.failed)
 	{
-		pImagesForLayer = getDefaultTextureMipsP(ctx, layer, ctx.width, ctx.height, ctx.mipmap_levels, ctx.desiredImageExtractionFormat);
-		ASSERT_OR_RETURN(false, pImagesForLayer != nullptr, "Failed to generate matching default texture");
+		return false;
 	}
-	else if (ctx.uncompressedExtractionFormat || imageLoadFilename.endsWith(".png"))
+
+	std::vector<std::unique_ptr<iV_BaseImage>>* pImagesForLayer = &prepared.levels;
+	if (prepared.useDefaultTexture)
 	{
-		loadedImagesForLayer = loadUncompressedImageWithMips(imageLoadFilename.toUtf8(), ctx.textureType, ctx.maxWidth, ctx.maxHeight, ctx.desiredImageExtractionFormat == gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8);
-		if (!loadedImagesForLayer.empty())
-		{
-			pImagesForLayer = &loadedImagesForLayer;
-		}
-		else
+		if (prepared.loadFailed)
 		{
 			debug(LOG_INFO, "Using default texture generator for failed image: %s", imageLoadFilename.toUtf8().c_str());
-			pImagesForLayer = getDefaultTextureMipsP(ctx, layer, ctx.width, ctx.height, ctx.mipmap_levels, ctx.desiredImageExtractionFormat);
 		}
-	}
-	else
-	{
-#if defined(BASIS_ENABLED)
-		if (imageLoadFilename.endsWith(".ktx2"))
+		pImagesForLayer = getDefaultTextureUploadLevelsP(ctx, layer);
+		if (!prepared.loadFailed)
 		{
-			loadedImagesForLayer = gfx_api::loadiVImagesFromFile_Basis(imageLoadFilename.toUtf8(), ctx.textureType, gfx_api::pixel_format_target::texture_2d_array, ctx.desiredImageExtractionFormat, std::max(0, ctx.maxWidth), std::max(0, ctx.maxHeight));
-			pImagesForLayer = &loadedImagesForLayer;
-		}
-		else
-#endif
-		{
-			debug(LOG_ERROR, "Unable to load image file: %s", imageLoadFilename.toUtf8().c_str());
-			return false;
+			ASSERT_OR_RETURN(false, pImagesForLayer != nullptr, "Failed to generate matching default texture");
 		}
 	}
 
@@ -187,7 +277,7 @@ bool loadTextureArrayLayer(TextureArrayLoadContext& ctx, size_t layer)
 		ctx.height = pImagesForLayer->front()->height();
 		ctx.mipmap_levels = pImagesForLayer->size();
 
-		ctx.texture_array = std::unique_ptr<gfx_api::texture_array>(gfx_api::context::get().create_texture_array(ctx.mipmap_levels, ctx.imageLoadFilenames.size(), ctx.width, ctx.height, ctx.uploadFormat, ctx.debugName));
+		ctx.texture_array = std::unique_ptr<gfx_api::texture_array>(gfx_api::context::get().create_texture_array(ctx.mipmap_levels, ctx.imageLoadFilenames.size(), ctx.width, ctx.height, ctx.settings.uploadFormat, ctx.debugName));
 		ASSERT_OR_RETURN(false, ctx.texture_array.get() != nullptr, "Failed to create texture array (miplevels: %zu, layers: %zu, width: %u, height: %u): %s", ctx.mipmap_levels, ctx.imageLoadFilenames.size(), ctx.width, ctx.height, imageLoadFilename.toUtf8().c_str());
 	}
 	else
@@ -196,26 +286,8 @@ bool loadTextureArrayLayer(TextureArrayLoadContext& ctx, size_t layer)
 		ASSERT_OR_RETURN(false, pImagesForLayer->size() == ctx.mipmap_levels, "Unexpected number of mip levels (%zu; expected: %zu): %s", pImagesForLayer->size(), ctx.mipmap_levels, imageLoadFilename.toUtf8().c_str());
 	}
 
-	if (ctx.uploadFormat == ctx.desiredImageExtractionFormat)
-	{
-		bool uploadSuccess = gfx_api::context::get().loadTextureArrayLayerFromBaseImages(*ctx.texture_array, layer, *pImagesForLayer, imageLoadFilename.toUtf8(), ctx.width, ctx.height);
-		ASSERT_OR_RETURN(false, uploadSuccess, "Failed to loadTextureArrayLayerFromBaseImages");
-	}
-	else
-	{
-		ASSERT_OR_RETURN(false, ctx.uncompressedExtractionFormat, "Expected uncompressed extraction format, but received: %s", gfx_api::format_to_str(ctx.desiredImageExtractionFormat));
-
-		for (size_t level = 0; level < pImagesForLayer->size(); ++level)
-		{
-			const iV_Image* image = dynamic_cast<iV_Image*>(pImagesForLayer->at(level).get());
-			ASSERT_OR_RETURN(false, image != nullptr, "Image wasn't an iV_Image?");
-			auto compressedImage = gfx_api::compressImage(*image, ctx.uploadFormat);
-			ASSERT_OR_RETURN(false, compressedImage != nullptr, "Failed to compress image to format: %zu", static_cast<size_t>(ctx.uploadFormat));
-			bool uploadResult = ctx.texture_array->upload_layer(layer, level, *compressedImage);
-			ASSERT_OR_RETURN(false, uploadResult, "Failed to upload buffer to image");
-		}
-	}
-
+	bool uploadSuccess = gfx_api::context::get().loadTextureArrayLayerFromBaseImages(*ctx.texture_array, layer, *pImagesForLayer, imageLoadFilename.toUtf8(), ctx.width, ctx.height);
+	ASSERT_OR_RETURN(false, uploadSuccess, "Failed to loadTextureArrayLayerFromBaseImages");
 	return true;
 }
 
@@ -242,26 +314,28 @@ bool prepareTextureArrayLoadContext(TextureArrayLoadContext& ctx)
 	}
 #endif
 
-	ctx.uploadFormat = gfx_api::context::get().bestUncompressedPixelFormat(gfx_api::pixel_format_target::texture_2d_array, ctx.textureType);
-	ctx.desiredImageExtractionFormat = ctx.uploadFormat;
+	auto& settings = ctx.settings;
+	settings.env = gfx_api::TextureLoadEnvironment::capture();
+	settings.uploadFormat = gfx_api::bestUncompressedPixelFormat(settings.env, gfx_api::pixel_format_target::texture_2d_array, settings.textureType);
+	settings.desiredImageExtractionFormat = settings.uploadFormat;
 #if defined(BASIS_ENABLED)
 	if (allFilesAreKTX2)
 	{
-		auto bestBasisFormat = gfx_api::getBestAvailableTranscodeFormatForBasis(gfx_api::pixel_format_target::texture_2d_array, ctx.textureType);
+		auto bestBasisFormat = gfx_api::getBestAvailableTranscodeFormatForBasis(settings.env, gfx_api::pixel_format_target::texture_2d_array, settings.textureType);
 		if (bestBasisFormat.has_value())
 		{
-			ctx.uploadFormat = bestBasisFormat.value();
-			ctx.desiredImageExtractionFormat = ctx.uploadFormat;
+			settings.uploadFormat = bestBasisFormat.value();
+			settings.desiredImageExtractionFormat = settings.uploadFormat;
 		}
 	}
 	else
 #endif
 	{
-		auto bestAvailableCompressedFormat = gfx_api::bestRealTimeCompressionFormat(gfx_api::pixel_format_target::texture_2d_array, ctx.textureType);
+		auto bestAvailableCompressedFormat = gfx_api::bestRealTimeCompressionFormat(gfx_api::pixel_format_target::texture_2d_array, settings.textureType);
 		if (bestAvailableCompressedFormat.has_value() && bestAvailableCompressedFormat.value() != gfx_api::pixel_format::invalid)
 		{
-			ctx.uploadFormat = bestAvailableCompressedFormat.value();
-			ctx.desiredImageExtractionFormat = gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8;
+			settings.uploadFormat = bestAvailableCompressedFormat.value();
+			settings.desiredImageExtractionFormat = gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8;
 		}
 		if (anyFileIsKTX2 && anyFileIsPNG)
 		{
@@ -269,13 +343,25 @@ bool prepareTextureArrayLoadContext(TextureArrayLoadContext& ctx)
 		}
 	}
 
-	if (ctx.textureType == gfx_api::texture_type::game_texture)
+	if (settings.textureType == gfx_api::texture_type::game_texture)
 	{
-		gfx_api::noteColorTextureFormat(ctx.uploadFormat, ctx.debugName);
+		gfx_api::noteColorTextureFormat(settings.uploadFormat, ctx.debugName);
 	}
 
-	ctx.uncompressedExtractionFormat = gfx_api::is_uncompressed_format(ctx.desiredImageExtractionFormat);
+	settings.uncompressedExtractionFormat = gfx_api::is_uncompressed_format(settings.desiredImageExtractionFormat);
 	return true;
+}
+
+// Starts the layer jobs, a window ahead of the layer being uploaded
+wz::OrderedBackgroundJobs<PreparedTextureArrayLayer> startTextureArrayLayerJobs(const TextureArrayLoadContext& ctx)
+{
+	auto settings = std::make_shared<const TextureArrayLayerSettings>(ctx.settings);
+	const std::vector<WzString>* imageLoadFilenames = &ctx.imageLoadFilenames;
+	return wz::OrderedBackgroundJobs<PreparedTextureArrayLayer>(imageLoadFilenames->size(), [settings, imageLoadFilenames](size_t layer) {
+		return wz::runInBackgroundWithResult([settings, filename = (*imageLoadFilenames)[layer].toStdString()]() {
+			return prepareTextureArrayLayer(*settings, filename);
+		});
+	});
 }
 
 gfx_api::texture_array* finishTextureArrayLoad(TextureArrayLoadContext& ctx)
@@ -297,6 +383,15 @@ std::vector<WzString> imageLoadFilenamesFromInput(const std::vector<WzString>& f
 	return imageLoadFilenames;
 }
 
+TextureArrayLayerSettings initialLayerSettings(gfx_api::texture_type textureType, int maxWidth, int maxHeight)
+{
+	TextureArrayLayerSettings settings;
+	settings.textureType = textureType;
+	settings.maxWidth = maxWidth;
+	settings.maxHeight = maxHeight;
+	return settings;
+}
+
 gfx_api::texture_array* loadTextureArrayFromFilesNoYield(
 	const std::vector<WzString>& filenames,
 	gfx_api::texture_type textureType,
@@ -309,11 +404,9 @@ gfx_api::texture_array* loadTextureArrayFromFilesNoYield(
 
 	TextureArrayLoadContext ctx{
 		imageLoadFilenames,
-		textureType,
-		maxWidth,
-		maxHeight,
 		defaultTextureGenerator,
 		debugName,
+		initialLayerSettings(textureType, maxWidth, maxHeight),
 	};
 
 	if (!prepareTextureArrayLoadContext(ctx))
@@ -321,9 +414,10 @@ gfx_api::texture_array* loadTextureArrayFromFilesNoYield(
 		return nullptr;
 	}
 
+	auto jobs = startTextureArrayLayerJobs(ctx);
 	for (size_t layer = 0; layer < imageLoadFilenames.size(); ++layer)
 	{
-		if (!loadTextureArrayLayer(ctx, layer))
+		if (!finishTextureArrayLayer(ctx, layer, jobs.takeNext()))
 		{
 			return nullptr;
 		}
@@ -347,11 +441,9 @@ LoadingTask<gfx_api::texture_array*> gfx_api::context::loadTextureArrayFromFiles
 
 	TextureArrayLoadContext ctx{
 		imageLoadFilenames,
-		textureType,
-		maxWidth,
-		maxHeight,
 		defaultTextureGenerator,
 		debugName,
+		initialLayerSettings(textureType, maxWidth, maxHeight),
 	};
 
 	if (!prepareTextureArrayLoadContext(ctx))
@@ -359,9 +451,11 @@ LoadingTask<gfx_api::texture_array*> gfx_api::context::loadTextureArrayFromFiles
 		co_return load_fail();
 	}
 
+	auto jobs = startTextureArrayLayerJobs(ctx);
 	for (size_t layer = 0; layer < imageLoadFilenames.size(); ++layer)
 	{
-		if (!loadTextureArrayLayer(ctx, layer))
+		co_await controller.waitFor(jobs.nextTask());
+		if (!finishTextureArrayLayer(ctx, layer, jobs.takeNext()))
 		{
 			co_return load_fail();
 		}
