@@ -136,6 +136,7 @@ optional<MOUSE_KEY_CODE> rotateMouseKey = MOUSE_RMB;
 optional<MOUSE_KEY_CODE> panMouseKey = nullopt;
 static bool bPinchToZoomTouchGesture = true;
 static bool bPanTouchGesture = true;
+static bool bTwistToRotateTouchGesture = true;
 static bool bDrawShadows = true;
 static bool bEdgeScrollOutsideWindowBounds = DEFAULT_EDGE_SCROLL_OUTSIDE_WINDOW;
 static SELECTION_TYPE	establishSelection(UDWORD selectedPlayer);
@@ -1298,32 +1299,95 @@ void cameraDragGround(float fromX, float fromY, float toX, float toY)
 	CheckScrollLimits(gameWorld.map);
 }
 
+// While a touchscreen transform goes on, the ground that was under the fingers' focal point when it began stays under
+// it (or under where it began, with the two-finger pan off)
+static nonstd::optional<Vector2i> transformAnchor;
+static Vector2f transformStartFocal(0.f, 0.f);
+static Vector2f transformFocal(0.f, 0.f);
+
+// Pans so the anchor is under the focal point again. The ground comes from the last drawn frame, so the next frame
+// corrects what this frame's zoom and turn move.
+static void keepTransformAnchorUnderFocal()
+{
+	const Vector2f focal = bPanTouchGesture ? transformFocal : transformStartFocal;
+	const auto ground = WorldPoint::at(Vector2i(static_cast<int>(focal.x), static_cast<int>(focal.y))).ground();
+	if (!transformAnchor.has_value() || !ground.has_value())
+	{
+		return;
+	}
+	playerPos.p.x += transformAnchor->x - ground->x;
+	playerPos.p.z += transformAnchor->y - ground->y;
+	setWarCamActive(false);
+	CheckScrollLimits(gameWorld.map);
+}
+
 void processGestureInput()
 {
 	// don't want to process gestures whilst in the Intelligence Screen
-	if (InGameOpUp || bDisplayMultiJoiningStatus)
+	if (InGameOpUp || bDisplayMultiJoiningStatus || !inputCanDriveGame())
 	{
+		transformAnchor.reset();
+		gestureActive = false;
 		return;
 	}
 
 	bool processedGesture = false;
-
-	if (auto update = consumeTouchTransform(TouchRoute::World))
+	auto update = consumeTouchTransform(TouchRoute::World);
+	if (update.has_value() && update->began)
+	{
+		// (an earlier transform cut short may have left its anchor)
+		transformAnchor.reset();
+	}
+	if (update.has_value() && update->fromTouchscreen)
 	{
 		const TouchTransform &transform = update->transform;
-		if (bPinchToZoomTouchGesture)
+		const bool changed = transform.scale != 1.f || transform.rotate != 0.f || transform.translateX != 0.f || transform.translateY != 0.f;
+		if (changed)
 		{
+			if (!transformAnchor.has_value())
+			{
+				// (where the fingers were before this change)
+				transformStartFocal = Vector2f(transform.focalX - transform.translateX, transform.focalY - transform.translateY);
+				const Vector2i start(static_cast<int>(transformStartFocal.x), static_cast<int>(transformStartFocal.y));
+				transformAnchor = WorldPoint::at(start).ground();
+			}
+			transformFocal = Vector2f(transform.focalX, transform.focalY);
+		}
+		if (bPinchToZoomTouchGesture && transform.scale != 1.0f && transform.scale > 0.f)
+		{
+			cameraZoomByScale(transform.scale);
+		}
+		if (bTwistToRotateTouchGesture && transform.rotate != 0.f)
+		{
+			// The world turns with the fingers
+			cameraRotate(static_cast<int>(transform.rotate * (32768.0f / static_cast<float>(M_PI))), 0);
+			setWarCamActive(false);
+		}
+		if (transformAnchor.has_value())
+		{
+			keepTransformAnchorUnderFocal();
+		}
+		else if (bPanTouchGesture && (transform.translateX != 0.f || transform.translateY != 0.f))
+		{
+			// (no terrain under the fingers yet)
+			cameraPanByScreenDelta(transform.translateX, transform.translateY);
+		}
+		processedGesture = bPinchToZoomTouchGesture || bTwistToRotateTouchGesture || bPanTouchGesture;
+	}
+	else
+	{
+		if (transformAnchor.has_value())
+		{
+			keepTransformAnchorUnderFocal();
+			transformAnchor.reset();
+		}
+		if (update.has_value() && !update->fromTouchscreen && bPinchToZoomTouchGesture)
+		{
+			// A trackpad pinch carries only a scale
+			const TouchTransform &transform = update->transform;
 			if (transform.scale != 1.0f && transform.scale > 0.f)
 			{
 				cameraZoomByScale(transform.scale);
-			}
-			processedGesture = true;
-		}
-		if (bPanTouchGesture && update->fromTouchscreen)
-		{
-			if (transform.translateX != 0.f || transform.translateY != 0.f)
-			{
-				cameraPanByScreenDelta(transform.translateX, transform.translateY);
 			}
 			processedGesture = true;
 		}
