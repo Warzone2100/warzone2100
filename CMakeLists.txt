@@ -1045,6 +1045,13 @@ if(WZ_BUILD_PROFILES_TEST)
 	target_link_libraries(profiles_test PRIVATE framework nlohmann_json)
 endif()
 
+option(WZ_BUILD_SESSIONS_TEST "Build the room session test (tests/sessions_test.cpp)" OFF)
+if(WZ_BUILD_SESSIONS_TEST)
+	add_executable(sessions_test "${PROJECT_SOURCE_DIR}/tests/sessions_test.cpp" "${PROJECT_SOURCE_DIR}/lib/netplay/noisekk.cpp")
+	target_include_directories(sessions_test PRIVATE "${PROJECT_SOURCE_DIR}")
+	target_link_libraries(sessions_test PRIVATE framework)
+endif()
+
 # The map browser's data layer that needs no game state (src/stringrelevance.cpp, src/mapbrowsermodel.cpp, src/mapfavorites.cpp)
 option(WZ_BUILD_MAPBROWSER_TEST "Build the map browser data unit test (tests/mapbrowser_test.cpp)" OFF)
 if(WZ_BUILD_MAPBROWSER_TEST)

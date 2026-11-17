@@ -597,6 +597,7 @@ Files: data/base/menuscene/*
        lib/netplay/listen_socket.*
        lib/netplay/net_result.h
        lib/netplay/netlobby.*
+       lib/netplay/noisekk.*
        lib/netplay/open_connection_result.h
        lib/netplay/polling_util.*
        lib/netplay/tcp/sock_error.*
@@ -790,6 +791,7 @@ Files: data/base/menuscene/*
        tests/identity_test.cpp
        tests/multilobbyrules_test.cpp
        tests/profiles_test.cpp
+       tests/sessions_test.cpp
        tools/menuscene/*
 Copyright: 2020-2026, Warzone 2100 Project
 License: GPL-3+-WZ2100-Section-7-1.0+
