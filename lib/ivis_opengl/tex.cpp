@@ -21,12 +21,14 @@
 */
 
 #include "lib/framework/frame.h"
+#include "lib/framework/background_tasks.h"
 #include "lib/framework/loading_task.h"
 #include "lib/framework/resource_loading_controller.h"
 
 #include "lib/ivis_opengl/ivisdef.h"
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/tex.h"
+#include "lib/ivis_opengl/gfx_api_texture_prepare.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/png_util.h"
 
@@ -182,24 +184,139 @@ std::string pie_MakeTexPageTCMaskName(const std::string& filename)
 	return result;
 }
 
-gfx_api::texture* loadTextureHandleGraphicsOverrides(const char *filename, gfx_api::texture_type textureType, int maxWidth = -1, int maxHeight = -1)
+// Prepares a texture page file: from the current graphics_overrides (if enabled), else from the regular path. Any thread.
+static gfx_api::PreparedTexture prepareTexturePageHandleGraphicsOverrides(const gfx_api::TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, int maxWidth, int maxHeight)
 {
 	// First, try to load from the current graphics_overrides (if enabled)
 	std::string loadPath = WZ_CURRENT_GRAPHICS_OVERRIDES_PREFIX "/texpages/";
 	loadPath += filename;
-	gfx_api::texture *pTexture = gfx_api::context::get().loadTextureFromFile(loadPath.c_str(), textureType, maxWidth, maxHeight, true);
-	if (!pTexture)
+	gfx_api::PreparedTexture prepared = gfx_api::prepareTextureFromFile(env, loadPath, textureType, maxWidth, maxHeight, true);
+	if (!prepared.valid())
 	{
 		// Try to load it from the regular path
 		loadPath = "texpages/";
 		loadPath += filename;
-		pTexture = gfx_api::context::get().loadTextureFromFile(loadPath.c_str(), textureType, maxWidth, maxHeight);
+		prepared = gfx_api::prepareTextureFromFile(env, loadPath, textureType, maxWidth, maxHeight);
 	}
-	return pTexture;
+	return prepared;
+}
+
+gfx_api::texture* loadTextureHandleGraphicsOverrides(const char *filename, gfx_api::texture_type textureType, int maxWidth = -1, int maxHeight = -1)
+{
+	return gfx_api::createTextureFromPrepared(prepareTexturePageHandleGraphicsOverrides(gfx_api::TextureLoadEnvironment::capture(), filename, textureType, maxWidth, maxHeight));
 }
 
 namespace
 {
+
+// The active TexturePagePrefetch (main thread only)
+class TexturePagePrefetchState
+{
+public:
+	explicit TexturePagePrefetchState(std::vector<TexturePageRequest> requests)
+	: m_env(std::make_shared<const gfx_api::TextureLoadEnvironment>(gfx_api::TextureLoadEnvironment::capture()))
+	, m_window(wz::backgroundJobWindow())
+	{
+		// Only the first load of a page that isn't loaded yet reads the file
+		m_requests.reserve(requests.size());
+		m_indexOf.reserve(requests.size());
+		for (auto& request : requests)
+		{
+			if (_NAME_TO_TEX_PAGE_MAP.count(request.filename) == 0 && m_indexOf.emplace(request.filename, m_requests.size()).second)
+			{
+				m_requests.push_back(std::move(request));
+			}
+		}
+		m_results.resize(m_requests.size());
+		fill();
+	}
+
+	uint64_t generation() const { return m_generation; }
+
+	// The index of the prefetch of this page load, if it is listed and not yet taken. Drops the results of earlier pages, which the loads skipped.
+	optional<size_t> find(const std::string& filename, gfx_api::texture_type textureType, int maxWidth, int maxHeight)
+	{
+		if (maxWidth != -1 || maxHeight != -1)
+		{
+			return nullopt;
+		}
+		auto it = m_indexOf.find(filename);
+		if (it == m_indexOf.end() || it->second < m_nextToTake || m_requests[it->second].textureType != textureType)
+		{
+			return nullopt;
+		}
+		const size_t index = it->second;
+		for (; m_nextToTake < index; ++m_nextToTake)
+		{
+			m_results[m_nextToTake] = {};
+		}
+		fill();
+		return index;
+	}
+
+	// True if find() gave this index and it has not been taken
+	bool isNext(size_t index) const
+	{
+		return index == m_nextToTake && index < m_results.size() && m_results[index].valid();
+	}
+
+	const std::shared_ptr<wz::BackgroundTask>& task(size_t index) const
+	{
+		return m_results[index].task();
+	}
+
+	// Takes the result at the index find() gave (waiting for it if needed), and starts the next prefetch
+	gfx_api::PreparedTexture take(size_t index)
+	{
+		ASSERT(isNext(index), "Prefetch results must be taken in order");
+		wz::BackgroundResult<gfx_api::PreparedTexture> result = std::move(m_results[index]);
+		m_results[index] = {};
+		++m_nextToTake;
+		fill();
+		return result.take();
+	}
+
+private:
+	void fill()
+	{
+		m_nextToStart = std::max(m_nextToStart, m_nextToTake);
+		while (m_nextToStart < m_requests.size() && m_nextToStart - m_nextToTake < m_window)
+		{
+			const TexturePageRequest& request = m_requests[m_nextToStart];
+			m_results[m_nextToStart] = wz::runInBackgroundWithResult([env = m_env, filename = request.filename, textureType = request.textureType]() {
+				return prepareTexturePageHandleGraphicsOverrides(*env, filename, textureType, -1, -1);
+			});
+			++m_nextToStart;
+		}
+	}
+
+	std::shared_ptr<const gfx_api::TextureLoadEnvironment> m_env;
+	std::vector<TexturePageRequest> m_requests;
+	std::unordered_map<std::string, size_t> m_indexOf;
+	std::vector<wz::BackgroundResult<gfx_api::PreparedTexture>> m_results;
+	size_t m_window;
+	size_t m_nextToStart = 0;
+	size_t m_nextToTake = 0;
+	uint64_t m_generation = ++lastGeneration;
+
+	static uint64_t lastGeneration;
+};
+
+uint64_t TexturePagePrefetchState::lastGeneration = 0;
+
+std::unique_ptr<TexturePagePrefetchState> activeTexturePagePrefetch;
+
+optional<size_t> addLoadedTexturePage(gfx_api::texture *pTexture, const char *filename, gfx_api::texture_type textureType)
+{
+	if (!pTexture)
+	{
+		debug(LOG_ERROR, "Failed to load %s", filename);
+		return nullopt;
+	}
+
+	size_t page = pie_AddTexPage(pTexture, filename, textureType);
+	return optional<size_t>(page);
+}
 
 /** Retrieve the texture number for a given texture resource.
  *
@@ -225,15 +342,15 @@ optional<size_t> loadTexturePageSync(const char *filename, gfx_api::texture_type
 		return it->second;
 	}
 
-	gfx_api::texture *pTexture = loadTextureHandleGraphicsOverrides(filename, textureType, maxWidth, maxHeight);
-	if (!pTexture)
+	if (activeTexturePagePrefetch)
 	{
-		debug(LOG_ERROR, "Failed to load %s", filename);
-		return nullopt;
+		if (auto index = activeTexturePagePrefetch->find(filename, textureType, maxWidth, maxHeight))
+		{
+			return addLoadedTexturePage(gfx_api::createTextureFromPrepared(activeTexturePagePrefetch->take(index.value())), filename, textureType);
+		}
 	}
 
-	size_t page = pie_AddTexPage(pTexture, filename, textureType);
-	return optional<size_t>(page);
+	return addLoadedTexturePage(loadTextureHandleGraphicsOverrides(filename, textureType, maxWidth, maxHeight), filename, textureType);
 }
 
 } // namespace
@@ -256,6 +373,26 @@ LoadingTask<optional<size_t>> iV_GetTextureTask(
 	if (it != _NAME_TO_TEX_PAGE_MAP.end())
 	{
 		co_return load_ok(optional<size_t>(it->second));
+	}
+
+	if (activeTexturePagePrefetch)
+	{
+		if (auto index = activeTexturePagePrefetch->find(filename, textureType, maxWidth, maxHeight))
+		{
+			const uint64_t generation = activeTexturePagePrefetch->generation();
+			co_await controller.waitFor(activeTexturePagePrefetch->task(index.value()));
+			// Check that nothing ended the prefetch, or took this page, while the coroutine waited
+			if (activeTexturePagePrefetch && activeTexturePagePrefetch->generation() == generation && activeTexturePagePrefetch->isNext(index.value()))
+			{
+				optional<size_t> page = addLoadedTexturePage(gfx_api::createTextureFromPrepared(activeTexturePagePrefetch->take(index.value())), filename, textureType);
+				if (!page.has_value())
+				{
+					co_return load_fail();
+				}
+				co_await controller.yieldFrame();
+				co_return load_ok(page);
+			}
+		}
 	}
 
 	optional<size_t> page = loadTexturePageSync(filename, textureType, maxWidth, maxHeight);
@@ -378,8 +515,21 @@ bool debugReloadTexturesFromDisk(const std::unordered_set<size_t>& texPages)
 	return true;
 }
 
+TexturePagePrefetch::TexturePagePrefetch(std::vector<TexturePageRequest> requests)
+{
+	ASSERT(activeTexturePagePrefetch == nullptr, "Nested texture page prefetches are not supported");
+	activeTexturePagePrefetch = std::make_unique<TexturePagePrefetchState>(std::move(requests));
+}
+
+TexturePagePrefetch::~TexturePagePrefetch()
+{
+	// Unfinished jobs finish in the background, and their results are dropped
+	activeTexturePagePrefetch.reset();
+}
+
 void pie_TexShutDown()
 {
+	activeTexturePagePrefetch.reset();
 	// TODO, lazy deletions for faster loading of next level
 	debug(LOG_TEXTURE, "Cleaning out %u textures", static_cast<unsigned>(_TEX_PAGE.size()));
 	_TEX_PAGE.clear();
