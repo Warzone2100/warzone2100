@@ -24,9 +24,10 @@
 	You should have received a copy of the GNU General Public License
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
-// Checks the room sessions: Noise KK against its published test vector.
+// Checks the room sessions: Noise KK against its published test vector, and room certificates.
 
 #include "lib/netplay/noisekk.h"
+#include "lib/netplay/roomcert.h"
 #include "lib/framework/wzapp.h"
 
 #include <sodium.h>
@@ -170,6 +171,92 @@ static void testNoiseStrayReply()
 	expect(initiator.handshakeHash() == responder.handshakeHash(), "stray reply: both sides end with the same hash");
 }
 
+/// A certificate reads back as made, and any change to it fails
+static void testRoomCertificate()
+{
+	const Identity identity = Identity::generate();
+	const NoiseKeyPair roomKey = NoiseKeyPair::generate();
+	RoomProfile profile;
+	profile.name = "Commander \xc3\x9c";
+	profile.played = 12;
+	profile.wins = 7;
+	profile.losses = 5;
+	profile.kills = 300;
+	profile.score = 4567;
+	const RoomCertHash hostCertificate = roomCertificateHash({1, 2, 3});
+	auto bytes = makeRoomCertificate(identity, roomKey.publicKey, hostCertificate, profile, 0x5);
+	expect(!bytes.empty() && bytes.size() <= ROOM_CERT_MAX_BYTES, "certificate: made");
+	auto cert = readRoomCertificate(bytes);
+	expect(cert.has_value(), "certificate: reads");
+	if (cert.has_value())
+	{
+		expect(cert->identity.id() == identity.id() && !cert->identity.hasPrivate(), "certificate: identity");
+		expect(cert->roomKey == roomKey.publicKey, "certificate: room key");
+		expect(cert->hostCertificate == hostCertificate && !roomCertificateIsHosts(cert.value()), "certificate: host certificate hash");
+		expect(cert->profile.name == profile.name && cert->profile.played == 12 && cert->profile.wins == 7 && cert->profile.losses == 5
+			&& cert->profile.kills == 300 && cert->profile.score == 4567, "certificate: profile");
+		expect(cert->capabilities == 0x5 && cert->suite == ROOM_CERT_SUITE, "certificate: suite and capabilities");
+	}
+
+	auto trailing = bytes;
+	trailing.push_back(0);
+	expect(!readRoomCertificate(trailing).has_value(), "certificate: trailing byte fails");
+	auto truncated = bytes;
+	truncated.pop_back();
+	expect(!readRoomCertificate(truncated).has_value(), "certificate: truncated fails");
+	bool anyChangeRead = false;
+	for (size_t i = 0; i < bytes.size(); i += 97)
+	{
+		auto changed = bytes;
+		changed[i] ^= 0x01;
+		anyChangeRead = anyChangeRead || readRoomCertificate(changed).has_value();
+	}
+	expect(!anyChangeRead, "certificate: every changed byte fails");
+
+	// previous IDs must be the identity's own old ID
+	Identity continued = identity;
+	expect(continued.setPreviousIds({identity.oldId()}), "certificate: old ID continues");
+	auto continuedCert = readRoomCertificate(makeRoomCertificate(continued, roomKey.publicKey, RoomCertHash(), profile));
+	expect(continuedCert.has_value() && continuedCert->identity.previousIds().size() == 1
+		&& continuedCert->identity.previousIds().front() == identity.oldId(), "certificate: previous IDs");
+	expect(continuedCert.has_value() && roomCertificateIsHosts(continuedCert.value()), "certificate: zeros mark the host's own");
+
+	RoomProfile badName = profile;
+	badName.name = "tab\tname";
+	expect(makeRoomCertificate(identity, roomKey.publicKey, hostCertificate, badName).empty(), "certificate: control character refused");
+	badName.name = std::string(ROOM_CERT_MAX_NAME_BYTES + 1, 'a');
+	expect(makeRoomCertificate(identity, roomKey.publicKey, hostCertificate, badName).empty(), "certificate: long name refused");
+	expect(!roomProfileNameIsValid("\xc0\xaf") && !roomProfileNameIsValid("\xed\xa0\x80"), "certificate: overlong and surrogate UTF-8 refused");
+	expect(makeRoomCertificate(Identity::fromPublicKeys(identity.publicKeys()).value(), roomKey.publicKey, hostCertificate, profile).empty(),
+		"certificate: needs the private keys");
+}
+
+/// A room signature checks only for its own identity and message, and needs the private keys
+static void testRoomSignature()
+{
+	const Identity identity = Identity::generate();
+	IdentityMessage message("WZ:test:1");
+	message.add(std::vector<uint8_t>{1, 2, 3});
+	auto signature = makeRoomSignature(identity, message);
+	expect(!signature.empty() && signature.size() <= ROOM_SIGNATURE_MAX_BYTES, "signature: made");
+	const Identity publicOnly = Identity::fromPublicKeys(identity.publicKeys()).value();
+	expect(checkRoomSignature(publicOnly, message, signature), "signature: checks");
+	IdentityMessage otherMessage("WZ:test:1");
+	otherMessage.add(std::vector<uint8_t>{1, 2, 4});
+	expect(!checkRoomSignature(publicOnly, otherMessage, signature), "signature: another message fails");
+	IdentityMessage otherTag("WZ:test:2");
+	otherTag.add(std::vector<uint8_t>{1, 2, 3});
+	expect(!checkRoomSignature(publicOnly, otherTag, signature), "signature: another tag fails");
+	expect(!checkRoomSignature(Identity::generate(), message, signature), "signature: another identity fails");
+	auto trailing = signature;
+	trailing.push_back(0);
+	expect(!checkRoomSignature(publicOnly, message, trailing), "signature: trailing byte fails");
+	auto changed = signature;
+	changed[changed.size() / 2] ^= 0x01;
+	expect(!checkRoomSignature(publicOnly, message, changed), "signature: a changed byte fails");
+	expect(makeRoomSignature(publicOnly, message).empty(), "signature: needs the private keys");
+}
+
 int main()
 {
 	if (sodium_init() < 0)
@@ -180,6 +267,8 @@ int main()
 	testNoiseVector();
 	testNoisePrologue();
 	testNoiseStrayReply();
+	testRoomCertificate();
+	testRoomSignature();
 	if (failed)
 	{
 		printf("%d session checks failed\n", failed);
