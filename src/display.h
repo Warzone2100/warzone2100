@@ -72,8 +72,8 @@ void worldDoubleAction(BASE_OBJECT *target);
 void worldDeselect();
 
 /// Mints an order source for a click in the 3D view. The record carries the point, in screen space and as the
-/// ground under it (-1 without terrain there).
-OrderSource pointerOrderSource(const WorldPoint &at);
+/// ground under it (-1 without terrain there), and whether the click came from a touchscreen.
+OrderSource pointerOrderSource(const WorldPoint &at, bool viaTouch);
 
 /// Moves the camera so the ground under one screen point moves to another (both from the last drawn frame)
 void cameraDragGround(float fromX, float fromY, float toX, float toY);

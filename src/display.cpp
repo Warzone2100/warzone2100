@@ -863,12 +863,14 @@ static void updateGamepadCursorMagnet()
 	}
 }
 
-OrderSource pointerOrderSource(const WorldPoint &at)
+OrderSource pointerOrderSource(const WorldPoint &at, bool viaTouch)
 {
 	const Vector2i ground = at.ground().value_or(Vector2i(-1, -1));
-	return OrderSource::pointer(mintPointerEventInfo(at.screen().x, at.screen().y,
-	                                               pie_GetVideoBufferWidth(), pie_GetVideoBufferHeight(),
-	                                               ground.x, ground.y));
+	InputEventInfo info = mintPointerEventInfo(at.screen().x, at.screen().y,
+	                                           pie_GetVideoBufferWidth(), pie_GetVideoBufferHeight(),
+	                                           ground.x, ground.y);
+	info.viaTouch = viaTouch;
+	return OrderSource::pointer(info);
 }
 
 void worldPrimaryAction(const WorldPoint &at, BASE_OBJECT *target, const ClickModifiers &modifiers, bool rightClickOrders)
@@ -964,21 +966,21 @@ void processMouseClickInput()
 	if (mouseReleased(MOUSE_LMB) && !OverRadar && dragBox3D.status != DRAG_RELEASED && !ignoreOrder && !bDisplayMultiJoiningStatus)
 	{
 		const WorldPoint at = WorldPoint::pointer();
-		OrderSourceScope orderScope(pointerOrderSource(at));
+		OrderSourceScope orderScope(pointerOrderSource(at, false));
 		worldPrimaryAction(at, objectAt(at), ClickModifiers::fromKeyboard(), bEffectiveRightClickOrders);
 	}
 
 	if (mouseDClicked(MOUSE_LMB))
 	{
 		const WorldPoint at = WorldPoint::pointer();
-		OrderSourceScope orderScope(pointerOrderSource(at));
+		OrderSourceScope orderScope(pointerOrderSource(at, false));
 		worldDoubleAction(objectAt(at));
 	}
 
 	if (mouseReleased(MOUSE_RMB) && !rotActive && !panActive && !ignoreRMBC)
 	{
 		const WorldPoint at = WorldPoint::pointer();
-		OrderSourceScope orderScope(pointerOrderSource(at));
+		OrderSourceScope orderScope(pointerOrderSource(at, false));
 		worldSecondaryAction(at, objectAt(at), ClickModifiers::fromKeyboard(), bEffectiveRightClickOrders);
 	}
 
