@@ -103,7 +103,7 @@ OrderSource OrderSource::widgetAt(uint16_t viewX, uint16_t viewY)
 	return s;
 }
 
-OrderSource OrderSource::fromWire(OrderOrigin origin, bool hasViewPos, uint16_t viewX, uint16_t viewY)
+OrderSource OrderSource::fromWire(OrderOrigin origin, bool hasViewPos, uint16_t viewX, uint16_t viewY, bool viaTouch)
 {
 	if (origin >= OrderOrigin::Count_)
 	{
@@ -113,6 +113,7 @@ OrderSource OrderSource::fromWire(OrderOrigin origin, bool hasViewPos, uint16_t 
 	s.m_eventInfo.hasViewPos = hasViewPos;
 	s.m_eventInfo.viewX = viewX;
 	s.m_eventInfo.viewY = viewY;
+	s.m_eventInfo.viaTouch = viaTouch;
 	return s;
 }
 
@@ -130,6 +131,10 @@ std::string OrderSource::toDescription() const
 		if (m_eventInfo.hasViewPos)
 		{
 			out += astringf(" view %" PRIu32 ",%" PRIu32, static_cast<uint32_t>(m_eventInfo.viewX), static_cast<uint32_t>(m_eventInfo.viewY));
+		}
+		if (m_eventInfo.viaTouch)
+		{
+			out += " touch";
 		}
 		out += ")";
 	}

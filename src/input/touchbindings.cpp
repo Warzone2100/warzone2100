@@ -166,7 +166,7 @@ static BASE_OBJECT *tapTarget(const TouchGesture &tap, const WorldPoint &at)
 static void runTap(const TouchGesture &tap)
 {
 	const WorldPoint at = pointAt(tap);
-	OrderSourceScope orderScope(pointerOrderSource(at));
+	OrderSourceScope orderScope(pointerOrderSource(at, true));
 	BASE_OBJECT *target = tapTarget(tap, at);
 	// (as with the mouse, the second tap acts as a tap before its double action)
 	worldPrimaryAction(at, target, ClickModifiers(), false);
@@ -188,7 +188,7 @@ static void runLongPress(const TouchGesture &gesture)
 	}
 	if (target->player == selectedPlayer)
 	{
-		OrderSourceScope orderScope(pointerOrderSource(at));
+		OrderSourceScope orderScope(pointerOrderSource(at, true));
 		worldSecondaryAction(at, target, ClickModifiers(), false);
 	}
 	else if (!aiCheckAlliances(selectedPlayer, target->player))
@@ -283,7 +283,7 @@ void touchProcessWorldBindings()
 				break;
 			case TouchGestureKind::TwoFingerTap:
 			{
-				OrderSourceScope orderScope(pointerOrderSource(pointAt(gesture)));
+				OrderSourceScope orderScope(pointerOrderSource(pointAt(gesture), true));
 				worldDeselect();
 				break;
 			}

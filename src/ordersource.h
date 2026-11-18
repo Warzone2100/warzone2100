@@ -76,6 +76,8 @@ struct InputEventInfo
 	uint16_t viewY = 0;
 	bool hasViewPos = false;
 
+	bool viaTouch = false;    // the input came from a touchscreen
+
 	bool valid() const { return serial != 0; }
 };
 
@@ -98,9 +100,9 @@ public:
 	// An in-game widget, carrying the cursor position that drove it. No input serial, since a widget scope
 	// covers a frame's worth of processing rather than one input event.
 	static OrderSource widgetAt(uint16_t viewX, uint16_t viewY);
-	// Reconstructs a source from what a peer put on the wire. Only the origin and the normalized cursor
-	// position survive the trip.
-	static OrderSource fromWire(OrderOrigin origin, bool hasViewPos, uint16_t viewX, uint16_t viewY);
+	// Reconstructs a source from what a peer put on the wire. Only the origin, the normalized cursor position
+	// and whether the input came from a touchscreen survive the trip.
+	static OrderSource fromWire(OrderOrigin origin, bool hasViewPos, uint16_t viewX, uint16_t viewY, bool viaTouch = false);
 
 	OrderOrigin origin() const { return m_origin; }
 	const InputEventInfo &eventInfo() const { return m_eventInfo; }
