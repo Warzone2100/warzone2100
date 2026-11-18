@@ -2054,6 +2054,15 @@ static void moveUpdateDroidPos(DROID *psDroid, int32_t dx, int32_t dy)
 			psDroid->pos.y = 1;
 		}
 	}
+
+	// Multiplayer transporters fly a straight line to their destination.
+	// They have no real pathfinding and skip the typical blocking checks.
+	// Because of this, transporters can accidentally end up outside the map.
+	if (bMultiPlayer && psDroid->isTransporter())
+	{
+		clip_world_offmap(gameWorld.map, &psDroid->pos.x, &psDroid->pos.y);
+	}
+
 	CHECK_DROID(psDroid);
 }
 
