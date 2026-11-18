@@ -55,6 +55,27 @@ optional<size_t> iV_GetTexture(const char *filename, gfx_api::texture_type textu
 class ResourceLoadingController;
 
 LoadingTask<optional<size_t>> iV_GetTextureTask(ResourceLoadingController& controller, const char *filename, gfx_api::texture_type textureType, int maxWidth = -1, int maxHeight = -1);
+
+/// A texture page that is about to be loaded with iV_GetTexture() or iV_GetTextureTask()
+struct TexturePageRequest
+{
+	std::string filename;
+	gfx_api::texture_type textureType;
+};
+
+/// While it exists, the pages it lists are read, decoded and compressed on background threads,
+/// a few ahead of the loads that take them. List the pages in the order they will be loaded:
+/// page numbers are still given in load order, as the loads still add the pages.
+/// A load that skips listed pages drops their results.
+/// A page loaded with other parameters, or not listed, loads as it would without a prefetch.
+class TexturePagePrefetch
+{
+public:
+	explicit TexturePagePrefetch(std::vector<TexturePageRequest> requests);
+	~TexturePagePrefetch();
+	TexturePagePrefetch(const TexturePagePrefetch&) = delete;
+	TexturePagePrefetch& operator=(const TexturePagePrefetch&) = delete;
+};
 void iV_unloadImage(iV_Image *image);
 gfx_api::pixel_format iV_getPixelFormat(const iV_Image *image);
 

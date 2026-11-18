@@ -1280,6 +1280,33 @@ LoadingTask<> imdLoadLevelTexturesTask(
 
 LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller)
 {
+	// The texture pages the loop below loads, in the order it loads them
+	std::vector<TexturePageRequest> requests;
+	for (auto& keyvaluepair : models)
+	{
+		iIMDBaseShape& baseModel = *keyvaluepair.second.get();
+		for (iIMDShape *pDisplayShape = baseModel.mutableDisplayModel(); pDisplayShape != nullptr; pDisplayShape = pDisplayShape->next.get())
+		{
+			ImdResolvedLevelTextureFiles resolved;
+			if (pDisplayShape->m_textures->initialized || !imdResolveLevelTextureFiles(*pDisplayShape, currentTilesetIdx, resolved))
+			{
+				continue;
+			}
+			auto appendIfSet = [&requests](optional<std::string>& file, gfx_api::texture_type textureType) {
+				if (file.has_value())
+				{
+					requests.push_back({std::move(file.value()), textureType});
+				}
+			};
+			requests.push_back({std::move(resolved.diffuseFile), gfx_api::texture_type::game_texture});
+			appendIfSet(resolved.tcmaskFile, gfx_api::texture_type::alpha_mask);
+			appendIfSet(resolved.normalFile, gfx_api::texture_type::normal_map);
+			appendIfSet(resolved.specularFile, gfx_api::texture_type::specular_map);
+		}
+	}
+	// Decode and compress them in the background, ahead of the loads (which still add the pages, in order)
+	TexturePagePrefetch prefetch(std::move(requests));
+
 	for (auto& keyvaluepair : models)
 	{
 		iIMDBaseShape& baseModel = *keyvaluepair.second.get();
