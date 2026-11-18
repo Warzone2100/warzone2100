@@ -600,6 +600,7 @@ Files: data/base/menuscene/*
        lib/netplay/noisekk.*
        lib/netplay/open_connection_result.h
        lib/netplay/polling_util.*
+       lib/netplay/roomcert.*
        lib/netplay/tcp/sock_error.*
        lib/netplay/tcp/tcp_address_resolver.*
        lib/netplay/tcp/tcp_connection_address.*

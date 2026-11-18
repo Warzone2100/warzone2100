@@ -42,6 +42,7 @@ set (SRC
 	"netlobby.cpp"
 	"netlog.cpp"
 	"noisekk.cpp"
+	"roomcert.cpp"
 	"netpermissions.cpp"
 	"netplay.cpp"
 	"netqueue.cpp"
