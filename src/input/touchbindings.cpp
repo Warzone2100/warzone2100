@@ -120,9 +120,46 @@ static void endGestures()
 	panning = false;
 }
 
+// How far from a tap an object may be and still be what the tap meant, in logical pixels
+static constexpr int TOUCH_TARGET_RADIUS = 20;
+
 static WorldPoint pointAt(const TouchGesture &gesture)
 {
 	return WorldPoint::at(Vector2i(static_cast<int>(gesture.x), static_cast<int>(gesture.y)));
+}
+
+// The object the last tap acted on, if any. The second tap of a double-tap acts on the same one (or on none) unless
+// it lands exactly on another, since the first tap may have changed what a near miss picks.
+struct TapTarget
+{
+	OBJECT_TYPE type;
+	uint32_t id;
+	uint32_t player;
+};
+static nonstd::optional<TapTarget> lastTapTarget;
+
+static BASE_OBJECT *tapTarget(const TouchGesture &tap, const WorldPoint &at)
+{
+	BASE_OBJECT *target = nullptr;
+	if (tap.count == 2)
+	{
+		target = objectAt(at);
+		if (target == nullptr && lastTapTarget.has_value())
+		{
+			target = getBaseObjFromData(lastTapTarget->id, lastTapTarget->player, lastTapTarget->type);
+			target = (target != nullptr && !isDead(target)) ? target : nullptr;
+		}
+	}
+	else
+	{
+		target = worldTouchTargetAt(at, TOUCH_TARGET_RADIUS);
+	}
+	lastTapTarget.reset();
+	if (target != nullptr)
+	{
+		lastTapTarget = TapTarget{target->type, target->id, target->player};
+	}
+	return target;
 }
 
 // Taps always have the "left-click orders" meaning, whatever the mouse's setting. Touch has no modifier keys.
@@ -130,7 +167,7 @@ static void runTap(const TouchGesture &tap)
 {
 	const WorldPoint at = pointAt(tap);
 	OrderSourceScope orderScope(pointerOrderSource(at));
-	BASE_OBJECT *target = objectAt(at);
+	BASE_OBJECT *target = tapTarget(tap, at);
 	// (as with the mouse, the second tap acts as a tap before its double action)
 	worldPrimaryAction(at, target, ClickModifiers(), false);
 	if (tap.count == 2)
@@ -268,4 +305,5 @@ void touchProcessWorldBindings()
 void touchBindingsGameStarted()
 {
 	endGestures();
+	lastTapTarget.reset();
 }
