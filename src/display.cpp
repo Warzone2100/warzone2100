@@ -1848,6 +1848,107 @@ nonstd::optional<Vector2i> WorldPoint::tile() const
 	return Vector2i(map_coord(groundPos->x), map_coord(groundPos->y));
 }
 
+// Whether an object was drawn in the last frame, so its screen position is current
+static bool drawnOnScreen(const BASE_OBJECT *psObj)
+{
+	return psObj->visibleForLocalDisplay() && DrawnInLastFrame(psObj->sDisplay.frameNumber);
+}
+
+BASE_OBJECT *worldTouchTargetAt(const WorldPoint &at, int radius)
+{
+	if (BASE_OBJECT *exact = objectAt(at))
+	{
+		return exact;
+	}
+	if (selectedPlayer >= MAX_PLAYERS || deliveryPointAt(at.screen()) != nullptr)
+	{
+		return nullptr;
+	}
+	// With nothing selected, a near miss picks one of the player's own objects. With armed units selected, it
+	// picks an enemy. Otherwise a near miss is a tap on the ground.
+	bool anySelected = false;
+	bool selectionArmed = false;
+	for (const DROID *psDroid : gameWorld.objects.droids[selectedPlayer])
+	{
+		if (psDroid->selected)
+		{
+			anySelected = true;
+			selectionArmed = selectionArmed || psDroid->numWeaps > 0;
+		}
+	}
+	if (anySelected && !selectionArmed)
+	{
+		return nullptr;
+	}
+
+	const int x = at.screen().x;
+	const int y = at.screen().y;
+	// (world units per logical pixel at the point, for structures, which have no screen radius)
+	nonstd::optional<float> worldPerPixel;
+	if (at.ground().has_value())
+	{
+		if (auto beside = WorldPoint::at(Vector2i(x + radius, y)).ground())
+		{
+			const float d = static_cast<float>(glm::length(glm::vec2(*beside - *at.ground())));
+			if (d > 0.f)
+			{
+				worldPerPixel = d / static_cast<float>(radius);
+			}
+		}
+	}
+
+	BASE_OBJECT *best = nullptr;
+	float bestDistance = 0.f;
+	auto consider = [&](BASE_OBJECT *psObj, float distance) {
+		if (distance <= static_cast<float>(radius) && (best == nullptr || distance < bestDistance))
+		{
+			best = psObj;
+			bestDistance = distance;
+		}
+	};
+	auto wanted = [&](const BASE_OBJECT *psObj) {
+		if (!drawnOnScreen(psObj))
+		{
+			return false;
+		}
+		if (!anySelected)
+		{
+			return psObj->player == selectedPlayer;
+		}
+		return psObj->player < MAX_PLAYERS && !aiCheckAlliances(selectedPlayer, psObj->player);
+	};
+	for (int i = 0; i < MAX_PLAYERS; i++)
+	{
+		for (DROID *psDroid : gameWorld.objects.droids[i])
+		{
+			if (wanted(psDroid))
+			{
+				const float dx = static_cast<float>(psDroid->sDisplay.screenX - x);
+				const float dy = static_cast<float>(psDroid->sDisplay.screenY - y);
+				consider(psDroid, std::max(0.f, std::hypot(dx, dy) - static_cast<float>(psDroid->sDisplay.screenR)));
+			}
+		}
+		if (!worldPerPixel.has_value())
+		{
+			continue;
+		}
+		for (STRUCTURE *psStruct : gameWorld.objects.structures[i])
+		{
+			if (wanted(psStruct))
+			{
+				const StructureBounds bounds = getStructureBounds(psStruct);
+				const Vector2i topLeft = world_coord(bounds.map);
+				const Vector2i bottomRight = world_coord(bounds.map + bounds.size);
+				const Vector2i g = *at.ground();
+				const float dx = static_cast<float>(std::max({topLeft.x - g.x, 0, g.x - bottomRight.x}));
+				const float dy = static_cast<float>(std::max({topLeft.y - g.y, 0, g.y - bottomRight.y}));
+				consider(psStruct, std::hypot(dx, dy) / *worldPerPixel);
+			}
+		}
+	}
+	return best;
+}
+
 BASE_OBJECT *mouseTarget()
 {
 	return objectAt(WorldPoint::pointer());

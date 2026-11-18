@@ -254,6 +254,10 @@ bool CheckScrollLimits(const WorldMapState& mapState);
 BASE_OBJECT	*mouseTarget();
 /// The object at a point: a unit drawn there, or else the structure or feature on its tile
 BASE_OBJECT *objectAt(const WorldPoint &at);
+/// The object a touch at a point means: the one at the point, or else the nearest within radius logical pixels of
+/// the player's own objects (with nothing selected) or of the enemies (with armed units selected). Null for the
+/// ground and for a delivery point.
+BASE_OBJECT *worldTouchTargetAt(const WorldPoint &at, int radius);
 
 void cancelDeliveryRepos();
 void startDeliveryPosition(FLAG_POSITION *psFlag);
