@@ -483,10 +483,10 @@ bool displayGameOver(bool bDidit, bool showBackDrop)
 					// Send updated player info (which will include real names, now that game has ended) to all players
 					NETSendAllPlayerInfoTo(NET_ALL_PLAYERS);
 
-					// Send the verified player identity from initial join for each player (now that game has ended)
+					// Reveal the room certificate each player joined with (now that game has ended)
 					for (uint32_t idx = 0; idx < MAX_CONNECTED_PLAYERS; ++idx)
 					{
-						sendMultiStatsHostVerifiedIdentities(idx);
+						sendRoomReveal(idx);
 					}
 				}
 

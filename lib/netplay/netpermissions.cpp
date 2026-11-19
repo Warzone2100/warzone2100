@@ -230,17 +230,17 @@ optional<ConnectPermissions> netPermissionsCheck_Connect(const std::string& iden
 	return it->second.connectPermissions;
 }
 
-optional<ConnectPermissions> netPermissionsCheck_Connect(const EcKey& identity)
+optional<ConnectPermissions> netPermissionsCheck_Connect(const Identity& identity)
 {
 	// Check both the (b64) public key and the public hash
 	// (b64 public key always takes precedence)
-	std::string checkPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
+	std::string checkPublicKeyB64 = identity.idText();
 	auto result = netPermissionsCheck_Connect(checkPublicKeyB64);
 	if (result.has_value())
 	{
 		return result;
 	}
-	std::string checkIdentityHash = identity.publicHashString();
+	std::string checkIdentityHash = identity.idHashString();
 	result = netPermissionsCheck_Connect(checkIdentityHash);
 	return result;
 }

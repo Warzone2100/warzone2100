@@ -24,10 +24,12 @@
 	You should have received a copy of the GNU General Public License
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
-// Checks the room sessions: Noise KK against its published test vector, and room certificates.
+// Checks the room sessions: Noise KK against its published test vector, room certificates, slot binding,
+// secured messages and blind commitments.
 
 #include "lib/netplay/noisekk.h"
 #include "lib/netplay/roomcert.h"
+#include "lib/netplay/roomsession.h"
 #include "lib/framework/wzapp.h"
 
 #include <sodium.h>
@@ -257,6 +259,101 @@ static void testRoomSignature()
 	expect(makeRoomSignature(publicOnly, message).empty(), "signature: needs the private keys");
 }
 
+/// Runs a handshake where each side has its own view of the slots, and gives both sides' keys when it completes
+static bool runHandshake(NoiseKeyPair const &a, NoiseKeyPair const &b, std::vector<uint8_t> const &prologueA, std::vector<uint8_t> const &prologueB,
+	optional<NoiseTransportKeys> *keysA = nullptr, optional<NoiseTransportKeys> *keysB = nullptr)
+{
+	NoiseKKHandshake initiator(true, a, b.publicKey, prologueA);
+	NoiseKKHandshake responder(false, b, a.publicKey, prologueB);
+	auto message1 = initiator.writeMessage({});
+	auto payload1 = message1.has_value() ? responder.readMessage(message1.value()) : nullopt;
+	auto message2 = payload1.has_value() ? responder.writeMessage({}) : nullopt;
+	auto payload2 = message2.has_value() ? initiator.readMessage(message2.value()) : nullopt;
+	if (!payload2.has_value())
+	{
+		return false;
+	}
+	if (keysA)
+	{
+		keysA->emplace();
+		auto split = initiator.split();
+		(*keysA)->send = split.send;
+		(*keysA)->receive = split.receive;
+	}
+	if (keysB)
+	{
+		keysB->emplace();
+		auto split = responder.split();
+		(*keysB)->send = split.send;
+		(*keysB)->receive = split.receive;
+	}
+	return true;
+}
+
+/// A handshake only completes when both sides agree on both players' slots
+static void testSlotBinding()
+{
+	const auto a = NoiseKeyPair::generate();
+	const auto b = NoiseKeyPair::generate();
+	const std::vector<uint8_t> idA(33, 1), idB(33, 2), host(33, 3);
+	expect(runHandshake(a, b, roomSessionPrologue(idA, idB, host, 3, 5, {}), roomSessionPrologue(idA, idB, host, 3, 5, {})), "slots: same slots complete");
+	expect(!runHandshake(a, b, roomSessionPrologue(idA, idB, host, 3, 5, {}), roomSessionPrologue(idA, idB, host, 4, 5, {})), "slots: a different initiator slot fails");
+	expect(!runHandshake(a, b, roomSessionPrologue(idA, idB, host, 3, 5, {}), roomSessionPrologue(idA, idB, host, 3, 6, {})), "slots: a different responder slot fails");
+	expect(!runHandshake(a, b, roomSessionPrologue(idA, idB, host, 3, 5, {}), roomSessionPrologue(idA, idB, idB, 3, 5, {})), "slots: a different host fails");
+	expect(!runHandshake(a, b, roomSessionPrologue(idA, idB, host, ROOM_SESSION_NO_SLOT, 0, {9}), roomSessionPrologue(idA, idB, host, ROOM_SESSION_NO_SLOT, 0, {8})),
+		"slots: another join challenge fails");
+}
+
+/// Secured messages: padding, counters, replays and a changed type
+static void testSecuredMessages()
+{
+	const auto a = NoiseKeyPair::generate();
+	const auto b = NoiseKeyPair::generate();
+	const auto prologue = roomSessionPrologue({1}, {2}, {3}, 0, 1, {});
+	optional<NoiseTransportKeys> keysA, keysB;
+	expect(runHandshake(a, b, prologue, prologue, &keysA, &keysB), "secured: handshake");
+	if (!keysA.has_value() || !keysB.has_value())
+	{
+		return;
+	}
+	SecuredChannel channelA(keysA.value());
+	SecuredChannel channelB(keysB.value());
+	const std::vector<uint8_t> shortPayload = {1, 2, 3};
+	const std::vector<uint8_t> longPayload(60, 7);
+	auto message1 = channelA.seal(42, shortPayload.data(), shortPayload.size(), 64);
+	auto message2 = channelA.seal(42, longPayload.data(), longPayload.size(), 64);
+	expect(message1.size() == securedMessageSize(64) && message2.size() == securedMessageSize(64), "secured: padded to one size");
+	expect(channelA.seal(42, longPayload.data(), longPayload.size(), 32).empty(), "secured: a payload too long is refused");
+
+	auto changedType = message1;
+	changedType[0] = 43;
+	expect(!channelB.open(changedType.data(), changedType.size()).has_value(), "secured: a changed type fails");
+	auto opened1 = channelB.open(message1.data(), message1.size());
+	expect(opened1.has_value() && opened1->first == 42 && opened1->second == shortPayload, "secured: opens");
+	expect(!channelB.open(message1.data(), message1.size()).has_value(), "secured: a replay fails");
+	auto message3 = channelA.seal(42, shortPayload.data(), shortPayload.size(), 64);
+	auto opened3 = channelB.open(message3.data(), message3.size());
+	expect(opened3.has_value(), "secured: a later counter opens");
+	expect(!channelB.open(message2.data(), message2.size()).has_value(), "secured: an earlier counter fails");
+	auto reply = channelB.seal(7, shortPayload.data(), shortPayload.size(), 64);
+	expect(channelA.open(reply.data(), reply.size()).has_value(), "secured: the other direction opens");
+	expect(!channelB.open(reply.data(), reply.size()).has_value(), "secured: a message doesn't open in its own direction");
+}
+
+/// A commitment matches only its own salt and certificate
+static void testBlindCommitment()
+{
+	BlindSalt salt;
+	randombytes_buf(salt.data(), salt.size());
+	const std::vector<uint8_t> cert = {1, 2, 3, 4};
+	const auto commitment = roomSessionBlindCommitment(salt, cert);
+	expect(commitment == roomSessionBlindCommitment(salt, cert), "blind: commitment repeats");
+	BlindSalt otherSalt = salt;
+	otherSalt[0] ^= 1;
+	expect(commitment != roomSessionBlindCommitment(otherSalt, cert), "blind: another salt differs");
+	expect(commitment != roomSessionBlindCommitment(salt, {1, 2, 3, 5}), "blind: another certificate differs");
+}
+
 int main()
 {
 	if (sodium_init() < 0)
@@ -269,6 +366,9 @@ int main()
 	testNoiseStrayReply();
 	testRoomCertificate();
 	testRoomSignature();
+	testSlotBinding();
+	testSecuredMessages();
+	testBlindCommitment();
 	if (failed)
 	{
 		printf("%d session checks failed\n", failed);

@@ -475,7 +475,7 @@ int cmdOutputThreadFunc(void *)
 	return 0;
 }
 
-static bool checkPlayerIdentityMatchesString(const EcKey& identity, const std::string& playerIdentityStrCopy)
+static bool checkPlayerIdentityMatchesString(const Identity& identity, const std::string& playerIdentityStrCopy)
 {
 	if (identity.empty())
 	{
@@ -483,8 +483,8 @@ static bool checkPlayerIdentityMatchesString(const EcKey& identity, const std::s
 	}
 
 	// Check playerIdentityStrCopy versus both the (b64) public key and the public hash
-	std::string checkIdentityHash = identity.publicHashString();
-	std::string checkPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
+	std::string checkIdentityHash = identity.idHashString();
+	std::string checkPublicKeyB64 = identity.idText();
 	if (playerIdentityStrCopy == checkPublicKeyB64 || playerIdentityStrCopy == checkIdentityHash)
 	{
 		return true;
@@ -582,8 +582,8 @@ static bool changeHostChatPermissionsForActivePlayerWithIdentity(const std::stri
 		displayRoomSystemMessage(msg.c_str());
 
 		const auto& identity = getOutputPlayerIdentity(i);
-		std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-		std::string playerIdentityHash = identity.publicHashString();
+		std::string playerPublicKeyB64 = identity.idText();
+		std::string playerIdentityHash = identity.idHashString();
 		std::string playerVerifiedStatus = (ingame.VerifiedIdentity[i]) ? "V" : "?";
 		std::string playerName = getPlayerName(i);
 		std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
@@ -1714,7 +1714,7 @@ static void WzCmdInterfaceDumpHumanPlayerVarsImpl(uint32_t player, bool gameHasF
 	const auto& identity = (game.blindMode != BLIND_MODE::NONE) ? getVerifiedJoinIdentity(player) : getMultiStats(player).identity;
 	if (!identity.empty())
 	{
-		j["pk"] = base64Encode(identity.toBytes(EcKey::Public));
+		j["pk"] = identity.idText();
 	}
 	else
 	{

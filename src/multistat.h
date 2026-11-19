@@ -26,6 +26,7 @@
 #define __INCLUDED_SRC_MULTISTATS_H__
 
 #include "lib/netplay/netplay.h"
+#include "lib/framework/identity.h"
 #include <nlohmann/json_fwd.hpp>
 #include <map>
 #include <chrono>
@@ -57,7 +58,7 @@ struct PLAYERSTATS
 	uint64_t recentResearchPotential = 0;  // how many labs were ticking
 	uint64_t recentResearchPerformance = 0;  // how many labs were ticking with objective (researching)
 
-	EcKey identity;
+	Identity identity;  ///< with its private keys for the local player
 };
 
 /// The stars and medal a player's stats earn, as the lobby shows them
@@ -74,13 +75,22 @@ struct RESEARCH;
 
 bool saveMultiStats(const char *sFName, const char *sPlayerName, const PLAYERSTATS *playerStats);	// to disk
 bool loadMultiStats(char *sPlayerName, PLAYERSTATS *playerStats);					// form disk
-PLAYERSTATS const &getMultiStats(UDWORD player);									// get from net
-const EcKey& getLocalSharedIdentity();
-bool setMultiStats(uint32_t player, PLAYERSTATS plStats, bool bLocal);  // set + send to net.
+PLAYERSTATS const &getMultiStats(UDWORD player);
+bool setMultiStats(uint32_t player, PLAYERSTATS plStats);
 bool clearPlayerMultiStats(uint32_t playerIndex);
-bool sendMultiStats(uint32_t playerIndex, optional<uint32_t> recipientPlayerIndex = nullopt); // send to net
-bool sendMultiStatsHostVerifiedIdentities(uint32_t playerIndex);
-bool sendMultiStatsScoreUpdates(uint32_t player);
+/// Starts the room this client hosts or joins, with a certificate for the identity and stats of \p stats and for
+/// \p name. \p hostCertificate is the certificate of the host joined, or empty when this client hosts.
+bool multiStatsBeginRoom(PLAYERSTATS const &stats, char const *name, std::vector<uint8_t> const &hostCertificate);
+/// The host sends \p newcomer every other player's certificate, and sends the newcomer's to everyone else.
+void sendRoomCertificates(uint32_t newcomer);
+bool recvRoomCertificate(NETQUEUE queue);
+/// The host reveals a blind player's certificate, with the list of sessions the player signed.
+void sendRoomReveal(uint32_t playerIndex);
+bool recvRoomReveal(NETQUEUE queue);
+/// The host reveals every blind player once each list of sessions holds every other player, or after a few seconds.
+void multiStatsBeginReveal();
+/// Sends the reveals multiStatsBeginReveal() is waiting on, once they're ready.
+void multiStatsUpdateReveal();
 void updateMultiStatsDamage(UDWORD attacker, UDWORD defender, UDWORD inflicted);
 void updateMultiStatsGames();
 void updateMultiStatsWins();
@@ -91,25 +101,26 @@ struct BASE_OBJECT;
 void updateMultiStatsKills(BASE_OBJECT *psKilled, UDWORD player);
 void updateMultiStatsBuilt(BASE_OBJECT *psBuilt);
 void updateMultiStatsResearchComplete(RESEARCH *psResearch, UDWORD player);
-bool recvMultiStats(NETQUEUE queue);
 
-void multiStatsSetVerifiedIdentityFromJoin(uint32_t playerIndex, const EcKey::Key &identity);
-void multiStatsSetVerifiedHostIdentityFromJoin(const EcKey::Key &identity);
-bool isHostIdentityFromJoin(const EcKey& identity);
+struct RoomCertificate;
+void multiStatsSetVerifiedIdentityFromJoin(uint32_t playerIndex, const Identity &identity);
+void multiStatsSetVerifiedHostIdentityFromJoin(RoomCertificate const &hostCertificate);
+/// The host's own identity, as the host knows it
+void multiStatsSetVerifiedHostIdentityAsHost();
 
 bool swapPlayerMultiStatsLocal(uint32_t playerIndexA, uint32_t playerIndexB);
 
 void initKnownPlayers();
 void shutdownKnownPlayers();
-bool isLocallyKnownPlayer(std::string const &name, EcKey const &key);
-void addKnownPlayer(std::string const &name, EcKey const &key, bool override = false);
+bool isLocallyKnownPlayer(std::string const &name, Identity const &key);
+void addKnownPlayer(std::string const &name, Identity const &key, bool override = false);
 struct StoredPlayerOptions
 {
 	optional<std::chrono::system_clock::time_point> mutedTime;
 	optional<std::chrono::system_clock::time_point> bannedTime;
 };
-optional<StoredPlayerOptions> getStoredPlayerOptions(std::string const &name, EcKey const &key);
-void storePlayerMuteOption(std::string const &name, EcKey const &key, bool muted);
+optional<StoredPlayerOptions> getStoredPlayerOptions(std::string const &name, Identity const &key);
+void storePlayerMuteOption(std::string const &name, Identity const &key, bool muted);
 
 uint32_t getMultiPlayUnitsKilled(uint32_t player);
 void setMultiPlayUnitsKilled(uint32_t player, uint32_t kills);
@@ -133,32 +144,31 @@ void setMultiPlayRecentResearchPerformance(uint32_t player, uint64_t value);
 
 void resetRecentScoreData();
 
+/// The players' stats in a replay: only the counts of the game (no identities or profile stats)
 bool saveMultiStatsToJSON(nlohmann::json& json);
 bool loadMultiStatsFromJSON(const nlohmann::json& json);
-bool updateMultiStatsIdentitiesInJSON(nlohmann::json& json, bool useVerifiedJoinIdentity = false);
 
-bool generateBlindIdentity();
 
 // When host, this will return:
 // - The identity verified on initial player join
 // When a client, this will return:
 // - In "regular" lobbies, the current player identity (if it has been verified with this client)
 // - In "blind" lobbies...
-//   - Before game ends, an empty identity
-//   - After game ends, the host-verified join identity
-const EcKey& getVerifiedJoinIdentity(UDWORD player);
-bool isVerifiedJoinIdentity(UDWORD player, const EcKey& identity);
+//   - Before the reveal, an empty identity
+//   - After the reveal, the identity the host revealed, if it matches what the player committed to
+const Identity& getVerifiedJoinIdentity(UDWORD player);
+bool isVerifiedJoinIdentity(UDWORD player, const Identity& identity);
 
-// In blind games, it returns the verified join identity (if executed on the host, or on all clients after the game has ended)
+// In blind games, it returns the verified join identity (if executed on the host, or on all clients after the reveal)
 // In regular games, it returns the current player identity
 struct TrueIdentity
 {
-	const EcKey& identity;
+	const Identity& identity;
 	bool verified;
 };
 TrueIdentity getTruePlayerIdentity(UDWORD player);
 
 // Should be used when a player identity is to be output (in logs, or otherwise accessible to the user)
-const EcKey& getOutputPlayerIdentity(UDWORD player);
+const Identity& getOutputPlayerIdentity(UDWORD player);
 
 #endif // __INCLUDED_SRC_MULTISTATS_H__

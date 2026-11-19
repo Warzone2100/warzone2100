@@ -56,6 +56,7 @@
 #include "lib/gamelib/gtime.h"
 #include "lib/netplay/netplay.h"
 #include "lib/netplay/netpermissions.h"
+#include "lib/netplay/netsessions.h"
 #include "lib/netplay/port_mapping_manager.h"
 #include "lib/widget/button.h"
 #include "lib/widget/widget.h"
@@ -1641,7 +1642,7 @@ static void informIfAdminChangedOtherTeam(uint32_t targetPlayerIdx, uint32_t res
 
 	sendQuickChat(WzQuickChatMessage::INTERNAL_ADMIN_ACTION_NOTICE, realSelectedPlayer, WzQuickChatTargeting::targetAll(), WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::constructMessageData(WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::Context::Team, responsibleIdx, targetPlayerIdx));
 
-	std::string senderPublicKeyB64 = base64Encode(getOutputPlayerIdentity(responsibleIdx).toBytes(EcKey::Public));
+	std::string senderPublicKeyB64 = getOutputPlayerIdentity(responsibleIdx).idText();
 	debug(LOG_INFO, "Admin %s (%s) changed team of player ([%u] %s) to: %d", getPlayerName(responsibleIdx), senderPublicKeyB64.c_str(), NetPlay.players[targetPlayerIdx].position, getPlayerName(targetPlayerIdx), NetPlay.players[targetPlayerIdx].team);
 }
 
@@ -1886,7 +1887,7 @@ static void doAdminAction(uint32_t admin, LobbyAdminAction action, uint32_t targ
 {
 	using AdminNotice = WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::Context;
 	const LobbyRules::State state = lobbyRulesStateForAdmin(admin);
-	const std::string adminKey = base64Encode(getOutputPlayerIdentity(admin).toBytes(EcKey::Public));
+	const std::string adminKey = getOutputPlayerIdentity(admin).idText();
 	switch (action)
 	{
 	case LobbyAdminAction::SetScavengers:
@@ -2045,8 +2046,8 @@ bool sendReadyRequest(UBYTE player, bool bReady)
 		if (changedValue && wz_command_interface_enabled())
 		{
 			const auto& identity = getOutputPlayerIdentity(player);
-			std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-			std::string playerIdentityHash = identity.publicHashString();
+			std::string playerPublicKeyB64 = identity.idText();
+			std::string playerIdentityHash = identity.idHashString();
 			std::string playerVerifiedStatus = (ingame.VerifiedIdentity[player]) ? "V" : "?";
 			std::string playerName = getPlayerName(player);
 			std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
@@ -2121,8 +2122,8 @@ bool recvReadyRequest(NETQUEUE queue)
 	if (changedValue && wz_command_interface_enabled())
 	{
 		const auto& identity = getOutputPlayerIdentity(player);
-		std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-		std::string playerIdentityHash = identity.publicHashString();
+		std::string playerPublicKeyB64 = identity.idText();
+		std::string playerIdentityHash = identity.idHashString();
 		std::string playerVerifiedStatus = (ingame.VerifiedIdentity[player]) ? "V" : "?";
 		std::string playerName = getPlayerName(player);
 		std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
@@ -2187,7 +2188,7 @@ static void informIfAdminChangedOtherPosition(uint32_t targetPlayerIdx, uint32_t
 
 	sendQuickChat(WzQuickChatMessage::INTERNAL_ADMIN_ACTION_NOTICE, realSelectedPlayer, WzQuickChatTargeting::targetAll(), WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::constructMessageData(WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::Context::Position, responsibleIdx, targetPlayerIdx));
 
-	std::string senderPublicKeyB64 = base64Encode(getOutputPlayerIdentity(responsibleIdx).toBytes(EcKey::Public));
+	std::string senderPublicKeyB64 = getOutputPlayerIdentity(responsibleIdx).idText();
 	debug(LOG_INFO, "Admin %s (%s) changed position of player (%s) to: %d", getPlayerName(responsibleIdx), senderPublicKeyB64.c_str(), getPlayerName(targetPlayerIdx), NetPlay.players[targetPlayerIdx].position);
 }
 
@@ -2261,7 +2262,7 @@ static void informIfAdminChangedOtherColor(uint32_t targetPlayerIdx, uint32_t re
 
 	sendQuickChat(WzQuickChatMessage::INTERNAL_ADMIN_ACTION_NOTICE, realSelectedPlayer, WzQuickChatTargeting::targetAll(), WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::constructMessageData(WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::Context::Color, responsibleIdx, targetPlayerIdx));
 
-	std::string senderPublicKeyB64 = base64Encode(getOutputPlayerIdentity(responsibleIdx).toBytes(EcKey::Public));
+	std::string senderPublicKeyB64 = getOutputPlayerIdentity(responsibleIdx).idText();
 	debug(LOG_INFO, "Admin %s (%s) changed color of player ([%u] %s) to: [%d] %s", getPlayerName(responsibleIdx), senderPublicKeyB64.c_str(), NetPlay.players[targetPlayerIdx].position, getPlayerName(targetPlayerIdx), NetPlay.players[targetPlayerIdx].colour, getPlayerColourName(targetPlayerIdx));
 }
 
@@ -2341,7 +2342,7 @@ static void informIfAdminChangedOtherFaction(uint32_t targetPlayerIdx, uint32_t 
 
 	sendQuickChat(WzQuickChatMessage::INTERNAL_ADMIN_ACTION_NOTICE, realSelectedPlayer, WzQuickChatTargeting::targetAll(), WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::constructMessageData(WzQuickChatDataContexts::INTERNAL_ADMIN_ACTION_NOTICE::Context::Faction, responsibleIdx, targetPlayerIdx));
 
-	std::string senderPublicKeyB64 = base64Encode(getOutputPlayerIdentity(responsibleIdx).toBytes(EcKey::Public));
+	std::string senderPublicKeyB64 = getOutputPlayerIdentity(responsibleIdx).idText();
 	debug(LOG_INFO, "Admin %s (%s) changed faction of player ([%u] %s) to: %s", getPlayerName(responsibleIdx), senderPublicKeyB64.c_str(), NetPlay.players[targetPlayerIdx].position, getPlayerName(targetPlayerIdx), to_localized_string(static_cast<FactionID>(NetPlay.players[targetPlayerIdx].faction)));
 }
 
@@ -2910,8 +2911,7 @@ static SwapPlayerIndexesResult recvSwapPlayerIndexes(NETQUEUE queue, const std::
 		// Move my stats to the new player slot, and then broadcast
 		PLAYERSTATS	playerStats;
 		loadMultiStats(sPlayer, &playerStats);
-		setMultiStats(selectedPlayer, playerStats, false);
-		setMultiStats(selectedPlayer, playerStats, true);
+		setMultiStats(selectedPlayer, playerStats);
 
 		if (selectedPlayer < MAX_PLAYERS && war_getMPcolour() >= 0)
 		{
@@ -3883,11 +3883,6 @@ bool WzMultiplayerOptionsTitleUI::startHost()
 	resetAllMultiOptionPrefValues();
 	multiSyncResetAllChallenges();
 
-	if (game.blindMode != BLIND_MODE::NONE)
-	{
-		generateBlindIdentity();
-	}
-
 	const bool bIsAutoHostOrAutoGame = getHostLaunch() == HostLaunch::Skirmish || getHostLaunch() == HostLaunch::Autohost;
 	if (!hostCampaign((char*)game.name, (char*)sPlayer, spectatorHost, bIsAutoHostOrAutoGame, defaultOpenSpectatorSlots))
 	{
@@ -4015,6 +4010,7 @@ void startMultiplayerGame()
 		debug(LOG_NET, "sending our options to all clients");
 		sendOptions();
 		NEThaltJoining(true);						// stop new players entering.
+		NETsessionsBeginGame();
 		ingame.TimeEveryoneIsInGame = nullopt;
 		ingame.cheatsLocked = getLockedOptions().cheats;
 		ingame.endTime = nullopt;
@@ -4217,8 +4213,8 @@ public:
 		if (wz_command_interface_enabled())
 		{
 			const auto& identity = getOutputPlayerIdentity(player);
-			std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-			std::string playerIdentityHash = identity.publicHashString();
+			std::string playerPublicKeyB64 = identity.idText();
+			std::string playerIdentityHash = identity.idHashString();
 			std::string playerVerifiedStatus = (ingame.VerifiedIdentity[player]) ? "V" : "?";
 			std::string playerName = getPlayerName(player);
 			std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
@@ -4362,7 +4358,7 @@ void WzMultiplayerOptionsTitleUI::handleKickRedirect(uint8_t kickerPlayerIdx, co
 
 	// Get the info for the host we're currently connected to
 	auto optCurrHostAddress = NET_getCurrentHostTextAddress();
-	EcKey::Key hostPublicKey = getVerifiedJoinIdentity(NetPlay.hostPlayer).toBytes(EcKey::Public);
+	IdentityId hostId = getVerifiedJoinIdentity(NetPlay.hostPlayer).id();
 
 	if (!optCurrHostAddress.has_value())
 	{
@@ -4392,7 +4388,7 @@ void WzMultiplayerOptionsTitleUI::handleKickRedirect(uint8_t kickerPlayerIdx, co
 
 	// Attempt a redirect join
 	ExpectedHostProperties expectedHostProps;
-	expectedHostProps.hostPublicKey = hostPublicKey;
+	expectedHostProps.hostId = hostId;
 	expectedHostProps.gamePassword = redirectInfo->gamePassword;
 	if (!startJoinRedirectAttempt(sPlayer, redirectInfo->connList, redirectInfo->asSpectator, expectedHostProps))
 	{
@@ -4657,6 +4653,7 @@ WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::fr
 
 				bMultiPlayer = true;
 				bMultiMessages = true;
+				NETsessionsBeginGame();
 				changeTitleMode(STARTGAME);
 
 				// Start the game before processing more messages.
@@ -4935,10 +4932,9 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 	}
 
 
-	// update scores and pings if far enough into the game
+	// update pings if far enough into the game
 	if (ingame.localOptionsReceived && ingame.localJoiningInProgress)
 	{
-		sendScoreCheck();
 		sendPing();
 	}
 
@@ -5168,7 +5164,7 @@ void WzMultiplayerOptionsTitleUI::start()
 		PLAYERSTATS	playerStats;
 
 		loadMultiStats((char*)sPlayer, &playerStats);
-		setMultiStats(selectedPlayer, playerStats, true); // just set this locally so that the identity is cached, if changing name
+		setMultiStats(selectedPlayer, playerStats); // so that the identity is cached, if changing name
 
 		/* Entering the first time with challenge, immediately start the host */
 		if (challengeActive)
@@ -6020,13 +6016,6 @@ bool WZGameReplayOptionsHandler::optionsUpdatePlayerInfo(nlohmann::json& object)
 		PLAYER p = netPlayers.at(i).get<PLAYER>();
 		sstrcpy(p.name, NetPlay.players[i].name);
 		netPlayers[i] = p;
-	}
-
-	// update identities stored in multistats
-	if (game.blindMode != BLIND_MODE::NONE)
-	{
-		auto& multistats = object.at("multistats");
-		updateMultiStatsIdentitiesInJSON(multistats, true);
 	}
 
 	return true;

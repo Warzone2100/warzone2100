@@ -84,6 +84,7 @@
 #include "multijoin.h"								// player management stuff.
 #include "multirecv.h"								// incoming messages stuff
 #include "multistat.h"
+#include "lib/netplay/netsessions.h"
 #include "multigifts.h"								// gifts and alliances.
 #include "multiint.h"
 #include "cheat.h"
@@ -233,7 +234,7 @@ void autoLagKickRoutine(std::chrono::steady_clock::time_point now)
 			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::LagKicked, LagAutoKickSeconds, i);
 			if (wz_command_interface_enabled()) {
 				const auto& identity = getOutputPlayerIdentity(i);
-				std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
+				std::string playerPublicKeyB64 = identity.idText();
 				wz_command_interface_output("WZEVENT: lag-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
 			}
 			kickPlayer(i, "Your connection was too laggy.", ERROR_CONNECTION, false);
@@ -314,7 +315,7 @@ void autoDesyncKickRoutine(std::chrono::steady_clock::time_point now)
 			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::DesyncKicked, DesyncAutoKickSeconds, i);
 			if (wz_command_interface_enabled()) {
 				const auto& identity = getOutputPlayerIdentity(i);
-				std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
+				std::string playerPublicKeyB64 = identity.idText();
 				wz_command_interface_output("WZEVENT: desync-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
 			}
 			kickPlayer(i, "Your game simulation deviated too far from the host - desync.", ERROR_CONNECTION, false);
@@ -422,7 +423,7 @@ void autoLobbyNotReadyKickRoutine(std::chrono::steady_clock::time_point now)
 			sendQuickChat(WzQuickChatMessage::INTERNAL_LOCALIZED_LOBBY_NOTICE, realSelectedPlayer, WzQuickChatTargeting::targetAll(), WzQuickChatDataContexts::INTERNAL_LOCALIZED_LOBBY_NOTICE::constructMessageData(WzQuickChatDataContexts::INTERNAL_LOCALIZED_LOBBY_NOTICE::Context::NotReadyKicked, i, static_cast<uint32_t>(NotReadyAutoKickSeconds)));
 			if (wz_command_interface_enabled()) {
 				const auto& identity = getOutputPlayerIdentity(i);
-				std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
+				std::string playerPublicKeyB64 = identity.idText();
 				wz_command_interface_output("WZEVENT: notready-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
 			}
 			kickPlayer(i, "You have been removed from the room.\nYou have spent too much time without checking Ready.\n\nIn the future, please check Ready and leave it checked, to avoid delaying games for other players.", ERROR_CONNECTION, false);
@@ -576,14 +577,12 @@ bool multiPlayerLoop()
 					// Send updated player info (which will include real player names) to all players
 					NETSendAllPlayerInfoTo(NET_ALL_PLAYERS);
 
-					// Send the verified player identity from initial join for each player
-					for (uint32_t idx = 0; idx < MAX_CONNECTED_PLAYERS; ++idx)
-					{
-						sendMultiStatsHostVerifiedIdentities(idx);
-					}
+					// Reveal the room certificate each player joined with
+					multiStatsBeginReveal();
 				}
 			}
 		}
+		multiStatsUpdateReveal();
 		if (NetPlay.bComms)
 		{
 			sendPing();
@@ -1652,8 +1651,8 @@ bool recvMessage()
 					if (wz_command_interface_enabled())
 					{
 						const auto& identity = getOutputPlayerIdentity(player_id);
-						std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-						std::string playerIdentityHash = identity.publicHashString();
+						std::string playerPublicKeyB64 = identity.idText();
+						std::string playerIdentityHash = identity.idHashString();
 						std::string playerVerifiedStatus = (ingame.VerifiedIdentity[player_id]) ? "V" : "?";
 						std::string playerName = getPlayerName(player_id);
 						std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
@@ -1741,9 +1740,6 @@ bool recvMessage()
 			break;
 		case GAME_STRUCTUREINFO:
 			recvStructureInfo(queue);
-			break;
-		case NET_PLAYER_STATS:
-			recvMultiStats(queue);
 			break;
 		case GAME_PLAYER_LEFT:
 			recvPlayerLeft(queue);
@@ -2139,7 +2135,7 @@ void setPlayerMuted(uint32_t playerIdx, bool muted)
 	if (isHumanPlayer(playerIdx))
 	{
 		auto trueIdentity = getTruePlayerIdentity(playerIdx);
-		if (!trueIdentity.identity.empty()
+		if (!trueIdentity.identity.empty() && trueIdentity.verified
 			&& (NetPlay.isHost || !isBlindPlayerInfoState()))
 		{
 			storePlayerMuteOption(NetPlay.players[playerIdx].name, trueIdentity.identity, muted);
@@ -2163,10 +2159,16 @@ bool isLocalQuickChatOnlyMode()
 	return war_getMPChatMode() == MP_CHAT_MODE::QUICK_CHAT_ONLY;
 }
 
+bool isUnconfirmedSender(uint32_t sender)
+{
+	ASSERT_OR_RETURN(false, sender < MAX_CONNECTED_PLAYERS, "Invalid sender: %" PRIu32, sender);
+	return game.blindMode == BLIND_MODE::NONE && NETsessionsConfirmOverdue(static_cast<uint8_t>(sender));
+}
+
 bool shouldHideFreeChatFrom(uint32_t sender)
 {
 	ASSERT_OR_RETURN(false, sender < MAX_CONNECTED_PLAYERS, "Invalid sender: %" PRIu32, sender);
-	return isPlayerMuted(sender) || isLocalQuickChatOnlyMode();
+	return isPlayerMuted(sender) || isUnconfirmedSender(sender) || isLocalQuickChatOnlyMode();
 }
 
 bool shouldHideHostFreeText()

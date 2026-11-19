@@ -27,6 +27,7 @@
 #include "droiddef.h"
 
 #include "lib/framework/crc.h"
+#include "lib/framework/identity.h"
 
 #include <nonstd/optional.hpp>
 using nonstd::optional;
@@ -36,7 +37,7 @@ struct GameWorld;
 
 void recvPlayerLeft(NETQUEUE queue);
 bool MultiPlayerLeave(UDWORD playerIndex);						// A player has left the game.
-bool MultiPlayerJoin(UDWORD playerIndex, optional<EcKey::Key> verifiedJoinIdentity = nullopt);	// A Player has joined the game.
+bool MultiPlayerJoin(UDWORD playerIndex, optional<Identity> verifiedJoinIdentity = nullopt);	// A Player has joined the game.
 void setupNewPlayer(UDWORD player);		// stuff to do when player joins.
 void clearPlayer(GameWorld& world, UDWORD player, bool quietly);     // wipe a player off the face of the earth.
 void handlePlayerLeftInGame(UDWORD player);		   // handle a player leaving in-game

@@ -2722,8 +2722,8 @@ namespace INTERNAL_LOBBY_COMMAND_RESPONSE {
 	static std::string myInfo()
 	{
 		const auto& identity = getOutputPlayerIdentity(selectedPlayer);
-		std::string publicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-		std::string hash = identity.publicHashString(64);
+		std::string publicKeyB64 = identity.idText();
+		std::string hash = identity.idHashString(64);
 		return astringf(_("Your player information:\nidentity: %s\nhash: %s\nsender [%u] position [%u] name [%s]"), publicKeyB64.c_str(), hash.c_str(), selectedPlayer, NetPlay.players[selectedPlayer].position, getPlayerName(selectedPlayer));
 	}
 

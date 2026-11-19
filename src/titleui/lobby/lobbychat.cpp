@@ -58,6 +58,7 @@ enum class HiddenKind : uint8_t
 {
 	None,
 	Muted,          ///< you hid their chat
+	Unconfirmed,    ///< their identity isn't verified to you, past the grace period
 	QuickChatOnly,  ///< the host set them to Quick Chat only
 	YourSetting,    ///< your Options hide all typed chat
 };
@@ -83,6 +84,10 @@ HiddenKind hiddenKindFor(uint32_t sender)
 	{
 		return HiddenKind::Muted;
 	}
+	if (sender < MAX_CONNECTED_PLAYERS && isUnconfirmedSender(sender))
+	{
+		return HiddenKind::Unconfirmed;
+	}
 	return HiddenKind::QuickChatOnly;
 }
 
@@ -92,6 +97,8 @@ WzString hiddenText(HiddenKind kind, int count)
 	{
 	case HiddenKind::Muted:
 		return WzString::fromUtf8(astringf(ngettext("%d message from a player you muted hidden", "%d messages from players you muted hidden", count), count));
+	case HiddenKind::Unconfirmed:
+		return WzString::fromUtf8(astringf(ngettext("%d message from a player whose identity isn't confirmed hidden", "%d messages from players whose identities aren't confirmed hidden", count), count));
 	case HiddenKind::QuickChatOnly:
 		return WzString::fromUtf8(astringf(ngettext("%d message from a player on Quick Chat only hidden", "%d messages from players on Quick Chat only hidden", count), count));
 	case HiddenKind::YourSetting:

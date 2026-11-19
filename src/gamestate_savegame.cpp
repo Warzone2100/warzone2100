@@ -2008,8 +2008,7 @@ static void restoreLocalPlayerMultiStats()
 	stats.recentPowerWon = restored.recentPowerWon;
 	stats.recentResearchPotential = restored.recentResearchPotential;
 	stats.recentResearchPerformance = restored.recentResearchPerformance;
-	setMultiStats(selectedPlayer, stats, false);
-	setMultiStats(selectedPlayer, stats, true);
+	setMultiStats(selectedPlayer, stats);
 }
 
 LoadingTask<> coldLoadGameInit(ResourceLoadingController &controller, const std::string &folderPath)
