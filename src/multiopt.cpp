@@ -62,6 +62,8 @@
 #include "loadsave.h"
 #include "modding.h"
 #include "multistat.h"
+#include "profiles.h"
+#include "lib/netplay/netsessions.h"
 #include "multiint.h"
 #include "multilimit.h"
 #include "multigifts.h"
@@ -500,9 +502,19 @@ bool hostCampaign(const char *SessionName, char *hostPlayerName, bool spectatorH
 	PLAYERSTATS playerStats;
 	loadMultiStats(hostPlayerName, &playerStats);
 
-	if (!NEThostGame(SessionName, hostPlayerName, playerStats.identity, spectatorHost, static_cast<uint32_t>(game.type), static_cast<uint32_t>(game.blindMode), game.maxPlayers, desiredOpenSpectatorSlots, game.alliance, game.techLevel, game.power, game.base))
+	if (NetPlay.bComms && !multiStatsBeginRoom(playerStats, hostPlayerName, {}))
 	{
 		return false;
+	}
+
+	if (!NEThostGame(SessionName, hostPlayerName, playerStats.identity, spectatorHost, static_cast<uint32_t>(game.type), static_cast<uint32_t>(game.blindMode), game.maxPlayers, desiredOpenSpectatorSlots, game.alliance, game.techLevel, game.power, game.base))
+	{
+		NETsessionsEndRoom();
+		return false;
+	}
+	if (NetPlay.bComms)
+	{
+		confirmActiveProfile();
 	}
 
 	/* Skip resetting AIs if we are doing autohost */
@@ -531,10 +543,8 @@ bool hostCampaign(const char *SessionName, char *hostPlayerName, bool spectatorH
 	bMultiPlayer = true;
 	bMultiMessages = true; // enable messages
 
-	setMultiStats(selectedPlayer, playerStats, false);
-	setMultiStats(selectedPlayer, playerStats, true);
-
-	multiStatsSetVerifiedHostIdentityFromJoin(playerStats.identity.toBytes(EcKey::Public));
+	setMultiStats(selectedPlayer, playerStats);
+	multiStatsSetVerifiedHostIdentityAsHost();
 
 	ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
 	return true;
@@ -661,6 +671,9 @@ void playerResponding()
 	{
 		ingame.JoiningInProgress[selectedPlayer] = false;
 	}
+
+	// A blind player's signed list of its sessions, for the host to reveal
+	NETsessionsSendBlindSessions();
 
 	// Tell the world we're here
 	auto w = NETbeginEncode(NETbroadcastQueue(), NET_PLAYERRESPONDING);

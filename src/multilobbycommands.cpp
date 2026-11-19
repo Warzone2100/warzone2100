@@ -62,10 +62,10 @@ bool removeLobbyAdminPublicKey(const std::string& publicKeyB64Str)
 }
 
 // checks for specific identity being an admin
-bool identityMatchesAdmin(const EcKey& identity)
+bool identityMatchesAdmin(const Identity& identity)
 {
-	std::string senderIdentityHash = identity.publicHashString();
-	std::string senderPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
+	std::string senderIdentityHash = identity.idHashString();
+	std::string senderPublicKeyB64 = identity.idText();
 	return lobbyAdminPublicKeys.count(senderPublicKeyB64) != 0 || lobbyAdminPublicHashStrings.count(senderIdentityHash) != 0;
 }
 
@@ -101,8 +101,8 @@ static bool senderHasLobbyCommandAdminPrivs(uint32_t playerIdx, bool quiet = fal
 		if (!quiet)
 		{
 			auto& identity = getOutputPlayerIdentity(playerIdx);
-			std::string senderIdentityHash = identity.publicHashString();
-			std::string senderPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
+			std::string senderIdentityHash = identity.idHashString();
+			std::string senderPublicKeyB64 = identity.idText();
 			sendLobbyCommandResponse(playerIdx, Context::WaitingForSync);
 			if (lobbyAdminPublicKeys.count(senderPublicKeyB64) > 0)
 			{
@@ -181,8 +181,8 @@ void cmdInterfaceLogChatMsg(const NetworkTextMessage& message, const char* log_p
 	ASSERT_OR_RETURN(, message.sender < MAX_CONNECTED_PLAYERS, "Invalid message.sender (%d)", message.sender);
 
 	const auto& identity = getOutputPlayerIdentity(message.sender);
-	std::string senderhash = _senderhash.value_or(identity.publicHashString(64));
-	std::string senderPublicKeyB64 = _senderPublicKeyB64.value_or(base64Encode(identity.toBytes(EcKey::Public)));
+	std::string senderhash = _senderhash.value_or(identity.idHashString(64));
+	std::string senderPublicKeyB64 = _senderPublicKeyB64.value_or(identity.idText());
 	std::string senderVerifiedStatus = (ingame.VerifiedIdentity[message.sender]) ? "V" : "?";
 	std::string sendername = getPlayerName(message.sender);
 	std::string sendername64 = base64Encode(std::vector<unsigned char>(sendername.begin(), sendername.end()));
@@ -228,8 +228,8 @@ bool processChatLobbySlashCommands(const NetworkTextMessage& message, HostLobbyO
 		return a;
 	};
 	const auto& identity = getOutputPlayerIdentity(message.sender);
-	std::string senderhash = identity.publicHashString(64);
-	std::string senderPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
+	std::string senderhash = identity.idHashString(64);
+	std::string senderPublicKeyB64 = identity.idText();
 	debug(LOG_INFO, "message [%s] [%s]", senderhash.c_str(), message.text);
 	cmdInterfaceLogChatMsg(message, "WZCHATCMD", senderhash, senderPublicKeyB64);
 	if (strcmp(&message.text[startingCommandPosition], "help") == 0)

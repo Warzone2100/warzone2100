@@ -262,7 +262,7 @@ bool NETreplaySaveStop(ReplayOptionsHandler const &optionsHandler)
 	}
 	else
 	{
-		// update the queued settings (ex. might have revealed player identities in a blind game)
+		// update the queued settings (ex. the names revealed at the end of a blind game)
 		optionsHandler.optionsUpdatePlayerInfo(queuedSaveSettings.at("gameOptions"));
 
 		// write the preamble

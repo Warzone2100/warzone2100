@@ -27,7 +27,7 @@
 using nonstd::optional;
 using nonstd::nullopt;
 
-class EcKey;
+class Identity;
 
 struct PLAYER_IP
 {
@@ -57,6 +57,6 @@ bool netPermissionsUnset_Connect(const std::string& identityStr);
 bool netPermissionsRemoveAll(const std::string& identityStr);
 
 optional<ConnectPermissions> netPermissionsCheck_Connect(const std::string& identityStr);
-optional<ConnectPermissions> netPermissionsCheck_Connect(const EcKey& identity);
+optional<ConnectPermissions> netPermissionsCheck_Connect(const Identity& identity);
 
 #endif // _netpermissions_h

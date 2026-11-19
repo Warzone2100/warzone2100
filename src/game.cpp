@@ -2954,8 +2954,7 @@ LoadingTask<> loadGame(ResourceLoadingController& controller, const GameLoadDeta
 			if (bMultiPlayer)
 			{
 				loadMultiStats(sPlayer, &playerStats);				// stats stuff
-				setMultiStats(selectedPlayer, playerStats, false);
-				setMultiStats(selectedPlayer, playerStats, true);
+				setMultiStats(selectedPlayer, playerStats);
 			}
 		}
 	}
@@ -4762,8 +4761,7 @@ LoadingTask<> gameLoadV(ResourceLoadingController& controller, PHYSFS_file *file
 			if (bMultiPlayer)
 			{
 				loadMultiStats(sPlayer, &playerStats);				// stats stuff
-				setMultiStats(selectedPlayer, playerStats, false);
-				setMultiStats(selectedPlayer, playerStats, true);
+				setMultiStats(selectedPlayer, playerStats);
 			}
 		}
 	}

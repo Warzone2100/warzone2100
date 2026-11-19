@@ -25,11 +25,11 @@
 #include <functional>
 
 #include "lib/netplay/netjoin.h"	// for JoinConnectionDescription
-#include "lib/framework/crc.h"
+#include "lib/framework/identity.h"
 
 struct ExpectedHostProperties
 {
-	optional<EcKey::Key> hostPublicKey;
+	optional<IdentityId> hostId;	///< the host's ID, or its old ID
 	optional<std::string> gamePassword;
 };
 

@@ -27,6 +27,7 @@
 #define _netplay_h
 
 #include "lib/framework/crc.h"
+#include "lib/framework/identity.h"
 #include "src/factionid.h"
 #include "nettypes.h"
 #include "wzfile.h"
@@ -78,7 +79,7 @@ enum MESSAGE_TYPES
 	// Net-related messages.
 	NET_MIN_TYPE = 33,              ///< Minimum-1 valid NET_ type, *MUST* be first.
 	NET_PING,                       ///< ping players.
-	NET_PLAYER_STATS,               ///< player stats
+	NET_ROOM_CERTIFICATE,           ///< the host forwards a player's room certificate (or only its room key, while blind)
 	NET_TEXTMSG,                    ///< A simple text message between machines.
 	NET_PLAYERRESPONDING,           ///< computer that sent this is now playing warzone!
 	NET_OPTIONS,                    ///< welcome a player to a game.
@@ -121,6 +122,10 @@ enum MESSAGE_TYPES
 	NET_HOST_CONFIG,				///< Host configuration sent both before the game has started (in lobby), and after the game has started
 	NET_LOBBY_STATUS_REQUEST,		///< A player in the lobby asks the host to show them as stepped away (or back)
 	NET_ADMIN_ACTION_REQUEST,		///< A lobby admin asks the host to change a match option, or to kick or ban a player
+	NET_PEER_HANDSHAKE,				///< A Noise KK pair handshake message between two players
+	NET_ROOM_REVEAL,				///< The host reveals a blind player's room certificate
+	NET_PAIR_CONFIRM,				///< A player signs the pair session it has with another player
+	NET_BLIND_SESSIONS,				///< A blind player signs its pair sessions for the host to reveal
 	NET_MAX_TYPE,                   ///< Maximum+1 valid NET_ type, *MUST* be last.
 
 	// Game-state-related messages, must be processed by all clients at the same game time.
@@ -426,7 +431,7 @@ class IClientConnection;
 class IConnectionPollGroup;
 
 bool NETpromoteJoinAttemptToEstablishedConnectionToHost(uint32_t hostPlayer, uint8_t index, const char* playername, NETQUEUE joiningQUEUEInfo, IClientConnection** client_joining_socket, IConnectionPollGroup** client_joining_socket_set);
-bool NEThostGame(const char *SessionName, const char *PlayerName, const EcKey& playerIdentity, bool spectatorHost, // host a game
+bool NEThostGame(const char *SessionName, const char *PlayerName, const Identity& playerIdentity, bool spectatorHost, // host a game
                  uint32_t gameType, uint32_t blindMode,
 				 UDWORD plyrs, uint16_t desiredOpenSpectatorSlots,
                  uint8_t alliancesType, uint8_t techLevel, uint8_t powerLevel, uint8_t basesLevel);
@@ -445,11 +450,6 @@ bool NETgetDefaultMPHostFreeChatPreference();
 void NETsetEnableTCPNoDelay(bool enabled);
 bool NETgetEnableTCPNoDelay();
 uint32_t NETgetJoinConnectionNETPINGChallengeFromHostSize();
-uint32_t NETgetJoinConnectionNETPINGChallengeFromClientSize();
-
-std::vector<uint8_t> NETpingSignatureData(const uint8_t *challenge, size_t challengeSize, uint32_t pingerIndex, uint32_t responderIndex, uint32_t hostIndex, const EcKey::Key& hostPublicKey);
-std::vector<uint8_t> NETjoinClientSignatureData(const std::vector<uint8_t>& hostChallenge, const EcKey::Key& hostPublicKey, const EcKey::Key& clientPublicKey);
-std::vector<uint8_t> NETjoinHostSignatureData(const std::vector<uint8_t>& clientChallenge, const EcKey::Key& clientPublicKey, const EcKey::Key& hostPublicKey);
 
 void NETsetGamePassword(const char *password);
 void NETBroadcastPlayerInfo(uint32_t index);

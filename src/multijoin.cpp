@@ -72,6 +72,7 @@
 #include "multirecv.h"
 #include "multiint.h"
 #include "multistat.h"
+#include "lib/netplay/netsessions.h"
 #include "multigifts.h"
 #include "multivote.h"
 #include "qtscript.h"
@@ -616,8 +617,8 @@ bool MultiPlayerLeave(UDWORD playerIndex)
 	{
 		// WZEVENT: playerLeft: <playerIdx> <gameTime> <b64pubkey> <hash> <V|?> <b64name> <ip>
 		const auto& identity = getOutputPlayerIdentity(playerIndex);
-		std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-		std::string playerIdentityHash = identity.publicHashString();
+		std::string playerPublicKeyB64 = identity.idText();
+		std::string playerIdentityHash = identity.idHashString();
 		std::string playerVerifiedStatus = (ingame.VerifiedIdentity[playerIndex]) ? "V" : "?";
 		std::string playerName = getPlayerName(playerIndex);
 		std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
@@ -672,7 +673,7 @@ bool MultiPlayerLeave(UDWORD playerIndex)
 
 // ////////////////////////////////////////////////////////////////////////////
 // A Remote Player has joined the game.
-bool MultiPlayerJoin(UDWORD playerIndex, optional<EcKey::Key> verifiedJoinIdentity)
+bool MultiPlayerJoin(UDWORD playerIndex, optional<Identity> verifiedJoinIdentity)
 {
 	if (widgGetFromID(psWScreen, IDRET_FORM))	// if ingame.
 	{
@@ -707,6 +708,10 @@ bool MultiPlayerJoin(UDWORD playerIndex, optional<EcKey::Key> verifiedJoinIdenti
 		if (verifiedJoinIdentity.has_value())
 		{
 			multiStatsSetVerifiedIdentityFromJoin(playerIndex, verifiedJoinIdentity.value());
+
+			// Output to stdinterface, if enabled
+			const Identity& identity = verifiedJoinIdentity.value();
+			wz_command_interface_output("WZEVENT: player identity VERIFIED: %" PRIu32 " %s %s %s\n", playerIndex, identity.idText().c_str(), identity.idHashString().c_str(), NetPlay.players[playerIndex].IPtextAddress);
 		}
 		sendOptions();
 		// if skirmish and game full, then kick...
@@ -714,18 +719,9 @@ bool MultiPlayerJoin(UDWORD playerIndex, optional<EcKey::Key> verifiedJoinIdenti
 		{
 			kickPlayer(playerIndex, _("The game is already full."), ERROR_FULL, false);
 		}
-		// send everyone's stats to the new guy
-		{
-			int i;
-
-			for (i = 0; i < MAX_CONNECTED_PLAYERS; i++)
-			{
-				if (NetPlay.players[i].allocated)
-				{
-					sendMultiStats(i);
-				}
-			}
-		}
+		// the room certificates the new player and everyone else play against
+		sendRoomCertificates(playerIndex);
+		NETsessionsStartHandshakes();
 		if (lobby_slashcommands_enabled())
 		{
 			// Inform the new player that this lobby has slash commands enabled.
@@ -842,8 +838,6 @@ void setupNewPlayer(UDWORD player)
 	multiSyncResetPlayerChallenge(player);
 
 	resetMultiVisibility(player);						// set visibility flags.
-
-	setMultiStats(player, getMultiStats(player), true);  // get the players score
 
 	if (selectedPlayer != player)
 	{

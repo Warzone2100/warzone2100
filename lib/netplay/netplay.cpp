@@ -60,6 +60,7 @@
 #include "sync_debug.h"
 #include "port_mapping_manager.h"
 #include "netlobby.h"
+#include "netsessions.h"
 #include "ip_helpers.h"
 
 #include "src/multistat.h"
@@ -160,26 +161,26 @@ public:
 		ipsMovedToSpectatorsByHost.clear();
 	}
 	// player to spectators
-	void movedPlayerToSpectators(const std::string& ipAddress, const EcKey::Key& publicIdentity, bool byHost)
+	void movedPlayerToSpectators(const std::string& ipAddress, const IdentityId& publicIdentity, bool byHost)
 	{
 		if (!byHost) { return; }
 		ipsMovedToSpectatorsByHost.insert(ipAddress);
 		identitiesMovedToSpectatorsByHost.insert(base64Encode(publicIdentity));
 	}
-	void movedPlayerToSpectators(const PLAYER& player, const EcKey::Key& publicIdentity, bool byHost)
+	void movedPlayerToSpectators(const PLAYER& player, const IdentityId& publicIdentity, bool byHost)
 	{
 		if (!byHost) { return; }
 		ipsMovedToSpectatorsByHost.insert(player.IPtextAddress);
 		identitiesMovedToSpectatorsByHost.insert(base64Encode(publicIdentity));
 	}
 	// spectator to players
-	void movedSpectatorToPlayers(const std::string& ipAddress, const EcKey::Key& publicIdentity, bool byHost)
+	void movedSpectatorToPlayers(const std::string& ipAddress, const IdentityId& publicIdentity, bool byHost)
 	{
 		if (!byHost) { return; }
 		ipsMovedToSpectatorsByHost.erase(ipAddress);
 		identitiesMovedToSpectatorsByHost.erase(base64Encode(publicIdentity));
 	}
-	void movedSpectatorToPlayers(const PLAYER& player, const EcKey::Key& publicIdentity, bool byHost)
+	void movedSpectatorToPlayers(const PLAYER& player, const IdentityId& publicIdentity, bool byHost)
 	{
 		if (!byHost) { return; }
 		ipsMovedToSpectatorsByHost.erase(player.IPtextAddress);
@@ -189,7 +190,7 @@ public:
 	{
 		return ipsMovedToSpectatorsByHost.count(ipAddress) > 0;
 	}
-	bool hostMovedPlayerToSpectators(const EcKey::Key& publicIdentity)
+	bool hostMovedPlayerToSpectators(const IdentityId& publicIdentity)
 	{
 		return identitiesMovedToSpectatorsByHost.count(base64Encode(publicIdentity)) > 0;
 	}
@@ -268,17 +269,19 @@ struct TmpSocketInfo
 		// Information received from a join request - needed for later stages
 		char name[64] = {'\0'};
 		uint8_t playerType = 0;
-		EcKey identity;
-		std::unique_ptr<SessionKeys> connectionAuthSessionKeys;
-		std::vector<uint8_t> challengeForHost;
+		Identity identity;
+		optional<RoomCertificate> certificate;
+		std::shared_ptr<NoiseKKHandshake> joinHandshake;  ///< has read the joiner's first message
+		BlindSalt blindSalt = {};
 
 		void reset()
 		{
 			name[0] = '\0';
 			playerType = 0;
-			identity.clear();
-			connectionAuthSessionKeys.reset();
-			challengeForHost.clear();
+			identity = Identity();
+			certificate.reset();
+			joinHandshake.reset();
+			blindSalt.fill(0);
 		}
 	};
 	ReceivedJoinInfo receivedJoinInfo;
@@ -501,7 +504,7 @@ void NETsetLobbyOptField(const char *Value, const NET_LOBBY_OPT_FIELD Field)
 			break;
 		case NET_LOBBY_OPT_FIELD::HOSTNAME:
 			gameDetails.host.name = Value;
-			gameDetails.host.publicIdentity = base64Encode(getMultiStats(realSelectedPlayer).identity.toBytes(EcKey::Public));
+			gameDetails.host.publicIdentity = base64Encode(getMultiStats(realSelectedPlayer).identity.oldId());
 			break;
 		default:
 			debug(LOG_WARNING, "Invalid field specified for NETsetGameOptField()");
@@ -1553,6 +1556,7 @@ int NETclose()
 	unsigned int i;
 
 	NEThaltJoining(false);
+	NETsessionsEndRoom();
 
 	debug(LOG_NET, "Terminating sockets.");
 
@@ -1834,7 +1838,7 @@ static void NETcloseTempSocket(unsigned int i)
 		// If there's any chance we may have issued an async join approval request, ensure we issue a joinFailed event
 		// WZEVENT: joinFailed: <b64pubkey> <b64name> [spec|play] <reason>
 		const auto& joinRequestInfo = tmp_connectState[i].receivedJoinInfo;
-		joinerPublicKeyB64 = base64Encode(joinRequestInfo.identity.toBytes(EcKey::Public));
+		joinerPublicKeyB64 = joinRequestInfo.identity.idText();
 		joinerName = joinRequestInfo.name;
 		std::string joinerNameB64 = base64Encode(std::vector<unsigned char>(joinerName.begin(), joinerName.end()));
 		wz_command_interface_output("WZEVENT: joinFailed: %s %s %s %s\n", joinerPublicKeyB64.c_str(), joinerNameB64.c_str(), (joinRequestInfo.playerType == NET_JOIN_SPECTATOR) ? "spec" : "play", "full");
@@ -2164,7 +2168,7 @@ optional<uint32_t> NETmovePlayerToSpectatorOnlySlot(uint32_t playerIdx, bool hos
 	}
 
 	// Backup the player's identity for later recording
-	auto playerPublicKeyIdentity = getTruePlayerIdentity(playerIdx).identity.toBytes(EcKey::Privacy::Public);
+	auto playerPublicKeyIdentity = getTruePlayerIdentity(playerIdx).identity.id();
 
 	// Swap the player indexes
 	if (!swapPlayerIndexes(playerIdx, availableSpectatorIndex.value()))
@@ -2180,8 +2184,8 @@ optional<uint32_t> NETmovePlayerToSpectatorOnlySlot(uint32_t playerIdx, bool hos
 	{
 		uint32_t newSpecIdx = availableSpectatorIndex.value();
 		const auto& outputIdentity = getOutputPlayerIdentity(newSpecIdx);
-		std::string playerPublicKeyB64 = base64Encode(outputIdentity.toBytes(EcKey::Public));
-		std::string playerIdentityHash = outputIdentity.publicHashString();
+		std::string playerPublicKeyB64 = outputIdentity.idText();
+		std::string playerIdentityHash = outputIdentity.idHashString();
 		std::string playerVerifiedStatus = (ingame.VerifiedIdentity[newSpecIdx]) ? "V" : "?";
 		std::string playerName = getPlayerName(newSpecIdx);
 		std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
@@ -2197,7 +2201,7 @@ optional<uint32_t> NETmovePlayerToSpectatorOnlySlot(uint32_t playerIdx, bool hos
 static bool wasAlreadyMovedToSpectatorsByHost(uint32_t playerIdx)
 {
 	return playerManagementRecord.hostMovedPlayerToSpectators(NetPlay.players[playerIdx].IPtextAddress)
-		|| playerManagementRecord.hostMovedPlayerToSpectators(getTruePlayerIdentity(playerIdx).identity.toBytes(EcKey::Privacy::Public));
+		|| playerManagementRecord.hostMovedPlayerToSpectators(getTruePlayerIdentity(playerIdx).identity.id());
 }
 
 SpectatorToPlayerMoveResult NETmoveSpectatorToPlayerSlot(uint32_t playerIdx, optional<uint32_t>& newPlayerIdx, bool hostOverride /*= false*/)
@@ -2228,7 +2232,7 @@ SpectatorToPlayerMoveResult NETmoveSpectatorToPlayerSlot(uint32_t playerIdx, opt
 	}
 
 	// Backup the spectator's identity for later recording
-	auto spectatorPublicKeyIdentity = getTruePlayerIdentity(playerIdx).identity.toBytes(EcKey::Privacy::Public);
+	auto spectatorPublicKeyIdentity = getTruePlayerIdentity(playerIdx).identity.id();
 
 	// Swap the player indexes
 	if (!swapPlayerIndexes(playerIdx, newPlayerIdx.value()))
@@ -2243,8 +2247,8 @@ SpectatorToPlayerMoveResult NETmoveSpectatorToPlayerSlot(uint32_t playerIdx, opt
 	if (wz_command_interface_enabled())
 	{
 		const auto& identity = getOutputPlayerIdentity(newPlayerIdx.value());
-		std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-		std::string playerIdentityHash = identity.publicHashString();
+		std::string playerPublicKeyB64 = identity.idText();
+		std::string playerIdentityHash = identity.idHashString();
 		std::string playerVerifiedStatus = (ingame.VerifiedIdentity[newPlayerIdx.value()]) ? "V" : "?";
 		std::string playerName = getPlayerName(newPlayerIdx.value());
 		std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
@@ -2312,7 +2316,8 @@ static inline bool NETFilterMessageWhileSwappingPlayer(uint8_t sender, uint8_t t
 	// Client messages to ignore while waiting for a swap player ACK
 	// (because they may contain the old player index, and also the necessary messages will be resent after the ack)
 	case NET_PING:                       // For now, just drop it - until the player responds with the ack
-	case NET_PLAYER_STATS:
+	case NET_PEER_HANDSHAKE:             ///< (made again once the swap is done)
+	case NET_PAIR_CONFIRM:               ///< (its session ends with the swap)
 	case NET_COLOURREQUEST:              ///< player requests a colour change.
 	case NET_FACTIONREQUEST:             ///< player requests a colour change.
 	case NET_TEAMREQUEST:                ///< request team membership
@@ -2402,7 +2407,7 @@ static void cmdInterfaceLogChatMsgInternal(const NetworkTextMessage& message, co
 	ASSERT_OR_RETURN(, message.sender < MAX_CONNECTED_PLAYERS, "Invalid message.sender (%d)", message.sender);
 
 	const auto& identity = getOutputPlayerIdentity(message.sender);
-	std::string senderPublicKeyB64 = _senderPublicKeyB64.value_or(base64Encode(identity.toBytes(EcKey::Public)));
+	std::string senderPublicKeyB64 = _senderPublicKeyB64.value_or(identity.idText());
 	std::string senderVerifiedStatus = (ingame.VerifiedIdentity[message.sender]) ? "V" : "?";
 	std::string sendername = getPlayerName(message.sender);
 	std::string sendername64 = base64Encode(std::vector<unsigned char>(sendername.begin(), sendername.end()));
@@ -2588,6 +2593,24 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 					break;
 				}
 
+				if (msgType == NET_SECURED_NET_MESSAGE && (receiver == NET_ALL_PLAYERS || !NETsessionsHostMayForward(sender, receiver, message->payload(), message->payloadSize())))
+				{
+					if (recordInvalidMessage(sender, NET_SECURED_NET_MESSAGE))
+					{
+						debug(LOG_INFO, "Not passing on a secured message from %" PRIu8 " (type, size or rate not allowed) - further ones will not be logged", sender);
+					}
+					break;
+				}
+
+				if (msgType == NET_PEER_HANDSHAKE && (receiver == NET_ALL_PLAYERS || !NETsessionsHostMayForwardHandshake(sender, receiver)))
+				{
+					if (recordInvalidMessage(sender, NET_PEER_HANDSHAKE))
+					{
+						debug(LOG_INFO, "Not passing on a pair handshake message from %" PRIu8 " (rate not allowed) - further ones will not be logged", sender);
+					}
+					break;
+				}
+
 				if ((msgType == NET_SHARE_GAME_QUEUE) && (receiver != NET_ALL_PLAYERS))
 				{
 					debug(LOG_NET, "Ignoring non-broadcast message type (%d) from Player %d", (int)message->type(), (int)playerQueue.index);
@@ -2770,10 +2793,33 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 
 			break;
 		}
-	case NET_PLAYER_STATS:
+	case NET_ROOM_CERTIFICATE:
 		{
-			recvMultiStats(playerQueue);
+			recvRoomCertificate(playerQueue);
 			netPlayersUpdated = true;
+			break;
+		}
+	case NET_ROOM_REVEAL:
+		{
+			recvRoomReveal(playerQueue);
+			netPlayersUpdated = true;
+			break;
+		}
+	case NET_PEER_HANDSHAKE:
+		{
+			NETsessionsReceiveHandshake(playerQueue);
+			netPlayersUpdated = true;
+			break;
+		}
+	case NET_PAIR_CONFIRM:
+		{
+			NETsessionsReceivePairConfirm(playerQueue);
+			netPlayersUpdated = true;
+			break;
+		}
+	case NET_BLIND_SESSIONS:
+		{
+			NETsessionsReceiveBlindSessions(playerQueue);
 			break;
 		}
 	case NET_PLAYER_INFO:
@@ -2915,6 +2961,14 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 				}
 
 				debug(LOG_NET, "%s for player %u (%s)", n == 0 ? "Receiving MSG_PLAYER_INFO" : "                      and", (unsigned int)index, NetPlay.players[index].allocated ? "human" : "AI");
+
+				// a player's name comes from the player's room certificate, not from the host
+				RoomCertificate const *cert = NETsessionsCertificate(static_cast<uint8_t>(index));
+				static_assert(sizeof(NetPlay.players[index].name) > ROOM_CERT_MAX_NAME_BYTES, "A player's name holds any certificate's name");
+				if (cert && !NetPlay.isHost && index != realSelectedPlayer)
+				{
+					sstrcpy(NetPlay.players[index].name, cert->profile.name.c_str());
+				}
 
 				if (wasAllocated && NetPlay.players[index].allocated && strncmp(oldName.c_str(), NetPlay.players[index].name, sizeof(NetPlay.players[index].name)) != 0)
 				{
@@ -3150,6 +3204,8 @@ bool NETrecvNet(NETQUEUE *queue, uint8_t *type)
 	{
 		activeConnProvider->processConnectionStateChanges();
 	}
+
+	NETsessionsUpdate();
 
 	if (NetPlay.isHost)
 	{
@@ -3685,7 +3741,7 @@ static void NETupdateLobbyGameListing()
 		return;
 	}
 
-	lobbyHostingHandler->updateGameListing(getMultiStats(realSelectedPlayer).identity, gameDetails, hostJoinOptions);
+	lobbyHostingHandler->updateGameListing(getMultiStats(realSelectedPlayer).identity.ed25519Key(), gameDetails, hostJoinOptions);
 }
 
 // ////////////////////////////////////////////////////////////////////////
@@ -3864,13 +3920,13 @@ static void NEThostPromoteTempSocketToPermanentPlayerConnection(unsigned int tem
 	}
 }
 
-static void NETrejectTempSocketClient(unsigned int i, uint8_t rejectedReason, bool sessionBan = false)
+static void NETrejectTempSocketClient(unsigned int i, uint8_t rejectedReason, bool sessionBan = false, std::string const &rejectMessage = std::string())
 {
 	const std::string rejectedIP = tmp_connectState[i].ip;
 
 	auto w = NETbeginEncode(NETnetTmpQueue(i), NET_REJECTED);
 	NETuint8_t(w, rejectedReason);
-	NETstring(w, "", 0);
+	NETstring(w, rejectMessage.c_str(), rejectMessage.empty() ? 0 : std::min<uint16_t>(MAX_JOIN_REJECT_REASON, static_cast<uint16_t>(rejectMessage.size() + 1)));
 	NETend(w);
 	NETflush();
 
@@ -3932,8 +3988,8 @@ static void NETtempSocketBeginHandleJoinApproval(unsigned int i)
 		// use the connectChallenge as a unique, random join ID
 		tmp_connectState[i].uniqueJoinID = base64Encode(tmp_connectState[i].connectChallenge);
 
-		std::string joinerPublicKeyB64 = base64Encode(joinRequestInfo.identity.toBytes(EcKey::Public));
-		std::string joinerIdentityHash = joinRequestInfo.identity.publicHashString();
+		std::string joinerPublicKeyB64 = joinRequestInfo.identity.idText();
+		std::string joinerIdentityHash = joinRequestInfo.identity.idHashString();
 		std::string joinerName = joinRequestInfo.name;
 		std::string joinerNameB64 = base64Encode(std::vector<unsigned char>(joinerName.begin(), joinerName.end()));
 		wz_command_interface_output("WZEVENT: join approval needed: %s %s %s %s %s %s\n", tmp_connectState[i].uniqueJoinID.c_str(), tmp_connectState[i].ip.c_str(), joinerIdentityHash.c_str(), joinerPublicKeyB64.c_str(), joinerNameB64.c_str(), (joinRequestInfo.playerType == NET_JOIN_SPECTATOR) ? "spec" : "play");
@@ -4147,7 +4203,7 @@ static void NETallowJoining()
 		lobbyListing = LOBBY_LISTING::PENDING;
 
 		// Attempt to create game listing
-		if (lobby_disabled || !lobbyHostingHandler->createGameListing(getMultiStats(realSelectedPlayer).identity, gameDetails, hostJoinOptions, buildHostingConnectionDescriptions()))
+		if (lobby_disabled || !lobbyHostingHandler->createGameListing(getMultiStats(realSelectedPlayer).identity.ed25519Key(), gameDetails, hostJoinOptions, buildHostingConnectionDescriptions()))
 		{
 			handleLobbyHostingStatusIsKnown(nullopt);
 
@@ -4241,11 +4297,9 @@ static void NETallowJoining()
 						genSecRandomBytes(tmp_connectState[i].connectChallenge.data(), tmp_connectState[i].connectChallenge.size());
 						auto w = NETbeginEncode(NETnetTmpQueue(i), NET_PING);
 						NETbytes(w, tmp_connectState[i].connectChallenge);
-						// Send the server's public identity
-						// - As long as host is a spectator host, or this is a regular (non-blind) game, this is always the host's actual public identity
-						// - If host is a player-host *and* this is a blind game, it's the blind identity
-						EcKey::Key serverPublicKey = getLocalSharedIdentity().toBytes(EcKey::Public);
-						NETbytes(w, serverPublicKey);
+						// the host's room certificate, which the join handshake proves
+						std::vector<uint8_t> hostCertificate = NETsessionsLocalCertificate();
+						NETbytes(w, hostCertificate, ROOM_CERT_MAX_BYTES);
 						NETend(w);
 					}
 					else
@@ -4300,6 +4354,7 @@ static void NETallowJoining()
 				uint8_t buffer[MaxMsgSize];
 				const auto readResult = tmp_socket[i]->readNoInt(buffer, sizeof(buffer), nullptr);
 				uint8_t rejected = 0;
+				std::string rejectMessage;
 
 				if (!readResult.has_value())
 				{
@@ -4349,7 +4404,7 @@ static void NETallowJoining()
 
 					if (lobbyHostingHandler)
 					{
-						auto response = lobbyHostingHandler->respondToLobbyConnectionCheckRequest(jsonString, gameDetails.host.name, getMultiStats(realSelectedPlayer).identity);
+						auto response = lobbyHostingHandler->respondToLobbyConnectionCheckRequest(jsonString, gameDetails.host.name, getMultiStats(realSelectedPlayer).identity.ed25519Key());
 
 						if (response.has_value())
 						{
@@ -4381,23 +4436,22 @@ static void NETallowJoining()
 				else if (tmp_connectState[i].connectState == TmpSocketInfo::TmpConnectState::PendingJoinRequest
 						 && NETgetMessage(NETnetTmpQueue(i))->type() == NET_JOIN)
 				{
-					char name[StringSize] = { '\0' };
 					char ModList[modlist_string_size] = { '\0' };
 					char GamePassword[password_string_size] = { '\0' };
 					uint8_t playerType = 0;
-					EcKey::Key pkey;
-					EcKey identity;
-					std::vector<uint8_t> encryptedChallengeResponse;
+					std::vector<uint8_t> certificateBytes;
+					std::vector<uint8_t> joinMessage;
+					std::vector<uint8_t> joinSignature;
 					std::string joinToken;
 
 					auto r = NETbeginDecode(NETnetTmpQueue(i), NET_JOIN);
 					{
-						NETstring(r, name, sizeof(name));
 						NETstring(r, ModList, sizeof(ModList));
 						NETstring(r, GamePassword, sizeof(GamePassword));
 						NETuint8_t(r, playerType);
-						NETbytes(r, pkey);
-						NETbytes(r, encryptedChallengeResponse);
+						NETbytes(r, certificateBytes, ROOM_CERT_MAX_BYTES);
+						NETbytes(r, joinMessage, 1024);
+						NETbytes(r, joinSignature, ROOM_SIGNATURE_MAX_BYTES);
 						NETstring(r, joinToken);
 					}
 					NETend(r);
@@ -4410,19 +4464,20 @@ static void NETallowJoining()
 						continue;
 					}
 
-					// Determine if it's a valid public identity
-					if (!identity.fromBytes(pkey, EcKey::Public))
+					// Check the joiner's room certificate before anything else (it must be made for this room)
+					auto certificate = readRoomCertificate(certificateBytes);
+					if (!certificate.has_value() || certificate->hostCertificate != roomCertificateHash(NETsessionsLocalCertificate()))
 					{
-						// Invalid public identity provided - just reject
-						auto rejectMsg = astringf("**Rejecting player(%s), invalid player identity.", tmp_connectState[i].ip.c_str());
+						auto rejectMsg = astringf("**Rejecting player(%s), invalid room certificate.", tmp_connectState[i].ip.c_str());
 						debug(LOG_INFO, "%s", rejectMsg.c_str());
-						debug(LOG_NET, "freeing temp socket %p, invalid player identity", static_cast<void *>(tmp_socket[i]));
+						debug(LOG_NET, "freeing temp socket %p, invalid room certificate", static_cast<void *>(tmp_socket[i]));
 
 						NETrejectTempSocketClient(i, ERROR_WRONGDATA, true);
 						continue;
 					}
+					const Identity identity = certificate->identity;
 
-					// Do an initial pass of blacklist checks (even though we haven't verified the identity yet)
+					// Do an initial pass of blacklist checks (even though the joiner hasn't proved its room key yet)
 					auto connectPermissions = netPermissionsCheck_Connect(identity);
 					if ((connectPermissions.has_value() && connectPermissions.value() == ConnectPermissions::Blocked)
 						|| (!connectPermissions.has_value() && onBanList(tmp_connectState[i].ip.c_str())))
@@ -4436,63 +4491,15 @@ static void NETallowJoining()
 						continue;
 					}
 
-					// Save join info in the tmp_connectState
-					sstrcpy(tmp_connectState[i].receivedJoinInfo.name, name);
-					tmp_connectState[i].receivedJoinInfo.playerType = playerType;
-					tmp_connectState[i].receivedJoinInfo.identity = identity;
-
-					auto& joinRequestInfo = tmp_connectState[i].receivedJoinInfo;
-
-					// Construct the auth session keys
-					try {
-						tmp_connectState[i].receivedJoinInfo.connectionAuthSessionKeys = std::make_unique<SessionKeys>(getLocalSharedIdentity(), 0, identity, 1);
-					}
-					catch (const std::invalid_argument& e) {
-						auto rejectMsg = astringf("**Rejecting player(%s), failed to establish session keys, error: %s", tmp_connectState[i].ip.c_str(), e.what());
-						debug(LOG_INFO, "%s", rejectMsg.c_str());
-						debug(LOG_NET, "freeing temp socket %p, couldn't establish session keys", static_cast<void *>(tmp_socket[i]));
-						NETrejectTempSocketClient(i, ERROR_WRONGDATA, false);
-						continue;
-					}
-
-					// Decrypt the encryptedChallengeResponse
-					if (encryptedChallengeResponse.empty())
-					{
-						auto rejectMsg = astringf("**Rejecting player(%s), missing player auth data", tmp_connectState[i].ip.c_str());
-						debug(LOG_INFO, "%s", rejectMsg.c_str());
-						debug(LOG_NET, "freeing temp socket %p, missing player auth data", static_cast<void *>(tmp_socket[i]));
-						NETrejectTempSocketClient(i, ERROR_WRONGDATA, true);
-						continue;
-					}
-					std::vector<uint8_t> decryptedMessageRawData;
-					if (!tmp_connectState[i].receivedJoinInfo.connectionAuthSessionKeys->decryptMessageFromOther(encryptedChallengeResponse.data(), encryptedChallengeResponse.size(), decryptedMessageRawData))
-					{
-						auto rejectMsg = astringf("**Rejecting player(%s), failed to decrypt player auth data", tmp_connectState[i].ip.c_str());
-						debug(LOG_INFO, "%s", rejectMsg.c_str());
-						debug(LOG_NET, "freeing temp socket %p, couldn't verify player identity", static_cast<void *>(tmp_socket[i]));
-						NETrejectTempSocketClient(i, ERROR_WRONGDATA, true);
-						continue;
-					}
-					NetMessageBuilder tmpMessageBuilder(NET_JOIN, decryptedMessageRawData.size()); // dummy message for parsing
-					tmpMessageBuilder.append(decryptedMessageRawData.data(), decryptedMessageRawData.size());
-					NETinsertMessageFromNet(NETnetTmpQueue(i), tmpMessageBuilder.build()); // insert virtual message into temp queue for parsing
-
-					// Parse the decrypted response
-					EcKey::Sig challengeResponse;
-					std::vector<uint8_t> connectionDescriptionSerializedBytes;
-					std::vector<uint8_t> challengeForHost(NETgetJoinConnectionNETPINGChallengeFromClientSize(), 0);
-					auto r2 = NETbeginDecode(NETnetTmpQueue(i), NET_JOIN);
-					{
-						NETbytes(r2, challengeResponse);
-						NETbytes(r2, connectionDescriptionSerializedBytes);
-						NETbytes(r2, challengeForHost);
-					}
-					NETend(r2);
-					NETpop(NETnetTmpQueue(i));
-
-					// Verify signature that player is joining with - reject on failure
-					const auto joinSignatureData = NETjoinClientSignatureData(tmp_connectState[i].connectChallenge, getLocalSharedIdentity().toBytes(EcKey::Public), identity.toBytes(EcKey::Public));
-					if (!identity.verify(challengeResponse, joinSignatureData.data(), joinSignatureData.size()))
+					// The first handshake message proves the joiner holds the certificate's room key,
+					// and the challenge in the prologue makes it good for this connection only
+					const IdentityId hostId = NETsessionsLocalId();
+					auto joinHandshake = std::make_shared<NoiseKKHandshake>(false, NETsessionsLocalRoomKey(), certificate->roomKey,
+						roomSessionPrologue(identity.id(), hostId, hostId, ROOM_SESSION_NO_SLOT, ROOM_SESSION_NO_SLOT, tmp_connectState[i].connectChallenge));
+					auto joinPayload = joinHandshake->readMessage(joinMessage);
+					// and the identity signs the message's handshake hash
+					if (!joinPayload.has_value() || joinPayload->size() != std::tuple_size<BlindSalt>::value
+						|| !checkRoomSignature(identity, roomSessionJoinMessage(joinHandshake->handshakeHash()), joinSignature))
 					{
 						auto rejectMsg = astringf("**Rejecting player(%s), failed to verify player identity.", tmp_connectState[i].ip.c_str());
 						debug(LOG_INFO, "%s", rejectMsg.c_str());
@@ -4501,17 +4508,16 @@ static void NETallowJoining()
 						continue;
 					}
 
-					// Verify that the challengeForHost is expected length
-					if (challengeForHost.size() != NETgetJoinConnectionNETPINGChallengeFromClientSize())
-					{
-						auto rejectMsg = astringf("**Rejecting player(%s), invalid host challenge length.", tmp_connectState[i].ip.c_str());
-						debug(LOG_INFO, "%s", rejectMsg.c_str());
-						debug(LOG_NET, "freeing temp socket %p, invalid host challenge length", static_cast<void *>(tmp_socket[i]));
-						NETrejectTempSocketClient(i, ERROR_WRONGDATA, true);
-						continue;
-					}
-					tmp_connectState[i].receivedJoinInfo.challengeForHost = std::move(challengeForHost);
-					challengeForHost.clear();
+					// Save join info in the tmp_connectState
+					static_assert(sizeof(tmp_connectState[i].receivedJoinInfo.name) > ROOM_CERT_MAX_NAME_BYTES, "The join info holds any certificate's name");
+					sstrcpy(tmp_connectState[i].receivedJoinInfo.name, certificate->profile.name.c_str());
+					tmp_connectState[i].receivedJoinInfo.playerType = playerType;
+					tmp_connectState[i].receivedJoinInfo.identity = identity;
+					tmp_connectState[i].receivedJoinInfo.certificate = std::move(certificate);
+					tmp_connectState[i].receivedJoinInfo.joinHandshake = std::move(joinHandshake);
+					std::copy(joinPayload->begin(), joinPayload->end(), tmp_connectState[i].receivedJoinInfo.blindSalt.begin());
+
+					auto& joinRequestInfo = tmp_connectState[i].receivedJoinInfo;
 
 					// Additional rejection checks
 					if (joinRequestInfo.playerType != NET_JOIN_SPECTATOR && !bAsyncJoinApprovalEnabled && playerManagementRecord.hostMovedPlayerToSpectators(tmp_connectState[i].ip))
@@ -4536,6 +4542,12 @@ static void NETallowJoining()
 						// Game full. Reject.
 						rejected = (uint8_t)ERROR_FULL;
 					}
+					else if (NETsessionsIdentityInRoom(identity.id()))
+					{
+						// (two players with one ID would never confirm each other's seats)
+						rejected = (uint8_t)ERROR_INVALID;
+						rejectMessage = _("Someone with your player ID is already in this room.");
+					}
 
 					if (rejected)
 					{
@@ -4545,7 +4557,8 @@ static void NETallowJoining()
 						NETlogEntry(buf, SYNC_FLAG, i);
 						auto w = NETbeginEncode(NETnetTmpQueue(i), NET_REJECTED);
 						NETuint8_t(w, rejected);
-						NETstring(w, "", 0);
+						const uint16_t maxRejectLength = std::min<uint16_t>(MAX_JOIN_REJECT_REASON, static_cast<uint16_t>(rejectMessage.size() + 1));
+						NETstring(w, rejectMessage.c_str(), maxRejectLength);
 						NETend(w);
 						NETflush();
 
@@ -4580,8 +4593,8 @@ static void NETallowJoining()
 							netlobby::JoinRequest joinRequest;
 							joinRequest.joinToken = joinToken;
 							joinRequest.ip = tmp_connectState[i].ip;
-							joinRequest.playerName = name;
-							joinRequest.playerPublicIdentity = base64Encode(joinRequestInfo.identity.toBytes(EcKey::Public));
+							joinRequest.playerName = joinRequestInfo.name;
+							joinRequest.playerPublicIdentity = base64Encode(joinRequestInfo.identity.oldId());
 							joinRequest.connectionMethod = lobbyConnectionMethodFrom(server_listen_socket->type());
 							joinRequest.asSpectator = (joinRequestInfo.playerType == NET_JOIN_SPECTATOR);
 							if (lobbyHostingHandler->checkJoinRequest(joinRequest, [i, uniqueJoinIDCopy](netlobby::LobbyServerHostingHandlerProtocol::CheckJoinResult result) {
@@ -4655,12 +4668,12 @@ static void NETallowJoining()
 						// change the player join request to spectators
 						tmp_connectState[i].receivedJoinInfo.playerType = NET_JOIN_SPECTATOR;
 						// enforce spectator state for this player
-						playerManagementRecord.movedPlayerToSpectators(tmp_connectState[i].ip, tmp_connectState[i].receivedJoinInfo.identity.toBytes(EcKey::Privacy::Public), true);
+						playerManagementRecord.movedPlayerToSpectators(tmp_connectState[i].ip, tmp_connectState[i].receivedJoinInfo.identity.id(), true);
 					}
 					else if (tmp_connectState[i].asyncJoinApprovalResult.value() == AsyncJoinApprovalAction::Approve)
 					{
 						// clear any enforced spectator state for this player
-						playerManagementRecord.movedSpectatorToPlayers(tmp_connectState[i].ip, tmp_connectState[i].receivedJoinInfo.identity.toBytes(EcKey::Privacy::Public), true);
+						playerManagementRecord.movedSpectatorToPlayers(tmp_connectState[i].ip, tmp_connectState[i].receivedJoinInfo.identity.id(), true);
 					}
 					// deliberately fall-through to the TmpSocketInfo::TmpConnectState::ProcessJoin condition further below
 				}
@@ -4679,20 +4692,14 @@ static void NETallowJoining()
 
 					if (rejected == ERROR_REDIRECT)
 					{
-						// construct + send encrypted client challenge response
+						// the handshake reply, so the joiner knows the redirect is from the host
 						const TmpSocketInfo::ReceivedJoinInfo& joinRequestInfo = tmp_connectState[i].receivedJoinInfo;
-						std::vector<uint8_t> encryptedHostChallengeResponse;
-						if (!joinRequestInfo.challengeForHost.empty())
+						std::vector<uint8_t> joinReply;
+						if (joinRequestInfo.joinHandshake)
 						{
-							const auto hostSignatureData = NETjoinHostSignatureData(joinRequestInfo.challengeForHost, joinRequestInfo.identity.toBytes(EcKey::Public), getLocalSharedIdentity().toBytes(EcKey::Public));
-							EcKey::Sig hostChallengeResponse = getLocalSharedIdentity().sign(hostSignatureData.data(), hostSignatureData.size());
-							encryptedHostChallengeResponse = joinRequestInfo.connectionAuthSessionKeys->encryptMessageForOther(&hostChallengeResponse[0], hostChallengeResponse.size());
-							if (encryptedHostChallengeResponse.empty())
-							{
-								debug(LOG_INFO, "Failed to encrypt response?");
-							}
+							joinReply = joinRequestInfo.joinHandshake->writeMessage({}).value_or(std::vector<uint8_t>());
 						}
-						NETbytes(w, encryptedHostChallengeResponse);
+						NETbytes(w, joinReply);
 					}
 
 					NETend(w);
@@ -4738,6 +4745,15 @@ static void NETallowJoining()
 			bool previousPlayersShouldCheckReadyValue = multiplayPlayersShouldCheckReady();
 			optional<uint32_t> tmp = nullopt;
 
+			// (someone with the same ID may have taken a seat while this join waited for approval)
+			auto const &pendingCertificate = tmp_connectState[i].receivedJoinInfo.certificate;
+			if (pendingCertificate.has_value() && NETsessionsIdentityInRoom(pendingCertificate->identity.id()))
+			{
+				debug(LOG_INFO, "freeing temp socket %p, someone with the same ID is already in the room", static_cast<void *>(tmp_socket[i]));
+				NETrejectTempSocketClient(i, ERROR_INVALID, false, _("Someone with your player ID is already in this room."));
+				continue; // continue to next tmp_socket
+			}
+
 			if (tmp_connectState[i].asyncJoinApprovalExplicitPlayerIdx.has_value())
 			{
 				// Try to allocate the new player at the explicit index
@@ -4777,16 +4793,19 @@ static void NETallowJoining()
 
 			NEThostPromoteTempSocketToPermanentPlayerConnection(i, index);
 
-			// construct encrypted client challenge response
-			std::vector<uint8_t> encryptedHostChallengeResponse;
-			if (!joinRequestInfo.challengeForHost.empty())
+			// complete the join handshake, and sign its hash
+			std::vector<uint8_t> joinReply;
+			std::vector<uint8_t> joinReplySignature;
+			if (joinRequestInfo.joinHandshake && joinRequestInfo.certificate.has_value())
 			{
-				const auto hostSignatureData = NETjoinHostSignatureData(joinRequestInfo.challengeForHost, joinRequestInfo.identity.toBytes(EcKey::Public), getLocalSharedIdentity().toBytes(EcKey::Public));
-				EcKey::Sig hostChallengeResponse = getLocalSharedIdentity().sign(hostSignatureData.data(), hostSignatureData.size());
-				encryptedHostChallengeResponse = joinRequestInfo.connectionAuthSessionKeys->encryptMessageForOther(&hostChallengeResponse[0], hostChallengeResponse.size());
-				if (encryptedHostChallengeResponse.empty())
+				auto reply = joinRequestInfo.joinHandshake->writeMessage({});
+				if (reply.has_value())
 				{
-					debug(LOG_INFO, "Failed to encrypt response?");
+					joinReply = std::move(reply.value());
+					joinReplySignature = NETsessionsSign(roomSessionJoinReplyMessage(joinRequestInfo.joinHandshake->handshakeHash()));
+					NETsessionsSetCertificate(index, joinRequestInfo.certificate.value());
+					NETsessionsSetBlindSalt(index, joinRequestInfo.blindSalt);
+					NETsessionsInstall(index, joinRequestInfo.joinHandshake->split(), false);
 				}
 			}
 
@@ -4797,7 +4816,8 @@ static void NETallowJoining()
 				NETuint32_t(w, NetPlay.hostPlayer);
 				uint8_t blindModeVal = static_cast<uint8_t>(game.blindMode);
 				NETuint8_t(w, blindModeVal);
-				NETbytes(w, encryptedHostChallengeResponse);
+				NETbytes(w, joinReply);
+				NETbytes(w, joinReplySignature, ROOM_SIGNATURE_MAX_BYTES);
 				NETend(w);
 			}
 
@@ -4824,14 +4844,14 @@ static void NETallowJoining()
 				gameDetails.spectators.current++;
 			}
 
-			MultiPlayerJoin(index, joinRequestInfo.identity.toBytes(EcKey::Public));
+			MultiPlayerJoin(index, joinRequestInfo.identity);
 
 			handlePossiblePlayersShouldCheckReadyChange(previousPlayersShouldCheckReadyValue);
 
 			if (wz_command_interface_enabled())
 			{
-				std::string joinerPublicKeyB64 = base64Encode(joinRequestInfo.identity.toBytes(EcKey::Public));
-				std::string joinerIdentityHash = joinRequestInfo.identity.publicHashString();
+				std::string joinerPublicKeyB64 = joinRequestInfo.identity.idText();
+				std::string joinerIdentityHash = joinRequestInfo.identity.idHashString();
 				std::string joinerName = joinRequestInfo.name;
 				std::string joinerNameB64 = base64Encode(std::vector<unsigned char>(joinerName.begin(), joinerName.end()));
 				wz_command_interface_output("WZEVENT: player join: %u %s %s %s %s\n", index, joinerPublicKeyB64.c_str(), joinerIdentityHash.c_str(), NetPlay.players[index].IPtextAddress, joinerNameB64.c_str());
@@ -4934,7 +4954,7 @@ void SetupKnownExternalIPv4Info(const std::string& externalIp, uint16_t extPort)
 //
 // If `extPort == 0`, then `gamestruct.hostPort` will be filled with the default value from the configuration file,
 // otherwise, it will be set to `extPort`.
-void SetupGameStructInfo(const char* SessionName, const char* PlayerName, const EcKey& playerIdentity, bool spectatorHost, uint32_t maxPlayers, uint32_t gameType, uint32_t blindMode, uint8_t alliancesType, uint8_t techLevel, uint8_t powerLevel, uint8_t basesLevel)
+void SetupGameStructInfo(const char* SessionName, const char* PlayerName, const Identity& playerIdentity, bool spectatorHost, uint32_t maxPlayers, uint32_t gameType, uint32_t blindMode, uint8_t alliancesType, uint8_t techLevel, uint8_t powerLevel, uint8_t basesLevel)
 {
 	gameDetails = netlobby::GameDetails();
 
@@ -4944,7 +4964,7 @@ void SetupGameStructInfo(const char* SessionName, const char* PlayerName, const 
 
 	gameDetails.name = SessionName;
 	gameDetails.host.name = PlayerName;
-	gameDetails.host.publicIdentity = base64Encode(playerIdentity.toBytes(EcKey::Public));
+	gameDetails.host.publicIdentity = base64Encode(playerIdentity.oldId());
 
 	gameDetails.map.name = game.map;
 	gameDetails.map.hash = (!game.hash.isZero()) ? game.hash.toString() : std::string();
@@ -4991,7 +5011,7 @@ static void NETEnableAllowJoining()
 	debug(LOG_NET, "Hosting a server. We are player %d.", selectedPlayer);
 }
 
-bool NEThostGame(const char *SessionName, const char *PlayerName, const EcKey& playerIdentity, bool spectatorHost,
+bool NEThostGame(const char *SessionName, const char *PlayerName, const Identity& playerIdentity, bool spectatorHost,
                  uint32_t gameType, uint32_t blindMode,
                  UDWORD plyrs,	// # of players
 				 uint16_t defaultOpenSpectatorSlots,
@@ -5262,64 +5282,6 @@ uint32_t NETgetJoinConnectionNETPINGChallengeFromHostSize()
 	return NET_PING_TMP_PING_CHALLENGE_SIZE;
 }
 
-uint32_t NETgetJoinConnectionNETPINGChallengeFromClientSize()
-{
-	return NET_PING_TMP_PING_CHALLENGE_SIZE / 2;
-}
-
-static void appendSignatureDataTag(std::vector<uint8_t>& data, const char *tag)
-{
-	data.push_back(0);
-	data.insert(data.end(), tag, tag + strlen(tag));
-	data.push_back(0);
-}
-
-static void appendSignatureDataUint32(std::vector<uint8_t>& data, uint32_t value)
-{
-	for (int shift = 24; shift >= 0; shift -= 8)
-	{
-		data.push_back(static_cast<uint8_t>(value >> shift));
-	}
-}
-
-static void appendSignatureDataBytes(std::vector<uint8_t>& data, const uint8_t *bytes, size_t size)
-{
-	appendSignatureDataUint32(data, static_cast<uint32_t>(size));
-	data.insert(data.end(), bytes, bytes + size);
-}
-
-std::vector<uint8_t> NETpingSignatureData(const uint8_t *challenge, size_t challengeSize, uint32_t pingerIndex, uint32_t responderIndex, uint32_t hostIndex, const EcKey::Key& hostPublicKey)
-{
-	std::vector<uint8_t> data;
-	appendSignatureDataTag(data, "WZ:ping:1");
-	appendSignatureDataBytes(data, challenge, challengeSize);
-	appendSignatureDataUint32(data, pingerIndex);
-	appendSignatureDataUint32(data, responderIndex);
-	appendSignatureDataUint32(data, hostIndex);
-	appendSignatureDataBytes(data, hostPublicKey.data(), hostPublicKey.size());
-	return data;
-}
-
-std::vector<uint8_t> NETjoinClientSignatureData(const std::vector<uint8_t>& hostChallenge, const EcKey::Key& hostPublicKey, const EcKey::Key& clientPublicKey)
-{
-	std::vector<uint8_t> data;
-	appendSignatureDataTag(data, "WZ:join-client:1");
-	appendSignatureDataBytes(data, hostChallenge.data(), hostChallenge.size());
-	appendSignatureDataBytes(data, hostPublicKey.data(), hostPublicKey.size());
-	appendSignatureDataBytes(data, clientPublicKey.data(), clientPublicKey.size());
-	return data;
-}
-
-std::vector<uint8_t> NETjoinHostSignatureData(const std::vector<uint8_t>& clientChallenge, const EcKey::Key& clientPublicKey, const EcKey::Key& hostPublicKey)
-{
-	std::vector<uint8_t> data;
-	appendSignatureDataTag(data, "WZ:join-host:1");
-	appendSignatureDataBytes(data, clientChallenge.data(), clientChallenge.size());
-	appendSignatureDataBytes(data, clientPublicKey.data(), clientPublicKey.size());
-	appendSignatureDataBytes(data, hostPublicKey.data(), hostPublicKey.size());
-	return data;
-}
-
 /*!
 * Set the join preference for IPv6
 * \param bTryIPv6First Whether to attempt IPv6 first when joining, before IPv4.
@@ -5429,7 +5391,7 @@ const char *messageTypeToString(unsigned messageType_)
 	// Net-related messages.
 	case NET_MIN_TYPE:                  return "NET_MIN_TYPE";
 	case NET_PING:                      return "NET_PING";
-	case NET_PLAYER_STATS:              return "NET_PLAYER_STATS";
+	case NET_ROOM_CERTIFICATE:          return "NET_ROOM_CERTIFICATE";
 	case NET_TEXTMSG:                   return "NET_TEXTMSG";
 	case NET_PLAYERRESPONDING:          return "NET_PLAYERRESPONDING";
 	case NET_OPTIONS:                   return "NET_OPTIONS";
@@ -5472,6 +5434,10 @@ const char *messageTypeToString(unsigned messageType_)
 	case NET_HOST_CONFIG:				return "NET_HOST_CONFIG";
 	case NET_LOBBY_STATUS_REQUEST:		return "NET_LOBBY_STATUS_REQUEST";
 	case NET_ADMIN_ACTION_REQUEST:		return "NET_ADMIN_ACTION_REQUEST";
+	case NET_PEER_HANDSHAKE:			return "NET_PEER_HANDSHAKE";
+	case NET_ROOM_REVEAL:				return "NET_ROOM_REVEAL";
+	case NET_PAIR_CONFIRM:				return "NET_PAIR_CONFIRM";
+	case NET_BLIND_SESSIONS:			return "NET_BLIND_SESSIONS";
 	case NET_MAX_TYPE:                  return "NET_MAX_TYPE";
 
 	// Game-state-related messages, must be processed by all clients at the same game time.

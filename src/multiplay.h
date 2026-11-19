@@ -357,7 +357,6 @@ bool kickRedirectPlayer(uint32_t player_id, const KickRedirectInfo& redirectInfo
 bool kickRedirectPlayer(uint32_t player_id, JoinConnectionDescription::JoinConnectionType connectionType, uint16_t newPort, bool asSpectator, optional<std::string> gamePassword);
 
 // syncing.
-bool sendScoreCheck();							//score check only(frontend)
 void multiSyncResetAllChallenges();
 void multiSyncResetPlayerChallenge(uint32_t playerIdx);
 void multiSyncResetPlayerPingReplies(uint32_t playerIdx);
@@ -391,9 +390,11 @@ VIEWDATA *CreateBeaconViewData(SDWORD sender, UDWORD LocX, UDWORD LocY);
 void setPlayerMuted(uint32_t playerIdx, bool muted);
 bool isPlayerMuted(uint32_t sender);
 bool isLocalQuickChatOnlyMode();
+/// The sender's identity is overdue for verification with this client, outside a blind room
+bool isUnconfirmedSender(uint32_t sender);
 bool shouldHideFreeChatFrom(uint32_t sender);
 bool shouldHideHostFreeText();
-/// Called with the sender of each free chat message that's hidden (muted, Quick Chat only), while one is set
+/// Called with the sender of each hidden free chat message (muted, unconfirmed, Quick Chat only), while one is set
 void setHiddenFreeChatListener(const std::function<void (uint32_t sender)> &listener);
 /// Tells the listener that free chat from the sender was hidden
 void noteHiddenFreeChat(uint32_t sender);

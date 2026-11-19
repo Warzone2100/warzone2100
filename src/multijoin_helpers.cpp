@@ -225,7 +225,7 @@ void joinLobbyGameListing(const netlobby::GameListing& listing, bool asSpectator
 	sstrcpy(game.name, listing.details.name.toUtf8().c_str());
 
 	ExpectedHostProperties expectedHostProps;
-	expectedHostProps.hostPublicKey = base64Decode(listing.details.host.publicIdentity);
+	expectedHostProps.hostId = base64Decode(listing.details.host.publicIdentity);
 
 	startLobbyJoiningAttempt(sPlayer, NETgetLobbyserverAddress(), listing.gameId, asSpectator, expectedHostProps, &listing.availableConnectionTypes, presenter);
 }

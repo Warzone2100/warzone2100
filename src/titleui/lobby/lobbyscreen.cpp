@@ -2046,7 +2046,7 @@ void LobbyScreen::openPlayerMenu(uint32_t slot, WIDGET &anchor)
 			const auto &identity = getOutputPlayerIdentity(slot);
 			if (!identity.empty())
 			{
-				const std::string b64Identity = base64Encode(identity.toBytes(EcKey::Public));
+				const std::string b64Identity = identity.idText();
 				wzSetClipboardText(b64Identity.c_str());
 			}
 		});

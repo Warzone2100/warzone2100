@@ -5397,7 +5397,7 @@ static void readScores(const nlohmann::ordered_json &j, uint32_t version, Script
 			s.recentPowerWon = o.value("recentPowerWon", static_cast<uint64_t>(0));
 			s.recentResearchPotential = o.value("recentResearchPotential", static_cast<uint64_t>(0));
 			s.recentResearchPerformance = o.value("recentResearchPerformance", static_cast<uint64_t>(0));
-			setMultiStats(p, std::move(s), true); // bLocal = true: no network send
+			setMultiStats(p, std::move(s));
 		}
 	}
 }

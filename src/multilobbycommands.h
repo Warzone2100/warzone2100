@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include "multiplay.h"
+#include "lib/framework/identity.h"
 
 #include <nonstd/optional.hpp>
 using nonstd::optional;
@@ -52,7 +53,7 @@ void cmdInterfaceLogChatMsg(const NetworkTextMessage& message, const char* log_p
 bool processChatLobbySlashCommands(const NetworkTextMessage& message, HostLobbyOperationsInterface& cmdInterface);
 bool lobbyCommandSenderHasAdminPrivs(uint32_t playerIdx);
 
-bool identityMatchesAdmin(const EcKey& identity);
+bool identityMatchesAdmin(const Identity& identity);
 
 bool addLobbyAdminIdentityHash(const std::string& playerIdentityHash);
 bool removeLobbyAdminIdentityHash(const std::string& playerIdentityHash);

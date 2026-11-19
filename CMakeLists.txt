@@ -1041,7 +1041,7 @@ endif()
 
 option(WZ_BUILD_SESSIONS_TEST "Build the room session test (tests/sessions_test.cpp)" OFF)
 if(WZ_BUILD_SESSIONS_TEST)
-	add_executable(sessions_test "${PROJECT_SOURCE_DIR}/tests/sessions_test.cpp" "${PROJECT_SOURCE_DIR}/lib/netplay/noisekk.cpp" "${PROJECT_SOURCE_DIR}/lib/netplay/roomcert.cpp")
+	add_executable(sessions_test "${PROJECT_SOURCE_DIR}/tests/sessions_test.cpp" "${PROJECT_SOURCE_DIR}/lib/netplay/noisekk.cpp" "${PROJECT_SOURCE_DIR}/lib/netplay/roomcert.cpp" "${PROJECT_SOURCE_DIR}/lib/netplay/roomsession.cpp")
 	target_include_directories(sessions_test PRIVATE "${PROJECT_SOURCE_DIR}")
 	target_link_libraries(sessions_test PRIVATE framework)
 endif()
