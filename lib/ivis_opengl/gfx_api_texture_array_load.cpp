@@ -22,7 +22,7 @@
  * C++20 coroutine-based texture array loading from files.
  *
  * Each layer is decoded (or transcoded), mipmapped and compressed by a background job that only
- * reads values captured when it starts. The loading thread takes the layers in order and does
+ * reads values captured before the first job starts. The loading thread takes the layers in order and does
  * everything that touches the gfx context: the default texture fallback, creating the array, uploading.
  */
 
@@ -352,16 +352,35 @@ bool prepareTextureArrayLoadContext(TextureArrayLoadContext& ctx)
 	return true;
 }
 
-// Starts the layer jobs, a window ahead of the layer being uploaded
-wz::OrderedBackgroundJobs<PreparedTextureArrayLayer> startTextureArrayLayerJobs(const TextureArrayLoadContext& ctx)
+using TextureArrayLayerJobs = wz::BackgroundPrefetch<size_t, PreparedTextureArrayLayer>;
+
+size_t preparedLevelsBytes(const std::vector<std::unique_ptr<iV_BaseImage>>& levels)
 {
+	size_t bytes = 0;
+	for (const auto& level : levels)
+	{
+		bytes += level->data_size();
+	}
+	return bytes;
+}
+
+// Starts the layer jobs (in layer order, ahead of the layer being uploaded)
+std::unique_ptr<TextureArrayLayerJobs> startTextureArrayLayerJobs(const TextureArrayLoadContext& ctx)
+{
+	auto jobs = std::make_unique<TextureArrayLayerJobs>([](const PreparedTextureArrayLayer& prepared) {
+		return preparedLevelsBytes(prepared.levels);
+	});
 	auto settings = std::make_shared<const TextureArrayLayerSettings>(ctx.settings);
-	const std::vector<WzString>* imageLoadFilenames = &ctx.imageLoadFilenames;
-	return wz::OrderedBackgroundJobs<PreparedTextureArrayLayer>(imageLoadFilenames->size(), [settings, imageLoadFilenames](size_t layer) {
-		return wz::runInBackgroundWithResult([settings, filename = (*imageLoadFilenames)[layer].toStdString()]() {
+	std::vector<std::pair<size_t, TextureArrayLayerJobs::Job>> layerJobs;
+	layerJobs.reserve(ctx.imageLoadFilenames.size());
+	for (size_t layer = 0; layer < ctx.imageLoadFilenames.size(); ++layer)
+	{
+		layerJobs.emplace_back(layer, [settings, filename = ctx.imageLoadFilenames[layer].toStdString()]() {
 			return prepareTextureArrayLayer(*settings, filename);
 		});
-	});
+	}
+	jobs->setPending(std::move(layerJobs));
+	return jobs;
 }
 
 gfx_api::texture_array* finishTextureArrayLoad(TextureArrayLoadContext& ctx)
@@ -417,7 +436,7 @@ gfx_api::texture_array* loadTextureArrayFromFilesNoYield(
 	auto jobs = startTextureArrayLayerJobs(ctx);
 	for (size_t layer = 0; layer < imageLoadFilenames.size(); ++layer)
 	{
-		if (!finishTextureArrayLayer(ctx, layer, jobs.takeNext()))
+		if (!finishTextureArrayLayer(ctx, layer, jobs->take(layer)))
 		{
 			return nullptr;
 		}
@@ -454,8 +473,8 @@ LoadingTask<gfx_api::texture_array*> gfx_api::context::loadTextureArrayFromFiles
 	auto jobs = startTextureArrayLayerJobs(ctx);
 	for (size_t layer = 0; layer < imageLoadFilenames.size(); ++layer)
 	{
-		co_await controller.waitFor(jobs.nextTask());
-		if (!finishTextureArrayLayer(ctx, layer, jobs.takeNext()))
+		co_await controller.waitFor(jobs->task(layer));
+		if (!finishTextureArrayLayer(ctx, layer, jobs->take(layer)))
 		{
 			co_return load_fail();
 		}
