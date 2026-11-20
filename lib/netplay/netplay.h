@@ -244,6 +244,7 @@ constexpr uint32_t LOBBY_PRESENCE_MAX_BACK_IN = 60 * 60; ///< seconds
 struct PLAYER
 {
 	char                name[StringSize] = {};   ///< Player name
+	uint8_t             nameTag = 0;        ///< the host's tag for a duplicate name, shown as "#2" (0: none)
 	int32_t             position;           ///< Map starting position
 	int32_t             colour;             ///< Which colour slot this player is using
 	bool                allocated;          ///< Allocated as a human player
@@ -273,6 +274,7 @@ struct PLAYER
 	void resetAll()
 	{
 		name[0] = '\0';
+		nameTag = 0;
 		position = -1;
 		colour = 0;
 		allocated = false;
@@ -436,7 +438,7 @@ bool NEThostGame(const char *SessionName, const char *PlayerName, const Identity
 				 UDWORD plyrs, uint16_t desiredOpenSpectatorSlots,
                  uint8_t alliancesType, uint8_t techLevel, uint8_t powerLevel, uint8_t basesLevel);
 bool NETchangePlayerName(UDWORD player, char *newName);// change a players name.
-void NETfixDuplicatePlayerNames(optional<uint32_t> changedPlayer = nullopt);  // Change a player's name automatically, if there are duplicates.
+void NETfixDuplicatePlayerNames(optional<uint32_t> changedPlayer = nullopt);  // Tag duplicate names (on the host).
 
 void NETsetLobbyserverAddress(std::string_view lobbyAddress);
 const std::string& NETgetLobbyserverAddress();

@@ -266,6 +266,10 @@ static nlohmann::json convertToOutputJSON(const GameStoryLogger::GameFrame& fram
 		nlohmann::json j = nlohmann::json::object();
 		// fixed player data
 		j["name"] = f.name;
+		if (f.nameTag >= 2)
+		{
+			j["nametag"] = f.nameTag;
+		}
 		j["position"] = f.position;
 		j["index"] = idx;
 		j["team"] = f.team;
@@ -395,7 +399,10 @@ void GameStoryLogger::logStartGame()
 	for (int i = 0; i < game.maxPlayers; i++)
 	{
 		FixedPlayerAttributes playerAttrib;
-		playerAttrib.name = (strlen(NetPlay.players[i].name) == 0) ? "" : getPlayerName(i);
+		if (strlen(NetPlay.players[i].name) != 0)
+		{
+			playerAttrib.name = getPlayerNameUntagged(i, playerAttrib.nameTag);
+		}
 		playerAttrib.position = NetPlay.players[i].position;
 		playerAttrib.team = NetPlay.players[i].team;
 		playerAttrib.colour = NetPlay.players[i].colour;
@@ -636,9 +643,18 @@ nlohmann::ordered_json GameStoryLogger::genEndOfGameReport(OutputKey key, Output
 	return report;
 }
 
+std::string GameStoryLogger::FixedPlayerAttributes::shownName() const
+{
+	return playerNameWithTag(name, nameTag);
+}
+
 inline void to_json(nlohmann::json& j, const GameStoryLogger::FixedPlayerAttributes& p) {
 	j = nlohmann::json::object();
 	j["name"] = p.name;
+	if (p.nameTag >= 2)
+	{
+		j["nametag"] = p.nameTag;
+	}
 	j["position"] = p.position;
 	j["team"] = p.team;
 	j["colour"] = p.colour;
@@ -655,6 +671,7 @@ inline void to_json(nlohmann::json& j, const GameStoryLogger::FixedPlayerAttribu
 
 inline void from_json(const nlohmann::json& j, GameStoryLogger::FixedPlayerAttributes& p) {
 	p.name = j.at("name").get<std::string>();
+	p.nameTag = (j.contains("nametag")) ? j.at("nametag").get<uint8_t>() : 0;
 	p.position = j.at("position").get<int32_t>();
 	p.team = j.at("team").get<int32_t>();
 	p.colour = j.at("colour").get<int32_t>();

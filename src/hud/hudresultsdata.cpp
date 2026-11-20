@@ -398,7 +398,7 @@ HudGameResults HudGameResults::collect(nonstd::optional<bool> youWon)
 		HudResultsPlayer p;
 		p.index = i;
 		const char *name = getPlayerName(i);
-		p.name = (name && *name) ? name : attributes[i].name;
+		p.name = (name && *name) ? name : attributes[i].shownName();
 		p.color = pal_GetTeamColour(getPlayerColour(i));
 		p.team = attributes[i].team;
 		p.you = i == selectedPlayer && !NetPlay.players[selectedPlayer].isSpectator;

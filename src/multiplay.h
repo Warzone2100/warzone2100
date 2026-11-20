@@ -256,6 +256,10 @@ WZ_DECL_WARN_UNUSED_RESULT FEATURE		*IdToFeature(const WorldObjectState& objStat
 WZ_DECL_WARN_UNUSED_RESULT DROID_TEMPLATE	*IdToTemplate(UDWORD tempId, UDWORD player);
 
 const char *getPlayerName(uint32_t player, bool treatAsNonHost = false);
+/// The name getPlayerName() shows, without the host's tag for a duplicate name, and that tag in \p nameTag (0: none)
+const char *getPlayerNameUntagged(uint32_t player, uint8_t &nameTag, bool treatAsNonHost = false);
+/// \p name with the host's tag for a duplicate name, ex. "Name #2" (\p name alone for a tag under 2)
+std::string playerNameWithTag(std::string const &name, uint8_t nameTag);
 bool setPlayerName(int player, const char *sName);
 void clearPlayerName(unsigned int player);
 const char *getPlayerColourName(int player);
