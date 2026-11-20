@@ -42,6 +42,22 @@
 
 #include <cmath>
 
+// The world touch modes, in priority order, and the one that took the drag in progress
+static std::vector<WorldTouchMode *> worldTouchModes;
+static WorldTouchMode *dragOwner = nullptr;
+
+static WorldTouchMode *activeMode()
+{
+	for (WorldTouchMode *mode : worldTouchModes)
+	{
+		if (mode->active())
+		{
+			return mode;
+		}
+	}
+	return nullptr;
+}
+
 static bool panning = false;
 static float panLastX = 0.f;
 static float panLastY = 0.f;
@@ -110,6 +126,11 @@ static void stopInspecting()
 
 static void endGestures()
 {
+	if (dragOwner != nullptr)
+	{
+		dragOwner->cancelled();
+		dragOwner = nullptr;
+	}
 	stopInspecting();
 	stopFling();
 	if (boxing)
@@ -137,6 +158,8 @@ struct TapTarget
 	uint32_t player;
 };
 static nonstd::optional<TapTarget> lastTapTarget;
+// Whether a mode took the last tap. The second tap of a double-tap goes to the same mode, or nowhere.
+static bool lastTapTakenByMode = false;
 
 static BASE_OBJECT *tapTarget(const TouchGesture &tap, const WorldPoint &at)
 {
@@ -165,6 +188,20 @@ static BASE_OBJECT *tapTarget(const TouchGesture &tap, const WorldPoint &at)
 // Taps always have the "left-click orders" meaning, whatever the mouse's setting. Touch has no modifier keys.
 static void runTap(const TouchGesture &tap)
 {
+	if (WorldTouchMode *mode = activeMode())
+	{
+		if (mode->tap(tap))
+		{
+			lastTapTakenByMode = true;
+			return;
+		}
+	}
+	const bool afterModeTap = lastTapTakenByMode;
+	lastTapTakenByMode = false;
+	if (tap.count == 2 && afterModeTap)
+	{
+		return;
+	}
 	const WorldPoint at = pointAt(tap);
 	OrderSourceScope orderScope(pointerOrderSource(at, true));
 	BASE_OBJECT *target = tapTarget(tap, at);
@@ -180,6 +217,13 @@ static void runTap(const TouchGesture &tap)
 // enemy, it shows the health bar while the finger stays down.
 static void runLongPress(const TouchGesture &gesture)
 {
+	if (WorldTouchMode *mode = activeMode())
+	{
+		if (mode->longPress(gesture))
+		{
+			return;
+		}
+	}
 	const WorldPoint at = pointAt(gesture);
 	BASE_OBJECT *target = objectAt(at);
 	if (target == nullptr || target->type == OBJ_FEATURE || selectedPlayer >= MAX_PLAYERS)
@@ -221,6 +265,10 @@ void touchProcessWorldBindings()
 	}
 
 	updateFling();
+	if (WorldTouchMode *mode = activeMode())
+	{
+		mode->update();
+	}
 
 	for (const TouchGesture &gesture : gestures)
 	{
@@ -230,12 +278,20 @@ void touchProcessWorldBindings()
 				runTap(gesture);
 				break;
 			case TouchGestureKind::DragBegin:
-				if (panning || boxing)
+				if (dragOwner != nullptr || panning || boxing)
 				{
 					// (the end of the last drag was lost, ex. during a pause)
 					endGestures();
 				}
 				stopFling();
+				if (WorldTouchMode *mode = activeMode())
+				{
+					if (mode->drag(gesture))
+					{
+						dragOwner = mode;
+						break;
+					}
+				}
 				if (gesture.mode == TouchDragMode::Pan)
 				{
 					// The ground under the finger follows it from where it touched down
@@ -251,7 +307,11 @@ void touchProcessWorldBindings()
 				}
 				break;
 			case TouchGestureKind::DragMove:
-				if (panning)
+				if (dragOwner != nullptr)
+				{
+					dragOwner->drag(gesture);
+				}
+				else if (panning)
 				{
 					panTo(gesture.x, gesture.y);
 				}
@@ -261,7 +321,12 @@ void touchProcessWorldBindings()
 				}
 				break;
 			case TouchGestureKind::DragEnd:
-				if (panning)
+				if (dragOwner != nullptr)
+				{
+					dragOwner->drag(gesture);
+					dragOwner = nullptr;
+				}
+				else if (panning)
 				{
 					panTo(gesture.x, gesture.y);
 					panning = false;
@@ -283,6 +348,13 @@ void touchProcessWorldBindings()
 				break;
 			case TouchGestureKind::TwoFingerTap:
 			{
+				if (WorldTouchMode *mode = activeMode())
+				{
+					if (mode->twoFingerTap(gesture))
+					{
+						break;
+					}
+				}
 				OrderSourceScope orderScope(pointerOrderSource(pointAt(gesture), true));
 				worldDeselect();
 				break;
@@ -295,7 +367,7 @@ void touchProcessWorldBindings()
 		}
 	}
 
-	if (inputTouchFingersDown(TouchRoute::World) == 0 && (panning || boxing || inspecting))
+	if (inputTouchFingersDown(TouchRoute::World) == 0 && (dragOwner != nullptr || panning || boxing || inspecting))
 	{
 		// (no finger is left to end it, ex. its lift came during a pause)
 		endGestures();
@@ -306,4 +378,5 @@ void touchBindingsGameStarted()
 {
 	endGestures();
 	lastTapTarget.reset();
+	lastTapTakenByMode = false;
 }

@@ -28,6 +28,25 @@
 #ifndef __INCLUDED_SRC_INPUT_TOUCHBINDINGS_H__
 #define __INCLUDED_SRC_INPUT_TOUCHBINDINGS_H__
 
+struct TouchGesture;
+
+// A mode that changes what touches in the 3D view mean while it's active (ex. placing a building). The handlers
+// return whether they took the gesture. Gestures a mode doesn't take get the default bindings.
+class WorldTouchMode
+{
+public:
+	virtual ~WorldTouchMode() = default;
+	virtual bool active() const = 0;
+	// Called once per frame while active
+	virtual void update() { }
+	virtual bool tap(const TouchGesture &) { return false; }
+	virtual bool longPress(const TouchGesture &) { return false; }
+	virtual bool twoFingerTap(const TouchGesture &) { return false; }
+	// A drag the mode takes at its DragBegin gets the rest of the drag, and the Cancelled that may end it
+	virtual bool drag(const TouchGesture &) { return false; }
+	virtual void cancelled() { }
+};
+
 // Acts on the gestures of the fingers on the 3D view. Called once per frame from the game input processing.
 void touchProcessWorldBindings();
 // Ends whatever touches in the 3D view were doing, for a new game
