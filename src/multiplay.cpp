@@ -235,7 +235,7 @@ void autoLagKickRoutine(std::chrono::steady_clock::time_point now)
 			if (wz_command_interface_enabled()) {
 				const auto& identity = getOutputPlayerIdentity(i);
 				std::string playerPublicKeyB64 = identity.idText();
-				wz_command_interface_output("WZEVENT: lag-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
+				wz_command_interface_output("WZEVENT: lag-kick: %u %s %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str(), wz_command_interface_old_id(identity).c_str());
 			}
 			kickPlayer(i, "Your connection was too laggy.", ERROR_CONNECTION, false);
 			ingame.LagCounter[i] = 0;
@@ -316,7 +316,7 @@ void autoDesyncKickRoutine(std::chrono::steady_clock::time_point now)
 			if (wz_command_interface_enabled()) {
 				const auto& identity = getOutputPlayerIdentity(i);
 				std::string playerPublicKeyB64 = identity.idText();
-				wz_command_interface_output("WZEVENT: desync-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
+				wz_command_interface_output("WZEVENT: desync-kick: %u %s %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str(), wz_command_interface_old_id(identity).c_str());
 			}
 			kickPlayer(i, "Your game simulation deviated too far from the host - desync.", ERROR_CONNECTION, false);
 			ingame.DesyncCounter[i] = 0;
@@ -424,7 +424,7 @@ void autoLobbyNotReadyKickRoutine(std::chrono::steady_clock::time_point now)
 			if (wz_command_interface_enabled()) {
 				const auto& identity = getOutputPlayerIdentity(i);
 				std::string playerPublicKeyB64 = identity.idText();
-				wz_command_interface_output("WZEVENT: notready-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
+				wz_command_interface_output("WZEVENT: notready-kick: %u %s %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str(), wz_command_interface_old_id(identity).c_str());
 			}
 			kickPlayer(i, "You have been removed from the room.\nYou have spent too much time without checking Ready.\n\nIn the future, please check Ready and leave it checked, to avoid delaying games for other players.", ERROR_CONNECTION, false);
 		}
@@ -1656,7 +1656,7 @@ bool recvMessage()
 						std::string playerVerifiedStatus = (ingame.VerifiedIdentity[player_id]) ? "V" : "?";
 						std::string playerName = getPlayerName(player_id);
 						std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
-						wz_command_interface_output("WZEVENT: playerResponding: %" PRIu32 " %s %s %s %s %s\n", player_id, playerPublicKeyB64.c_str(), playerIdentityHash.c_str(), playerVerifiedStatus.c_str(), playerNameB64.c_str(), NetPlay.players[player_id].IPtextAddress);
+						wz_command_interface_output("WZEVENT: playerResponding: %" PRIu32 " %s %s %s %s %s %s\n", player_id, playerPublicKeyB64.c_str(), playerIdentityHash.c_str(), playerVerifiedStatus.c_str(), playerNameB64.c_str(), NetPlay.players[player_id].IPtextAddress, wz_command_interface_old_id(identity).c_str());
 
 						wz_command_interface_output_room_status_json();
 					}
