@@ -59,7 +59,7 @@
 /// * `FramePolicy` selects `ConsumeFrame` vs `ContinueMainLoop` and whether the loading
 ///   screen is shown (`presentResourceLoadingScreenIfNeeded()`).
 /// * Nested work uses `co_await child_task` (see `loading_task_controller_ops`).
-/// * CPU work started with `wz::runInBackground()` is awaited with `co_await controller.waitFor(task)`.
+/// * CPU work started with `wz::deferToBackground()` is awaited with `co_await controller.waitFor(task)`.
 ///
 /// Usage constraints:
 /// * Call `yieldFrame()` only from inside a `LoadingTask` that the controller is driving
