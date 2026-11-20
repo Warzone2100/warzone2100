@@ -1307,7 +1307,7 @@ void WzJoiningGameScreen_HandlerRoot::requestLobbyJoin(std::string lobbyAddress,
 	debug(LOG_INFO, "%s", debugStr.c_str());
 
 	auto weakSelf = std::weak_ptr<WzJoiningGameScreen_HandlerRoot>(std::dynamic_pointer_cast<WzJoiningGameScreen_HandlerRoot>(shared_from_this()));
-	netlobby::RequestJoinDetails(lobbyAddress, gameId, playerName, playerStats.identity.ed25519Key(), asSpectator,
+	netlobby::RequestJoinDetails(lobbyAddress, gameId, playerName, playerStats.identity, asSpectator,
 	[weakSelf, lobbyAddress, gameId, specificIpVersion](netlobby::JoinResult result) {
 		// Handle request join result
 		auto strongSelf = weakSelf.lock();

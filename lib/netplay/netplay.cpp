@@ -504,7 +504,7 @@ void NETsetLobbyOptField(const char *Value, const NET_LOBBY_OPT_FIELD Field)
 			break;
 		case NET_LOBBY_OPT_FIELD::HOSTNAME:
 			gameDetails.host.name = Value;
-			gameDetails.host.publicIdentity = base64Encode(getMultiStats(realSelectedPlayer).identity.oldId());
+			gameDetails.host.publicIdentity = getMultiStats(realSelectedPlayer).identity.idText();
 			break;
 		default:
 			debug(LOG_WARNING, "Invalid field specified for NETsetGameOptField()");
@@ -3741,7 +3741,7 @@ static void NETupdateLobbyGameListing()
 		return;
 	}
 
-	lobbyHostingHandler->updateGameListing(getMultiStats(realSelectedPlayer).identity.ed25519Key(), gameDetails, hostJoinOptions);
+	lobbyHostingHandler->updateGameListing(gameDetails, hostJoinOptions);
 }
 
 // ////////////////////////////////////////////////////////////////////////
@@ -4203,7 +4203,7 @@ static void NETallowJoining()
 		lobbyListing = LOBBY_LISTING::PENDING;
 
 		// Attempt to create game listing
-		if (lobby_disabled || !lobbyHostingHandler->createGameListing(getMultiStats(realSelectedPlayer).identity.ed25519Key(), gameDetails, hostJoinOptions, buildHostingConnectionDescriptions()))
+		if (lobby_disabled || !lobbyHostingHandler->createGameListing(getMultiStats(realSelectedPlayer).identity, gameDetails, hostJoinOptions, buildHostingConnectionDescriptions()))
 		{
 			handleLobbyHostingStatusIsKnown(nullopt);
 
@@ -4404,7 +4404,7 @@ static void NETallowJoining()
 
 					if (lobbyHostingHandler)
 					{
-						auto response = lobbyHostingHandler->respondToLobbyConnectionCheckRequest(jsonString, gameDetails.host.name, getMultiStats(realSelectedPlayer).identity.ed25519Key());
+						auto response = lobbyHostingHandler->respondToLobbyConnectionCheckRequest(jsonString, gameDetails.host.name, getMultiStats(realSelectedPlayer).identity);
 
 						if (response.has_value())
 						{
@@ -4594,7 +4594,7 @@ static void NETallowJoining()
 							joinRequest.joinToken = joinToken;
 							joinRequest.ip = tmp_connectState[i].ip;
 							joinRequest.playerName = joinRequestInfo.name;
-							joinRequest.playerPublicIdentity = base64Encode(joinRequestInfo.identity.oldId());
+							joinRequest.playerPublicIdentity = joinRequestInfo.identity.idText();
 							joinRequest.connectionMethod = lobbyConnectionMethodFrom(server_listen_socket->type());
 							joinRequest.asSpectator = (joinRequestInfo.playerType == NET_JOIN_SPECTATOR);
 							if (lobbyHostingHandler->checkJoinRequest(joinRequest, [i, uniqueJoinIDCopy](netlobby::LobbyServerHostingHandlerProtocol::CheckJoinResult result) {
@@ -4964,7 +4964,7 @@ void SetupGameStructInfo(const char* SessionName, const char* PlayerName, const 
 
 	gameDetails.name = SessionName;
 	gameDetails.host.name = PlayerName;
-	gameDetails.host.publicIdentity = base64Encode(playerIdentity.oldId());
+	gameDetails.host.publicIdentity = playerIdentity.idText();
 
 	gameDetails.map.name = game.map;
 	gameDetails.map.hash = (!game.hash.isZero()) ? game.hash.toString() : std::string();
