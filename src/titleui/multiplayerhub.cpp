@@ -1075,7 +1075,7 @@ std::string GameRow::getTip()
 	}
 	if (!details.host.publicIdentity.empty())
 	{
-		text += "\n" + astringf(_("Public key: %s"), details.host.publicIdentity.c_str());
+		text += "\n" + astringf(_("ID: %s"), details.host.publicIdentity.c_str());
 	}
 	if (info.matchmaking)
 	{

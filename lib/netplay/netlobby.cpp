@@ -496,13 +496,14 @@ void to_json(nlohmann::ordered_json& j, const HostDetails& v)
 {
 	j = nlohmann::ordered_json::object();
 	j["name"] = v.name;
-	j["pk"] = v.publicIdentity;
+	j["id"] = v.publicIdentity;
 }
 
 void from_json(const nlohmann::json& j, HostDetails& v)
 {
 	v.name = j.at("name").get<WzString>();
-	v.publicIdentity = j.at("pk").get<std::string>();
+	// (a listing from an older host has only its old ID, as "pk")
+	v.publicIdentity = (j.contains("id")) ? j.at("id").get<std::string>() : j.at("pk").get<std::string>();
 }
 
 // The lobby's verification of a listing's host ("v": {"n": name, "l": level}), read only from a trusted lobby.
@@ -1033,7 +1034,7 @@ void to_json(nlohmann::ordered_json& j, const JoinRequest& v)
 	j["joinToken"] = v.joinToken;
 	j["ip"] = v.ip;
 	j["name"] = v.playerName;
-	j["pk"] = v.playerPublicIdentity;
+	j["id"] = v.playerPublicIdentity;
 	j["connMethod"] = v.connectionMethod;
 	j["asSpec"] = v.asSpectator;
 }
@@ -1053,50 +1054,105 @@ void from_json(const nlohmann::json& j, CheckJoinRequestResult& v)
 	}
 }
 
+// MARK: Hybrid identity fields
+
+static std::string secondsSinceEpochString()
+{
+	// Get current time in UTC (system_clock)
+	const auto now = std::chrono::system_clock::now();
+	const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch());
+	return std::to_string(seconds.count());
+}
+
+/// [{"a": algorithm, "k": b64 public key}] for each key, in algorithm order
+static nlohmann::ordered_json identityKeysJSON(const Identity& identity)
+{
+	auto keys = nlohmann::ordered_json::array();
+	for (const auto& key : identity.publicKeys())
+	{
+		nlohmann::ordered_json entry = nlohmann::ordered_json::object();
+		entry["a"] = static_cast<uint32_t>(key.algorithm);
+		entry["k"] = base64Encode(key.bytes);
+		keys.push_back(std::move(entry));
+	}
+	return keys;
+}
+
+/// [{"a": algorithm, "s": b64 signature}] for each key's signature of \p message
+static nlohmann::ordered_json identitySignaturesJSON(const Identity& identity, const IdentityMessage& message)
+{
+	auto sigs = nlohmann::ordered_json::array();
+	for (const auto& sig : identity.sign(message.bytes()))
+	{
+		nlohmann::ordered_json entry = nlohmann::ordered_json::object();
+		entry["a"] = static_cast<uint32_t>(sig.algorithm);
+		entry["s"] = base64Encode(sig.bytes);
+		sigs.push_back(std::move(entry));
+	}
+	return sigs;
+}
+
+#define LOBBY_MAX_PREVIOUS_IDS 4
+
+/// The previous IDs of \p identity that the lobby can check against its keys (its old ID)
+static std::vector<std::string> lobbyPreviousIds(const Identity& identity)
+{
+	std::vector<std::string> result;
+	for (const auto& previousId : identity.previousIds())
+	{
+		if (result.size() < LOBBY_MAX_PREVIOUS_IDS && identityCanContinue(identity, previousId))
+		{
+			result.push_back(base64Encode(previousId));
+		}
+	}
+	return result;
+}
+
 // MARK: RequestAttestation
 
 struct RequestAttestation
 {
 public:
-	RequestAttestation(const WzString& playerName, const EcKey& playerIdentity, const std::string& lobbyAddress, optional<std::string> gameId = nullopt);
+	RequestAttestation(const WzString& playerName, const Identity& playerIdentity, const std::string& lobbyAddress, optional<std::string> gameId = nullopt);
 public:
+	std::string id;
+	nlohmann::ordered_json keys;
+	std::vector<std::string> previousIds;
 	std::string playerNameB64;
-	std::string playerPublicIdentity;
 	std::string nonceB64;
 	std::string secondsSinceEpoch;
 	std::string lobbyAddress;
 	optional<std::string> gameId;
-	std::string signature;
+	nlohmann::ordered_json signatures;
 };
 
-RequestAttestation::RequestAttestation(const WzString& playerName, const EcKey& playerIdentity, const std::string& lobbyAddress, optional<std::string> gameId /*= nullopt*/)
+RequestAttestation::RequestAttestation(const WzString& playerName, const Identity& playerIdentity, const std::string& lobbyAddress, optional<std::string> gameId /*= nullopt*/)
 : lobbyAddress(lobbyAddress)
 , gameId(gameId)
 {
-	playerNameB64 = base64Encode(vecFromWzString(playerName));
-	playerPublicIdentity = base64Encode(playerIdentity.toBytes(EcKey::Public));
+	id = playerIdentity.idText();
+	keys = identityKeysJSON(playerIdentity);
+	previousIds = lobbyPreviousIds(playerIdentity);
+	const std::vector<uint8_t> playerNameUtf8 = vecFromWzString(playerName);
+	playerNameB64 = base64Encode(playerNameUtf8);
 
 	auto nonce = genSecRandomBytes(32);
 	nonceB64 = base64Encode(nonce);
+	secondsSinceEpoch = secondsSinceEpochString();
 
-	// Get current time in UTC (system_clock)
-	const auto now = std::chrono::system_clock::now();
-	const auto epoch_duration = now.time_since_epoch();
-	const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(epoch_duration);
-	secondsSinceEpoch = std::to_string(seconds.count());
-
-	// Sign a string containing:
-	// <random nonce b64><seconds since epoch><playerNameB64><lobbyAddress><gameId, if present>
-	std::string strToSign = nonceB64 + secondsSinceEpoch + playerNameB64 + lobbyAddress + gameId.value_or(std::string());
-
-	auto sigBytes = playerIdentity.sign(strToSign.data(), strToSign.size());
-	signature = base64Encode(sigBytes);
+	// Every key signs "WZ:lobby-attest:2", then the ID, nonce, time, name, lobby address and game ID (empty when absent)
+	IdentityMessage message("WZ:lobby-attest:2");
+	message.add(playerIdentity.id()).add(nonce).add(secondsSinceEpoch).add(playerNameUtf8).add(lobbyAddress).add(gameId.value_or(std::string()));
+	signatures = identitySignaturesJSON(playerIdentity, message);
 }
 
 void to_json(nlohmann::ordered_json& j, const RequestAttestation& v)
 {
 	j = nlohmann::ordered_json::object();
-	j["pk"] = v.playerPublicIdentity;
+	j["v"] = 2;
+	j["id"] = v.id;
+	j["keys"] = v.keys;
+	j["prev"] = v.previousIds;
 	j["name"] = v.playerNameB64;
 	j["n"] = v.nonceB64;
 	j["l"] = v.lobbyAddress;
@@ -1105,7 +1161,7 @@ void to_json(nlohmann::ordered_json& j, const RequestAttestation& v)
 		j["gid"] = v.gameId.value();
 	}
 	j["at"] = v.secondsSinceEpoch;
-	j["sig"] = v.signature;
+	j["sigs"] = v.signatures;
 }
 
 // MARK: BuildInfo
@@ -1146,43 +1202,118 @@ void from_json(const nlohmann::json& j, LobbyConnectCheckRequest& v)
 struct LobbyConnectCheckResponse
 {
 public:
-	LobbyConnectCheckResponse(const std::string& gameId, const WzString& playerName, const EcKey& playerIdentity, const LobbyConnectCheckRequest& request);
+	LobbyConnectCheckResponse(const std::string& gameId, const WzString& playerName, const Identity& playerIdentity, const std::string& challenge, optional<nlohmann::ordered_json> hashResponse);
 public:
 	std::string gameId;
+	std::string id;
+	nlohmann::ordered_json keys;
 	std::string playerNameB64;
-	std::string playerPublicIdentity;
 	std::string secondsSinceEpoch;
-	std::string signature;
+	nlohmann::ordered_json signatures;
+	optional<nlohmann::ordered_json> hashResponse;
 };
 
-LobbyConnectCheckResponse::LobbyConnectCheckResponse(const std::string& gameId, const WzString& playerName, const EcKey& playerIdentity, const LobbyConnectCheckRequest& request)
+struct SignedHashResponse
+{
+	std::string requestId;
+	std::string status;
+	std::vector<uint8_t> answers;	///< each answer's bytes, one after another
+};
+
+/// The fields of a hash response that a connection check reply signs, or nullopt when it isn't well formed
+static optional<SignedHashResponse> signedHashResponse(const nlohmann::ordered_json& hashResponse)
+{
+	if (!hashResponse.is_object())
+	{
+		return nullopt;
+	}
+	SignedHashResponse result;
+	auto requestId = hashResponse.find("reqId");
+	if (requestId != hashResponse.end())
+	{
+		if (!requestId->is_string())
+		{
+			return nullopt;
+		}
+		result.requestId = requestId->get<std::string>();
+	}
+	auto status = hashResponse.find("status");
+	if (status == hashResponse.end() || !status->is_string())
+	{
+		return nullopt;
+	}
+	result.status = status->get<std::string>();
+	if (result.status != "ok")
+	{
+		return result;
+	}
+	auto answers = hashResponse.find("answers");
+	if (answers == hashResponse.end() || !answers->is_array())
+	{
+		return nullopt;
+	}
+	for (const auto& answer : *answers)
+	{
+		if (!answer.is_string())
+		{
+			return nullopt;
+		}
+		const std::vector<uint8_t> bytes = base64Decode(answer.get<std::string>());
+		if (bytes.empty())
+		{
+			return nullopt;
+		}
+		result.answers.insert(result.answers.end(), bytes.begin(), bytes.end());
+	}
+	return result;
+}
+
+LobbyConnectCheckResponse::LobbyConnectCheckResponse(const std::string& gameId, const WzString& playerName, const Identity& playerIdentity, const std::string& challenge, optional<nlohmann::ordered_json> hashResponse)
 : gameId(gameId)
 {
-	playerNameB64 = base64Encode(vecFromWzString(playerName));
-	playerPublicIdentity = base64Encode(playerIdentity.toBytes(EcKey::Public));
+	id = playerIdentity.idText();
+	keys = identityKeysJSON(playerIdentity);
+	const std::vector<uint8_t> playerNameUtf8 = vecFromWzString(playerName);
+	playerNameB64 = base64Encode(playerNameUtf8);
+	secondsSinceEpoch = secondsSinceEpochString();
 
-	// Get current time in UTC (system_clock)
-	const auto now = std::chrono::system_clock::now();
-	const auto epoch_duration = now.time_since_epoch();
-	const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(epoch_duration);
-	secondsSinceEpoch = std::to_string(seconds.count());
+	SignedHashResponse signedHash;
+	if (hashResponse.has_value())
+	{
+		auto fields = signedHashResponse(hashResponse.value());
+		if (fields.has_value())
+		{
+			signedHash = std::move(fields.value());
+			this->hashResponse = std::move(hashResponse);
+		}
+		else
+		{
+			debug(LOG_LOBBY, "Leaving out a hash response that isn't well formed");
+		}
+	}
 
-	// Sign a string containing:
-	// WZLR:<request.Challenge><seconds since epoch><player name b64><gameId>
-	std::string strToSign = std::string("WZLR:") + request.challenge + secondsSinceEpoch + playerNameB64 + gameId;
-
-	auto sigBytes = playerIdentity.sign(strToSign.data(), strToSign.size());
-	signature = base64Encode(sigBytes);
+	// Every key signs "WZ:lobby-connect-check:2", then the ID, the lobby's challenge, time, name and game ID, then the hash
+	// response's request ID, status and answers (each empty when there's no hash response)
+	IdentityMessage message("WZ:lobby-connect-check:2");
+	message.add(playerIdentity.id()).add(challenge).add(secondsSinceEpoch).add(playerNameUtf8).add(gameId);
+	message.add(signedHash.requestId).add(signedHash.status).add(signedHash.answers);
+	signatures = identitySignaturesJSON(playerIdentity, message);
 }
 
 void to_json(nlohmann::ordered_json& j, const LobbyConnectCheckResponse& v)
 {
 	j = nlohmann::ordered_json::object();
+	j["v"] = 2;
 	j["gid"] = v.gameId;
-	j["pk"] = v.playerPublicIdentity;
+	j["id"] = v.id;
+	j["keys"] = v.keys;
 	j["name"] = v.playerNameB64;
 	j["at"] = v.secondsSinceEpoch;
-	j["sig"] = v.signature;
+	j["sigs"] = v.signatures;
+	if (v.hashResponse.has_value())
+	{
+		j["hashReq"] = v.hashResponse.value();
+	}
 }
 
 // MARK: -
@@ -1198,13 +1329,13 @@ public:
 	~LobbyServerHostingHandlerImpl();
 public:
 	// Requests a game listing
-	bool createGameListing(const EcKey& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections) override;
+	bool createGameListing(const Identity& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections) override;
 
 	// Writes a response to a lobby connection check request
-	LobbyConnectionCheckResult respondToLobbyConnectionCheckRequest(const std::string& jsonRequest, const WzString& playerName, const EcKey& playerIdentity) override;
+	LobbyConnectionCheckResult respondToLobbyConnectionCheckRequest(const std::string& jsonRequest, const WzString& playerName, const Identity& playerIdentity) override;
 
 	// Queues a game listing update
-	void updateGameListing(const EcKey& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions) override;
+	void updateGameListing(const GameDetails& gameDetails, const HostJoinOptions& joinOptions) override;
 
 	// Checks a lobby-originated join request
 	bool checkJoinRequest(const JoinRequest& joinRequest, CheckJoinRequestResultHandler resultHandler) override;
@@ -1224,7 +1355,7 @@ private:
 
 	void initializeGameListingCreationData(const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections);
 
-	bool submitCreateGameListing(const EcKey& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections, optional<nlohmann::ordered_json> buildInfo, optional<std::string> buildManifest);
+	bool submitCreateGameListing(const Identity& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections, optional<nlohmann::ordered_json> buildInfo, optional<std::string> buildManifest);
 
 	void addConnectionsToGame(const std::vector<ConnectionInfo>& connections);
 
@@ -1270,7 +1401,6 @@ private:
 
 	struct PendingUpdateGameDetails
 	{
-		EcKey hostIdentity;
 		GameDetails gameDetails;
 		HostJoinOptions joinOptions;
 	};
@@ -1499,7 +1629,7 @@ void LobbyServerHostingHandlerImpl::handleAPIResponseHandlingFailure(const std::
 	transitionToGameListingGone(false, nullopt);
 }
 
-bool LobbyServerHostingHandlerImpl::createGameListing(const EcKey& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections)
+bool LobbyServerHostingHandlerImpl::createGameListing(const Identity& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections)
 {
 	ASSERT_OR_RETURN(false, state == LobbyListingState::None, "create called when lobby listing state is: %d", static_cast<int>(state));
 	ASSERT_OR_RETURN(false, !connections.empty(), "create called with no connections?");
@@ -1533,7 +1663,7 @@ bool LobbyServerHostingHandlerImpl::createGameListing(const EcKey& hostIdentity,
 	return submitCreateGameListing(hostIdentity, gameDetails, joinOptions, connections, nullopt, nullopt);
 }
 
-bool LobbyServerHostingHandlerImpl::submitCreateGameListing(const EcKey& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections, optional<nlohmann::ordered_json> buildInfo, optional<std::string> buildManifest)
+bool LobbyServerHostingHandlerImpl::submitCreateGameListing(const Identity& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections, optional<nlohmann::ordered_json> buildInfo, optional<std::string> buildManifest)
 {
 	auto request = buildBaseHostingURLDataRequest();
 	request.url = buildLobbyRequestBaseUrl(lobbyServerAddress) + "/api/v1/game";
@@ -1592,7 +1722,7 @@ bool LobbyServerHostingHandlerImpl::submitCreateGameListing(const EcKey& hostIde
 	return true;
 }
 
-LobbyServerHostingHandlerImpl::LobbyConnectionCheckResult LobbyServerHostingHandlerImpl::respondToLobbyConnectionCheckRequest(const std::string& jsonRequest, const WzString& playerName, const EcKey& playerIdentity)
+LobbyServerHostingHandlerImpl::LobbyConnectionCheckResult LobbyServerHostingHandlerImpl::respondToLobbyConnectionCheckRequest(const std::string& jsonRequest, const WzString& playerName, const Identity& playerIdentity)
 {
 	if (state == LobbyListingState::None || !hostGameCtx.isValid())
 	{
@@ -1639,19 +1769,6 @@ LobbyServerHostingHandlerImpl::LobbyConnectionCheckResult LobbyServerHostingHand
 		}
 	}
 
-	nlohmann::ordered_json responseJson;
-
-	if (trustedLobbyServerAddress)
-	{
-		// Construct LobbyConnectCheckResponse
-		responseJson = nlohmann::ordered_json(LobbyConnectCheckResponse(hostGameCtx.gameId, playerName, playerIdentity, request));
-	}
-	else
-	{
-		// Send just the gameId
-		responseJson["gid"] = getCurrentGameId().value_or(std::string());
-	}
-
 	auto dumpResponse = [](const nlohmann::ordered_json& j) {
 		return j.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
 	};
@@ -1660,17 +1777,26 @@ LobbyServerHostingHandlerImpl::LobbyConnectionCheckResult LobbyServerHostingHand
 	PendingConnectionCheckResponse result;
 	result.futureResponse = responsePromise->get_future();
 
-	if (trustedLobbyServerAddress && request.hashRequest.has_value() && hashRequestHandler)
+	if (!trustedLobbyServerAddress)
 	{
+		// Send just the gameId
+		nlohmann::ordered_json responseJson;
+		responseJson["gid"] = getCurrentGameId().value_or(std::string());
+		responsePromise->set_value(dumpResponse(responseJson));
+	}
+	else if (request.hashRequest.has_value() && hashRequestHandler)
+	{
+		// The reply signs the hash response, so it's made once the hash response is ready
 		result.cancelFlag = std::make_shared<std::atomic<bool>>(false);
 		hashRequestHandler(request.hashRequest.value(), result.cancelFlag,
-			[responsePromise, responseJson = std::move(responseJson), dumpResponse](nlohmann::ordered_json hashResponse) mutable {
-				responseJson["hashReq"] = std::move(hashResponse);
+			[responsePromise, gameId = hostGameCtx.gameId, playerName, playerIdentity, challenge = request.challenge, dumpResponse](nlohmann::ordered_json hashResponse) {
+				auto responseJson = nlohmann::ordered_json(LobbyConnectCheckResponse(gameId, playerName, playerIdentity, challenge, std::move(hashResponse)));
 				responsePromise->set_value(dumpResponse(responseJson));
 			});
 	}
 	else
 	{
+		auto responseJson = nlohmann::ordered_json(LobbyConnectCheckResponse(hostGameCtx.gameId, playerName, playerIdentity, request.challenge, nullopt));
 		responsePromise->set_value(dumpResponse(responseJson));
 	}
 
@@ -1678,14 +1804,14 @@ LobbyServerHostingHandlerImpl::LobbyConnectionCheckResult LobbyServerHostingHand
 }
 
 // Queues a game listing update
-void LobbyServerHostingHandlerImpl::updateGameListing(const EcKey& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions)
+void LobbyServerHostingHandlerImpl::updateGameListing(const GameDetails& gameDetails, const HostJoinOptions& joinOptions)
 {
 	if (state == LobbyListingState::None)
 	{
 		return;
 	}
 
-	pendingUpdate = {hostIdentity, gameDetails, joinOptions};
+	pendingUpdate = {gameDetails, joinOptions};
 }
 
 void LobbyServerHostingHandlerImpl::sendListingUpdateImpl()
@@ -1707,13 +1833,6 @@ void LobbyServerHostingHandlerImpl::sendListingUpdateImpl()
 		if (ownedPendingUpdate.value().joinOptions != lastJoinOptions)
 		{
 			hostCreateGameInfo["joinopts"] = ownedPendingUpdate.value().joinOptions;
-		}
-
-		const bool hostIdentityChanged = (lastGameDetails.host.publicIdentity != ownedPendingUpdate.value().gameDetails.host.publicIdentity);
-		if (hostIdentityChanged && trustedLobbyServerAddress)
-		{
-			auto attestation = nlohmann::ordered_json(RequestAttestation(ownedPendingUpdate.value().gameDetails.host.name, ownedPendingUpdate.value().hostIdentity, lobbyServerAddress, hostGameCtx.gameId));
-			hostCreateGameInfo["attest"] = attestation;
 		}
 
 		request.setPatch(hostCreateGameInfo.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace));
@@ -2655,7 +2774,7 @@ void PendingJoinRequestData::DispatchResultsIfReady()
 	}
 }
 
-static bool RequestJoinDetailsImpl(const std::string& lobbyServerAddress, const std::string& lobbyGameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, RequestJoinResultHandlerFunc resultHandler, optional<IPVersion> optIpVersion, std::shared_ptr<LobbyErrorResolutionData> errorResolution, optional<nlohmann::ordered_json> buildInfo, optional<std::string> buildManifest)
+static bool RequestJoinDetailsImpl(const std::string& lobbyServerAddress, const std::string& lobbyGameId, const WzString& playerName, const Identity& playerIdentity, bool asSpectator, RequestJoinResultHandlerFunc resultHandler, optional<IPVersion> optIpVersion, std::shared_ptr<LobbyErrorResolutionData> errorResolution, optional<nlohmann::ordered_json> buildInfo, optional<std::string> buildManifest)
 {
 	URLDataRequest baseRequest;
 
@@ -2777,7 +2896,7 @@ static bool RequestJoinDetailsImpl(const std::string& lobbyServerAddress, const 
 	return requestInitFailures < requestIPVersions.size();
 }
 
-bool RequestJoinDetails(const std::string& lobbyServerAddress, const std::string& lobbyGameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, RequestJoinResultHandlerFunc resultHandler, optional<IPVersion> optIpVersion, std::shared_ptr<LobbyErrorResolutionData> errorResolution)
+bool RequestJoinDetails(const std::string& lobbyServerAddress, const std::string& lobbyGameId, const WzString& playerName, const Identity& playerIdentity, bool asSpectator, RequestJoinResultHandlerFunc resultHandler, optional<IPVersion> optIpVersion, std::shared_ptr<LobbyErrorResolutionData> errorResolution)
 {
 	if (isTrustedLobbyAddress(lobbyServerAddress) && buildInfoProvider)
 	{
