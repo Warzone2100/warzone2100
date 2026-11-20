@@ -80,8 +80,8 @@ struct CachePaths {
 static std::string configureLinkURL(const std::string& url, BuildPropertyProvider& propProvider);
 static bool isValidExpiry(const json& updateData);
 typedef std::function<void ()> ProcessDataCompletionHandler;
-static void initProcessData(const std::vector<std::string> &updateDataUrls, ProcessJSONDataFileFunc processDataFunc, CachePaths outputPaths, ProcessDataCompletionHandler completionHandler);
-static void fetchLatestData(const std::vector<std::string> &updateDataUrls, ProcessJSONDataFileFunc processDataFunc, CachePaths outputPaths, ProcessDataCompletionHandler completionHandler);
+static void initProcessData(const std::vector<std::string> &updateDataUrls, const char* signatureContext, ProcessJSONDataFileFunc processDataFunc, CachePaths outputPaths, ProcessDataCompletionHandler completionHandler);
+static void fetchLatestData(const std::vector<std::string> &updateDataUrls, const char* signatureContext, ProcessJSONDataFileFunc processDataFunc, CachePaths outputPaths, ProcessDataCompletionHandler completionHandler);
 
 class WzUpdateManager {
 public:
@@ -97,7 +97,10 @@ private:
 	static ProcessResult processCompatCheckJSONFile(const json& updateData, bool validSignature, bool validExpiry);
 };
 
-const std::string WZ_UPDATES_VERIFY_KEY = "5d9P+Z1SirsWSsYICZAr7QFlPB01s6tzXkhPZ+X/FQ4=";
+// EmbeddedJSONSignature v2 (composite ML-DSA-65 + Ed25519) public keys
+const std::vector<std::string> WZ_UPDATES_VERIFY_KEYS = {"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"};
+#define WZ_UPDATES_SIGNATURE_CONTEXT "wz2100-updates"
+#define WZ_COMPAT_SIGNATURE_CONTEXT "wz2100-compat"
 const std::string WZ_DEFAULT_UPDATE_LINK = "https://warzone2100.github.io/update-data/redirect/updatelink.html";
 const std::string WZ_DEFAULT_COMPATINFO_LINK = "https://warzone2100.github.io/update-data/redirect/compatinfolink.html";
 #define WZ_UPDATES_CACHE_DIR "cache"
@@ -323,7 +326,7 @@ inline void from_json(const nlohmann::json& j, CompatCheckIssue::ConfigFlags& p)
 	}
 }
 
-static CompatCheckResults createCompatCheckResults(const std::string& compatNoticeIdStr, const std::string& infoLink, const json& compatNotice, const json& notificationInfo)
+static CompatCheckResults createCompatCheckResults(const std::string& compatNoticeIdStr, const std::string& infoLink, const json& compatNotice, const json& notificationInfo, bool validSignature)
 {
 	CompatCheckIssue issue;
 	issue.identifier = compatNoticeIdStr;
@@ -366,7 +369,8 @@ static CompatCheckResults createCompatCheckResults(const std::string& compatNoti
 		}
 	}
 
-	if (compatNotice.contains("config"))
+	// Only apply config changes from data with a valid signature
+	if (validSignature && compatNotice.contains("config"))
 	{
 		auto& compatConfig = compatNotice["config"];
 		if (compatConfig.is_object())
@@ -535,13 +539,13 @@ ProcessResult WzUpdateManager::processUpdateJSONFile(const json& updateData, boo
 // May be called from a background thread
 void WzUpdateManager::initUpdateCheck()
 {
-	std::vector<std::string> updateDataUrls = {"https://data.wz2100.net/wz2100.json", "https://warzone2100.github.io/update-data/wz2100.json"};
+	std::vector<std::string> updateDataUrls = {"https://data.wz2100.net/v2/wz2100.json", "https://warzone2100.github.io/update-data/v2/wz2100.json"};
 #if defined(__EMSCRIPTEN__)
 	// Bypass browser cache (if needed) by appending a query string parameter
 	std::string queryStringParam = std::to_string(std::chrono::duration_cast<std::chrono::minutes>(std::chrono::system_clock::now().time_since_epoch()).count());
-	updateDataUrls.insert(updateDataUrls.begin() + 1, "https://data.wz2100.net/wz2100.json?v=" + queryStringParam);
+	updateDataUrls.insert(updateDataUrls.begin() + 1, "https://data.wz2100.net/v2/wz2100.json?v=" + queryStringParam);
 #endif
-	initProcessData(updateDataUrls, WzUpdateManager::processUpdateJSONFile, updatesCachePaths, nullptr);
+	initProcessData(updateDataUrls, WZ_UPDATES_SIGNATURE_CONTEXT, WzUpdateManager::processUpdateJSONFile, updatesCachePaths, nullptr);
 }
 
 // May be called from a background thread
@@ -653,7 +657,7 @@ ProcessResult WzCompatCheckManager::processCompatCheckJSONFile(const json& updat
 						addNotification(notification, WZ_Notification_Trigger::Immediate());
 					});
 
-					setCompatCheckResults(createCompatCheckResults(compatNoticeIdStr, infoLink, compatNotice, notificationInfo));
+					setCompatCheckResults(createCompatCheckResults(compatNoticeIdStr, infoLink, compatNotice, notificationInfo, validSignature));
 					return ProcessResult::UPDATE_FOUND;
 				}
 				catch (const std::exception&)
@@ -680,13 +684,13 @@ ProcessResult WzCompatCheckManager::processCompatCheckJSONFile(const json& updat
 // May be called from a background thread
 void WzCompatCheckManager::initCompatCheck()
 {
-	std::vector<std::string> updateDataUrls = {"https://data.wz2100.net/wz2100_compat.json", "https://warzone2100.github.io/update-data/wz2100_compat.json"};
+	std::vector<std::string> updateDataUrls = {"https://data.wz2100.net/v2/wz2100_compat.json", "https://warzone2100.github.io/update-data/v2/wz2100_compat.json"};
 #if defined(__EMSCRIPTEN__)
 	// Bypass browser cache (if needed) by appending a query string parameter
 	std::string queryStringParam = std::to_string(std::chrono::duration_cast<std::chrono::minutes>(std::chrono::system_clock::now().time_since_epoch()).count());
-	updateDataUrls.insert(updateDataUrls.begin() + 1, "https://data.wz2100.net/wz2100_compat.json?v=" + queryStringParam);
+	updateDataUrls.insert(updateDataUrls.begin() + 1, "https://data.wz2100.net/v2/wz2100_compat.json?v=" + queryStringParam);
 #endif
-	initProcessData(updateDataUrls, WzCompatCheckManager::processCompatCheckJSONFile, compatCachePaths, []() {
+	initProcessData(updateDataUrls, WZ_COMPAT_SIGNATURE_CONTEXT, WzCompatCheckManager::processCompatCheckJSONFile, compatCachePaths, []() {
 		// set an unsuccessful result (if no prior result set)
 		setCompatCheckResults(CompatCheckResults(false), true);
 	});
@@ -781,7 +785,7 @@ static bool cacheInfoIsUsable(CachePaths& paths)
 }
 
 // May be called from a background thread
-static void initProcessData(const std::vector<std::string> &updateDataUrls, ProcessJSONDataFileFunc processDataFunc, CachePaths outputPaths, ProcessDataCompletionHandler completionHandler)
+static void initProcessData(const std::vector<std::string> &updateDataUrls, const char* signatureContext, ProcessJSONDataFileFunc processDataFunc, CachePaths outputPaths, ProcessDataCompletionHandler completionHandler)
 {
 	bool handledWithCachedData = false;
 
@@ -812,8 +816,8 @@ static void initProcessData(const std::vector<std::string> &updateDataUrls, Proc
 			PHYSFS_close(fileHandle);
 
 			// Extract the digital signature, and verify it
-			std::string updateJsonStr;
-			bool validSignature = EmbeddedJSONSignature::verifySignedJson(fileData.data(), fileData.size() - 1, WZ_UPDATES_VERIFY_KEY, updateJsonStr);
+			const auto verifyResult = EmbeddedJSONSignature::verifySignedJsonV2(fileData.data(), fileData.size() - 1, WZ_UPDATES_VERIFY_KEYS, signatureContext);
+			bool validSignature = verifyResult.valid();
 
 			if (!validSignature)
 			{
@@ -821,7 +825,7 @@ static void initProcessData(const std::vector<std::string> &updateDataUrls, Proc
 			}
 
 			// Parse the remaining json (minus the digital signature)
-			json updateData = loadDataJsonObject(updateJsonStr);
+			json updateData = loadDataJsonObject(verifyResult.verifiedPayload());
 
 			// Determine if the JSON is still valid
 			bool validExpiry = isValidExpiry(updateData);
@@ -865,11 +869,11 @@ static void initProcessData(const std::vector<std::string> &updateDataUrls, Proc
 	}
 
 	// Fall-back to URL request for the latest data
-	fetchLatestData(updateDataUrls, processDataFunc, outputPaths, completionHandler);
+	fetchLatestData(updateDataUrls, signatureContext, processDataFunc, outputPaths, completionHandler);
 }
 
 // May be called from a background thread
-static void fetchLatestData(const std::vector<std::string> &updateDataUrls, ProcessJSONDataFileFunc processDataFunc, CachePaths outputPaths, ProcessDataCompletionHandler completionHandler)
+static void fetchLatestData(const std::vector<std::string> &updateDataUrls, const char* signatureContext, ProcessJSONDataFileFunc processDataFunc, CachePaths outputPaths, ProcessDataCompletionHandler completionHandler)
 {
 	if (updateDataUrls.empty())
 	{
@@ -887,7 +891,7 @@ static void fetchLatestData(const std::vector<std::string> &updateDataUrls, Proc
 	URLDataRequest* pRequest = new URLDataRequest();
 	pRequest->url = updateDataUrls.front();
 	std::vector<std::string> additionalUrls(updateDataUrls.begin() + 1, updateDataUrls.end());
-	pRequest->onResponse = [additionalUrls, processDataFunc, outputPaths, completionHandler](const std::string& url, const HTTPResponseDetails& responseDetails, const std::shared_ptr<MemoryStruct>& data) -> URLRequestHandlingBehavior {
+	pRequest->onResponse = [additionalUrls, signatureContext, processDataFunc, outputPaths, completionHandler](const std::string& url, const HTTPResponseDetails& responseDetails, const std::shared_ptr<MemoryStruct>& data) -> URLRequestHandlingBehavior {
 
 		std::string urlCopy = url;
 		long httpStatusCode = responseDetails.httpStatusCode();
@@ -896,7 +900,7 @@ static void fetchLatestData(const std::vector<std::string> &updateDataUrls, Proc
 			wzAsyncExecOnMainThread([httpStatusCode]{
 				debug(LOG_WARNING, "Update check returned HTTP status code: %ld", httpStatusCode);
 			});
-			fetchLatestData(additionalUrls, processDataFunc, outputPaths, completionHandler);
+			fetchLatestData(additionalUrls, signatureContext, processDataFunc, outputPaths, completionHandler);
 			return URLRequestHandlingBehavior::Done();
 		}
 
@@ -904,14 +908,21 @@ static void fetchLatestData(const std::vector<std::string> &updateDataUrls, Proc
 		std::string updateJsonStr;
 		bool validSignature = false;
 		try {
-			validSignature = EmbeddedJSONSignature::verifySignedJson(data->memory, data->size, WZ_UPDATES_VERIFY_KEY, updateJsonStr);
+			const auto verifyResult = EmbeddedJSONSignature::verifySignedJsonV2(data->memory, data->size, WZ_UPDATES_VERIFY_KEYS, signatureContext);
+			if (verifyResult.status() == EmbeddedJSONSignature::VerifyStatus::Malformed)
+			{
+				throw std::runtime_error("Missing signature");
+			}
+			validSignature = verifyResult.valid();
+			// NOTE: Data with an invalid signature is still processed (with validSignature = false)
+			updateJsonStr = verifyResult.unverifiedPayload();
 		}
 		catch (const std::exception& e) {
 			std::string errorStr = e.what();
 			wzAsyncExecOnMainThread([urlCopy, errorStr]{
 				debug(LOG_INFO, "Failed to verify signature: %s; %s", errorStr.c_str(), urlCopy.c_str());
 			});
-			fetchLatestData(additionalUrls, processDataFunc, outputPaths, completionHandler);
+			fetchLatestData(additionalUrls, signatureContext, processDataFunc, outputPaths, completionHandler);
 			return URLRequestHandlingBehavior::Done();
 		}
 
@@ -925,7 +936,7 @@ static void fetchLatestData(const std::vector<std::string> &updateDataUrls, Proc
 			wzAsyncExecOnMainThread([urlCopy, errorStr]{
 				debug(LOG_INFO, "Failed to parse JSON: %s; %s", errorStr.c_str(), urlCopy.c_str());
 			});
-			fetchLatestData(additionalUrls, processDataFunc, outputPaths, completionHandler);
+			fetchLatestData(additionalUrls, signatureContext, processDataFunc, outputPaths, completionHandler);
 			return URLRequestHandlingBehavior::Done();
 		}
 
@@ -936,7 +947,7 @@ static void fetchLatestData(const std::vector<std::string> &updateDataUrls, Proc
 		{
 			// signature is invalid, or data is expired, and there are further urls to try to fetch
 			// instead of proceeding, try the next url
-			fetchLatestData(additionalUrls, processDataFunc, outputPaths, completionHandler);
+			fetchLatestData(additionalUrls, signatureContext, processDataFunc, outputPaths, completionHandler);
 			return URLRequestHandlingBehavior::Done();
 		}
 
@@ -1011,7 +1022,7 @@ static void fetchLatestData(const std::vector<std::string> &updateDataUrls, Proc
 		}
 		return URLRequestHandlingBehavior::Done();
 	};
-	pRequest->onFailure = [additionalUrls, processDataFunc, outputPaths, completionHandler](const std::string& url, URLRequestFailureType type, std::shared_ptr<HTTPResponseDetails> transferDetails) {
+	pRequest->onFailure = [additionalUrls, signatureContext, processDataFunc, outputPaths, completionHandler](const std::string& url, URLRequestFailureType type, std::shared_ptr<HTTPResponseDetails> transferDetails) {
 		bool tryNextUrl = false;
 		switch (type)
 		{
@@ -1053,7 +1064,7 @@ static void fetchLatestData(const std::vector<std::string> &updateDataUrls, Proc
 		}
 		if (tryNextUrl)
 		{
-			fetchLatestData(additionalUrls, processDataFunc, outputPaths, completionHandler);
+			fetchLatestData(additionalUrls, signatureContext, processDataFunc, outputPaths, completionHandler);
 		}
 	};
 	pRequest->maxDownloadSizeLimit = WZ_UPDATES_JSON_MAX_SIZE; // 32 MB (the response should never be this big)
