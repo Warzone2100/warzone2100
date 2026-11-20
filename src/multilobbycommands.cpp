@@ -66,7 +66,18 @@ bool identityMatchesAdmin(const Identity& identity)
 {
 	std::string senderIdentityHash = identity.idHashString();
 	std::string senderPublicKeyB64 = identity.idText();
-	return lobbyAdminPublicKeys.count(senderPublicKeyB64) != 0 || lobbyAdminPublicHashStrings.count(senderIdentityHash) != 0;
+	if (lobbyAdminPublicKeys.count(senderPublicKeyB64) != 0 || lobbyAdminPublicHashStrings.count(senderIdentityHash) != 0)
+	{
+		return true;
+	}
+	// During the transition, an admin entry with an old ID matches the identity that holds its Ed25519 key
+	const IdentityId oldId = identity.oldId();
+	if (!oldId.empty() && lobbyAdminPublicKeys.count(base64Encode(oldId)) != 0)
+	{
+		debug(LOG_INFO, "Admin entry for old ID %s matched ID %s", base64Encode(oldId).c_str(), senderPublicKeyB64.c_str());
+		return true;
+	}
+	return false;
 }
 
 // **THIS** is the function that should be used to determine whether a sender currently has permission to execute admin commands
@@ -188,7 +199,7 @@ void cmdInterfaceLogChatMsg(const NetworkTextMessage& message, const char* log_p
 	std::string sendername64 = base64Encode(std::vector<unsigned char>(sendername.begin(), sendername.end()));
 	std::string messagetext = message.text;
 	std::string messagetext64 = base64Encode(std::vector<unsigned char>(messagetext.begin(), messagetext.end()));
-	wz_command_interface_output("%s: %i %s %s %s %s %s %s\n", log_prefix, message.sender, NetPlay.players[message.sender].IPtextAddress, senderhash.c_str(), senderPublicKeyB64.c_str(), sendername64.c_str(), messagetext64.c_str(), senderVerifiedStatus.c_str());
+	wz_command_interface_output("%s: %i %s %s %s %s %s %s %s\n", log_prefix, message.sender, NetPlay.players[message.sender].IPtextAddress, senderhash.c_str(), senderPublicKeyB64.c_str(), sendername64.c_str(), messagetext64.c_str(), senderVerifiedStatus.c_str(), wz_command_interface_old_id(identity).c_str());
 }
 
 bool processChatLobbySlashCommands(const NetworkTextMessage& message, HostLobbyOperationsInterface& cmdInterface)

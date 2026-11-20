@@ -622,7 +622,7 @@ bool MultiPlayerLeave(UDWORD playerIndex)
 		std::string playerVerifiedStatus = (ingame.VerifiedIdentity[playerIndex]) ? "V" : "?";
 		std::string playerName = getPlayerName(playerIndex);
 		std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
-		wz_command_interface_output("WZEVENT: playerLeft: %" PRIu32 " %" PRIu32 " %s %s %s %s %s\n", playerIndex, gameTime, playerPublicKeyB64.c_str(), playerIdentityHash.c_str(), playerVerifiedStatus.c_str(), playerNameB64.c_str(), NetPlay.players[playerIndex].IPtextAddress);
+		wz_command_interface_output("WZEVENT: playerLeft: %" PRIu32 " %" PRIu32 " %s %s %s %s %s %s\n", playerIndex, gameTime, playerPublicKeyB64.c_str(), playerIdentityHash.c_str(), playerVerifiedStatus.c_str(), playerNameB64.c_str(), NetPlay.players[playerIndex].IPtextAddress, wz_command_interface_old_id(identity).c_str());
 	}
 
 	if (ingame.localJoiningInProgress)
@@ -711,7 +711,7 @@ bool MultiPlayerJoin(UDWORD playerIndex, optional<Identity> verifiedJoinIdentity
 
 			// Output to stdinterface, if enabled
 			const Identity& identity = verifiedJoinIdentity.value();
-			wz_command_interface_output("WZEVENT: player identity VERIFIED: %" PRIu32 " %s %s %s\n", playerIndex, identity.idText().c_str(), identity.idHashString().c_str(), NetPlay.players[playerIndex].IPtextAddress);
+			wz_command_interface_output("WZEVENT: player identity VERIFIED: %" PRIu32 " %s %s %s %s\n", playerIndex, identity.idText().c_str(), identity.idHashString().c_str(), NetPlay.players[playerIndex].IPtextAddress, wz_command_interface_old_id(identity).c_str());
 		}
 		sendOptions();
 		// if skirmish and game full, then kick...

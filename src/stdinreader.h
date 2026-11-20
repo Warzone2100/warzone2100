@@ -41,5 +41,9 @@ void wz_command_interface_output(const char *str, ...) WZ_DECL_FORMAT(WZ_PRINTF_
 
 void wz_command_interface_output_str(const char *str);
 
+class Identity;
+/// The old ID that ends each identity line, or "-" when \p identity doesn't continue one
+std::string wz_command_interface_old_id(const Identity& identity);
+
 void wz_command_interface_output_room_status_json(bool queued = false);
 void wz_command_interface_process_queued_status_output();
