@@ -64,10 +64,10 @@ struct TexturePageRequest
 };
 
 /// While it exists, the pages it lists are read, decoded and compressed on background threads,
-/// a few ahead of the loads that take them. List the pages in the order they will be loaded:
-/// page numbers are still given in load order, as the loads still add the pages.
-/// A load that skips listed pages drops their results.
+/// in the order listed (ideally the order they will be loaded in), within a memory budget (see wz::BackgroundPrefetch).
+/// Page numbers are still given in load order, as the loads still add the pages.
 /// A page loaded with other parameters, or not listed, loads as it would without a prefetch.
+/// Prepared pages that no load takes are dropped with the prefetch.
 class TexturePagePrefetch
 {
 public:

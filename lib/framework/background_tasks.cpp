@@ -176,6 +176,23 @@ public:
 		}
 	}
 
+	/// Runs the queued tasks here, and waits for the running ones, until none is queued or running
+	void finish()
+	{
+		for (;;)
+		{
+			while (runOneQueued())
+			{
+			}
+			std::unique_lock<std::mutex> lock(m_mutex);
+			m_idleCondition.wait(lock, [this] { return m_active == 0 || !m_queue.empty(); });
+			if (m_active == 0 && m_queue.empty())
+			{
+				return;
+			}
+		}
+	}
+
 	void shutdown()
 	{
 		{
@@ -259,17 +276,26 @@ private:
 				}
 				task = std::move(m_queue.front());
 				m_queue.pop_front();
+				// A waiting thread may have run it already. Claimed under the lock, so finish() sees it as active.
+				if (!task->tryStart())
+				{
+					continue;
+				}
+				++m_active;
 			}
-			// A waiting thread may have run it already
-			if (task->tryStart())
+			task->runStarted();
 			{
-				task->runStarted();
+				std::lock_guard<std::mutex> lock(m_mutex);
+				--m_active;
 			}
+			m_idleCondition.notify_all();
 		}
 	}
 
 	std::mutex m_mutex;
 	std::condition_variable m_queueCondition;
+	std::condition_variable m_idleCondition;
+	size_t m_active = 0; // tasks the workers run
 	std::deque<std::shared_ptr<BackgroundTask>> m_queue;
 	std::vector<WZ_THREAD *> m_threads;
 	bool m_started = false;
@@ -293,9 +319,22 @@ bool runOneQueuedBackgroundTask()
 	return BackgroundWorkers::instance().runOneQueued();
 }
 
-size_t backgroundJobWindow()
+BackgroundPrefetchLimits defaultBackgroundPrefetchLimits()
 {
-	return backgroundWorkerCount() + 2;
+	BackgroundPrefetchLimits limits;
+	const size_t workers = backgroundWorkerCount();
+	limits.maxRunning = (workers > 0) ? workers + 2 : 0;
+#if defined(__EMSCRIPTEN__)
+	limits.maxReadyBytes = size_t(32) << 20;
+#else
+	limits.maxReadyBytes = size_t(64) << 20;
+#endif
+	return limits;
+}
+
+void finishBackgroundTasks()
+{
+	BackgroundWorkers::instance().finish();
 }
 
 bool isBackgroundWorkerThread() noexcept

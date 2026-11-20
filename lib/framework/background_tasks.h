@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -46,8 +47,11 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace wz
 {
@@ -151,60 +155,213 @@ bool runOneQueuedBackgroundTask();
 /// 0 means tasks run on the thread that waits for them.
 size_t backgroundWorkerCount();
 
-/// How many jobs to keep started ahead of the consumer: enough to keep every worker busy
-/// while the consumer handles one result, and few enough to bound the memory the results hold.
-size_t backgroundJobWindow();
+/// Limits of a BackgroundPrefetch (see defaultBackgroundPrefetchLimits())
+struct BackgroundPrefetchLimits
+{
+	/// Jobs started and not finished: enough to keep every worker (and a waiting thread) busy.
+	/// 0 starts jobs only when their results are asked for.
+	size_t maxRunning = 0;
+	/// Finished results not taken yet: no job starts while they hold this many bytes or more.
+	size_t maxReadyBytes = 0;
+};
 
-/// Runs a sequence of jobs in the background, a window ahead, and hands back their results in order.
-/// start(i) is called on the consuming thread, so it can read state that only that thread may touch.
-/// The work it queues must capture what it needs by value.
-template <typename T>
-class OrderedBackgroundJobs
+/// The worker count plus 2 (0 without workers), and 64 MiB of ready results (32 MiB on the web)
+BackgroundPrefetchLimits defaultBackgroundPrefetchLimits();
+
+/// Prepares results in the background, ahead of a consumer that takes them by key, in any order.
+///
+/// Jobs start in the order setPending() gives, within the limits, and a job that finishes starts the next one.
+/// Asking for a result whose job hasn't started starts it at once (and waiting for it may run it on the waiting thread).
+///
+/// A job may run on any thread, so it must capture what it needs by value. The prefetch itself is used from one thread.
+/// Destroying it drops the jobs that haven't started and every result (running jobs finish on their own).
+template <typename Key, typename T, typename Hash = std::hash<Key>>
+class BackgroundPrefetch
 {
 public:
-	using StartFunc = std::function<BackgroundResult<T>(size_t index)>;
+	using Job = std::function<T()>;
+	using SizeFunc = std::function<size_t(const T&)>;
 
-	OrderedBackgroundJobs(size_t count, StartFunc start, size_t window = backgroundJobWindow())
-	: m_count(count), m_window(std::max<size_t>(window, 1)), m_start(std::move(start))
-	{ }
-
-	/// True once every result has been taken.
-	bool finished() const noexcept { return m_nextToTake >= m_count; }
-
-	/// The task the next result waits on (to await it without blocking). Starts jobs up to the window.
-	const std::shared_ptr<BackgroundTask>& nextTask()
+	explicit BackgroundPrefetch(SizeFunc sizeOf, BackgroundPrefetchLimits limits = defaultBackgroundPrefetchLimits())
+	: m_state(std::make_shared<State>())
 	{
-		fill();
-		return m_pending.front().task();
+		m_state->sizeOf = std::move(sizeOf);
+		m_state->limits = limits;
 	}
 
-	/// Takes the next result in order, waiting for it if needed, and starts the next job.
-	T takeNext()
+	~BackgroundPrefetch()
 	{
-		fill();
-		BackgroundResult<T> next = std::move(m_pending.front());
-		m_pending.pop_front();
-		++m_nextToTake;
-		fill();
-		return next.take();
+		std::lock_guard<std::mutex> lock(m_state->mutex);
+		m_state->cancelled = true;
+		m_state->entries.clear();
+		m_state->order.clear();
+		m_state->readyBytes = 0;
+	}
+
+	BackgroundPrefetch(const BackgroundPrefetch&) = delete;
+	BackgroundPrefetch& operator=(const BackgroundPrefetch&) = delete;
+
+	/// The jobs to start, in this order, in place of those that haven't started yet.
+	/// A key whose job has started (or finished) keeps it, and its result. If a key is listed twice, the first job counts.
+	void setPending(std::vector<std::pair<Key, Job>> jobs)
+	{
+		std::lock_guard<std::mutex> lock(m_state->mutex);
+		State& s = *m_state;
+		for (auto it = s.entries.begin(); it != s.entries.end(); )
+		{
+			it = it->second.started ? std::next(it) : s.entries.erase(it);
+		}
+		s.order.clear();
+		for (auto& [key, job] : jobs)
+		{
+			if (s.entries.count(key) == 0)
+			{
+				Entry entry;
+				entry.job = std::move(job);
+				s.entries.emplace(key, std::move(entry));
+				s.order.push_back(key);
+			}
+		}
+		fillLocked(m_state);
+	}
+
+	/// True if the key has a job (waiting, running or finished) whose result hasn't been taken
+	bool contains(const Key& key) const
+	{
+		std::lock_guard<std::mutex> lock(m_state->mutex);
+		return m_state->entries.count(key) != 0;
+	}
+
+	/// The task of the key's job, started now if it hasn't been. nullptr if !contains(key).
+	std::shared_ptr<BackgroundTask> task(const Key& key)
+	{
+		std::lock_guard<std::mutex> lock(m_state->mutex);
+		auto it = m_state->entries.find(key);
+		if (it == m_state->entries.end())
+		{
+			return nullptr;
+		}
+		if (!it->second.started)
+		{
+			startLocked(m_state, it->first, it->second);
+		}
+		return it->second.task;
+	}
+
+	/// Takes the key's result, waiting for it if needed (see BackgroundTask::wait()). Requires contains(key).
+	/// Rethrows what the job threw.
+	T take(const Key& key)
+	{
+		std::shared_ptr<BackgroundTask> keyTask = task(key);
+		if (!keyTask)
+		{
+			throw std::logic_error("BackgroundPrefetch::take: no job for this key");
+		}
+		keyTask->wait();
+		std::optional<T> result;
+		{
+			std::lock_guard<std::mutex> lock(m_state->mutex);
+			State& s = *m_state;
+			auto it = s.entries.find(key);
+			if (it != s.entries.end() && it->second.task == keyTask)
+			{
+				result = std::move(it->second.result);
+				s.readyBytes -= it->second.bytes;
+				s.entries.erase(it);
+			}
+			fillLocked(m_state);
+		}
+		if (!result)
+		{
+			keyTask->rethrowIfFailed();
+			throw std::logic_error("BackgroundPrefetch::take: the result was dropped");
+		}
+		return std::move(*result);
 	}
 
 private:
-	void fill()
+	struct Entry
 	{
-		while (m_nextToStart < m_count && m_pending.size() < m_window)
+		Job job; // until started
+		std::shared_ptr<BackgroundTask> task;
+		std::optional<T> result;
+		size_t bytes = 0;
+		uint64_t id = 0;
+		bool started = false;
+	};
+
+	struct State
+	{
+		std::mutex mutex;
+		std::unordered_map<Key, Entry, Hash> entries;
+		std::deque<Key> order; // keys whose jobs wait to start (entries taken or started since are skipped)
+		size_t running = 0;
+		size_t readyBytes = 0;
+		uint64_t lastId = 0;
+		bool cancelled = false;
+		BackgroundPrefetchLimits limits;
+		SizeFunc sizeOf;
+	};
+
+	static void startLocked(const std::shared_ptr<State>& state, const Key& key, Entry& entry)
+	{
+		entry.started = true;
+		entry.id = ++state->lastId;
+		++state->running;
+		entry.task = runInBackground([state, key, id = entry.id, job = std::move(entry.job)]() {
+			std::optional<T> result;
+			std::exception_ptr exception;
+			try
+			{
+				result.emplace(job());
+			}
+			catch (...)
+			{
+				exception = std::current_exception();
+			}
+			const size_t bytes = result ? state->sizeOf(*result) : 0;
+			{
+				std::lock_guard<std::mutex> lock(state->mutex);
+				--state->running;
+				auto it = state->entries.find(key);
+				if (result && !state->cancelled && it != state->entries.end() && it->second.id == id)
+				{
+					it->second.result = std::move(result);
+					it->second.bytes = bytes;
+					state->readyBytes += bytes;
+				}
+				fillLocked(state);
+			}
+			if (exception)
+			{
+				std::rethrow_exception(exception); // for BackgroundTask::rethrowIfFailed()
+			}
+		});
+		entry.job = nullptr;
+	}
+
+	static void fillLocked(const std::shared_ptr<State>& state)
+	{
+		State& s = *state;
+		while (!s.cancelled && !s.order.empty() && s.running < s.limits.maxRunning && s.readyBytes < s.limits.maxReadyBytes)
 		{
-			m_pending.push_back(m_start(m_nextToStart++));
+			const Key key = std::move(s.order.front());
+			s.order.pop_front();
+			auto it = s.entries.find(key);
+			if (it != s.entries.end() && !it->second.started)
+			{
+				startLocked(state, it->first, it->second);
+			}
 		}
 	}
 
-	size_t m_count;
-	size_t m_window;
-	StartFunc m_start;
-	size_t m_nextToStart = 0;
-	size_t m_nextToTake = 0;
-	std::deque<BackgroundResult<T>> m_pending;
+	std::shared_ptr<State> m_state;
 };
+
+/// Runs the queued tasks here and waits for those the workers run, until no task is queued or running.
+/// For changes that running tasks must not see, such as rebuilding the file search path.
+/// Stop whatever queues more work (ex. a BackgroundPrefetch) first.
+void finishBackgroundTasks();
 
 /// True on a background worker thread
 bool isBackgroundWorkerThread() noexcept;

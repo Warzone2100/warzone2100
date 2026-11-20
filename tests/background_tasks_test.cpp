@@ -271,58 +271,188 @@ static void testWaitUntilSucceeds()
 	CHECK(task->waitUntil(std::chrono::steady_clock::now() + 5000ms), "waitUntil() returns true once done");
 }
 
-static void testOrderedJobs()
-{
-	const size_t count = 50;
-	const size_t window = 4;
-	size_t started = 0;
-	size_t taken = 0;
-	bool startedPastWindow = false;
-	wz::OrderedBackgroundJobs<size_t> jobs(count, [&](size_t index) {
-		CHECK(index == started, "starts in order (%zu, expected %zu)", index, started);
-		++started;
-		if (started > taken + window)
-		{
-			startedPastWindow = true;
-		}
-		return wz::runInBackgroundWithResult([index] {
-			// Later jobs finish first, to check that the results still come in order
-			std::this_thread::sleep_for(std::chrono::microseconds(200 * (index % 5)));
-			return index * 10;
-		});
-	}, window);
+using Prefetch = wz::BackgroundPrefetch<int, int>;
 
-	for (size_t i = 0; i < count; ++i)
-	{
-		CHECK(!jobs.finished(), "not finished before the last result");
-		if (i % 2 == 0)
-		{
-			jobs.nextTask()->wait();
-		}
-		++taken; // takeNext() starts the next job once it has taken this one
-		size_t result = jobs.takeNext();
-		CHECK(result == i * 10, "result %zu in order (got %zu)", i, result);
-	}
-	CHECK(jobs.finished(), "finished after the last result");
-	CHECK(started == count, "started every job (%zu)", started);
-	CHECK(!startedPastWindow, "never more than the window started ahead");
+static wz::BackgroundPrefetchLimits limits(size_t maxRunning, size_t maxReadyBytes)
+{
+	wz::BackgroundPrefetchLimits l;
+	l.maxRunning = maxRunning;
+	l.maxReadyBytes = maxReadyBytes;
+	return l;
 }
 
-static void testOrderedJobsDropped()
+static std::vector<std::pair<int, Prefetch::Job>> countingJobs(int first, int count, std::atomic<int>* runs, std::atomic<int>* concurrent = nullptr, std::atomic<int>* maxConcurrent = nullptr)
 {
-	// Dropping unfinished jobs must be safe: the work only holds what it captured
-	std::atomic<int> runs(0);
+	std::vector<std::pair<int, Prefetch::Job>> jobs;
+	for (int key = first; key < first + count; ++key)
 	{
-		wz::OrderedBackgroundJobs<int> jobs(10, [&runs](size_t) {
-			return wz::runInBackgroundWithResult([&runs] { ++runs; return 1; });
-		}, 4);
-		CHECK(jobs.takeNext() == 1, "first result");
+		jobs.emplace_back(key, [key, runs, concurrent, maxConcurrent]() {
+			if (concurrent)
+			{
+				const int now = ++(*concurrent);
+				int seen = maxConcurrent->load();
+				while (now > seen && !maxConcurrent->compare_exchange_weak(seen, now)) { }
+			}
+			std::this_thread::sleep_for(std::chrono::microseconds(300 * (key % 4)));
+			++runs[key];
+			if (concurrent)
+			{
+				--(*concurrent);
+			}
+			return key * 10;
+		});
 	}
-	// Four started, and taking the first started a fifth. Without workers, only the taken one ran.
-	const int expected = (wz::backgroundWorkerCount() > 0) ? 5 : 1;
-	waitFor([&] { return runs.load() >= expected; });
+	return jobs;
+}
+
+static void testPrefetchInOrder()
+{
+	std::atomic<int> runs[64] = {};
+	std::atomic<int> concurrent(0), maxConcurrent(0);
+	const size_t maxRunning = 3;
+	Prefetch prefetch([](const int&) { return size_t(1); }, limits(maxRunning, 1000));
+	prefetch.setPending(countingJobs(0, 50, runs, &concurrent, &maxConcurrent));
+	for (int key = 0; key < 50; ++key)
+	{
+		CHECK(prefetch.contains(key), "has %d before taking it", key);
+		if (key % 2 == 0)
+		{
+			prefetch.task(key)->wait();
+		}
+		const int result = prefetch.take(key);
+		CHECK(result == key * 10, "result of %d (got %d)", key, result);
+		CHECK(!prefetch.contains(key), "%d is gone once taken", key);
+	}
+	for (int key = 0; key < 50; ++key)
+	{
+		CHECK(runs[key].load() == 1, "job %d ran once (%d)", key, runs[key].load());
+	}
+	// Asking for a job that hasn't started starts it beyond the limit: at most one more
+	CHECK(maxConcurrent.load() <= static_cast<int>(maxRunning) + 1, "at most %zu + 1 jobs at once (%d)", maxRunning, maxConcurrent.load());
+}
+
+static void testPrefetchRefillsWithoutConsumer()
+{
+	if (wz::backgroundWorkerCount() == 0)
+	{
+		return;
+	}
+	std::atomic<int> runs[64] = {};
+	Prefetch prefetch([](const int&) { return size_t(1); }, limits(2, 1000));
+	prefetch.setPending(countingJobs(0, 20, runs));
+	// Nothing is taken: finished jobs start the next ones by themselves
+	const bool allRan = waitFor([&] { int n = 0; for (int k = 0; k < 20; ++k) { n += runs[k].load(); } return n == 20; });
+	CHECK(allRan, "all jobs ran without the consumer taking any");
+}
+
+static void testPrefetchBudget()
+{
+	if (wz::backgroundWorkerCount() == 0)
+	{
+		return;
+	}
+	auto ran = [](std::atomic<int>* runs) { int n = 0; for (int k = 0; k < 20; ++k) { n += runs[k].load(); } return n; };
+	std::atomic<int> runs[64] = {};
+	Prefetch prefetch([](const int&) { return size_t(10); }, limits(1, 30));
+	prefetch.setPending(countingJobs(0, 20, runs));
+	waitFor([&] { return ran(runs) >= 3; });
+	std::this_thread::sleep_for(30ms);
+	CHECK(ran(runs) == 3, "stops once the ready results reach the budget (%d ran)", ran(runs));
+	CHECK(prefetch.take(1) == 10, "takes out of order");
+	waitFor([&] { return ran(runs) >= 4; });
+	std::this_thread::sleep_for(30ms);
+	CHECK(ran(runs) == 4, "taking one frees budget for one more (%d ran)", ran(runs));
+}
+
+static void testPrefetchSetPendingKeepsStarted()
+{
+	std::atomic<int> runs[64] = {};
+	Prefetch prefetch([](const int&) { return size_t(1); }, limits(2, 1000));
+	prefetch.setPending(countingJobs(0, 10, runs));
+	CHECK(prefetch.take(7) == 70, "take a job that may not have started");
+	prefetch.task(3)->wait();
+	// A new order: some old keys again, some new ones, some old ones left out
+	auto jobs = countingJobs(20, 5, runs);
+	auto old = countingJobs(2, 3, runs); // keys 2, 3, 4
+	jobs.insert(jobs.begin(), old.begin(), old.end());
+	prefetch.setPending(std::move(jobs));
+	CHECK(prefetch.contains(3), "kept a finished result");
+	CHECK(prefetch.take(3) == 30, "its result");
+	for (int key : {2, 4, 20, 21, 22, 23, 24})
+	{
+		CHECK(prefetch.contains(key) && prefetch.take(key) == key * 10, "key %d", key);
+	}
+	for (int key : {2, 3, 4, 7, 20, 24})
+	{
+		CHECK(runs[key].load() == 1, "job %d ran once (%d)", key, runs[key].load());
+	}
+	CHECK(!prefetch.contains(8) || runs[8].load() == 1, "a dropped key that hadn't started isn't kept");
+}
+
+static void testPrefetchDroppedWhileRunning()
+{
+	std::atomic<int> runs[64] = {};
+	{
+		Prefetch prefetch([](const int&) { return size_t(1); }, limits(4, 1000));
+		prefetch.setPending(countingJobs(0, 30, runs));
+		prefetch.take(0);
+	}
 	std::this_thread::sleep_for(20ms);
-	CHECK(runs.load() == expected, "only the started jobs ran (%d, expected %d)", runs.load(), expected);
+	int total = 0;
+	for (int k = 0; k < 30; ++k) { total += runs[k].load(); }
+	CHECK(total < 30, "dropping stops the jobs that hadn't started (%d ran)", total);
+}
+
+static void testPrefetchException()
+{
+	Prefetch prefetch([](const int&) { return size_t(1); }, limits(2, 1000));
+	std::vector<std::pair<int, Prefetch::Job>> jobs;
+	jobs.emplace_back(1, []() -> int { throw std::runtime_error("boom"); });
+	jobs.emplace_back(2, []() { return 2; });
+	prefetch.setPending(std::move(jobs));
+	bool threw = false;
+	try
+	{
+		prefetch.take(1);
+	}
+	catch (const std::runtime_error&)
+	{
+		threw = true;
+	}
+	CHECK(threw, "take() rethrows what the job threw");
+	CHECK(prefetch.take(2) == 2, "other jobs carry on");
+}
+
+static void testPrefetchWithoutLimits()
+{
+	// maxRunning 0 (as without workers): nothing starts until asked for
+	std::atomic<int> runs[64] = {};
+	Prefetch prefetch([](const int&) { return size_t(1); }, limits(0, 1000));
+	prefetch.setPending(countingJobs(0, 5, runs));
+	std::this_thread::sleep_for(20ms);
+	CHECK(runs[0].load() + runs[1].load() + runs[4].load() == 0, "nothing ran before it was asked for");
+	CHECK(prefetch.take(4) == 40, "takes on demand");
+	CHECK(runs[0].load() == 0, "the others still haven't run");
+}
+
+static void testFinishBackgroundTasks()
+{
+	std::atomic<int> counter(0);
+	std::vector<std::shared_ptr<wz::BackgroundTask>> tasks;
+	for (int i = 0; i < 50; ++i)
+	{
+		tasks.push_back(wz::runInBackground([&counter] { std::this_thread::sleep_for(200us); ++counter; }));
+	}
+	wz::finishBackgroundTasks();
+	if (wz::backgroundWorkerCount() > 0)
+	{
+		CHECK(counter.load() == 50, "finishBackgroundTasks() ran or waited for every queued task (%d)", counter.load());
+	}
+	for (auto& task : tasks)
+	{
+		task->wait();
+	}
+	CHECK(counter.load() == 50, "all ran (%d)", counter.load());
 }
 
 static void testShutdownDrains()
@@ -350,8 +480,14 @@ int main()
 	testWaitRunsUnstartedWorkHere();
 	testRunOneQueued();
 	testWaitUntilSucceeds();
-	testOrderedJobs();
-	testOrderedJobsDropped();
+	testPrefetchInOrder();
+	testPrefetchRefillsWithoutConsumer();
+	testPrefetchBudget();
+	testPrefetchSetPendingKeepsStarted();
+	testPrefetchDroppedWhileRunning();
+	testPrefetchException();
+	testPrefetchWithoutLimits();
+	testFinishBackgroundTasks();
 	testShutdownDrains(); // last: stops the workers
 
 	CHECK(assertionsLogged.load() == 0, "no assertion failed (%d)", assertionsLogged.load());
