@@ -786,8 +786,9 @@ bool isBlindPlayerInfoState()
 
 // ////////////////////////////////////////////////////////////////////////////
 // return a players name.
-const char *getPlayerName(uint32_t player, bool treatAsNonHost)
+const char *getPlayerNameUntagged(uint32_t player, uint8_t &nameTag, bool treatAsNonHost)
 {
+	nameTag = 0;
 	const bool aiPlayer = (static_cast<size_t>(player) < NetPlay.players.size()) && (NetPlay.players[player].ai >= 0) && !NetPlay.players[player].allocated;
 
 	if (aiPlayer && GetGameMode() == GS_NORMAL && !challengeActive)
@@ -819,7 +820,31 @@ const char *getPlayerName(uint32_t player, bool treatAsNonHost)
 		}
 	}
 
+	if (NetPlay.players[player].nameTag >= 2)
+	{
+		// the host's tag for a duplicate name
+		nameTag = NetPlay.players[player].nameTag;
+	}
 	return NetPlay.players[player].name;
+}
+
+const char *getPlayerName(uint32_t player, bool treatAsNonHost)
+{
+	uint8_t nameTag = 0;
+	const char *name = getPlayerNameUntagged(player, nameTag, treatAsNonHost);
+	if (nameTag < 2)
+	{
+		return name;
+	}
+	static char tagged[MAX_CONNECTED_PLAYERS][StringSize + 8];
+	ASSERT_OR_RETURN(name, player < MAX_CONNECTED_PLAYERS, "invalid player: %u", player);
+	sstrcpy(tagged[player], playerNameWithTag(name, nameTag).c_str());
+	return tagged[player];
+}
+
+std::string playerNameWithTag(std::string const &name, uint8_t nameTag)
+{
+	return (nameTag >= 2) ? astringf("%s #%u", name.c_str(), static_cast<unsigned>(nameTag)) : name;
 }
 
 // return a "generic" player name that is fixed based on the player idx (useful for blind mode games)

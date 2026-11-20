@@ -1669,6 +1669,10 @@ static void WzCmdInterfaceDumpHumanPlayerVarsImpl(uint32_t player, bool gameHasF
 	PLAYER const &p = NetPlay.players[player];
 
 	j["name"] = p.name;
+	if (p.nameTag >= 2)
+	{
+		j["nametag"] = p.nameTag;
+	}
 
 	if (!gameHasFiredUp)
 	{

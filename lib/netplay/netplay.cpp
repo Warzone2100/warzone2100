@@ -38,6 +38,7 @@
 #include <time.h>			// for stats
 #include <physfs.h>
 #include "lib/framework/physfs_ext.h"
+#include "lib/framework/displayname.h"
 #include <string.h>
 #include <memory>
 #include <thread>
@@ -830,11 +831,14 @@ static void NETSendNPlayerInfoTo(uint32_t *index, uint32_t indexLen, unsigned to
 			// send a generic player name
 			const char* genericName = getPlayerGenericName(index[n]);
 			NETstring(w, genericName, static_cast<uint16_t>(strlen(genericName) + 1));
+			uint8_t noTag = 0;
+			NETuint8_t(w, noTag);
 		}
 		else
 		{
 			// send the actual player name
 			NETstring(w, NetPlay.players[index[n]].name, static_cast<uint16_t>(sizeof(NetPlay.players[index[n]].name)));
+			NETuint8_t(w, NetPlay.players[index[n]].nameTag);
 		}
 		NETuint32_t(w, NetPlay.players[index[n]].heartattacktime);
 		NETint32_t(w, NetPlay.players[index[n]].colour);
@@ -1152,6 +1156,10 @@ static void NETplayerLeaving(UDWORD index, bool quietSocketClose)
 	if (ingame.localJoiningInProgress)  // Only if game hasn't actually started yet.
 	{
 		NET_DestroyPlayer(index);       // sets index player's array to false
+		if (NetPlay.isHost)
+		{
+			NETfixDuplicatePlayerNames();
+		}
 		if (!wasSpectator)
 		{
 			resetReadyStatus(false, shouldSkipReadyResetOnPlayerJoinLeaveEvent());		// reset ready status for all players
@@ -1191,6 +1199,7 @@ static void NETplayerDropped(UDWORD index)
 		NETend(w);
 		debug(LOG_INFO, "sending NET_PLAYER_DROPPED for player %d", id);
 		NET_DestroyPlayer(id);          // just clears array
+		NETfixDuplicatePlayerNames();
 		if (!wasSpectator)
 		{
 			resetReadyStatus(false, shouldSkipReadyResetOnPlayerJoinLeaveEvent());		// reset ready status for all players
@@ -1286,7 +1295,8 @@ bool NETchangePlayerName(UDWORD index, char *newName)
 
 void NETfixDuplicatePlayerNames(optional<uint32_t> changedPlayer)
 {
-	// The host keeps its name, and a player who just joined or changed name gives way to everyone else
+	ASSERT_HOST_ONLY(return);
+	// The host keeps its name untagged, and a player who just joined gives way to everyone else
 	std::vector<uint32_t> order;
 	order.reserve(MAX_CONNECTED_PLAYERS);
 	if (NetPlay.hostPlayer < MAX_CONNECTED_PLAYERS)
@@ -1305,41 +1315,32 @@ void NETfixDuplicatePlayerNames(optional<uint32_t> changedPlayer)
 		order.push_back(changedPlayer.value());
 	}
 
-	char name[StringSize];
-	unsigned pass;
-	for (size_t k = 1; k < order.size(); ++k)
+	// (names are certified by their players, so the host tags a duplicate, or a lookalike, instead of changing it)
+	bool changed = false;
+	for (size_t k = 0; k < order.size(); ++k)
 	{
-		const uint32_t i = order[k];
-		sstrcpy(name, NetPlay.players[i].name);
-		if (name[0] == '\0' || !NetPlay.players[i].allocated)
+		PLAYER &player = NetPlay.players[order[k]];
+		uint8_t tag = 0;
+		if (k > 0 && player.allocated && player.name[0] != '\0')
 		{
-			continue;  // Ignore empty names.
+			unsigned before = 0;
+			for (size_t j = 0; j != k; ++j)
+			{
+				before += displayNamesLookAlike(player.name, NetPlay.players[order[j]].name) ? 1 : 0;
+			}
+			tag = before > 0 ? static_cast<uint8_t>(std::min<unsigned>(before + 1, UINT8_MAX)) : 0;
 		}
-		for (pass = 0; pass != 101; ++pass)
+		if (player.nameTag != tag)
 		{
-			if (pass != 0)
-			{
-				ssprintf(name, "%s_%X", NetPlay.players[i].name, pass + 1);
-			}
-
-			size_t j;
-			for (j = 0; j != k; ++j)
-			{
-				if (strcmp(name, NetPlay.players[order[j]].name) == 0)
-				{
-					break;  // Duplicate name.
-				}
-			}
-
-			if (j == k)
-			{
-				break;  // Unique name.
-			}
+			debug(LOG_NET, "Tagging the name of player %u as #%u", order[k], static_cast<unsigned>(tag));
+			player.nameTag = tag;
+			changed = true;
 		}
-		if (pass != 0)
-		{
-			NETchangePlayerName(i, name);
-		}
+	}
+	if (changed)
+	{
+		NETSendAllPlayerInfoTo(NET_ALL_PLAYERS);
+		netPlayersUpdated = true;
 	}
 }
 
@@ -2892,6 +2893,7 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 				oldName.clear();
 				oldName = NetPlay.players[index].name;
 				NETstring(r, NetPlay.players[index].name, sizeof(NetPlay.players[index].name));
+				NETuint8_t(r, NetPlay.players[index].nameTag);
 				NETuint32_t(r, heartattacktime);
 				NETint32_t(r, colour);
 				NETint32_t(r, position);

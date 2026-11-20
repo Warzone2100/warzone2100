@@ -158,7 +158,7 @@ void GameFramePlayerStatsWidget::rebuildSeries()
 			continue; // open / closed slot
 		}
 		Series s;
-		s.label = WzString::fromUtf8(playerAttrs[player].name);
+		s.label = WzString::fromUtf8(playerAttrs[player].shownName());
 		s.color = pal_GetTeamColour(playerAttrs[player].colour);
 		for (const auto& frame : frames)
 		{
