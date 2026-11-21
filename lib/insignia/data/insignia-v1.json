@@ -1,0 +1,585 @@
+{
+ "_comment": "Shared data for wz2100-insignia-v1. Both the C++ and the JavaScript implementations load this file. Changing anything in it changes players' marks, so any change is a new mark version (see spec/wz2100-insignia-v1.md).",
+ "version": "wz2100-insignia-v1",
+ "license": "GPL-3.0-or-later",
+ "argon2id": {
+  "version": 19,
+  "memoryKiB": 98304,
+  "passes": 3,
+  "lanes": 1,
+  "outputBytes": 32,
+  "salt": "wz2100-mark-v001"
+ },
+ "streamTag": "wz2100-insignia-v1:",
+ "fingerprint": {
+  "alphabet": "BCDFGJLMPQRVWXYZ",
+  "groups": [
+   4,
+   4,
+   4
+  ]
+ },
+ "palette": [
+  {
+   "name": "Bone",
+   "hex": "#e9e3d2",
+   "ink": "#11161b"
+  },
+  {
+   "name": "Coal",
+   "hex": "#1b2026",
+   "ink": "#ece7da"
+  },
+  {
+   "name": "Gold",
+   "hex": "#d4a72c",
+   "ink": "#11161b"
+  },
+  {
+   "name": "Steel",
+   "hex": "#8e9bab",
+   "ink": "#11161b"
+  },
+  {
+   "name": "Crimson",
+   "hex": "#b3262f",
+   "ink": "#ece7da"
+  },
+  {
+   "name": "Azure",
+   "hex": "#2c69c0",
+   "ink": "#ece7da"
+  },
+  {
+   "name": "Moss",
+   "hex": "#4f8a3a",
+   "ink": "#ece7da"
+  },
+  {
+   "name": "Violet",
+   "hex": "#6d45a8",
+   "ink": "#ece7da"
+  },
+  {
+   "name": "Ember",
+   "hex": "#e0782a",
+   "ink": "#ece7da"
+  },
+  {
+   "name": "Teal",
+   "hex": "#1f9a96",
+   "ink": "#ece7da"
+  },
+  {
+   "name": "Sky",
+   "hex": "#7fc4ea",
+   "ink": "#11161b"
+  },
+  {
+   "name": "Umber",
+   "hex": "#6e4a2c",
+   "ink": "#ece7da"
+  }
+ ],
+ "contrast": [
+  [
+   1000,
+   12787,
+   1749,
+   2205,
+   5064,
+   4212,
+   3257,
+   5341,
+   2377,
+   2676,
+   1491,
+   6115
+  ],
+  [
+   12787,
+   1000,
+   7308,
+   5796,
+   2525,
+   3035,
+   3925,
+   2393,
+   5377,
+   4777,
+   8575,
+   2090
+  ],
+  [
+   1749,
+   7308,
+   1000,
+   1260,
+   2894,
+   2407,
+   1861,
+   3052,
+   1359,
+   1529,
+   1173,
+   3495
+  ],
+  [
+   2205,
+   5796,
+   1260,
+   1000,
+   2295,
+   1909,
+   1476,
+   2421,
+   1077,
+   1213,
+   1479,
+   2772
+  ],
+  [
+   5064,
+   2525,
+   2894,
+   2295,
+   1000,
+   1202,
+   1554,
+   1054,
+   2129,
+   1892,
+   3396,
+   1207
+  ],
+  [
+   4212,
+   3035,
+   2407,
+   1909,
+   1202,
+   1000,
+   1293,
+   1268,
+   1771,
+   1573,
+   2825,
+   1451
+  ],
+  [
+   3257,
+   3925,
+   1861,
+   1476,
+   1554,
+   1293,
+   1000,
+   1639,
+   1369,
+   1217,
+   2184,
+   1877
+  ],
+  [
+   5341,
+   2393,
+   3052,
+   2421,
+   1054,
+   1268,
+   1639,
+   1000,
+   2246,
+   1995,
+   3582,
+   1144
+  ],
+  [
+   2377,
+   5377,
+   1359,
+   1077,
+   2129,
+   1771,
+   1369,
+   2246,
+   1000,
+   1125,
+   1594,
+   2571
+  ],
+  [
+   2676,
+   4777,
+   1529,
+   1213,
+   1892,
+   1573,
+   1217,
+   1995,
+   1125,
+   1000,
+   1794,
+   2284
+  ],
+  [
+   1491,
+   8575,
+   1173,
+   1479,
+   3396,
+   2825,
+   2184,
+   3582,
+   1594,
+   1794,
+   1000,
+   4101
+  ],
+  [
+   6115,
+   2090,
+   3495,
+   2772,
+   1207,
+   1451,
+   1877,
+   1144,
+   2571,
+   2284,
+   4101,
+   1000
+  ]
+ ],
+ "rules": {
+  "secondColor": {
+   "minContrastField": 1600
+  },
+  "chargeColor": {
+   "minContrastField": 1700,
+   "minContrastSecond": 1250
+  },
+  "bandColor": {
+   "minContrastField": 1500
+  },
+  "chiefColor": {
+   "minContrastField": 1500
+  },
+  "starColorExcluded": "Crimson",
+  "blocked": [
+   {
+    "charge": "Star",
+    "anyColor": "Crimson"
+   },
+   {
+    "charge": "Ring",
+    "division": [
+     "Quarterly",
+     "Per saltire"
+    ]
+   }
+  ]
+ },
+ "shapes": [
+  {
+   "name": "Chamfered",
+   "path": "M12 4H52L60 12V52L52 60H12L4 52V12Z"
+  },
+  {
+   "name": "Shield",
+   "path": "M12 5H52L58 11V36L32 60 6 36V11Z"
+  },
+  {
+   "name": "Hexagon",
+   "path": "M32 3 57 17.5V46.5L32 61 7 46.5V17.5Z"
+  },
+  {
+   "name": "Disc",
+   "path": "M32 4A28 28 0 1 1 31.99 4Z"
+  },
+  {
+   "name": "Diamond",
+   "path": "M32 2 62 32 32 62 2 32Z"
+  },
+  {
+   "name": "Octagon",
+   "path": "M21 4H43L60 21V43L43 60H21L4 43V21Z"
+  }
+ ],
+ "divisions": [
+  {
+   "name": "Plain",
+   "path": ""
+  },
+  {
+   "name": "Per pale",
+   "path": "M32 0H64V64H32Z"
+  },
+  {
+   "name": "Per fess",
+   "path": "M0 32H64V64H0Z"
+  },
+  {
+   "name": "Per bend",
+   "path": "M0 0 64 64H0Z"
+  },
+  {
+   "name": "Per bend sinister",
+   "path": "M64 0V64H0Z"
+  },
+  {
+   "name": "Quarterly",
+   "path": "M32 0H64V32H32ZM0 32H32V64H0Z"
+  },
+  {
+   "name": "Per chevron",
+   "path": "M0 64V50L32 24 64 50V64Z"
+  },
+  {
+   "name": "Per saltire",
+   "path": "M0 0H64L32 32ZM0 64H64L32 32Z"
+  }
+ ],
+ "bands": [
+  {
+   "name": "Fess",
+   "path": "M-2 25H66V39H-2Z"
+  },
+  {
+   "name": "Pale",
+   "path": "M25-2H39V66H25Z"
+  },
+  {
+   "name": "Bend",
+   "path": "M-6 4 4-6 70 60 60 70Z"
+  },
+  {
+   "name": "Bend sinister",
+   "path": "M60-6 70 4 4 70-6 60Z"
+  },
+  {
+   "name": "Chevron",
+   "path": "M-2 47 32 19 66 47V61L32 33-2 61Z"
+  },
+  {
+   "name": "Chevron reversed",
+   "path": "M-2 17 32 45 66 17V3L32 31-2 3Z"
+  },
+  {
+   "name": "Pile",
+   "path": "M17-2H47L32 48Z"
+  },
+  {
+   "name": "Twin bars",
+   "path": "M-2 19H66V27H-2ZM-2 37H66V45H-2Z"
+  }
+ ],
+ "charges": [
+  {
+   "name": "Star",
+   "path": "M0-11 3.2-3.5 11.4-3.5 4.8 1.6 7.2 9.6 0 4.8-7.2 9.6-4.8 1.6-11.4-3.5-3.2-3.5Z"
+  },
+  {
+   "name": "Chevron",
+   "path": "M-11 6 0-5 11 6V11L0 0-11 11Z"
+  },
+  {
+   "name": "Rocket",
+   "path": "M0-11.5C3.2-8.5 4.2-4.5 4.2 1V5.5L7.5 9V11.5H4.4L3.4 8.6H-3.4L-4.4 11.5H-7.5V9L-4.2 5.5V1C-4.2-4.5-3.2-8.5 0-11.5Z"
+  },
+  {
+   "name": "Gear",
+   "path": "M-2-11H2L3-7.6 6.1-9.3 8.9-6.5 7.2-3.4 11-2V2L7.2 3.4 8.9 6.5 6.1 9.3 3 7.6 2 11H-2L-3 7.6-6.1 9.3-8.9 6.5-7.2 3.4-11 2V-2L-7.2-3.4-8.9-6.5-6.1-9.3-3-7.6ZM0-3.5A3.5 3.5 0 1 0 .01-3.5Z"
+  },
+  {
+   "name": "Compass",
+   "path": "M0-11.5 2.6-2.6 11.5 0 2.6 2.6 0 11.5-2.6 2.6-11.5 0-2.6-2.6Z"
+  },
+  {
+   "name": "Triangle",
+   "path": "M0-11 11 9H-11Z"
+  },
+  {
+   "name": "Ring",
+   "path": "M0-10A10 10 0 1 1-.01-10ZM0-5.5A5.5 5.5 0 1 0 .01-5.5Z"
+  },
+  {
+   "name": "Peaks",
+   "path": "M-11.5 9-4.5-5.5-.5 1.5 4.5-9 11.5 9Z"
+  },
+  {
+   "name": "Lozenge",
+   "path": "M0-11 8 0 0 11-8 0Z"
+  },
+  {
+   "name": "Arrow",
+   "path": "M0-11 10-1H4V11H-4V-1H-10Z"
+  },
+  {
+   "name": "Shield",
+   "path": "M-9-10.5H9V-1C9 5 5 9 0 11.5C-5 9-9 5-9-1Z"
+  },
+  {
+   "name": "Nut",
+   "path": "M0-11 9.5-5.5V5.5L0 11-9.5 5.5V-5.5ZM0-4A4 4 0 1 0 .01-4Z"
+  },
+  {
+   "name": "Tower",
+   "path": "M-8-10H-4V-7H-1.5V-10H1.5V-7H4V-10H8V-3L5.5-1V11H-5.5V-1L-8-3Z"
+  },
+  {
+   "name": "Wings",
+   "path": "M0-2 11-9 9-2 12 0 8 2 10 6 0 3-10 6-8 2-12 0-9-2-11-9Z"
+  },
+  {
+   "name": "Crown",
+   "path": "M-10.5 7V-7L-5-1 0-9.5 5-1 10.5-7V7ZM-10.5 8.5H10.5V11.5H-10.5Z"
+  },
+  {
+   "name": "Tank",
+   "path": "M-11 3H11L8 9H-8ZM-7-3H6V2H-7ZM6-1H12V0.6H6Z"
+  },
+  {
+   "name": "Flask",
+   "path": "M-3.6-11.5H3.6V-9.3H2.4V-4.2L6.4 1.2H-6.4L-2.4-4.2V-9.3H-3.6ZM-7.5 2.8H7.5L10.2 7.8C11 9.6 10.2 11.5 8.3 11.5H-8.3C-10.2 11.5-11 9.6-10.2 7.8Z"
+  },
+  {
+   "name": "Chip",
+   "path": "M-6.5-6.5H6.5V6.5H-6.5ZM-4.5-11H-2V-6H-4.5ZM-1.25-11H1.25V-6H-1.25ZM2-11H4.5V-6H2ZM-4.5 6H-2V11H-4.5ZM-1.25 6H1.25V11H-1.25ZM2 6H4.5V11H2ZM-11-4.5H-6V-2H-11ZM-11-1.25H-6V1.25H-11ZM-11 2H-6V4.5H-11ZM6-4.5H11V-2H6ZM6-1.25H11V1.25H6ZM6 2H11V4.5H6Z"
+  }
+ ],
+ "arrangements": [
+  {
+   "name": "One",
+   "charges": [
+    {
+     "transform": "translate(32 39.7) scale(1.00)",
+     "shadow": "translate(33.0 41.1) scale(1.00)",
+     "strokeWidth": "0.80"
+    }
+   ]
+  },
+  {
+   "name": "Two",
+   "charges": [
+    {
+     "transform": "translate(21 40.4) scale(0.64)",
+     "shadow": "translate(22.0 41.8) scale(0.64)",
+     "strokeWidth": "1.25"
+    },
+    {
+     "transform": "translate(43 40.4) scale(0.64)",
+     "shadow": "translate(44.0 41.8) scale(0.64)",
+     "strokeWidth": "1.25"
+    }
+   ]
+  },
+  {
+   "name": "Three",
+   "charges": [
+    {
+     "transform": "translate(32 31.8) scale(0.56)",
+     "shadow": "translate(33.0 33.2) scale(0.56)",
+     "strokeWidth": "1.43"
+    },
+    {
+     "transform": "translate(20 46.2) scale(0.56)",
+     "shadow": "translate(21.0 47.6) scale(0.56)",
+     "strokeWidth": "1.43"
+    },
+    {
+     "transform": "translate(44 46.2) scale(0.56)",
+     "shadow": "translate(45.0 47.6) scale(0.56)",
+     "strokeWidth": "1.43"
+    }
+   ]
+  },
+  {
+   "name": "Four",
+   "charges": [
+    {
+     "transform": "translate(21 31.8) scale(0.50)",
+     "shadow": "translate(22.0 33.2) scale(0.50)",
+     "strokeWidth": "1.61"
+    },
+    {
+     "transform": "translate(43 31.8) scale(0.50)",
+     "shadow": "translate(44.0 33.2) scale(0.50)",
+     "strokeWidth": "1.61"
+    },
+    {
+     "transform": "translate(21 47.6) scale(0.50)",
+     "shadow": "translate(22.0 49.0) scale(0.50)",
+     "strokeWidth": "1.61"
+    },
+    {
+     "transform": "translate(43 47.6) scale(0.50)",
+     "shadow": "translate(44.0 49.0) scale(0.50)",
+     "strokeWidth": "1.61"
+    }
+   ]
+  }
+ ],
+ "notches": [
+  {
+   "x1": "32.00",
+   "y1": "4.50",
+   "x2": "32.00",
+   "y2": "0.50"
+  },
+  {
+   "x1": "51.45",
+   "y1": "12.55",
+   "x2": "54.27",
+   "y2": "9.73"
+  },
+  {
+   "x1": "59.50",
+   "y1": "32.00",
+   "x2": "63.50",
+   "y2": "32.00"
+  },
+  {
+   "x1": "51.45",
+   "y1": "51.45",
+   "x2": "54.27",
+   "y2": "54.27"
+  },
+  {
+   "x1": "32.00",
+   "y1": "59.50",
+   "x2": "32.00",
+   "y2": "63.50"
+  },
+  {
+   "x1": "12.55",
+   "y1": "51.45",
+   "x2": "9.73",
+   "y2": "54.27"
+  },
+  {
+   "x1": "4.50",
+   "y1": "32.00",
+   "x2": "0.50",
+   "y2": "32.00"
+  },
+  {
+   "x1": "12.55",
+   "y1": "12.55",
+   "x2": "9.73",
+   "y2": "9.73"
+  }
+ ],
+ "drawing": {
+  "outline": "#0b0f13",
+  "bezel": "#252d37",
+  "notchOn": "#e9e3d2",
+  "notchOff": "#3a4450",
+  "notchOnWidth": "3.6",
+  "notchOffWidth": "1.2",
+  "outer": "translate(6.4 6.4) scale(.8)",
+  "inner": "translate(3.2 3.2) scale(.9)",
+  "chief": "M-2-2H66V15H42L38 20H26L22 15H-2Z",
+  "chiefCharge": "translate(32 10) scale(.52)"
+ }
+}
