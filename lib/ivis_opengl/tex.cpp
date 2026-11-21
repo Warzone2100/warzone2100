@@ -23,6 +23,7 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/background_tasks.h"
 #include "lib/framework/loading_task.h"
+#include "lib/framework/physfs_ext.h"
 #include "lib/framework/resource_loading_controller.h"
 
 #include "lib/ivis_opengl/ivisdef.h"
@@ -209,54 +210,125 @@ gfx_api::texture* loadTextureHandleGraphicsOverrides(const char *filename, gfx_a
 namespace
 {
 
-// The active TexturePagePrefetch (main thread only)
+// The file a texture page loads from: the image file (.png or .ktx2) and the search path entry it comes from
+struct TexturePageSource
+{
+	std::string imageFile;
+	std::string realDir;
+	bool operator==(const TexturePageSource& other) const = default;
+};
+
+static optional<TexturePageSource> imageSource(const std::string& loadPath)
+{
+	const WzString imageFile = gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(loadPath));
+	if (!PHYSFS_exists(imageFile.toUtf8().c_str()))
+	{
+		return nullopt;
+	}
+	return TexturePageSource{imageFile.toUtf8(), WZ_PHYSFS_getRealDir_String(imageFile.toUtf8().c_str())};
+}
+
+// The file loadTextureHandleGraphicsOverrides() would read now, as far as the search path tells. Any thread.
+static optional<TexturePageSource> currentTexturePageSource(const std::string& filename)
+{
+	if (auto source = imageSource(WZ_CURRENT_GRAPHICS_OVERRIDES_PREFIX "/texpages/" + filename))
+	{
+		return source;
+	}
+	return imageSource("texpages/" + filename);
+}
+
+struct PreparedTexturePage
+{
+	gfx_api::PreparedTexture texture;
+	optional<TexturePageSource> source; // as it was before the file was read
+};
+
+// The active texture page prefetch (main thread only)
 class TexturePagePrefetchState
 {
 public:
-	explicit TexturePagePrefetchState(std::vector<TexturePageRequest> requests)
-	: m_jobs([](const gfx_api::PreparedTexture& prepared) { return preparedTextureBytes(prepared); })
-	{
-		auto env = std::make_shared<const gfx_api::TextureLoadEnvironment>(gfx_api::TextureLoadEnvironment::capture());
-		std::vector<std::pair<std::string, Jobs::Job>> jobs;
-		jobs.reserve(requests.size());
-		for (auto& request : requests)
-		{
-			// Only the first load of a page that isn't loaded yet reads the file
-			if (_NAME_TO_TEX_PAGE_MAP.count(request.filename) != 0 || !m_textureTypes.emplace(request.filename, request.textureType).second)
-			{
-				continue;
-			}
-			jobs.emplace_back(request.filename, [env, filename = request.filename, textureType = request.textureType]() {
-				return prepareTexturePageHandleGraphicsOverrides(*env, filename, textureType, -1, -1);
-			});
-		}
-		m_jobs.setPending(std::move(jobs));
-	}
+	explicit TexturePagePrefetchState(gfx_api::TextureLoadEnvironment env)
+	: m_env(std::make_shared<const gfx_api::TextureLoadEnvironment>(std::move(env)))
+	, m_jobs([](const PreparedTexturePage& prepared) { return preparedTextureBytes(prepared.texture); })
+	{ }
 
+	const gfx_api::TextureLoadEnvironment& environment() const { return *m_env; }
 	uint64_t generation() const { return m_generation; }
 
-	// True if this page load can take a prefetched page
+	// Replaces the order of the pages not started yet
+	void update(std::vector<TexturePageRequest> requests)
+	{
+		m_jobs.setPending(jobsFor(std::move(requests)));
+	}
+
+	// Adds pages after those waiting
+	void add(std::vector<TexturePageRequest> requests)
+	{
+		m_jobs.addPending(jobsFor(std::move(requests)));
+	}
+
+	// True if this page load may take a prefetched page
 	bool has(const std::string& filename, gfx_api::texture_type textureType, int maxWidth, int maxHeight) const
 	{
 		auto it = m_textureTypes.find(filename);
 		return maxWidth == -1 && maxHeight == -1 && it != m_textureTypes.end() && it->second == textureType && m_jobs.contains(filename);
 	}
 
+private:
+	using Jobs = wz::BackgroundPrefetch<std::string, PreparedTexturePage>;
+
+	std::vector<std::pair<std::string, Jobs::Job>> jobsFor(std::vector<TexturePageRequest> requests)
+	{
+		std::vector<std::pair<std::string, Jobs::Job>> jobs;
+		jobs.reserve(requests.size());
+		for (auto& request : requests)
+		{
+			// Only the first load of a page that isn't loaded yet reads the file
+			if (_NAME_TO_TEX_PAGE_MAP.count(request.filename) != 0)
+			{
+				continue;
+			}
+			m_textureTypes.emplace(request.filename, request.textureType); // a page already listed keeps its type
+			if (m_textureTypes.at(request.filename) != request.textureType)
+			{
+				continue;
+			}
+			jobs.emplace_back(request.filename, [env = m_env, filename = request.filename, textureType = request.textureType]() {
+				PreparedTexturePage prepared;
+				prepared.source = currentTexturePageSource(filename);
+				prepared.texture = prepareTexturePageHandleGraphicsOverrides(*env, filename, textureType, -1, -1);
+				return prepared;
+			});
+		}
+		return jobs;
+	}
+
+public:
 	// The task preparing the page (started now if it wasn't). Only if has().
 	std::shared_ptr<wz::BackgroundTask> task(const std::string& filename)
 	{
 		return m_jobs.task(filename);
 	}
 
-	// Takes the prepared page, waiting for it if needed. Only if has().
-	gfx_api::PreparedTexture take(const std::string& filename)
+	// Takes the prepared page (waiting for it if needed) if it is what loading the page now would give. Only if has().
+	optional<gfx_api::PreparedTexture> takeIfCurrent(const std::string& filename)
 	{
-		return m_jobs.take(filename);
+		PreparedTexturePage prepared = m_jobs.take(filename);
+		if (gfx_api::TextureLoadEnvironment::capture() != *m_env)
+		{
+			debug(LOG_TEXTURE, "Not using prefetched %s: the texture settings changed", filename.c_str());
+			return nullopt;
+		}
+		if (prepared.source != currentTexturePageSource(filename))
+		{
+			debug(LOG_TEXTURE, "Not using prefetched %s: the file it was read from is no longer the one to load", filename.c_str());
+			return nullopt;
+		}
+		return std::move(prepared.texture);
 	}
 
 private:
-	using Jobs = wz::BackgroundPrefetch<std::string, gfx_api::PreparedTexture>;
-
 	static size_t preparedTextureBytes(const gfx_api::PreparedTexture& prepared)
 	{
 		size_t bytes = 0;
@@ -267,6 +339,7 @@ private:
 		return bytes;
 	}
 
+	std::shared_ptr<const gfx_api::TextureLoadEnvironment> m_env;
 	Jobs m_jobs;
 	std::unordered_map<std::string, gfx_api::texture_type> m_textureTypes;
 	uint64_t m_generation = ++lastGeneration;
@@ -318,7 +391,10 @@ optional<size_t> loadTexturePageSync(const char *filename, gfx_api::texture_type
 	{
 		if (activeTexturePagePrefetch->has(filename, textureType, maxWidth, maxHeight))
 		{
-			return addLoadedTexturePage(gfx_api::createTextureFromPrepared(activeTexturePagePrefetch->take(filename)), filename, textureType);
+			if (auto prepared = activeTexturePagePrefetch->takeIfCurrent(filename))
+			{
+				return addLoadedTexturePage(gfx_api::createTextureFromPrepared(std::move(prepared.value())), filename, textureType);
+			}
 		}
 	}
 
@@ -356,13 +432,16 @@ LoadingTask<optional<size_t>> iV_GetTextureTask(
 			// Check that nothing ended the prefetch, or took this page, while the coroutine waited
 			if (activeTexturePagePrefetch && activeTexturePagePrefetch->generation() == generation && activeTexturePagePrefetch->has(filename, textureType, maxWidth, maxHeight))
 			{
-				optional<size_t> page = addLoadedTexturePage(gfx_api::createTextureFromPrepared(activeTexturePagePrefetch->take(filename)), filename, textureType);
-				if (!page.has_value())
+				if (auto prepared = activeTexturePagePrefetch->takeIfCurrent(filename))
 				{
-					co_return load_fail();
+					optional<size_t> page = addLoadedTexturePage(gfx_api::createTextureFromPrepared(std::move(prepared.value())), filename, textureType);
+					if (!page.has_value())
+					{
+						co_return load_fail();
+					}
+					co_await controller.yieldFrame();
+					co_return load_ok(page);
 				}
-				co_await controller.yieldFrame();
-				co_return load_ok(page);
 			}
 		}
 	}
@@ -487,13 +566,37 @@ bool debugReloadTexturesFromDisk(const std::unordered_set<size_t>& texPages)
 	return true;
 }
 
-TexturePagePrefetch::TexturePagePrefetch(std::vector<TexturePageRequest> requests)
+// The prefetch to add pages to: the active one, unless the texture settings changed since it started
+static TexturePagePrefetchState& currentTexturePagePrefetch()
 {
-	ASSERT(activeTexturePagePrefetch == nullptr, "Nested texture page prefetches are not supported");
-	activeTexturePagePrefetch = std::make_unique<TexturePagePrefetchState>(std::move(requests));
+	auto env = gfx_api::TextureLoadEnvironment::capture();
+	if (activeTexturePagePrefetch && activeTexturePagePrefetch->environment() != env)
+	{
+		debug(LOG_TEXTURE, "The texture settings changed: restarting the texture page prefetch");
+		activeTexturePagePrefetch.reset();
+	}
+	if (!activeTexturePagePrefetch)
+	{
+		activeTexturePagePrefetch = std::make_unique<TexturePagePrefetchState>(std::move(env));
+	}
+	return *activeTexturePagePrefetch;
 }
 
-TexturePagePrefetch::~TexturePagePrefetch()
+void iV_PrefetchTexturePages(std::vector<TexturePageRequest> inLoadOrder)
+{
+	currentTexturePagePrefetch().update(std::move(inLoadOrder));
+}
+
+void iV_PrefetchMoreTexturePages(std::vector<TexturePageRequest> pages)
+{
+	if (pages.empty())
+	{
+		return;
+	}
+	currentTexturePagePrefetch().add(std::move(pages));
+}
+
+void iV_EndTexturePagePrefetch()
 {
 	// Unfinished jobs finish in the background, and their results are dropped
 	activeTexturePagePrefetch.reset();
