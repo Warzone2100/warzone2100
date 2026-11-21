@@ -152,6 +152,7 @@ protected:
 	friend bool debugReloadDisplayModelsForBaseModel(iIMDBaseShape& baseModel);
 	friend void debugReloadAllDisplayModels();
 	friend LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller);
+	friend void modelAppendTextureRequests(iIMDBaseShape& baseModel, size_t tilesetIdx, std::vector<TexturePageRequest>& requests);
 
 	void replaceDisplayModel(std::unique_ptr<iIMDShape> newDisplayModel);
 	bool debugReloadDisplayModel(); // not to be called normally at runtime - intended for the script / graphics debugger panel
@@ -247,6 +248,7 @@ public:
 protected:
 	friend void modelUpdateTilesetIdx(size_t tilesetIdx);
 	friend LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller);
+	friend void modelAppendTextureRequests(iIMDBaseShape& baseModel, size_t tilesetIdx, std::vector<TexturePageRequest>& requests);
 	void reloadTexturesIfLoaded();
 
 private:

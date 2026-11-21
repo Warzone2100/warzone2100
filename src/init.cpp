@@ -608,6 +608,11 @@ bool rebuildSearchPath(searchPathMode mode, bool force)
 		|| lastCommand.lastTerrainShaderQuality != currentTerrainShaderQuality
 		|| (use_override_mods && override_mod_list != getModList()))
 	{
+		// Background work reads files (PhysFS won't unmount an archive with files open): stop prefetching
+		// texture pages, which would read from the old search path, and let the work already running finish
+		iV_EndTexturePagePrefetch();
+		wz::finishBackgroundTasks();
+
 		if (mode != mod_clean)
 		{
 			rebuildSearchPath(mod_clean, false);

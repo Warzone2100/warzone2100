@@ -389,6 +389,19 @@ static void testPrefetchSetPendingKeepsStarted()
 	CHECK(!prefetch.contains(8) || runs[8].load() == 1, "a dropped key that hadn't started isn't kept");
 }
 
+static void testPrefetchAddPending()
+{
+	std::atomic<int> runs[64] = {};
+	Prefetch prefetch([](const int&) { return size_t(1); }, limits(2, 1000));
+	prefetch.setPending(countingJobs(0, 5, runs));
+	prefetch.addPending(countingJobs(3, 6, runs)); // 3 and 4 are already there: kept; 5..8 added
+	for (int key = 0; key < 9; ++key)
+	{
+		CHECK(prefetch.contains(key) && prefetch.take(key) == key * 10, "key %d", key);
+		CHECK(runs[key].load() == 1, "job %d ran once (%d)", key, runs[key].load());
+	}
+}
+
 static void testPrefetchDroppedWhileRunning()
 {
 	std::atomic<int> runs[64] = {};
@@ -484,6 +497,7 @@ int main()
 	testPrefetchRefillsWithoutConsumer();
 	testPrefetchBudget();
 	testPrefetchSetPendingKeepsStarted();
+	testPrefetchAddPending();
 	testPrefetchDroppedWhileRunning();
 	testPrefetchException();
 	testPrefetchWithoutLimits();

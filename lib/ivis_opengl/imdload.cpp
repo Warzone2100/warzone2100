@@ -80,6 +80,7 @@ static size_t modelTextureLoadingFailures = 0;
 static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const char **ppFileData, const char *FileDataEnd, bool skipGPUData, bool skipDuplicateLoadChecks = false);
 static bool _imd_load_level_textures(const iIMDShape& s, size_t tilesetIdx, iIMDShapeTextures& output);
 static std::unique_ptr<iIMDShape> tryLoadDisplayModelInternal(const WzString &path, const WzString &filename, bool skipGPUupload, bool skipDuplicateLoadChecks = false);
+static void modelPrefetchTexturesOfLoadedModel(iIMDBaseShape& baseModel);
 
 iIMDShape::~iIMDShape()
 {
@@ -288,6 +289,7 @@ size_t getModelTextureLoadingFailuresCount()
 
 void modelShutdown()
 {
+	modelEndTexturePrefetch();
 	models.clear();
 	modelsBeingLoaded.clear();
 	modelLoadingErrors = 0;
@@ -399,14 +401,14 @@ bool tryLoad(const WzString &path, const WzString &filename)
 	ASSERT_OR_RETURN(false, baseInsertResult.second, "%s: Loaded duplicate model? (%s)", filename.toUtf8().c_str(), modelName.toUtf8().c_str());
 	// do NOT use baseModel after this point!
 
-	if (!graphics_override_model)
+	if (graphics_override_model)
 	{
-		// no graphics override - just use the base model as the display model (the default)
-		return true;
+		// there *is* a graphics override version of this model - swap out the base model's displayModel for the graphics override model
+		baseInsertResult.first->second->replaceDisplayModel(std::move(graphics_override_model));
 	}
+	// (otherwise: no graphics override - just use the base model as the display model, the default)
 
-	// there *is* a graphics override version of this model - swap out the base model's displayModel for the graphics override model
-	baseInsertResult.first->second->replaceDisplayModel(std::move(graphics_override_model));
+	modelPrefetchTexturesOfLoadedModel(*baseInsertResult.first->second);
 	return true;
 }
 
@@ -1278,34 +1280,70 @@ LoadingTask<> imdLoadLevelTexturesTask(
 	co_return load_ok();
 }
 
-LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller)
+// While set, the tileset whose model textures are being prefetched: models loaded meanwhile add their pages
+static optional<size_t> texturePrefetchTilesetIdx;
+
+// The texture pages imdLoadLevelTexturesTask() loads for this model's display shapes, in the order it loads them
+void modelAppendTextureRequests(iIMDBaseShape& baseModel, size_t tilesetIdx, std::vector<TexturePageRequest>& requests)
 {
-	// The texture pages the loop below loads, in the order it loads them
+	for (iIMDShape *pDisplayShape = baseModel.mutableDisplayModel(); pDisplayShape != nullptr; pDisplayShape = pDisplayShape->next.get())
+	{
+		ImdResolvedLevelTextureFiles resolved;
+		if (pDisplayShape->m_textures->initialized || !imdResolveLevelTextureFiles(*pDisplayShape, tilesetIdx, resolved))
+		{
+			continue;
+		}
+		auto appendIfSet = [&requests](optional<std::string>& file, gfx_api::texture_type textureType) {
+			if (file.has_value())
+			{
+				requests.push_back({std::move(file.value()), textureType});
+			}
+		};
+		requests.push_back({std::move(resolved.diffuseFile), gfx_api::texture_type::game_texture});
+		appendIfSet(resolved.tcmaskFile, gfx_api::texture_type::alpha_mask);
+		appendIfSet(resolved.normalFile, gfx_api::texture_type::normal_map);
+		appendIfSet(resolved.specularFile, gfx_api::texture_type::specular_map);
+	}
+}
+
+// A model was loaded: prefetch its textures too, if a prefetch is on
+static void modelPrefetchTexturesOfLoadedModel(iIMDBaseShape& baseModel)
+{
+	if (!texturePrefetchTilesetIdx.has_value())
+	{
+		return;
+	}
+	std::vector<TexturePageRequest> requests;
+	modelAppendTextureRequests(baseModel, texturePrefetchTilesetIdx.value(), requests);
+	iV_PrefetchMoreTexturePages(std::move(requests));
+}
+
+void modelPrefetchTextures(size_t tilesetIdx)
+{
+	texturePrefetchTilesetIdx = tilesetIdx;
+	// The texture pages preloadAllModelTexturesTask() loads (for the models loaded so far), in the order it loads them
 	std::vector<TexturePageRequest> requests;
 	for (auto& keyvaluepair : models)
 	{
-		iIMDBaseShape& baseModel = *keyvaluepair.second.get();
-		for (iIMDShape *pDisplayShape = baseModel.mutableDisplayModel(); pDisplayShape != nullptr; pDisplayShape = pDisplayShape->next.get())
-		{
-			ImdResolvedLevelTextureFiles resolved;
-			if (pDisplayShape->m_textures->initialized || !imdResolveLevelTextureFiles(*pDisplayShape, currentTilesetIdx, resolved))
-			{
-				continue;
-			}
-			auto appendIfSet = [&requests](optional<std::string>& file, gfx_api::texture_type textureType) {
-				if (file.has_value())
-				{
-					requests.push_back({std::move(file.value()), textureType});
-				}
-			};
-			requests.push_back({std::move(resolved.diffuseFile), gfx_api::texture_type::game_texture});
-			appendIfSet(resolved.tcmaskFile, gfx_api::texture_type::alpha_mask);
-			appendIfSet(resolved.normalFile, gfx_api::texture_type::normal_map);
-			appendIfSet(resolved.specularFile, gfx_api::texture_type::specular_map);
-		}
+		modelAppendTextureRequests(*keyvaluepair.second.get(), tilesetIdx, requests);
 	}
-	// Decode and compress them in the background, ahead of the loads (which still add the pages, in order)
-	TexturePagePrefetch prefetch(std::move(requests));
+	iV_PrefetchTexturePages(std::move(requests));
+}
+
+void modelEndTexturePrefetch()
+{
+	texturePrefetchTilesetIdx.reset();
+	iV_EndTexturePagePrefetch();
+}
+
+LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller)
+{
+	// Decode and compress the pages in the background, ahead of the loads below (which still add them, in order)
+	modelPrefetchTextures(currentTilesetIdx);
+	struct EndPrefetch
+	{
+		~EndPrefetch() { modelEndTexturePrefetch(); }
+	} endPrefetch;
 
 	for (auto& keyvaluepair : models)
 	{

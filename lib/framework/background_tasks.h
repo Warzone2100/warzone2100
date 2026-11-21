@@ -225,6 +225,24 @@ public:
 		fillLocked(m_state);
 	}
 
+	/// Adds jobs after those waiting to start. A key that already has a job keeps it.
+	void addPending(std::vector<std::pair<Key, Job>> jobs)
+	{
+		std::lock_guard<std::mutex> lock(m_state->mutex);
+		State& s = *m_state;
+		for (auto& [key, job] : jobs)
+		{
+			if (s.entries.count(key) == 0)
+			{
+				Entry entry;
+				entry.job = std::move(job);
+				s.entries.emplace(key, std::move(entry));
+				s.order.push_back(key);
+			}
+		}
+		fillLocked(m_state);
+	}
+
 	/// True if the key has a job (waiting, running or finished) whose result hasn't been taken
 	bool contains(const Key& key) const
 	{

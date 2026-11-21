@@ -63,19 +63,16 @@ struct TexturePageRequest
 	gfx_api::texture_type textureType;
 };
 
-/// While it exists, the pages it lists are read, decoded and compressed on background threads,
-/// in the order listed (ideally the order they will be loaded in), within a memory budget (see wz::BackgroundPrefetch).
+/// Starts reading, decoding and compressing these texture pages on background threads, in this order
+/// (ideally the order they will be loaded in), within a memory budget (see wz::BackgroundPrefetch).
+/// Called again, it replaces the order of the pages not started yet, and keeps the pages already prepared.
 /// Page numbers are still given in load order, as the loads still add the pages.
-/// A page loaded with other parameters, or not listed, loads as it would without a prefetch.
-/// Prepared pages that no load takes are dropped with the prefetch.
-class TexturePagePrefetch
-{
-public:
-	explicit TexturePagePrefetch(std::vector<TexturePageRequest> requests);
-	~TexturePagePrefetch();
-	TexturePagePrefetch(const TexturePagePrefetch&) = delete;
-	TexturePagePrefetch& operator=(const TexturePagePrefetch&) = delete;
-};
+/// A load takes a prepared page only if it was prepared with the same parameters, settings and file.
+void iV_PrefetchTexturePages(std::vector<TexturePageRequest> inLoadOrder);
+/// Like iV_PrefetchTexturePages(), but adds the pages after those already waiting
+void iV_PrefetchMoreTexturePages(std::vector<TexturePageRequest> pages);
+/// Drops the prepared pages that no load took, and the pages not started yet
+void iV_EndTexturePagePrefetch();
 void iV_unloadImage(iV_Image *image);
 gfx_api::pixel_format iV_getPixelFormat(const iV_Image *image);
 
