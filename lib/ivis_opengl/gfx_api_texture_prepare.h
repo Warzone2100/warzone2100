@@ -65,6 +65,9 @@ namespace gfx_api
 		/// The texture's entry in texpages/compression_overrides.txt, if any
 		optional<max_texture_compression_level> compressionOverride(const std::string& filename) const;
 
+		/// Same device answers, lighting mode, and the same loaded set of compression overrides
+		bool operator==(const TextureLoadEnvironment& other) const = default;
+
 	private:
 		std::array<std::array<bool, PIXEL_FORMAT_COUNT>, PIXEL_FORMAT_TARGET_COUNT> m_sampledImage = {};
 		bool m_linearLighting = false;

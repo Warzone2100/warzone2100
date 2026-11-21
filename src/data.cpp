@@ -32,6 +32,7 @@
 #include "lib/framework/strres.h"
 #include "lib/framework/crc.h"
 #include "lib/ivis_opengl/bitimage.h"
+#include "lib/ivis_opengl/imd.h"
 #include "lib/ivis_opengl/png_util.h"
 #include "lib/sound/audio.h"
 
@@ -48,6 +49,8 @@
 #include "template.h"
 #include "text.h"
 #include "texture.h"
+#include "map.h"
+#include "wrappers.h"
 
 // whether a save game is currently being loaded
 static bool saveFlag = false;
@@ -623,6 +626,12 @@ static bool dataTERTILESLoad(const char *fileName, void **ppData)
 	status = texLoad(fileName);
 	ASSERT_OR_RETURN(false, status, "Error loading tertiles!");
 	debug(LOG_TEXTURE, "HW Tiles loaded");
+
+	// The tileset is known now, so prepare its model textures in the background while the rest of the level loads
+	if (!headlessGameMode())
+	{
+		modelPrefetchTextures(static_cast<size_t>(currentMapTileset));
+	}
 
 	*ppData = nullptr;	// don't bother calling cleanup
 
