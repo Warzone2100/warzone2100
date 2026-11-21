@@ -799,6 +799,16 @@ Files: data/base/menuscene/*
 Copyright: 2020-2026, Warzone 2100 Project
 License: GPL-3+-WZ2100-Section-7-1.0+
 
+Files: lib/insignia/data/*
+       lib/insignia/js/*
+       lib/insignia/spec/*
+       lib/insignia/test/*
+       lib/insignia/README.md
+Copyright: 2026, Warzone 2100 Project
+License: GPL-3+
+Comment: The identity mark's specification, data and JavaScript library, kept free of the additional terms so
+ they can be used outside the game. lib/insignia/js/argon2.js is a plain JavaScript Argon2id.
+
 Files: src/urlrequest_curl.cpp
 Copyright: 2020-2026, Warzone 2100 Project
            1996-2020, Daniel Stenberg, and many contributors
@@ -843,6 +853,23 @@ License: GPL-2+
  .
  On Debian systems, the complete text of the GNU General Public License
  can be found in `/usr/share/common-licenses/GPL-2'.
+
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ GNU General Public License for more details.
+ .
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <https://www.gnu.org/licenses/>.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in `/usr/share/common-licenses/GPL-3'.
 
 License: GPL-3+-WZ2100-Section-7-1.0+
  Warzone 2100 is free software: you can redistribute it and/or modify
