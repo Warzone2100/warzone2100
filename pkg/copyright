@@ -552,6 +552,7 @@ Files: data/base/menuscene/*
        lib/framework/pool_allocator.h
        lib/framework/stringsearch.*
        lib/gamelib/framepacer.*
+       lib/insignia/insignia.*
        lib/ivis_opengl/gfx_api_frame_resource_cache.h
        lib/ivis_opengl/gfx_api_mipmap_priv.h
        lib/ivis_opengl/glrenderername.*
@@ -792,6 +793,7 @@ Files: data/base/menuscene/*
        tests/hud/geometry.sh
        tests/hud/imgcmp.py
        tests/identity_test.cpp
+       tests/insignia_test.cpp
        tests/multilobbyrules_test.cpp
        tests/profiles_test.cpp
        tests/sessions_test.cpp

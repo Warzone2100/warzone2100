@@ -1,0 +1,25 @@
+# The identity mark library. The v1 data file is built in, so a mark can't change with the game's data files.
+
+set(_insignia_data "${CMAKE_CURRENT_SOURCE_DIR}/data/insignia-v1.json")
+set(_insignia_inc "${CMAKE_CURRENT_BINARY_DIR}/insignia-v1.json.inc")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_insignia_data}")
+file(READ "${_insignia_data}" _insignia_hex HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _insignia_bytes "${_insignia_hex}")
+string(REGEX REPLACE "((0x..,){32})" "\\1\n" _insignia_bytes "${_insignia_bytes}")
+string(APPEND _insignia_bytes "\n") # (a file ends with a newline: clang's -Wnewline-eof)
+set(_insignia_old "")
+if(EXISTS "${_insignia_inc}")
+	file(READ "${_insignia_inc}" _insignia_old)
+endif()
+if(NOT _insignia_old STREQUAL "${_insignia_bytes}")
+	file(WRITE "${_insignia_inc}" "${_insignia_bytes}")
+endif()
+
+find_package(Sodium 1.0.16 REQUIRED)
+
+add_library(insignia STATIC insignia.h insignia.cpp "${_insignia_inc}")
+set_property(TARGET insignia PROPERTY FOLDER "lib")
+include(WZTargetConfiguration)
+WZ_TARGET_CONFIGURATION(insignia)
+target_include_directories(insignia PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(insignia PRIVATE nlohmann_json unofficial-sodium::sodium)
