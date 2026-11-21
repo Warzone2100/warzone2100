@@ -421,6 +421,9 @@ list (APPEND CPACK_SOURCE_IGNORE_FILES "/3rdparty/GameNetworkingSockets/src/exte
 # SQLiteCpp: Ignore GTest submodule
 list (APPEND CPACK_SOURCE_IGNORE_FILES "/3rdparty/SQLiteCpp/googletest/")
 
+# mldsa-native: Ignore tests, proofs and development tools (only mldsa/ is built)
+list (APPEND CPACK_SOURCE_IGNORE_FILES "/mldsa-native/(dev|examples|integration|nix|proofs|scripts|test)/")
+
 ######################
 # Build manifest
 
