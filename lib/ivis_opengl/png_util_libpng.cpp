@@ -241,7 +241,9 @@ bool iV_loadImage_PNG(const char *fileName, iV_Image *image)
 	return true;
 }
 
-bool iV_loadImage_PNG2(const char *fileName, iV_Image& image, bool forceRGBA8 /*= false*/, bool quietOnOpenFail /*= false*/)
+// Reads the PNG file's header and sets up the same transformations as decoding it would.
+// With pImage, it then decodes the image into it. With pInfo (and no pImage), it only reports the size and channels.
+static bool loadPNGFile(const char *fileName, iV_Image *pImage, PNGImageInfo *pInfo, bool forceRGBA8, bool quietOnOpenFail)
 {
 	unsigned char PNGheader[PNG_BYTES_TO_CHECK];
 	PHYSFS_sint64 readSize;
@@ -435,15 +437,25 @@ bool iV_loadImage_PNG2(const char *fileName, iV_Image& image, bool forceRGBA8 /*
 		return false;
 	}
 
+	if (pImage == nullptr)
+	{
+		// Only the header was asked for
+		pInfo->width = width;
+		pInfo->height = height;
+		pInfo->channels = channels;
+		PNGReadCleanup(&info_ptr, &png_ptr, fileHandle);
+		return true;
+	}
+
 	// Allocate buffer
-	if (!image.allocate(width, height, channels))
+	if (!pImage->allocate(width, height, channels))
 	{
 		debug(LOG_FATAL, "pie_PNGLoadMem: Unable to allocate memory to load: %s", fileName);
 		PNGReadCleanup(&info_ptr, &png_ptr, fileHandle);
 		return false;
 	}
 
-	unsigned char *pData = image.bmp_w();
+	unsigned char *pData = pImage->bmp_w();
 
 	// construct row pointers
 	row_pointers = (png_bytep*)malloc(sizeof(png_bytep) * height);
@@ -464,6 +476,16 @@ bool iV_loadImage_PNG2(const char *fileName, iV_Image& image, bool forceRGBA8 /*
 	PNGReadCleanup(&info_ptr, &png_ptr, fileHandle);
 
 	return true;
+}
+
+bool iV_loadImage_PNG2(const char *fileName, iV_Image& image, bool forceRGBA8 /*= false*/, bool quietOnOpenFail /*= false*/)
+{
+	return loadPNGFile(fileName, &image, nullptr, forceRGBA8, quietOnOpenFail);
+}
+
+bool iV_loadImageInfo_PNG2(const char *fileName, PNGImageInfo& info, bool forceRGBA8 /*= false*/, bool quietOnOpenFail /*= false*/)
+{
+	return loadPNGFile(fileName, nullptr, &info, forceRGBA8, quietOnOpenFail);
 }
 
 struct MemoryBufferInputStream

@@ -358,7 +358,12 @@ static std::unique_ptr<iV_CompressedImage> compressImageEtcPak(const iV_Image& i
 // Determine the best available live compressed image format for the current system (+ textureType)
 optional<gfx_api::pixel_format> gfx_api::bestRealTimeCompressionFormatForImage(const TextureLoadEnvironment& env, gfx_api::pixel_format_target target, const iV_Image& image, gfx_api::texture_type textureType)
 {
-	if (image.width() == 0 || image.height() == 0)
+	return bestRealTimeCompressionFormatForImage(env, target, image.pixel_format(), image.width(), image.height(), textureType);
+}
+
+optional<gfx_api::pixel_format> gfx_api::bestRealTimeCompressionFormatForImage(const TextureLoadEnvironment& env, gfx_api::pixel_format_target target, gfx_api::pixel_format imageFormat, unsigned int width, unsigned int height, gfx_api::texture_type textureType)
+{
+	if (width == 0 || height == 0)
 	{
 		return nullopt;
 	}
@@ -373,7 +378,7 @@ optional<gfx_api::pixel_format> gfx_api::bestRealTimeCompressionFormatForImage(c
 			break;
 		case gfx_api::texture_type::game_texture: // a RGB / RGBA texture, possibly stored in a compressed format
 		{
-			switch (image.pixel_format())
+			switch (imageFormat)
 			{
 				case gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8:
 					return env.forLighting(bestAvailableCompressionFormat_GameTextureRGBA[target_idx]);

@@ -165,7 +165,8 @@ struct BackgroundPrefetchLimits
 	size_t maxReadyBytes = 0;
 };
 
-/// The worker count plus 2 (0 without workers), and 64 MiB of ready results (32 MiB on the web)
+/// The worker count plus 2 (0 without workers), and 64 MiB of ready results (32 MiB on the web).
+/// Doesn't start the workers: they start with the first task.
 BackgroundPrefetchLimits defaultBackgroundPrefetchLimits();
 
 /// Prepares results in the background, ahead of a consumer that takes them by key, in any order.

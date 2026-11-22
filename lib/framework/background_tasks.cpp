@@ -139,6 +139,13 @@ public:
 		return m_threads.size();
 	}
 
+	/// The worker count, without starting the workers if they haven't started (they start with the first task)
+	size_t expectedWorkerCount()
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		return (m_started) ? m_threads.size() : desiredWorkerCountLocked();
+	}
+
 	void submit(std::shared_ptr<BackgroundTask> task)
 	{
 		{
@@ -233,6 +240,16 @@ private:
 		return std::min<size_t>((cores > 1) ? cores - 1 : 0, maxWorkers);
 	}
 
+	/// With m_mutex held. Worked out once.
+	size_t desiredWorkerCountLocked()
+	{
+		if (!m_desiredWorkerCount.has_value())
+		{
+			m_desiredWorkerCount = desiredWorkerCount();
+		}
+		return m_desiredWorkerCount.value();
+	}
+
 	/// With m_mutex held.
 	void startIfNeeded()
 	{
@@ -241,7 +258,7 @@ private:
 			return;
 		}
 		m_started = true;
-		const size_t count = desiredWorkerCount();
+		const size_t count = desiredWorkerCountLocked();
 		for (size_t i = 0; i < count; ++i)
 		{
 			WZ_THREAD *thread = wzThreadCreate(workerMain, this, "wzBackground");
@@ -298,6 +315,7 @@ private:
 	size_t m_active = 0; // tasks the workers run
 	std::deque<std::shared_ptr<BackgroundTask>> m_queue;
 	std::vector<WZ_THREAD *> m_threads;
+	std::optional<size_t> m_desiredWorkerCount;
 	bool m_started = false;
 	bool m_stopping = false;
 };
@@ -322,7 +340,7 @@ bool runOneQueuedBackgroundTask()
 BackgroundPrefetchLimits defaultBackgroundPrefetchLimits()
 {
 	BackgroundPrefetchLimits limits;
-	const size_t workers = backgroundWorkerCount();
+	const size_t workers = BackgroundWorkers::instance().expectedWorkerCount();
 	limits.maxRunning = (workers > 0) ? workers + 2 : 0;
 #if defined(__EMSCRIPTEN__)
 	limits.maxReadyBytes = size_t(32) << 20;

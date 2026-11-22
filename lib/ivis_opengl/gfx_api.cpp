@@ -292,6 +292,7 @@ gfx_api::TextureLoadEnvironment gfx_api::TextureLoadEnvironment::capture()
 		}
 	}
 	env.m_linearLighting = ctx.linearLightingEnabled();
+	env.m_discardsTextureData = ctx.discardsTextureData();
 	env.m_compressionOverrides = textureCompressionOverrides;
 	return env;
 }
@@ -335,16 +336,39 @@ static gfx_api::PreparedTexture failedPreparedTexture(const std::string& filenam
 	return failed;
 }
 
+static gfx_api::PreparedTexture placeholderPreparedTexture(const std::string& filename, gfx_api::texture_type textureType, const gfx_api::TexturePlan& plan);
+
 static gfx_api::PreparedTexture prepareTextureFromFile_PNG(const gfx_api::TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, int maxWidth, int maxHeight, bool quiet)
 {
 	iV_Image loadedUncompressedImage;
 
 	// 1.) Load the PNG into an iV_Image
 	bool forceRGB = (textureType == gfx_api::texture_type::game_texture) || (textureType == gfx_api::texture_type::user_interface);
+	if (env.preparesPlaceholders())
+	{
+		// The device never uses the pixels: the header is enough to plan the texture
+		PNGImageInfo info;
+		if (!iV_loadImageInfo_PNG2(filename.c_str(), info, forceRGB, quiet))
+		{
+			return failedPreparedTexture(filename, textureType);
+		}
+		const gfx_api::TexturePlan plan = gfx_api::planTextureFromUncompressedImage(env, info.width, info.height, info.channels, textureType, filename, maxWidth, maxHeight);
+		if (plan.valid())
+		{
+			return placeholderPreparedTexture(filename, textureType, plan);
+		}
+		// Otherwise, prepare it for real: it fails the same way it would with any device
+	}
 	if (!iV_loadImage_PNG2(filename.c_str(), loadedUncompressedImage, forceRGB, quiet))
 	{
 		// Failed to load the image
 		return failedPreparedTexture(filename, textureType);
+	}
+	if (gfx_api::checkTexturePlans())
+	{
+		PNGImageInfo info;
+		ASSERT(iV_loadImageInfo_PNG2(filename.c_str(), info, forceRGB, quiet) && info.width == loadedUncompressedImage.width() && info.height == loadedUncompressedImage.height() && info.channels == loadedUncompressedImage.channels(),
+			   "PNG header (%u x %u, %u channels) does not match the decoded image (%u x %u, %u channels): %s", info.width, info.height, info.channels, loadedUncompressedImage.width(), loadedUncompressedImage.height(), loadedUncompressedImage.channels(), filename.c_str());
 	}
 
 	return gfx_api::prepareTextureFromUncompressedImage(env, std::move(loadedUncompressedImage), textureType, filename, maxWidth, maxHeight);
@@ -506,10 +530,188 @@ static bool checkFormatVersusMaxCompressionLevel_FromUncompressed(optional<gfx_a
 	return true;
 }
 
+// MARK: - Texture plans
+
+bool gfx_api::checkTexturePlans()
+{
+	static const bool enabled = []() {
+		const char* value = getenv("WZ_CHECK_TEXTURE_PLANS");
+		return value != nullptr && strcmp(value, "0") != 0;
+	}();
+	return enabled;
+}
+
+bool gfx_api::TextureLoadEnvironment::preparesPlaceholders() const
+{
+	return m_discardsTextureData && !checkTexturePlans();
+}
+
+bool gfx_api::sameLevelShapes(const std::vector<std::unique_ptr<iV_BaseImage>>& a, const std::vector<std::unique_ptr<iV_BaseImage>>& b)
+{
+	if (a.size() != b.size())
+	{
+		return false;
+	}
+	for (size_t i = 0; i < a.size(); ++i)
+	{
+		if (a[i]->width() != b[i]->width() || a[i]->height() != b[i]->height() || !format_bytes_compatible(a[i]->pixel_format(), b[i]->pixel_format()))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+optional<unsigned int> gfx_api::plannedChannelsForTextureType(const TextureLoadEnvironment& env, pixel_format_target target, texture_type textureType, unsigned int channels)
+{
+	// As uncompressedPNGImageConvertChannels()
+	switch (textureType)
+	{
+		case texture_type::specular_map:
+			return (channels >= 1 && channels <= 4) ? optional<unsigned int>(1) : nullopt; // luma
+		case texture_type::alpha_mask:
+			if (channels > 1 && channels != 4)
+			{
+				return nullopt;
+			}
+			return 1u;
+		case texture_type::height_map:
+			return 1u;
+		case texture_type::normal_map:
+			if (channels > 3 && env.formatSupported(target, pixel_format::FORMAT_RGB8_UNORM_PACK8))
+			{
+				return 3u;
+			}
+			return channels;
+		default:
+			return channels;
+	}
+}
+
+gfx_api::TextureLevelSize gfx_api::plannedScaledSize(unsigned int width, unsigned int height, int maxWidth, int maxHeight)
+{
+	// As iV_Image::scale_image_max_size()
+	if ((maxWidth <= 0 || width <= static_cast<unsigned int>(maxWidth)) && (maxHeight <= 0 || height <= static_cast<unsigned int>(maxHeight)))
+	{
+		return {width, height};
+	}
+	double widthRatio = (double)maxWidth / (double)width;
+	double heightRatio = (double)maxHeight / (double)height;
+	double scalingRatio = (maxWidth > 0 && maxHeight > 0) ? std::min<double>(widthRatio, heightRatio) : ((maxWidth > 0) ? widthRatio : heightRatio);
+	return {static_cast<unsigned int>(static_cast<int>(width * scalingRatio)), static_cast<unsigned int>(static_cast<int>(height * scalingRatio))};
+}
+
+size_t gfx_api::plannedMipLevelCount(unsigned int width, unsigned int height, texture_type textureType)
+{
+	// As calcMipmapLevelsForUncompressedImage()
+	if (textureType == texture_type::user_interface)
+	{
+		return 1;
+	}
+	return 1 + static_cast<size_t>(floor(log2(std::max(width, height))));
+}
+
+std::vector<gfx_api::TextureLevelSize> gfx_api::plannedMipLevels(unsigned int width, unsigned int height, size_t levelCount)
+{
+	// As generateMipMapsFromUncompressedImage(): each level half the last, at least 1
+	std::vector<TextureLevelSize> levels;
+	levels.reserve(levelCount);
+	TextureLevelSize size{width, height};
+	for (size_t i = 0; i < levelCount; ++i)
+	{
+		levels.push_back(size);
+		size = {std::max<unsigned int>(1, size.width >> 1), std::max<unsigned int>(1, size.height >> 1)};
+	}
+	return levels;
+}
+
+std::vector<std::unique_ptr<iV_BaseImage>> gfx_api::placeholderLevels(const std::vector<TextureLevelSize>& levels, pixel_format format)
+{
+	std::vector<std::unique_ptr<iV_BaseImage>> result;
+	result.reserve(levels.size());
+	for (const auto& level : levels)
+	{
+		result.push_back(std::make_unique<iV_PlaceholderImage>(level.width, level.height, format));
+	}
+	return result;
+}
+
+gfx_api::TexturePlan gfx_api::planTextureFromUncompressedImage(const TextureLoadEnvironment& env, unsigned int width, unsigned int height, unsigned int channels, texture_type textureType, const std::string& filename, int maxWidth /*= -1*/, int maxHeight /*= -1*/)
+{
+	// The decisions of prepareTextureFromUncompressedImage(), step by step
+	TexturePlan plan;
+	auto convertedChannels = plannedChannelsForTextureType(env, pixel_format_target::texture_2d, textureType, channels);
+	if (!convertedChannels.has_value() || width == 0 || height == 0)
+	{
+		return plan;
+	}
+	const TextureLevelSize size = plannedScaledSize(width, height, maxWidth, maxHeight);
+	if (size.width == 0 || size.height == 0)
+	{
+		return plan;
+	}
+	const size_t levelCount = plannedMipLevelCount(size.width, size.height, textureType);
+	auto supportedChannels = closestSupportedUncompressedImageFormatChannels(env, pixel_format_target::texture_2d, convertedChannels.value());
+	if (!supportedChannels.has_value())
+	{
+		return plan;
+	}
+	const pixel_format imageFormat = iV_Image::pixel_format_for_channels(std::max(convertedChannels.value(), supportedChannels.value()));
+	pixel_format uploadFormat = imageFormat;
+	if (textureType == texture_type::game_texture)
+	{
+		uploadFormat = colorTextureFormat(env, pixel_format_target::texture_2d, uploadFormat);
+	}
+	auto bestAvailableCompressedFormat = bestRealTimeCompressionFormatForImage(env, pixel_format_target::texture_2d, imageFormat, size.width, size.height, textureType);
+	if (bestAvailableCompressedFormat.has_value() && bestAvailableCompressedFormat.value() != pixel_format::invalid
+		&& checkFormatVersusMaxCompressionLevel_FromUncompressed(env.compressionOverride(filename), bestAvailableCompressedFormat.value()))
+	{
+		uploadFormat = bestAvailableCompressedFormat.value();
+	}
+	plan.uploadFormat = uploadFormat;
+	plan.levels = plannedMipLevels(size.width, size.height, levelCount);
+	return plan;
+}
+
+// Asserts that preparing gave what the plan said (the plan is what a device that discards texture data gets)
+static bool preparedMatchesPlan(const gfx_api::PreparedTexture& prepared, const gfx_api::TexturePlan& plan)
+{
+	if (prepared.uploadFormat != plan.uploadFormat || prepared.levels.size() != plan.levels.size())
+	{
+		return false;
+	}
+	for (size_t i = 0; i < plan.levels.size(); ++i)
+	{
+		if (prepared.levels[i]->width() != plan.levels[i].width || prepared.levels[i]->height() != plan.levels[i].height)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static gfx_api::PreparedTexture placeholderPreparedTexture(const std::string& filename, gfx_api::texture_type textureType, const gfx_api::TexturePlan& plan)
+{
+	gfx_api::PreparedTexture prepared;
+	prepared.filename = filename;
+	prepared.textureType = textureType;
+	prepared.uploadFormat = plan.uploadFormat;
+	prepared.levels = gfx_api::placeholderLevels(plan.levels, plan.uploadFormat);
+	prepared.placeholder = true;
+	return prepared;
+}
+
 // Takes an iv_Image and texture_type and loads a texture as appropriate / possible
 gfx_api::PreparedTexture gfx_api::prepareTextureFromUncompressedImage(const TextureLoadEnvironment& env, iV_Image&& image, texture_type textureType, const std::string& filename, int maxWidth /*= -1*/, int maxHeight /*= -1*/)
 {
 	PreparedTexture prepared = failedPreparedTexture(filename, textureType);
+
+	const TexturePlan plan = planTextureFromUncompressedImage(env, image.width(), image.height(), image.channels(), textureType, filename, maxWidth, maxHeight);
+	if (env.preparesPlaceholders() && plan.valid())
+	{
+		// The device never uses the pixels: skip converting, scaling, mipmapping and compressing them
+		return placeholderPreparedTexture(filename, textureType, plan);
+	}
 
 	// 1.) Convert to expected # of channels based on textureType
 	if (!uncompressedPNGImageConvertChannels(env, image, gfx_api::pixel_format_target::texture_2d, textureType, filename))
@@ -582,6 +784,7 @@ gfx_api::PreparedTexture gfx_api::prepareTextureFromUncompressedImage(const Text
 
 	prepared.uploadFormat = uploadFormat;
 	prepared.levels = std::move(levels);
+	ASSERT(preparedMatchesPlan(prepared, plan), "Texture plan for %s does not match what preparing gave (%s, %zu levels; planned %s, %zu levels)", filename.c_str(), format_to_str(prepared.uploadFormat), prepared.levels.size(), format_to_str(plan.uploadFormat), plan.levels.size());
 	return prepared;
 }
 
@@ -593,6 +796,7 @@ gfx_api::texture* gfx_api::createTextureFromPrepared(PreparedTexture&& prepared)
 	}
 	WZ_PROFILE_SCOPE(createTextureFromPrepared);
 
+	ASSERT_OR_RETURN(nullptr, !prepared.placeholder || gfx_api::context::get().discardsTextureData(), "Placeholder texture for a device that uses texture data: %s", prepared.filename.c_str());
 	if (prepared.textureType == gfx_api::texture_type::game_texture)
 	{
 		gfx_api::noteColorTextureFormat(prepared.uploadFormat, prepared.filename);
