@@ -22,6 +22,7 @@
 #define __INCLUDED_SRC_EDIT3D_H__
 
 #include "map.h"
+#include <nonstd/optional.hpp>
 
 #define TILE_RAISE	1
 #define TILE_LOWER	-1
@@ -36,6 +37,8 @@ bool found3DBuildLocTwo(Vector2i &pos, Vector2i &pos2);
 void init3DBuilding(BASE_STATS *psStats, BUILDCALLBACK CallBack, void *UserData);
 void kill3DBuilding();
 bool process3DBuilding();
+/// Places the building outline at a world position instead of under the pointer (none: under the pointer)
+void setBuildPlacementAnchor(const nonstd::optional<Vector2i> &worldPos);
 void incrementBuildingDirection(uint16_t amount);
 uint16_t getBuildingDirection();
 

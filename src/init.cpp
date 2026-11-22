@@ -52,6 +52,7 @@
 
 #include "input/manager.h"
 #include "input/gamepadcursor.h"
+#include "input/touchbindings.h"
 #include "lib/widget/virtualkeyboard.h"
 #include "screens/gamepadlayoutscreen.h"
 #include "advvis.h"
@@ -1221,6 +1222,7 @@ void systemShutdown()
 	closeGamepadLayoutScreen();
 	virtualKeyboardShutdown();
 	gamepadCursorShutdown();
+	touchBindingsShutdown();
 	widgShutDown();
 	fpathActiveBackend().shutdown();
 	mapShutdown();
