@@ -62,6 +62,10 @@ namespace gfx_api
 		/// The choice's format for the captured lighting mode
 		optional<pixel_format> forLighting(const color_format_choice& choice) const;
 		bool linearLighting() const { return m_linearLighting; }
+		/// True if the device never uses texture pixels (see context::discardsTextureData())
+		bool discardsTextureData() const { return m_discardsTextureData; }
+		/// True if preparing gives placeholders: the device discards texture data, and the plans aren't being checked
+		bool preparesPlaceholders() const;
 		/// The texture's entry in texpages/compression_overrides.txt, if any
 		optional<max_texture_compression_level> compressionOverride(const std::string& filename) const;
 
@@ -71,6 +75,7 @@ namespace gfx_api
 	private:
 		std::array<std::array<bool, PIXEL_FORMAT_COUNT>, PIXEL_FORMAT_TARGET_COUNT> m_sampledImage = {};
 		bool m_linearLighting = false;
+		bool m_discardsTextureData = false;
 		std::shared_ptr<const TextureCompressionOverrides> m_compressionOverrides;
 	};
 
@@ -81,9 +86,50 @@ namespace gfx_api
 		texture_type textureType = texture_type::user_interface;
 		pixel_format uploadFormat = pixel_format::invalid;
 		std::vector<std::unique_ptr<iV_BaseImage>> levels; ///< empty if preparing failed
+		bool placeholder = false; ///< the levels are iV_PlaceholderImage (see TextureLoadEnvironment::discardsTextureData())
 
 		bool valid() const { return !levels.empty(); }
 	};
+
+	struct TextureLevelSize
+	{
+		unsigned int width = 0;
+		unsigned int height = 0;
+		bool operator==(const TextureLevelSize& other) const = default;
+	};
+
+	/// What preparing a texture gives, without the pixels: the upload format and the size of every level.
+	/// Worked out from the image's size and channels alone, with the same decisions preparing makes (which checks it).
+	struct TexturePlan
+	{
+		pixel_format uploadFormat = pixel_format::invalid;
+		std::vector<TextureLevelSize> levels;
+		bool valid() const { return uploadFormat != pixel_format::invalid && !levels.empty(); }
+	};
+
+	/// The plan for prepareTextureFromUncompressedImage() with an image of this size and channels.
+	/// Invalid if preparing would fail.
+	TexturePlan planTextureFromUncompressedImage(const TextureLoadEnvironment& env, unsigned int width, unsigned int height, unsigned int channels, texture_type textureType, const std::string& filename, int maxWidth = -1, int maxHeight = -1);
+
+	// The steps of a plan
+
+	/// The channels an image has after the conversion for its texture type (nullopt if it would fail)
+	optional<unsigned int> plannedChannelsForTextureType(const TextureLoadEnvironment& env, pixel_format_target target, texture_type textureType, unsigned int channels);
+	/// The size iV_Image::scale_image_max_size() gives
+	TextureLevelSize plannedScaledSize(unsigned int width, unsigned int height, int maxWidth, int maxHeight);
+	/// The number of levels, the base level included, preparing generates for an image of this size
+	size_t plannedMipLevelCount(unsigned int width, unsigned int height, texture_type textureType);
+	/// The sizes of the base level and the generated mip levels
+	std::vector<TextureLevelSize> plannedMipLevels(unsigned int width, unsigned int height, size_t levelCount);
+
+	/// WZ_CHECK_TEXTURE_PLANS=1: preparing for real also plans from the file header, and asserts the two agree
+	/// (a device that discards texture data then gets real textures too)
+	bool checkTexturePlans();
+	/// True if the levels have the same sizes and formats (formats compared as bytes-compatible)
+	bool sameLevelShapes(const std::vector<std::unique_ptr<iV_BaseImage>>& a, const std::vector<std::unique_ptr<iV_BaseImage>>& b);
+
+	/// Placeholder levels: the plan's sizes, in a format, without pixels
+	std::vector<std::unique_ptr<iV_BaseImage>> placeholderLevels(const std::vector<TextureLevelSize>& levels, pixel_format format);
 
 	/// Prepares the image file (a .png, or the .ktx2 of the same name, see imageLoadFilenameFromInputFilename()).
 	/// The CPU part of context::loadTextureFromFile(). Any thread.
@@ -103,3 +149,27 @@ namespace gfx_api
 	optional<unsigned int> closestSupportedUncompressedImageFormatChannels(const TextureLoadEnvironment& env, pixel_format_target target, unsigned int channels);
 	std::unique_ptr<iV_Image> loadUncompressedImageFromFile(const TextureLoadEnvironment& env, const char *filename, pixel_format_target target, texture_type textureType, int maxWidth = -1, int maxHeight = -1, bool forceRGBA8 = false);
 }
+
+/// The size and format of an image, without its pixels: a stand-in for a texture level on a device that never
+/// uses texture pixels (see gfx_api::TextureLoadEnvironment::discardsTextureData()). data() is a valid pointer
+/// to nothing (data_size() is 0), so it must never reach a device that reads it.
+class iV_PlaceholderImage final : public iV_BaseImage
+{
+public:
+	iV_PlaceholderImage(unsigned int width, unsigned int height, gfx_api::pixel_format format)
+	: m_width(width), m_height(height), m_format(format)
+	{ }
+
+	unsigned int width() const override { return m_width; }
+	unsigned int height() const override { return m_height; }
+	gfx_api::pixel_format pixel_format() const override { return m_format; }
+	const unsigned char* data() const override { static const unsigned char nothing = 0; return &nothing; }
+	size_t data_size() const override { return 0; }
+	unsigned int bufferRowLength() const override { return m_width; }
+	unsigned int bufferImageHeight() const override { return m_height; }
+
+private:
+	unsigned int m_width;
+	unsigned int m_height;
+	gfx_api::pixel_format m_format;
+};
