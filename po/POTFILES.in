@@ -521,6 +521,7 @@ src/input/debugmappings.cpp
 src/input/keyconfig.cpp
 src/input/manager.cpp
 src/input/mapping.cpp
+src/input/touchbindings.cpp
 src/intdisplay.cpp
 src/integrations/wzdiscordrpc.cpp
 src/intelmap.cpp

@@ -938,7 +938,11 @@ void processMouseClickInput()
 	if (gestureActive)
 	{
 		// clear certain mouse input state if gesture is active, and skip processing
-		kill3DBuilding();
+		// (a building being placed by touch stays while the fingers move the camera)
+		if (inputActiveSource() != InputSource::Touch)
+		{
+			kill3DBuilding();
+		}
 		cancelDeliveryRepos();
 		return;
 	}

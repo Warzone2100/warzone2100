@@ -144,6 +144,13 @@ void	kill3DBuilding()
 }
 
 
+static nonstd::optional<Vector2i> buildPlacementAnchor;
+
+void setBuildPlacementAnchor(const nonstd::optional<Vector2i> &worldPos)
+{
+	buildPlacementAnchor = worldPos;
+}
+
 // Call once per frame to handle structure positioning and callbacks.
 //
 bool process3DBuilding()
@@ -161,7 +168,10 @@ bool process3DBuilding()
 
 	/* Need to update the building locations if we're building */
 	int border = 5*TILE_UNITS/2;
-	Vector2i bv = {clip(mousePos.x, border, gameWorld.map.width*TILE_UNITS - border), clip(mousePos.y, border, gameWorld.map.height*TILE_UNITS - border)};
+	// (the anchor counts only while touch drives the pointer)
+	const bool anchored = buildPlacementAnchor.has_value() && inputActiveSource() == InputSource::Touch;
+	const Vector2i placeAt = (anchored) ? *buildPlacementAnchor : mousePos;
+	Vector2i bv = {clip(placeAt.x, border, gameWorld.map.width*TILE_UNITS - border), clip(placeAt.y, border, gameWorld.map.height*TILE_UNITS - border)};
 	Vector2i size = getStatsSize(sBuildDetails.psStats, getBuildingDirection());
 	Vector2i worldSize = world_coord(size);
 	bv = round_to_nearest_tile(bv - worldSize/2) + worldSize/2;
@@ -171,7 +181,11 @@ bool process3DBuilding()
 		bool isValid = true;
 		if (wallDrag.status != DRAG_INACTIVE && sBuildDetails.psStats->hasType(STAT_STRUCTURE) && canLineBuild())
 		{
-			wallDrag.pos2 = mousePos;  // Why must this be done here? If not doing it here, dragging works almost normally, except it suddenly stops working if the drag becomes invalid.
+			if (!anchored)
+			{
+				// (with an anchor, whatever placed it also sets where the line ends)
+				wallDrag.pos2 = mousePos;  // Why must this be done here? If not doing it here, dragging works almost normally, except it suddenly stops working if the drag becomes invalid.
+			}
 
 			auto lb = calcLineBuild(static_cast<STRUCTURE_STATS *>(sBuildDetails.psStats), getBuildingDirection(), wallDrag.pos, wallDrag.pos2);
 			for (int i = 0; i < lb.count && isValid; ++i)
@@ -185,7 +199,7 @@ bool process3DBuilding()
 		}
 
 		// (with no terrain under the pointer, the outline stays where it last had terrain, but can't be placed)
-		buildState = (isValid && mouseOverTerrain) ? BUILD3D_VALID : BUILD3D_POS;
+		buildState = (isValid && (anchored || mouseOverTerrain)) ? BUILD3D_VALID : BUILD3D_POS;
 	}
 
 	sBuildDetails.x = buildSite.xTL = map_coord(bv.x - worldSize.x/2);

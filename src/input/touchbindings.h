@@ -39,6 +39,8 @@ public:
 	virtual bool active() const = 0;
 	// Called once per frame while active
 	virtual void update() { }
+	// Called once per frame while not active
+	virtual void idle() { }
 	virtual bool tap(const TouchGesture &) { return false; }
 	virtual bool longPress(const TouchGesture &) { return false; }
 	virtual bool twoFingerTap(const TouchGesture &) { return false; }
@@ -51,5 +53,6 @@ public:
 void touchProcessWorldBindings();
 // Ends whatever touches in the 3D view were doing, for a new game
 void touchBindingsGameStarted();
+void touchBindingsShutdown();
 
 #endif // __INCLUDED_SRC_INPUT_TOUCHBINDINGS_H__

@@ -36,6 +36,13 @@
 #include "../ai.h"
 #include "../display.h"
 #include "../display3d.h"
+#include "../edit3d.h"
+#include "../hud/hudlayout.h"
+#include "../hud/hudwidgets.h"
+#include "../loop.h"
+#include "lib/framework/i18n.h"
+#include "lib/widget/form.h"
+#include "lib/widget/widget.h"
 #include "../objmem.h"
 #include "../ordersource.h"
 #include "../worldpoint.h"
@@ -44,7 +51,242 @@
 
 // The world touch modes, in priority order, and the one that took the drag in progress
 static std::vector<WorldTouchMode *> worldTouchModes;
+static void registerWorldTouchModes();
 static WorldTouchMode *dragOwner = nullptr;
+
+static nonstd::optional<Vector2i> groundAt(float x, float y)
+{
+	return WorldPoint::at(Vector2i(static_cast<int>(x), static_cast<int>(y))).ground();
+}
+
+// MARK: - Placing a building
+
+static std::shared_ptr<W_SCREEN> placementButtons;
+
+static void confirmPlacement()
+{
+	if (buildState == BUILD3D_VALID)
+	{
+		buildState = BUILD3D_FINISHED;
+		if (wallDrag.status == DRAG_DRAGGING)
+		{
+			// (the line being laid, as it is)
+			wallDrag.status = DRAG_RELEASED;
+		}
+	}
+}
+
+static bool placementButtonsWanted();
+
+static void showPlacementButtons(bool show)
+{
+	if (show == (placementButtons != nullptr))
+	{
+		return;
+	}
+	if (!show)
+	{
+		widgRemoveOverlayScreen(placementButtons);
+		placementButtons = nullptr;
+		return;
+	}
+	placementButtons = W_SCREEN::make();
+	// (the root form takes no input, its buttons do)
+	placementButtons->psForm->hide();
+	// The buttons go once they no longer apply, even where the bindings don't run (ex. in a menu, or after the game)
+	class Watcher : public WIDGET
+	{
+	public:
+		void run(W_CONTEXT *) override
+		{
+			if (!placementButtonsWanted())
+			{
+				widgScheduleTask([]() { showPlacementButtons(false); });
+			}
+		}
+	};
+	placementButtons->psForm->attach(std::make_shared<Watcher>());
+	auto addButton = [](const char *label, int slot, bool primary, std::function<void ()> action) {
+		auto button = HudChip::make(WzString::fromUtf8(label));
+		placementButtons->psForm->attach(button);
+		button->setCardShape(true);
+		button->setActive(primary);
+		button->onPressed = [action](HudChip &, bool) { widgScheduleTask(action); };
+		button->setCalcLayout([slot](WIDGET *psWidget) {
+			// Side by side, centered over the objects panel (which is open while a building is being placed)
+			const WzRect objects = hudObjectsPanelRect();
+			const int w = 140;
+			const int h = 44;
+			const int gap = 16;
+			const int x0 = objects.x() + objects.width() / 2 - w - gap / 2;
+			psWidget->setGeometry(x0 + slot * (w + gap), objects.y() - h - gap, w, h);
+		});
+	};
+	addButton(_("Build"), 0, true, confirmPlacement);
+	addButton(_("Cancel"), 1, false, kill3DBuilding);
+	widgRegisterOverlayScreen(placementButtons, 1);
+}
+
+// While a building is being placed with touch, the outline stays where it was put: a tap moves it there, and a drag
+// that starts on it moves it along. Resting on it, then dragging, lays out a line (ex. a wall). A drag elsewhere
+// pans. The Build button, or a double-tap on the outline, places it. A two-finger tap or the Cancel button stops.
+class BuildingPlacementMode : public WorldTouchMode
+{
+public:
+	bool active() const override
+	{
+		return tryingToGetLocation() && buildState != BUILD3D_FINISHED && inputActiveSource() == InputSource::Touch;
+	}
+
+	void update() override
+	{
+		if (!anchor.has_value())
+		{
+			// It stays where the mouse left it, or starts in the middle of the view (the last touch was on the menu)
+			anchor = (mouseHadIt) ? mousePos : groundAt(static_cast<float>(screenWidth) / 2.f, static_cast<float>(screenHeight) / 2.f);
+		}
+		setBuildPlacementAnchor(anchor);
+		showPlacementButtons(placementButtonsWanted());
+	}
+
+	void idle() override
+	{
+		mouseHadIt = tryingToGetLocation() && buildState != BUILD3D_FINISHED;
+		if (anchor.has_value())
+		{
+			anchor.reset();
+			setBuildPlacementAnchor(nonstd::nullopt);
+		}
+		showPlacementButtons(false);
+	}
+
+	bool tap(const TouchGesture &gesture) override
+	{
+		if (gesture.count == 2 && onOutline(gesture.x, gesture.y))
+		{
+			confirmPlacement();
+			return true;
+		}
+		moveTo(gesture);
+		return true;
+	}
+
+	bool longPress(const TouchGesture &) override
+	{
+		return true;
+	}
+
+	bool twoFingerTap(const TouchGesture &) override
+	{
+		kill3DBuilding();
+		return true;
+	}
+
+	bool drag(const TouchGesture &gesture) override
+	{
+		switch (gesture.kind)
+		{
+			case TouchGestureKind::DragBegin:
+				if (!onOutline(gesture.startX, gesture.startY))
+				{
+					// A pan goes to the camera, and a selection box has no meaning here
+					return gesture.mode == TouchDragMode::Box;
+				}
+				if (gesture.mode == TouchDragMode::Box && canLineBuild())
+				{
+					laying = true;
+					wallDrag.pos = anchor.value();
+					wallDrag.pos2 = groundAt(gesture.x, gesture.y).value_or(wallDrag.pos);
+					wallDrag.status = DRAG_DRAGGING;
+				}
+				else
+				{
+					moving = true;
+					moveTo(gesture);
+				}
+				return true;
+			case TouchGestureKind::DragMove:
+				if (laying)
+				{
+					wallDrag.pos2 = groundAt(gesture.x, gesture.y).value_or(wallDrag.pos2);
+				}
+				else if (moving)
+				{
+					moveTo(gesture);
+				}
+				return true;
+			case TouchGestureKind::DragEnd:
+				if (laying)
+				{
+					wallDrag.pos2 = groundAt(gesture.x, gesture.y).value_or(wallDrag.pos2);
+					if (buildState == BUILD3D_VALID)
+					{
+						wallDrag.status = DRAG_RELEASED;
+						buildState = BUILD3D_FINISHED;
+					}
+					else
+					{
+						wallDrag.status = DRAG_INACTIVE;
+					}
+				}
+				laying = moving = false;
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	void cancelled() override
+	{
+		if (laying)
+		{
+			wallDrag.status = DRAG_INACTIVE;
+		}
+		laying = moving = false;
+	}
+
+private:
+	// Whether a screen point is on the outline, with a tile's margin for the finger
+	bool onOutline(float x, float y) const
+	{
+		const auto tile = WorldPoint::at(Vector2i(static_cast<int>(x), static_cast<int>(y))).tile();
+		if (!tile.has_value() || !anchor.has_value())
+		{
+			return false;
+		}
+		return tile->x >= buildSite.xTL - 1 && tile->x <= buildSite.xBR + 1 && tile->y >= buildSite.yTL - 1 && tile->y <= buildSite.yBR + 1;
+	}
+
+	// (with no terrain under the finger, the outline stays where it was)
+	void moveTo(const TouchGesture &gesture)
+	{
+		if (auto ground = groundAt(gesture.x, gesture.y))
+		{
+			anchor = ground;
+			setBuildPlacementAnchor(anchor);
+		}
+	}
+
+	nonstd::optional<Vector2i> anchor;
+	bool mouseHadIt = false;
+	bool moving = false;
+	bool laying = false;
+};
+
+static BuildingPlacementMode buildingPlacementMode;
+
+static bool placementButtonsWanted()
+{
+	return buildingPlacementMode.active() && inputCanDriveGame() && !gamePaused();
+}
+
+static void registerWorldTouchModes()
+{
+	if (worldTouchModes.empty())
+	{
+		worldTouchModes = {&buildingPlacementMode};
+	}
+}
 
 static WorldTouchMode *activeMode()
 {
@@ -265,9 +507,18 @@ void touchProcessWorldBindings()
 	}
 
 	updateFling();
-	if (WorldTouchMode *mode = activeMode())
+	registerWorldTouchModes();
+	WorldTouchMode *currentMode = activeMode();
+	for (WorldTouchMode *mode : worldTouchModes)
 	{
-		mode->update();
+		if (mode == currentMode)
+		{
+			mode->update();
+		}
+		else
+		{
+			mode->idle();
+		}
 	}
 
 	for (const TouchGesture &gesture : gestures)
@@ -379,4 +630,10 @@ void touchBindingsGameStarted()
 	endGestures();
 	lastTapTarget.reset();
 	lastTapTakenByMode = false;
+}
+
+void touchBindingsShutdown()
+{
+	endGestures();
+	showPlacementButtons(false);
 }
