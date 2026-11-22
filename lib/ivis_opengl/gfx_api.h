@@ -834,6 +834,8 @@ namespace gfx_api
 		virtual bool setSwapInterval(swap_interval_mode mode, const SetSwapIntervalCompletionHandler& completionHandler) = 0;
 		virtual swap_interval_mode getSwapInterval() const = 0;
 		virtual bool textureFormatIsSupported(pixel_format_target target, pixel_format format, pixel_format_usage::flags usage) = 0;
+		// True if the backend never samples or reads back textures (the null backend)
+		virtual bool discardsTextureData() const { return false; }
 		virtual bool supportsMipLodBias() const = 0;
 		virtual bool supports2DTextureArrays() const = 0;
 		virtual bool supportsIntVertexAttributes() const = 0;

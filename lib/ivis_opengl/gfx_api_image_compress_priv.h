@@ -40,6 +40,8 @@ namespace gfx_api
 	// Determine the best available live compressed image format for the current system (+ textureType)
 	// The environment overload is safe to call from a background thread
 	optional<gfx_api::pixel_format> bestRealTimeCompressionFormatForImage(const TextureLoadEnvironment& env, gfx_api::pixel_format_target target, const iV_Image& image, gfx_api::texture_type textureType);
+	/// The same, from the image's format and size alone
+	optional<gfx_api::pixel_format> bestRealTimeCompressionFormatForImage(const TextureLoadEnvironment& env, gfx_api::pixel_format_target target, gfx_api::pixel_format imageFormat, unsigned int width, unsigned int height, gfx_api::texture_type textureType);
 	optional<gfx_api::pixel_format> bestRealTimeCompressionFormatForImage(gfx_api::pixel_format_target target, const iV_Image& image, gfx_api::texture_type textureType);
 	optional<gfx_api::pixel_format> bestRealTimeCompressionFormat(gfx_api::pixel_format_target target, gfx_api::texture_type textureType);
 

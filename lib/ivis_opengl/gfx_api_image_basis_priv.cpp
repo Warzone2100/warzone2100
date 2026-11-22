@@ -385,6 +385,26 @@ static bool iVImage_Basis_Convert_Channels(const gfx_api::TextureLoadEnvironment
 	return false;
 }
 
+// The format iVImage_Basis_Convert_Channels() gives the transcoder's RGBA output, for this texture type
+static gfx_api::pixel_format plannedBasisUncompressedFormat(const gfx_api::TextureLoadEnvironment& env, gfx_api::pixel_format_target target, gfx_api::texture_type textureType)
+{
+	switch (textureType)
+	{
+		case gfx_api::texture_type::specular_map:
+		case gfx_api::texture_type::alpha_mask:
+		case gfx_api::texture_type::height_map:
+			return gfx_api::pixel_format::FORMAT_R8_UNORM;
+		case gfx_api::texture_type::normal_map:
+			if (env.formatSupported(target, gfx_api::pixel_format::FORMAT_RGB8_UNORM_PACK8))
+			{
+				return gfx_api::pixel_format::FORMAT_RGB8_UNORM_PACK8;
+			}
+			return gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8;
+		default:
+			return gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8;
+	}
+}
+
 static bool checkFormatVersusMaxCompressionLevel_Basis(optional<gfx_api::max_texture_compression_level> maxLevel, gfx_api::pixel_format desiredFormat)
 {
 	if (maxLevel.has_value())
@@ -407,7 +427,7 @@ static bool checkFormatVersusMaxCompressionLevel_Basis(optional<gfx_api::max_tex
 // - normal_map: TODO
 // - specular_map: A compressed single-channel format, or R8 uncompressed
 // Pass `nullopt` to desiredFormat to use the "best available" format for the current system
-static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Data(const gfx_api::TextureLoadEnvironment& env, const void* pData, uint32_t dataSize, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/, optional<size_t> maxMips = nullopt)
+static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Data(const gfx_api::TextureLoadEnvironment& env, const void* pData, uint32_t dataSize, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/, optional<size_t> maxMips = nullopt, bool placeholders = false)
 {
 	basist::ktx2_transcoder transcoder;
 	if (!transcoder.init(pData, dataSize))
@@ -484,6 +504,18 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Dat
 			continue;
 		}
 
+		if (placeholders)
+		{
+			// The device never uses the pixels: the level's size and the output format are all it needs
+			const gfx_api::pixel_format placeholderFormat = basist::basis_transcoder_format_is_uncompressed(format) ? plannedBasisUncompressedFormat(env, target, textureType) : internalFormat;
+			outputImages.push_back(std::make_unique<iV_PlaceholderImage>(level_info.m_orig_width, level_info.m_orig_height, placeholderFormat));
+			if (maxMips.has_value() && outputImages.size() >= maxMips.value())
+			{
+				break;
+			}
+			continue;
+		}
+
 		std::unique_ptr<iV_Image> uncompressedOutput;
 		std::unique_ptr<iV_CompressedImage> compressedOutput;
 		uint32_t bytes_per_block_or_pixel = basist::basis_get_bytes_per_block_or_pixel(format);
@@ -533,6 +565,7 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Dat
 		{
 			// Convert to expected # (and arrangement) of channels based on textureType
 			iVImage_Basis_Convert_Channels(env, target, textureType, uncompressedOutput);
+			ASSERT(uncompressedOutput->pixel_format() == plannedBasisUncompressedFormat(env, target, textureType), "Planned format (%s) does not match the transcoded output (%s): %s", gfx_api::format_to_str(plannedBasisUncompressedFormat(env, target, textureType)), gfx_api::format_to_str(uncompressedOutput->pixel_format()), filename.c_str());
 			if (desiredFormat.has_value())
 			{
 				// The transcoder outputs UNORM bytes, which are also valid for the sRGB format
@@ -558,7 +591,7 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Dat
 }
 
 // Returns an iV_BaseImage for each mipLevel in a basis file, in the desiredFormat (if supported by the basis transcoder)
-static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_internal(const gfx_api::TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target,  optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/, optional<size_t> maxMips)
+static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_internal(const gfx_api::TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target,  optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/, optional<size_t> maxMips, bool placeholders = false)
 {
 	PHYSFS_file	*fp = PHYSFS_openRead(filename.c_str());
 	debug(LOG_3D, "Reading...[directory: %s] %s", PHYSFS_getRealDir(filename.c_str()), filename.c_str());
@@ -575,13 +608,13 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_int
 		return {};
 	}
 	PHYSFS_close(fp);
-	return loadiVImagesFromFile_Basis_Data(env, buffer.data(), static_cast<uint32_t>(filesize), filename, textureType, target, desiredFormat, maxWidth, maxHeight, maxMips);
+	return loadiVImagesFromFile_Basis_Data(env, buffer.data(), static_cast<uint32_t>(filesize), filename, textureType, target, desiredFormat, maxWidth, maxHeight, maxMips, placeholders);
 }
 
 // Returns an iV_BaseImage for each mipLevel in a basis file, in the desiredFormat (if supported by the basis transcoder)
-std::vector<std::unique_ptr<iV_BaseImage>> gfx_api::loadiVImagesFromFile_Basis(const TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/)
+std::vector<std::unique_ptr<iV_BaseImage>> gfx_api::loadiVImagesFromFile_Basis(const TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/, bool placeholders /*= false*/)
 {
-	return loadiVImagesFromFile_Basis_internal(env, filename, textureType, target, desiredFormat, maxWidth, maxHeight, nullopt);
+	return loadiVImagesFromFile_Basis_internal(env, filename, textureType, target, desiredFormat, maxWidth, maxHeight, nullopt, placeholders);
 }
 
 std::vector<std::unique_ptr<iV_BaseImage>> gfx_api::loadiVImagesFromFile_Basis(const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/)
@@ -599,7 +632,7 @@ gfx_api::PreparedTexture gfx_api::prepareTextureFromFile_KTX2(const TextureLoadE
 	uint32_t maxWidth_u32 = (maxWidth > 0) ? static_cast<uint32_t>(maxWidth) : UINT32_MAX;
 	uint32_t maxHeight_u32 = (maxHeight > 0) ? static_cast<uint32_t>(maxHeight) : UINT32_MAX;
 
-	auto images = gfx_api::loadiVImagesFromFile_Basis(env, filename, textureType, gfx_api::pixel_format_target::texture_2d, nullopt /* auto-detect best possible format */, maxWidth_u32, maxHeight_u32);
+	auto images = gfx_api::loadiVImagesFromFile_Basis(env, filename, textureType, gfx_api::pixel_format_target::texture_2d, nullopt /* auto-detect best possible format */, maxWidth_u32, maxHeight_u32, env.preparesPlaceholders());
 	if (images.empty())
 	{
 		// Failed to load
@@ -623,8 +656,14 @@ gfx_api::PreparedTexture gfx_api::prepareTextureFromFile_KTX2(const TextureLoadE
 		ASSERT_OR_RETURN(prepared, images[i]->width() == expected_width && images[i]->height() == expected_height, "Actual mip-level dimensions (%u x %u) do not match expected dimensions (%u x %u) for level[%zu] in image: %s", images[i]->width(), images[i]->height(), expected_width, expected_height, i, filename.c_str());
 	}
 
+	if (gfx_api::checkTexturePlans())
+	{
+		auto planned = gfx_api::loadiVImagesFromFile_Basis(env, filename, textureType, gfx_api::pixel_format_target::texture_2d, nullopt, maxWidth_u32, maxHeight_u32, true);
+		ASSERT(gfx_api::sameLevelShapes(planned, images), "KTX2 placeholder levels do not match the transcoded levels: %s", filename.c_str());
+	}
 	prepared.uploadFormat = uploadFormat;
 	prepared.levels = std::move(images);
+	prepared.placeholder = env.preparesPlaceholders();
 	return prepared;
 }
 

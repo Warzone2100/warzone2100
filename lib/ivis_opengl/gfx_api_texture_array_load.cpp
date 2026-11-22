@@ -31,6 +31,7 @@
 #include "gfx_api_image_compress_priv.h"
 #include "gfx_api_mipmap_priv.h"
 #include "gfx_api_texture_prepare.h"
+#include "png_util.h"
 
 #include "lib/framework/background_tasks.h"
 #include "lib/framework/loading_task.h"
@@ -137,6 +138,80 @@ bool convertLevelsToUploadFormat(const TextureArrayLayerSettings& settings, cons
 	return true;
 }
 
+// The levels a file layer prepares to, as placeholders (sizes and formats, without pixels), from the file's header:
+// what the device gets when it discards texture data. nullopt if preparing the layer would fail.
+optional<std::vector<std::unique_ptr<iV_BaseImage>>> placeholderTextureArrayLayer(const TextureArrayLayerSettings& settings, const std::string& imageLoadFilename)
+{
+	const auto& env = settings.env;
+	std::vector<std::unique_ptr<iV_BaseImage>> levels;
+	if (settings.uncompressedExtractionFormat || strEndsWith(imageLoadFilename, ".png"))
+	{
+		// As loadUncompressedImageWithMips()
+		const bool forceRGBA8 = settings.desiredImageExtractionFormat == gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8;
+#if defined(BASIS_ENABLED)
+		if (strEndsWith(imageLoadFilename, ".ktx2"))
+		{
+			levels = gfx_api::loadiVImagesFromFile_Basis(env, imageLoadFilename, settings.textureType, gfx_api::pixel_format_target::texture_2d_array, (forceRGBA8) ? WZ_BASIS_UNCOMPRESSED_FORMAT : gfx_api::bestUncompressedPixelFormat(env, gfx_api::pixel_format_target::texture_2d_array, settings.textureType), std::max(0, settings.maxWidth), std::max(0, settings.maxHeight), true);
+			if (forceRGBA8)
+			{
+				for (auto& level : levels)
+				{
+					level = std::make_unique<iV_PlaceholderImage>(level->width(), level->height(), gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8);
+				}
+			}
+		}
+		else
+#endif
+		if (strEndsWith(imageLoadFilename, ".png"))
+		{
+			PNGImageInfo info;
+			if (!iV_loadImageInfo_PNG2(imageLoadFilename.c_str(), info, forceRGBA8))
+			{
+				return nullopt;
+			}
+			unsigned int channels = info.channels;
+			if (!forceRGBA8)
+			{
+				auto converted = gfx_api::plannedChannelsForTextureType(env, gfx_api::pixel_format_target::texture_2d_array, settings.textureType, channels);
+				if (!converted.has_value())
+				{
+					return nullopt;
+				}
+				channels = converted.value();
+			}
+			const auto size = gfx_api::plannedScaledSize(info.width, info.height, settings.maxWidth, settings.maxHeight);
+			if (size.width == 0 || size.height == 0)
+			{
+				return nullopt;
+			}
+			const auto sizes = gfx_api::plannedMipLevels(size.width, size.height, gfx_api::plannedMipLevelCount(size.width, size.height, settings.textureType));
+			levels = gfx_api::placeholderLevels(sizes, iV_Image::pixel_format_for_channels(channels));
+		}
+		if (!levels.empty() && settings.uploadFormat != settings.desiredImageExtractionFormat)
+		{
+			// As convertLevelsToUploadFormat(): compressed to the upload format, same sizes
+			for (auto& level : levels)
+			{
+				level = std::make_unique<iV_PlaceholderImage>(level->width(), level->height(), settings.uploadFormat);
+			}
+		}
+	}
+	else
+	{
+#if defined(BASIS_ENABLED)
+		if (strEndsWith(imageLoadFilename, ".ktx2"))
+		{
+			levels = gfx_api::loadiVImagesFromFile_Basis(env, imageLoadFilename, settings.textureType, gfx_api::pixel_format_target::texture_2d_array, settings.desiredImageExtractionFormat, std::max(0, settings.maxWidth), std::max(0, settings.maxHeight), true);
+		}
+#endif
+	}
+	if (levels.empty())
+	{
+		return nullopt;
+	}
+	return levels;
+}
+
 // Runs on a background thread: must not touch the gfx context, or anything but its arguments
 PreparedTextureArrayLayer prepareTextureArrayLayer(const TextureArrayLayerSettings& settings, const std::string& imageLoadFilename)
 {
@@ -146,6 +221,17 @@ PreparedTextureArrayLayer prepareTextureArrayLayer(const TextureArrayLayerSettin
 	{
 		prepared.useDefaultTexture = true;
 		return prepared;
+	}
+
+	if (settings.env.preparesPlaceholders())
+	{
+		// The device never uses the pixels: read the header, and skip decoding, mipmapping and compressing
+		if (auto placeholders = placeholderTextureArrayLayer(settings, imageLoadFilename))
+		{
+			prepared.levels = std::move(placeholders.value());
+			return prepared;
+		}
+		// Otherwise, prepare it for real: it fails the same way it would with any device
 	}
 
 	if (settings.uncompressedExtractionFormat || strEndsWith(imageLoadFilename, ".png"))
@@ -183,6 +269,11 @@ PreparedTextureArrayLayer prepareTextureArrayLayer(const TextureArrayLayerSettin
 			return prepared;
 		}
 		prepared.levels = std::move(converted);
+	}
+	if (gfx_api::checkTexturePlans() && !prepared.levels.empty())
+	{
+		auto placeholders = placeholderTextureArrayLayer(settings, imageLoadFilename);
+		ASSERT(placeholders.has_value() && gfx_api::sameLevelShapes(placeholders.value(), prepared.levels), "Texture array layer placeholders do not match the prepared levels: %s", imageLoadFilename.c_str());
 	}
 	return prepared;
 }
@@ -241,7 +332,18 @@ std::vector<std::unique_ptr<iV_BaseImage>>* getDefaultTextureUploadLevelsP(Textu
 	}
 	if (ctx.defaultTextureUploadLevels.empty())
 	{
-		ASSERT_OR_RETURN(nullptr, convertLevelsToUploadFormat(ctx.settings, *pMips, ctx.defaultTextureUploadLevels), "Failed to convert default texture");
+		if (ctx.settings.env.preparesPlaceholders())
+		{
+			// The device never uses the pixels: skip compressing them
+			for (const auto& level : *pMips)
+			{
+				ctx.defaultTextureUploadLevels.push_back(std::make_unique<iV_PlaceholderImage>(level->width(), level->height(), ctx.settings.uploadFormat));
+			}
+		}
+		else
+		{
+			ASSERT_OR_RETURN(nullptr, convertLevelsToUploadFormat(ctx.settings, *pMips, ctx.defaultTextureUploadLevels), "Failed to convert default texture");
+		}
 	}
 	return &ctx.defaultTextureUploadLevels;
 }
@@ -364,9 +466,14 @@ size_t preparedLevelsBytes(const std::vector<std::unique_ptr<iV_BaseImage>>& lev
 	return bytes;
 }
 
-// Starts the layer jobs (in layer order, ahead of the layer being uploaded)
+// Starts the layer jobs (in layer order, ahead of the layer being uploaded).
+// nullptr when preparing gives placeholders (the layers are then prepared as they are taken).
 std::unique_ptr<TextureArrayLayerJobs> startTextureArrayLayerJobs(const TextureArrayLoadContext& ctx)
 {
+	if (ctx.settings.env.preparesPlaceholders())
+	{
+		return nullptr;
+	}
 	auto jobs = std::make_unique<TextureArrayLayerJobs>([](const PreparedTextureArrayLayer& prepared) {
 		return preparedLevelsBytes(prepared.levels);
 	});
@@ -381,6 +488,16 @@ std::unique_ptr<TextureArrayLayerJobs> startTextureArrayLayerJobs(const TextureA
 	}
 	jobs->setPending(std::move(layerJobs));
 	return jobs;
+}
+
+// The layer from its job, or prepared here if there are no jobs (see startTextureArrayLayerJobs())
+PreparedTextureArrayLayer takeTextureArrayLayer(const TextureArrayLoadContext& ctx, TextureArrayLayerJobs* jobs, size_t layer)
+{
+	if (jobs)
+	{
+		return jobs->take(layer);
+	}
+	return prepareTextureArrayLayer(ctx.settings, ctx.imageLoadFilenames[layer].toStdString());
 }
 
 gfx_api::texture_array* finishTextureArrayLoad(TextureArrayLoadContext& ctx)
@@ -436,7 +553,7 @@ gfx_api::texture_array* loadTextureArrayFromFilesNoYield(
 	auto jobs = startTextureArrayLayerJobs(ctx);
 	for (size_t layer = 0; layer < imageLoadFilenames.size(); ++layer)
 	{
-		if (!finishTextureArrayLayer(ctx, layer, jobs->take(layer)))
+		if (!finishTextureArrayLayer(ctx, layer, takeTextureArrayLayer(ctx, jobs.get(), layer)))
 		{
 			return nullptr;
 		}
@@ -473,8 +590,11 @@ LoadingTask<gfx_api::texture_array*> gfx_api::context::loadTextureArrayFromFiles
 	auto jobs = startTextureArrayLayerJobs(ctx);
 	for (size_t layer = 0; layer < imageLoadFilenames.size(); ++layer)
 	{
-		co_await controller.waitFor(jobs->task(layer));
-		if (!finishTextureArrayLayer(ctx, layer, jobs->take(layer)))
+		if (jobs)
+		{
+			co_await controller.waitFor(jobs->task(layer));
+		}
+		if (!finishTextureArrayLayer(ctx, layer, takeTextureArrayLayer(ctx, jobs.get(), layer)))
 		{
 			co_return load_fail();
 		}
