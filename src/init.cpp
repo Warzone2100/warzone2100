@@ -101,6 +101,7 @@
 #include "ordersource.h"
 #include "multistat.h"
 #include "profiles.h"
+#include "knownplayers.h"
 #include "notifications.h"
 #include "projectile.h"
 #include "order.h"

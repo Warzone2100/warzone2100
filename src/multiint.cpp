@@ -106,6 +106,7 @@
 #include "multijoin.h"
 #include "buildprovenance/wzdatacheck.h"
 #include "multistat.h"
+#include "knownplayers.h"
 #include "multirecv.h"
 #include "multimenu.h"
 #include "multilimit.h"
@@ -5098,6 +5099,7 @@ void WzMultiplayerOptionsTitleUI::start()
 		bRequestedSelfMoveToPlayers = false;
 		bHostRequestedMoveToPlayers.assign(MAX_CONNECTED_PLAYERS, false);
 		initKnownPlayers();
+		knownPlayersBeginMeeting();
 		resetPlayerConfiguration(true);
 		memset(&locked, 0, sizeof(locked));
 		if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)

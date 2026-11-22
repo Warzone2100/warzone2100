@@ -712,6 +712,7 @@ Files: data/base/menuscene/*
        src/hud/pregamescreen.*
        src/input/gamepadbindings.*
        src/input/gamepadcursor.*
+       src/knownplayers.*
        src/mapbrowserinstalled.*
        src/mapbrowsermodel.*
        src/mapfavorites.*
