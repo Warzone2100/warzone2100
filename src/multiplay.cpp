@@ -84,6 +84,7 @@
 #include "multijoin.h"								// player management stuff.
 #include "multirecv.h"								// incoming messages stuff
 #include "multistat.h"
+#include "knownplayers.h"
 #include "lib/netplay/netsessions.h"
 #include "multigifts.h"								// gifts and alliances.
 #include "multiint.h"
@@ -1667,9 +1668,11 @@ bool recvMessage()
 				// This player is now with us!
 				if (ingame.JoiningInProgress[player_id])
 				{
-					if (game.blindMode == BLIND_MODE::NONE)
+					// only a confirmed seat binds a name, from its certificate
+					RoomCertificate const *cert = NETsessionsCertificate(static_cast<uint8_t>(player_id));
+					if (cert && game.blindMode == BLIND_MODE::NONE && NETsessionsSeatConfirmed(static_cast<uint8_t>(player_id)))
 					{
-						addKnownPlayer(NetPlay.players[player_id].name, getMultiStats(player_id).identity);
+						addKnownPlayer(cert->profile.name, cert->identity);
 					}
 					ingame.JoiningInProgress[player_id] = false;
 

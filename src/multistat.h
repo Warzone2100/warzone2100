@@ -81,6 +81,9 @@ bool clearPlayerMultiStats(uint32_t playerIndex);
 /// Starts the room this client hosts or joins, with a certificate for the identity and stats of \p stats and for
 /// \p name. \p hostCertificate is the certificate of the host joined, or empty when this client hosts.
 bool multiStatsBeginRoom(PLAYERSTATS const &stats, char const *name, std::vector<uint8_t> const &hostCertificate);
+/// Records \p player in known players once its seat is confirmed, outside blind rooms. A seat confirmed during the
+/// game also binds its certificate's name, as NET_PLAYERRESPONDING does for seats confirmed before it.
+void multiStatsSeatConfirmed(uint8_t player);
 /// The host sends \p newcomer every other player's certificate, and sends the newcomer's to everyone else.
 void sendRoomCertificates(uint32_t newcomer);
 bool recvRoomCertificate(NETQUEUE queue);
@@ -109,18 +112,6 @@ void multiStatsSetVerifiedHostIdentityFromJoin(RoomCertificate const &hostCertif
 void multiStatsSetVerifiedHostIdentityAsHost();
 
 bool swapPlayerMultiStatsLocal(uint32_t playerIndexA, uint32_t playerIndexB);
-
-void initKnownPlayers();
-void shutdownKnownPlayers();
-bool isLocallyKnownPlayer(std::string const &name, Identity const &key);
-void addKnownPlayer(std::string const &name, Identity const &key, bool override = false);
-struct StoredPlayerOptions
-{
-	optional<std::chrono::system_clock::time_point> mutedTime;
-	optional<std::chrono::system_clock::time_point> bannedTime;
-};
-optional<StoredPlayerOptions> getStoredPlayerOptions(std::string const &name, Identity const &key);
-void storePlayerMuteOption(std::string const &name, Identity const &key, bool muted);
 
 uint32_t getMultiPlayUnitsKilled(uint32_t player);
 void setMultiPlayUnitsKilled(uint32_t player, uint32_t kills);

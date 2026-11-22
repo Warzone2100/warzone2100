@@ -39,6 +39,7 @@
 #include "mission.h" // for cheats
 #include "multistat.h"
 #include "profiles.h"
+#include "knownplayers.h"
 #include "urlrequest.h"
 #include "stdinreader.h"
 #include "multilobbycommands.h"
@@ -49,7 +50,6 @@
 #include <utility>
 #include <memory>
 #include <chrono>
-#include <SQLiteCpp/SQLiteCpp.h>
 
 // ////////////////////////////////////////////////////////////////////////////
 // STATS STUFF
@@ -202,6 +202,23 @@ bool multiStatsBeginRoom(PLAYERSTATS const &stats, char const *name, std::vector
 	return NETsessionsBeginRoom(identity, profile, hostCertificate.empty() ? RoomCertHash() : roomCertificateHash(hostCertificate));
 }
 
+void multiStatsSeatConfirmed(uint8_t player)
+{
+	RoomCertificate const *cert = NETsessionsCertificate(player);
+	if (!cert || game.blindMode != BLIND_MODE::NONE)
+	{
+		return;
+	}
+	if (GetGameMode() == GS_NORMAL && !ingame.JoiningInProgress[player])
+	{
+		addKnownPlayer(cert->profile.name, cert->identity);
+	}
+	else
+	{
+		noteKnownPlayer(cert->profile.name, cert->identity);
+	}
+}
+
 /// Takes the identity, name and stats of \p playerIndex from its certificate (or clears them, while blind)
 static void multiStatsUseCertificate(uint32_t playerIndex, RoomCertificate const *cert)
 {
@@ -226,7 +243,7 @@ static void multiStatsUseCertificate(uint32_t playerIndex, RoomCertificate const
 	if (!ingame.muteChat[playerIndex] && cert)
 	{
 		// check if the identity was muted before
-		auto playerOptions = getStoredPlayerOptions(NetPlay.players[playerIndex].name, stats.identity);
+		auto playerOptions = getStoredPlayerOptions(stats.identity);
 		if (playerOptions.has_value() && playerOptions.value().mutedTime.has_value())
 		{
 			ingame.muteChat[playerIndex] = (playerOptions.value().mutedTime.value().time_since_epoch().count() > 0);
@@ -734,344 +751,6 @@ void updateMultiStatsResearchComplete(RESEARCH *psResearch, UDWORD player)
 	}
 
 	playerStats[player].recentResearchComplete++;
-}
-
-class KnownPlayersDB {
-public:
-	struct PlayerInfo {
-		int64_t local_id;
-		std::string name;
-		IdentityId pk;
-	};
-
-	struct PlayerOptions {
-		std::string name;
-		IdentityId pk;
-		optional<std::chrono::system_clock::time_point> mutedTime;
-		optional<std::chrono::system_clock::time_point> bannedTime;
-	};
-
-public:
-	// Caller is expected to handle thrown exceptions
-	KnownPlayersDB(const std::string& knownPlayersDBPath)
-	{
-		db = std::make_unique<SQLite::Database>(knownPlayersDBPath, SQLite::OPEN_READWRITE | SQLite::OPEN_CREATE);
-		db->exec("PRAGMA journal_mode=WAL");
-		createKnownPlayersDBTables();
-		query_findPlayerIdentityByName = std::make_unique<SQLite::Statement>(*db, "SELECT local_id, name, pk FROM known_players WHERE name = ?");
-		query_insertNewKnownPlayer = std::make_unique<SQLite::Statement>(*db, "INSERT OR IGNORE INTO known_players(name, pk) VALUES(?, ?)");
-		query_updateKnownPlayerKey = std::make_unique<SQLite::Statement>(*db, "UPDATE known_players SET pk = ? WHERE name = ?");
-		query_findPlayerOptionsByPK = std::make_unique<SQLite::Statement>(*db, "SELECT name, muted, banned FROM player_options WHERE pk = ?");
-		query_insertNewPlayerOptions = std::make_unique<SQLite::Statement>(*db, "INSERT OR IGNORE INTO player_options(pk, name, muted, banned) VALUES(?, ?, ?, ?)");
-		query_updatePlayerOptionsMuted = std::make_unique<SQLite::Statement>(*db, "UPDATE player_options SET muted = ? WHERE pk = ? AND name = ?");
-	}
-
-public:
-	optional<PlayerInfo> findPlayerIdentityByName(const std::string& name)
-	{
-		if (name.empty())
-		{
-			return nullopt;
-		}
-		cleanupCache();
-		const auto i = findPlayerCache.find(name);
-		if (i != findPlayerCache.end())
-		{
-			return i->second.first;
-		}
-		optional<PlayerInfo> result;
-		try {
-			query_findPlayerIdentityByName->bind(1, name);
-			if (query_findPlayerIdentityByName->executeStep())
-			{
-				PlayerInfo data;
-				data.local_id = query_findPlayerIdentityByName->getColumn(0).getInt64();
-				data.name = query_findPlayerIdentityByName->getColumn(1).getString();
-				std::string publicKeyb64 = query_findPlayerIdentityByName->getColumn(2).getString();
-				data.pk = base64Decode(publicKeyb64);
-				result = data;
-			}
-		}
-		catch (const std::exception& e) {
-			debug(LOG_ERROR, "Failure to query database for player; error: %s", e.what());
-			result = nullopt;
-		}
-		try {
-			query_findPlayerIdentityByName->reset();
-		}
-		catch (const std::exception& e) {
-			debug(LOG_ERROR, "Failed to reset prepared statement; error: %s", e.what());
-		}
-		// add to the current in-memory cache
-		findPlayerCache[name] = std::pair<optional<PlayerInfo>, UDWORD>(result, realTime);
-		return result;
-	}
-
-	// Note: May throw on database error!
-	void addKnownPlayerIdentity(std::string const &name, Identity const &key, bool overrideCurrentKey)
-	{
-		if (key.empty())
-		{
-			return;
-		}
-
-		std::string publicKeyb64 = key.idText();
-
-		// Begin transaction
-		SQLite::Transaction transaction(*db);
-
-		query_insertNewKnownPlayer->bind(1, name);
-		query_insertNewKnownPlayer->bind(2, publicKeyb64);
-		if (query_insertNewKnownPlayer->exec() == 0 && overrideCurrentKey)
-		{
-			query_updateKnownPlayerKey->bind(1, publicKeyb64);
-			query_updateKnownPlayerKey->bind(2, name);
-			if (query_updateKnownPlayerKey->exec() == 0)
-			{
-				debug(LOG_WARNING, "Failed to update known_player (%s)", name.c_str());
-			}
-			query_updateKnownPlayerKey->reset();
-		}
-		query_insertNewKnownPlayer->reset();
-
-		// remove from the current in-memory cache
-		findPlayerCache.erase(name);
-
-		// Commit transaction
-		transaction.commit();
-	}
-
-public:
-	std::vector<PlayerOptions> findPlayerOptions(const std::string& name, Identity const &key)
-	{
-		if (key.empty())
-		{
-			return {};
-		}
-
-		std::string publicKeyb64 = key.idText();
-
-		std::vector<PlayerOptions> result;
-		try {
-			query_findPlayerOptionsByPK->bind(1, publicKeyb64);
-			while (query_findPlayerOptionsByPK->executeStep())
-			{
-				PlayerOptions data;
-				data.name = query_findPlayerOptionsByPK->getColumn(0).getString();
-				data.pk = key.id();
-				auto mutedTime = std::chrono::seconds(query_findPlayerOptionsByPK->getColumn(1).getInt64());
-				if (mutedTime.count() > 0)
-				{
-					data.mutedTime = std::chrono::system_clock::time_point(mutedTime);
-				}
-				auto bannedTime = std::chrono::seconds(query_findPlayerOptionsByPK->getColumn(2).getInt64());
-				if (bannedTime.count() > 0)
-				{
-					data.bannedTime = std::chrono::system_clock::time_point(bannedTime);
-				}
-				if (data.name == name)
-				{
-					// if we find an exact match (for both pk *and* name), use it!
-					result.clear();
-					result.push_back(data);
-					break;
-				}
-				result.push_back(data);
-			}
-		}
-		catch (const std::exception& e) {
-			debug(LOG_ERROR, "Failure to query database for player; error: %s", e.what());
-			result.clear();
-		}
-		try {
-			query_findPlayerOptionsByPK->reset();
-		}
-		catch (const std::exception& e) {
-			debug(LOG_ERROR, "Failed to reset prepared statement; error: %s", e.what());
-		}
-
-		return result;
-	}
-
-	// Note: May throw on database error!
-	void setPlayerMuted(std::string const &name, Identity const &key, optional<std::chrono::system_clock::time_point> mutedTime)
-	{
-		std::string publicKeyb64;
-		if (!key.empty())
-		{
-			publicKeyb64 = key.idText();
-		}
-
-		// Begin transaction
-		SQLite::Transaction transaction(*db);
-
-		int64_t mutedTimeValue = static_cast<int64_t>(mutedTime.has_value() ? mutedTime.value().time_since_epoch().count() : 0);
-
-		query_insertNewPlayerOptions->bind(1, publicKeyb64);
-		query_insertNewPlayerOptions->bind(2, name);
-		query_insertNewPlayerOptions->bind(3, mutedTimeValue);
-		query_insertNewPlayerOptions->bind(4, -1); // default "never set" is -1, not 0
-		if (query_insertNewPlayerOptions->exec() == 0)
-		{
-			query_updatePlayerOptionsMuted->bind(1, mutedTimeValue);
-			query_updatePlayerOptionsMuted->bind(2, publicKeyb64);
-			query_updatePlayerOptionsMuted->bind(3, name);
-			if (query_updatePlayerOptionsMuted->exec() == 0)
-			{
-				debug(LOG_WARNING, "Failed to update player_options (%s)", name.c_str());
-			}
-			query_updatePlayerOptionsMuted->reset();
-		}
-		query_insertNewPlayerOptions->reset();
-
-		// Commit transaction
-		transaction.commit();
-	}
-
-private:
-	void createKnownPlayersDBTables()
-	{
-		SQLite::Transaction transaction(*db);
-		if (!db->tableExists("known_players"))
-		{
-			// used to store association of name and known player key
-			db->exec("CREATE TABLE known_players (local_id INTEGER PRIMARY KEY, name TEXT UNIQUE, pk TEXT)");
-		}
-		int dbVersion = db->execAndGet("PRAGMA user_version").getInt();
-		// database schema upgrades
-		switch (dbVersion)
-		{
-			case 0:
-				// used to store player_options that may be associated with a player identity
-				// NOTE: In this case, "name" does *NOT* have a unique constraint
-				db->exec("CREATE TABLE player_options (local_id INTEGER PRIMARY KEY, pk TEXT NOT NULL, name TEXT NOT NULL, muted INTEGER, banned INTEGER)");
-				db->exec("CREATE UNIQUE INDEX idx_player_options_pk_name ON player_options (pk, name)");
-				db->exec("PRAGMA user_version = 1");
-				dbVersion = 1;
-				// fall-through
-			default:
-				// done
-				break;
-		}
-		transaction.commit();
-	}
-
-	void cleanupCache()
-	{
-		const UDWORD CACHE_CLEAN_INTERAL = 10 * GAME_TICKS_PER_SEC;
-		if (realTime - lastCacheClean > CACHE_CLEAN_INTERAL)
-		{
-			findPlayerCache.clear();
-			lastCacheClean = realTime;
-		}
-	}
-
-private:
-	std::unique_ptr<SQLite::Database> db; // Must be the first-listed member variable so it is destructed last
-	std::unique_ptr<SQLite::Statement> query_findPlayerIdentityByName;
-	std::unique_ptr<SQLite::Statement> query_insertNewKnownPlayer;
-	std::unique_ptr<SQLite::Statement> query_updateKnownPlayerKey;
-	std::unordered_map<std::string, std::pair<optional<PlayerInfo>, UDWORD>> findPlayerCache;
-	std::unique_ptr<SQLite::Statement> query_findPlayerOptionsByPK;
-	std::unique_ptr<SQLite::Statement> query_insertNewPlayerOptions;
-	std::unique_ptr<SQLite::Statement> query_updatePlayerOptionsMuted;
-	UDWORD lastCacheClean = 0;
-};
-
-static std::unique_ptr<KnownPlayersDB> knownPlayersDB;
-
-void initKnownPlayers()
-{
-	if (!knownPlayersDB)
-	{
-		const char *pWriteDir = PHYSFS_getWriteDir();
-		ASSERT_OR_RETURN(, pWriteDir, "PHYSFS_getWriteDir returned null");
-		std::string knownPlayersDBPath = std::string(pWriteDir) + "/" + "knownPlayers.db";
-		try {
-			knownPlayersDB = std::make_unique<KnownPlayersDB>(knownPlayersDBPath);
-		}
-		catch (std::exception& e) {
-			// error loading SQLite database
-			debug(LOG_ERROR, "Unable to load or initialize SQLite3 database (%s); error: %s", knownPlayersDBPath.c_str(), e.what());
-			return;
-		}
-	}
-}
-
-void shutdownKnownPlayers()
-{
-	knownPlayersDB.reset();
-}
-
-bool isLocallyKnownPlayer(std::string const &name, Identity const &key)
-{
-	ASSERT_OR_RETURN(false, knownPlayersDB.operator bool(), "knownPlayersDB is uninitialized");
-	if (key.empty())
-	{
-		return false;
-	}
-	auto result = knownPlayersDB->findPlayerIdentityByName(name);
-	if (!result.has_value())
-	{
-		return false;
-	}
-	return result.value().pk == key.id();
-}
-
-void addKnownPlayer(std::string const &name, Identity const &key, bool override)
-{
-	if (key.empty())
-	{
-		return;
-	}
-	ASSERT_OR_RETURN(, knownPlayersDB.operator bool(), "knownPlayersDB is uninitialized");
-
-	try {
-		knownPlayersDB->addKnownPlayerIdentity(name, key, override);
-	}
-	catch (const std::exception& e) {
-		debug(LOG_ERROR, "Failed to add known_player with error: %s", e.what());
-	}
-}
-
-optional<StoredPlayerOptions> getStoredPlayerOptions(std::string const &name, Identity const &key)
-{
-	ASSERT_OR_RETURN(nullopt, knownPlayersDB.operator bool(), "knownPlayersDB is uninitialized");
-	auto results = knownPlayersDB->findPlayerOptions(name, key);
-	if (results.empty())
-	{
-		return nullopt;
-	}
-	// findPlayerOptions may have returned more than one result, so sort through and find the "newest" for each setting
-	StoredPlayerOptions playerOptions;
-	for (const auto& result : results)
-	{
-		if (result.mutedTime.has_value())
-		{
-			playerOptions.mutedTime = std::max(result.mutedTime.value(), playerOptions.mutedTime.value_or(std::chrono::system_clock::time_point()));
-		}
-		if (result.bannedTime.has_value())
-		{
-			playerOptions.bannedTime = std::max(result.bannedTime.value(), playerOptions.bannedTime.value_or(std::chrono::system_clock::time_point()));
-		}
-	}
-	return playerOptions;
-}
-
-void storePlayerMuteOption(std::string const &name, Identity const &key, bool muted)
-{
-	ASSERT_OR_RETURN(, knownPlayersDB.operator bool(), "knownPlayersDB is uninitialized");
-	optional<std::chrono::system_clock::time_point> mutedTime;
-	if (muted)
-	{
-		mutedTime = std::chrono::system_clock::now();
-	}
-	try {
-		knownPlayersDB->setPlayerMuted(name, key, mutedTime);
-	}
-	catch (const std::exception& e) {
-		debug(LOG_ERROR, "Failed to store player mute option with error: %s", e.what());
-	}
 }
 
 uint32_t getMultiPlayUnitsKilled(uint32_t player)

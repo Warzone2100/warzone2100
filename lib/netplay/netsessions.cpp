@@ -33,6 +33,7 @@
 
 #include "lib/framework/frame.h"
 #include "src/multiplay.h"
+#include "src/multistat.h"
 
 #include <sodium.h>
 
@@ -495,6 +496,7 @@ void NETsessionsReceivePairConfirm(NETQUEUE queue)
 	debug(LOG_NET, "Player %u signed the pair session", static_cast<unsigned>(player));
 	peer.peerSigned = true;
 	ingame.VerifiedIdentity[player] = true;
+	multiStatsSeatConfirmed(player);
 }
 
 /// Sends the NET_PAIR_CONFIRM this client owes \p player, unless it has signed too many for the player lately
