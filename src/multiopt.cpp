@@ -729,6 +729,7 @@ bool multiGameShutdown()
 		}
 	}
 
+	knownGameShutdown();
 	shutdownGameStartScreen();	// make sure the start screen overlay is closed (in case the game shuts down before it fully starts)
 
 	sendLeavingMsg();							// say goodbye

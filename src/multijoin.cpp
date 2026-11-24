@@ -430,6 +430,7 @@ void handlePlayerLeftInGame(UDWORD player)
 	if (leftWhilePlayer)
 	{
 		ingame.playerLeftGameTime[player] = gameTime;
+		knownGamePlayerLeft(player);
 	}
 
 	if (player >= MAX_PLAYERS)

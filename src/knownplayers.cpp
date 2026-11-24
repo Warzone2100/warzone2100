@@ -641,26 +641,29 @@ void knownPlayersPlayerLeft(int64_t gameId, uint32_t slot)
 	}
 }
 
-void knownPlayersRevealIdentity(int64_t gameId, uint32_t slot, IdentityId const &identity)
+void knownPlayersSetIdentity(int64_t gameId, uint32_t slot, IdentityId const &identity, KnownPlayerVerifiedBy verifiedBy)
 {
-	if (!store || !gameId || identity.empty())
+	if (!store || !gameId || identity.empty() || verifiedBy == KnownPlayerVerifiedBy::Unverified)
 	{
 		return;
 	}
 	try {
 		SQLite::Transaction transaction(store->database());
 		int64_t id = store->identityId(identity, nowSeconds());
-		SQLite::Statement reveal(store->database(), "UPDATE game_players SET identity_id = ?, verified_by = ? "
-			"WHERE game_id = ? AND slot = ? AND identity_id IS NULL");
-		reveal.bind(1, id);
-		reveal.bind(2, static_cast<int>(KnownPlayerVerifiedBy::HostReveal));
-		reveal.bind(3, gameId);
-		reveal.bind(4, static_cast<int64_t>(slot));
-		reveal.exec();
+		// (a slot left during the game may be taken by someone else)
+		SQLite::Statement update(store->database(), verifiedBy == KnownPlayerVerifiedBy::HostReveal
+			? "UPDATE game_players SET identity_id = ?, verified_by = ? WHERE game_id = ? AND slot = ? AND identity_id IS NULL"
+			: "UPDATE game_players SET identity_id = ?, verified_by = ? WHERE game_id = ? AND slot = ? AND identity_id IS NULL "
+				"AND left_at IS NULL");
+		update.bind(1, id);
+		update.bind(2, static_cast<int>(verifiedBy));
+		update.bind(3, gameId);
+		update.bind(4, static_cast<int64_t>(slot));
+		update.exec();
 		transaction.commit();
 	}
 	catch (std::exception const &e) {
-		debug(LOG_ERROR, "Failed to record a revealed identity: %s", e.what());
+		debug(LOG_ERROR, "Failed to record an identity in the game log: %s", e.what());
 	}
 }
 

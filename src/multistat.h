@@ -81,8 +81,9 @@ bool clearPlayerMultiStats(uint32_t playerIndex);
 /// Starts the room this client hosts or joins, with a certificate for the identity and stats of \p stats and for
 /// \p name. \p hostCertificate is the certificate of the host joined, or empty when this client hosts.
 bool multiStatsBeginRoom(PLAYERSTATS const &stats, char const *name, std::vector<uint8_t> const &hostCertificate);
-/// Records \p player in known players once its seat is confirmed, outside blind rooms. A seat confirmed during the
-/// game also binds its certificate's name, as NET_PLAYERRESPONDING does for seats confirmed before it.
+/// Records \p player in known players once its seat is confirmed, outside blind rooms, and in the game log. A seat
+/// confirmed during the game also binds its certificate's name, as NET_PLAYERRESPONDING does for seats confirmed
+/// before it.
 void multiStatsSeatConfirmed(uint8_t player);
 /// The host sends \p newcomer every other player's certificate, and sends the newcomer's to everyone else.
 void sendRoomCertificates(uint32_t newcomer);
@@ -161,5 +162,13 @@ TrueIdentity getTruePlayerIdentity(UDWORD player);
 
 // Should be used when a player identity is to be output (in logs, or otherwise accessible to the user)
 const Identity& getOutputPlayerIdentity(UDWORD player);
+
+// The local game log in knownplayers2.db, which the player card reads. Not kept in skirmish or when headless.
+void knownGameStarted();
+/// Fills in the identity of a seat confirmed after the start.
+void knownGameSeatConfirmed(uint32_t player);
+void knownGamePlayerLeft(uint32_t player);
+void knownGameOverShown();
+void knownGameShutdown();
 
 #endif // __INCLUDED_SRC_MULTISTATS_H__
