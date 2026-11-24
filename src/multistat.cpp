@@ -44,6 +44,7 @@
 #include "stdinreader.h"
 #include "multilobbycommands.h"
 #include "wrappers.h"
+#include "identitymarks.h"
 #include "lib/netplay/netsessions.h"
 #include "lib/framework/displayname.h"
 
@@ -1020,6 +1021,7 @@ static void knownGameNotePlayer(uint32_t player, Identity const &identity, bool 
 		return;
 	}
 	noteKnownPlayer(cert->profile.name, identity);
+	identityMarkKeep(identity.id());
 }
 
 void knownGameStarted()

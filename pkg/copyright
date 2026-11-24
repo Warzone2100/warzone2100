@@ -710,6 +710,7 @@ Files: data/base/menuscene/*
        src/hud/intel/playersview.*
        src/hud/intel/teamstrategyview.*
        src/hud/pregamescreen.*
+       src/identitymarks.*
        src/input/gamepadbindings.*
        src/input/gamepadcursor.*
        src/knownplayers.*
