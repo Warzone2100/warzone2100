@@ -145,9 +145,6 @@ static void	dealWithLMBDClick(BASE_OBJECT *psClickedOn);
 static void	dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, const ClickModifiers &modifiers, bool rightClickOrders);
 static void	handleDeselectionClick();
 static bool	mouseInBox(SDWORD x0, SDWORD y0, SDWORD x1, SDWORD y1);
-static FLAG_POSITION *deliveryPointAt(Vector2i screen);
-
-void finishDeliveryPosition();
 
 static UDWORD	currentFrame;
 static UDWORD StartOfLastFrame;
@@ -938,12 +935,12 @@ void processMouseClickInput()
 	if (gestureActive)
 	{
 		// clear certain mouse input state if gesture is active, and skip processing
-		// (a building being placed by touch stays while the fingers move the camera)
+		// (a building or delivery point being placed by touch stays while the fingers move the camera)
 		if (inputActiveSource() != InputSource::Touch)
 		{
 			kill3DBuilding();
+			cancelDeliveryRepos();
 		}
-		cancelDeliveryRepos();
 		return;
 	}
 
@@ -2021,6 +2018,8 @@ static FLAG_POSITION flagPos;
 static int flagStructId;
 static bool flagReposVarsValid;
 static bool flagReposFinished;
+// Where a tap put the delivery point being repositioned
+static nonstd::optional<Vector2i> deliveryReposAnchor;
 
 void startDeliveryPosition(FLAG_POSITION *psFlag)
 {
@@ -2052,6 +2051,7 @@ void startDeliveryPosition(FLAG_POSITION *psFlag)
 	}
 	flagReposVarsValid = true;
 	flagReposFinished = false;
+	deliveryReposAnchor.reset();
 
 	triggerEvent(TRIGGER_DELIVERY_POINT_MOVING, psStruct);
 }
@@ -2090,6 +2090,11 @@ void finishDeliveryPosition()
 	}
 	triggerEvent(TRIGGER_DELIVERY_POINT_MOVED, psStruct);
 	flagReposFinished = true;
+}
+
+bool deliveryReposInProgress()
+{
+	return flagReposVarsValid;
 }
 
 // Is there a valid delivery point repositioning going on.
@@ -2143,6 +2148,12 @@ bool deliveryReposFinished(FLAG_POSITION *psFlag)
 	return flagReposFinished;
 }
 
+void setDeliveryReposAnchor(nonstd::optional<Vector2i> ground)
+{
+	deliveryReposAnchor = ground;
+	processDeliveryRepos();
+}
+
 void processDeliveryRepos()
 {
 	if (!flagReposVarsValid)
@@ -2150,8 +2161,15 @@ void processDeliveryRepos()
 		return;
 	}
 
-	int bX = clip<int>(mouseTileX, 2, gameWorld.map.width - 3);
-	int bY = clip<int>(mouseTileY, 2, gameWorld.map.height - 3);
+	// Under touch, it stays where it is until a tap puts it somewhere, and the mouse moves it from the pointer
+	const bool touch = inputActiveSource() == InputSource::Touch;
+	if (touch && !deliveryReposAnchor.has_value())
+	{
+		return;
+	}
+	const Vector2i tile = (touch) ? map_coord(*deliveryReposAnchor) : Vector2i(mouseTileX, mouseTileY);
+	int bX = clip<int>(tile.x, 2, gameWorld.map.width - 3);
+	int bY = clip<int>(tile.y, 2, gameWorld.map.height - 3);
 
 	flagPos.coords = Vector3i(world_coord(Vector2i(bX, bY)) + Vector2i(TILE_UNITS / 2, TILE_UNITS / 2), map_TileHeight(gameWorld.map, bX, bY) + 2 * ASSEMBLY_POINT_Z_PADDING);
 }
@@ -2822,9 +2840,9 @@ static void dealWithLMBDClick(BASE_OBJECT *psClickedOn)
 }
 
 /**
- * Find a delivery point, owned by `selectedPlayer`, pointed by the mouse.
+ * Find a delivery point, owned by `selectedPlayer`, at a screen point.
  */
-static FLAG_POSITION *deliveryPointAt(Vector2i screen)
+FLAG_POSITION *deliveryPointAt(Vector2i screen)
 {
 	if (selectedPlayer >= MAX_PLAYERS)
 	{
