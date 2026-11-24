@@ -100,6 +100,7 @@
 #include "mission.h"
 #include "modding.h"
 #include "multiplay.h"
+#include "multistat.h"
 #include "perfcounters.h"
 #include "cameratrace.h"
 #include "ordersource.h"
@@ -949,6 +950,7 @@ bool startGameAfterLevelLoad()
 	}
 
 	GameStoryLogger::instance().logStartGame();
+	knownGameStarted();
 
 	auto currentGameMode = ActivityManager::instance().getCurrentGameMode();
 	switch (currentGameMode)

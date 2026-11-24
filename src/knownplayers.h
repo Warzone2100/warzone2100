@@ -55,7 +55,7 @@ void shutdownKnownPlayers();
 /// Also forgets the least recently seen of the identities with nothing kept for them, past the cap.
 void knownPlayersBeginMeeting();
 
-/// Records that a verified identity is in the lobby or game under this name, and the old IDs it continues.
+/// Records that a verified identity is in a game under this name, and the old IDs it continues.
 void noteKnownPlayer(std::string const &name, Identity const &identity);
 
 /// True when the name was first seen with this identity.
@@ -115,8 +115,9 @@ struct KnownGameStart
 int64_t knownPlayersBeginGame(KnownGameStart const &start);
 /// Marks a player as having left before the end.
 void knownPlayersPlayerLeft(int64_t gameId, uint32_t slot);
-/// Fills in the identity a host revealed after a blind game.
-void knownPlayersRevealIdentity(int64_t gameId, uint32_t slot, IdentityId const &identity);
+/// Fills in the identity of a slot logged without one: a seat confirmed after the start, while its player is still in
+/// the game, or a seat the host revealed after a blind game.
+void knownPlayersSetIdentity(int64_t gameId, uint32_t slot, IdentityId const &identity, KnownPlayerVerifiedBy verifiedBy);
 /// Ends a game log entry. \p results maps slots to won (true) or lost (false), and is only used when \p sawEnd.
 void knownPlayersEndGame(int64_t gameId, bool sawEnd, std::vector<std::pair<uint32_t, bool>> const &results);
 

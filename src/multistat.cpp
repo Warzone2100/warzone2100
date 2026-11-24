@@ -43,6 +43,7 @@
 #include "urlrequest.h"
 #include "stdinreader.h"
 #include "multilobbycommands.h"
+#include "wrappers.h"
 #include "lib/netplay/netsessions.h"
 #include "lib/framework/displayname.h"
 
@@ -59,6 +60,10 @@ static PLAYERSTATS playerStats[MAX_CONNECTED_PLAYERS];
 static Identity hostVerifiedJoinIdentities[MAX_CONNECTED_PLAYERS];
 static bool unsignedReveal[MAX_CONNECTED_PLAYERS] = {};   ///< on a client, the player's list didn't hold its session with this client
 static optional<std::chrono::steady_clock::time_point> revealDeadline;   ///< on the host, while reveals wait for lists
+
+// the local game log entry for the game being played, if any
+static int64_t knownGameId = 0;
+static bool knownGameSawEnd = false;
 
 
 PlayerStatsRank getPlayerStatsRank(const PLAYERSTATS &stats)
@@ -204,6 +209,7 @@ bool multiStatsBeginRoom(PLAYERSTATS const &stats, char const *name, std::vector
 
 void multiStatsSeatConfirmed(uint8_t player)
 {
+	knownGameSeatConfirmed(player);
 	RoomCertificate const *cert = NETsessionsCertificate(player);
 	if (!cert || game.blindMode != BLIND_MODE::NONE)
 	{
@@ -212,10 +218,6 @@ void multiStatsSeatConfirmed(uint8_t player)
 	if (GetGameMode() == GS_NORMAL && !ingame.JoiningInProgress[player])
 	{
 		addKnownPlayer(cert->profile.name, cert->identity);
-	}
-	else
-	{
-		noteKnownPlayer(cert->profile.name, cert->identity);
 	}
 }
 
@@ -430,6 +432,10 @@ bool recvRoomReveal(NETQUEUE queue)
 	}
 	hostVerifiedJoinIdentities[player] = cert->identity;
 	unsignedReveal[player] = !signedByPlayer;
+	if (knownGameId && signedByPlayer)
+	{
+		knownPlayersSetIdentity(knownGameId, player, cert->identity.id(), KnownPlayerVerifiedBy::HostReveal);
+	}
 	return true;
 }
 
@@ -984,4 +990,130 @@ bool loadMultiStatsFromJSON(const nlohmann::json& json)
 	}
 
 	return true;
+}
+
+// ////////////////////////////////////////////////////////////////////////////
+// the local game log
+
+/// The identity the game log keeps for \p player: none for a seat not yet confirmed. In a blind game only the host
+/// knows who is who, until it reveals them at the end.
+static Identity const *knownGameIdentity(uint32_t player, bool blind)
+{
+	if (player == realSelectedPlayer)
+	{
+		return &playerStats[player].identity;
+	}
+	if (!NETsessionsSeatConfirmed(static_cast<uint8_t>(player)) || (blind && !NetPlay.isHost))
+	{
+		return nullptr;
+	}
+	Identity const &identity = blind ? hostVerifiedJoinIdentities[player] : playerStats[player].identity;
+	return identity.empty() ? nullptr : &identity;
+}
+
+/// Notes a player met in a game, under the name in their certificate (not this client, or in a blind game)
+static void knownGameNotePlayer(uint32_t player, Identity const &identity, bool blind)
+{
+	RoomCertificate const *cert = NETsessionsCertificate(static_cast<uint8_t>(player));
+	if (blind || player == realSelectedPlayer || !cert)
+	{
+		return;
+	}
+	noteKnownPlayer(cert->profile.name, identity);
+}
+
+void knownGameStarted()
+{
+	knownGameId = 0;
+	knownGameSawEnd = false;
+	if (!bMultiPlayer || !NetPlay.bComms || NETisReplay() || headlessGameMode())
+	{
+		return;
+	}
+	KnownGameStart start;
+	start.mapName = game.map;
+	start.mapHash = game.hash.toString();
+	start.blind = game.blindMode != BLIND_MODE::NONE;
+	Identity const &me = playerStats[realSelectedPlayer].identity;
+	if (me.empty())
+	{
+		return;
+	}
+	start.me = me.id();
+	if (!NetPlay.players[selectedPlayer].isSpectator)
+	{
+		start.myTeam = NetPlay.players[selectedPlayer].team;
+	}
+	for (uint32_t i = 0; i < MAX_CONNECTED_PLAYERS; ++i)
+	{
+		auto const &player = NetPlay.players[i];
+		if (!player.allocated)
+		{
+			continue;
+		}
+		KnownGamePlayer p;
+		p.slot = i;
+		p.name = getPlayerName(i);
+		if (!player.isSpectator)
+		{
+			p.team = player.team;
+		}
+		if (Identity const *identity = knownGameIdentity(i, start.blind))
+		{
+			p.identity = identity->id();
+			p.verifiedBy = KnownPlayerVerifiedBy::Client;
+			knownGameNotePlayer(i, *identity, start.blind);
+		}
+		start.players.push_back(std::move(p));
+	}
+	knownGameId = knownPlayersBeginGame(start);
+}
+
+void knownGameSeatConfirmed(uint32_t player)
+{
+	if (!knownGameId)
+	{
+		return;
+	}
+	const bool blind = game.blindMode != BLIND_MODE::NONE;
+	if (Identity const *identity = knownGameIdentity(player, blind))
+	{
+		knownPlayersSetIdentity(knownGameId, player, identity->id(), KnownPlayerVerifiedBy::Client);
+		knownGameNotePlayer(player, *identity, blind);
+	}
+}
+
+void knownGamePlayerLeft(uint32_t player)
+{
+	if (knownGameId)
+	{
+		knownPlayersPlayerLeft(knownGameId, player);
+	}
+}
+
+void knownGameOverShown()
+{
+	knownGameSawEnd = true;
+}
+
+void knownGameShutdown()
+{
+	if (!knownGameId)
+	{
+		return;
+	}
+	// the rules script marks each player a winner or a loser as their part of the game is decided
+	std::vector<std::pair<uint32_t, bool>> results;
+	for (uint32_t i = 0; i < MAX_CONNECTED_PLAYERS && i < NetPlay.scriptSetPlayerDataStrings.size(); ++i)
+	{
+		auto const &data = NetPlay.scriptSetPlayerDataStrings[i];
+		auto it = data.find("usertype");
+		if (it != data.end() && (it->second == "winner" || it->second == "loser"))
+		{
+			results.emplace_back(i, it->second == "winner");
+		}
+	}
+	knownPlayersEndGame(knownGameId, knownGameSawEnd, results);
+	knownGameId = 0;
+	knownGameSawEnd = false;
 }
