@@ -102,6 +102,7 @@
 #include "multistat.h"
 #include "profiles.h"
 #include "knownplayers.h"
+#include "identitymarks.h"
 #include "notifications.h"
 #include "projectile.h"
 #include "order.h"
@@ -1216,6 +1217,7 @@ void systemShutdown()
 	}
 
 	// shut down various databases
+	identityMarksShutdown();
 	shutdownKnownPlayers();
 	profilesShutdown();
 	shutdownMapGenCacheDB(); // flushes its writer thread - map browser workers are gone with the title UI

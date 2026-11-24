@@ -102,6 +102,7 @@
 #include "multilobbycommands.h"
 #include "hci/teamstrategy.h"
 #include "hci/quickchat.h"
+#include "identitymarks.h"
 
 // ////////////////////////////////////////////////////////////////////////////
 // ////////////////////////////////////////////////////////////////////////////
@@ -2167,6 +2168,7 @@ void setPlayerMuted(uint32_t playerIdx, bool muted)
 			&& (NetPlay.isHost || !isBlindPlayerInfoState()))
 		{
 			storePlayerMuteOption(NetPlay.players[playerIdx].name, trueIdentity.identity, muted);
+			identityMarkKeep(trueIdentity.identity.id());
 		}
 	}
 }
