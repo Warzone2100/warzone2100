@@ -280,11 +280,50 @@ static bool placementButtonsWanted()
 	return buildingPlacementMode.active() && inputCanDriveGame() && !gamePaused();
 }
 
+// MARK: - Placing a delivery point
+
+// While a delivery point is being repositioned with touch, it stays where it is until a tap puts it there. A
+// two-finger tap leaves it where it was.
+class DeliveryPointMode : public WorldTouchMode
+{
+public:
+	bool active() const override
+	{
+		return deliveryReposInProgress() && inputActiveSource() == InputSource::Touch;
+	}
+
+	bool tap(const TouchGesture &gesture) override
+	{
+		if (auto ground = groundAt(gesture.x, gesture.y))
+		{
+			setDeliveryReposAnchor(ground);
+			if (deliveryReposValid())
+			{
+				finishDeliveryPosition();
+			}
+		}
+		return true;
+	}
+
+	bool longPress(const TouchGesture &) override
+	{
+		return true;
+	}
+
+	bool twoFingerTap(const TouchGesture &) override
+	{
+		cancelDeliveryRepos();
+		return true;
+	}
+};
+
+static DeliveryPointMode deliveryPointMode;
+
 static void registerWorldTouchModes()
 {
 	if (worldTouchModes.empty())
 	{
-		worldTouchModes = {&buildingPlacementMode};
+		worldTouchModes = {&buildingPlacementMode, &deliveryPointMode};
 	}
 }
 
@@ -455,8 +494,8 @@ static void runTap(const TouchGesture &tap)
 	}
 }
 
-// On one of the player's own objects, a long-press does what a secondary click does with "left-click orders". On an
-// enemy, it shows the health bar while the finger stays down.
+// On a delivery point, a long-press starts moving it. On one of the player's own objects, it does what a secondary
+// click does with "left-click orders". On an enemy, it shows the health bar while the finger stays down.
 static void runLongPress(const TouchGesture &gesture)
 {
 	if (WorldTouchMode *mode = activeMode())
@@ -467,6 +506,11 @@ static void runLongPress(const TouchGesture &gesture)
 		}
 	}
 	const WorldPoint at = pointAt(gesture);
+	if (FLAG_POSITION *flag = deliveryPointAt(at.screen()))
+	{
+		startDeliveryPosition(flag);
+		return;
+	}
 	BASE_OBJECT *target = objectAt(at);
 	if (target == nullptr || target->type == OBJ_FEATURE || selectedPlayer >= MAX_PLAYERS)
 	{

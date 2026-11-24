@@ -258,10 +258,18 @@ BASE_OBJECT *objectAt(const WorldPoint &at);
 /// the player's own objects (with nothing selected) or of the enemies (with armed units selected). Null for the
 /// ground and for a delivery point.
 BASE_OBJECT *worldTouchTargetAt(const WorldPoint &at, int radius);
+/// The player's delivery point drawn at a screen point
+FLAG_POSITION *deliveryPointAt(Vector2i screen);
 
 void cancelDeliveryRepos();
 void startDeliveryPosition(FLAG_POSITION *psFlag);
+/// Puts the delivery point being repositioned at a ground position rather than at the pointer (none: the pointer)
+void setDeliveryReposAnchor(nonstd::optional<Vector2i> ground);
 bool deliveryReposValid();
+/// Whether a delivery point is being repositioned
+bool deliveryReposInProgress();
+/// Puts the delivery point being repositioned where it is now
+void finishDeliveryPosition();
 void processDeliveryRepos();
 void renderDeliveryRepos(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
 bool deliveryReposFinished(FLAG_POSITION *psFlag = nullptr);
