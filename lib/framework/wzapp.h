@@ -26,6 +26,7 @@
 #include "frame.h"
 #include "wzstring.h"
 #include "mainthreadexec.h"
+#include <string>
 #include <vector>
 #include <functional>
 #include <nonstd/optional.hpp>
@@ -116,6 +117,28 @@ void wzSetSafeAreaInsetsOverride(optional<WzScreenInsets> insets);
 bool wzHasClipboardText();
 WzString wzGetClipboardText();
 bool wzSetClipboardText(const char *text);
+
+/// A choice of files in a file dialog: its name, and its extensions separated by ';' (ex. "wz2100profile", or "*")
+struct WzFileDialogFilter
+{
+	std::string name;
+	std::string extensions;
+};
+/// Shows the system's dialog to open a file (the web build's file input). `onDone` runs on the main thread with the
+/// chosen path, or nothing if the dialog was cancelled or failed. Pass the path to wzReleasePickedFile() once it's read
+void wzShowOpenFileDialog(const std::vector<WzFileDialogFilter> &filters, const std::function<void (nonstd::optional<std::string> path)> &onDone);
+/// Saves `data` where the player chooses in the system's save dialog, suggesting `fileName` (the web build offers it
+/// as a download). `onDone` runs on the main thread: whether it was saved
+void wzSaveFileAs(const std::string &fileName, const std::vector<WzFileDialogFilter> &filters, const std::vector<char> &data, const std::function<void (bool saved)> &onDone);
+/// Runs `handler` with the path of each file dropped on the window (none: dropped files are ignored).
+/// Pass each path to wzReleasePickedFile() once it's read
+void wzSetFileDropHandler(const std::function<void (const std::string &path)> &handler);
+/// Reads a file anywhere on the system (a path from the dialogs or a drop, not the game's file system). Fails for a
+/// file larger than `maxSize`. `modified` (if not null) gets the time it was last changed, in seconds since 1970
+bool wzReadSystemFile(const std::string &path, size_t maxSize, std::vector<char> &data, int64_t *modified = nullptr);
+/// Wipes and removes the copy of a picked or dropped file that the web build keeps in memory
+/// (does nothing for any other path, or on other platforms)
+void wzReleasePickedFile(const std::string &path);
 void wzSetCursor(CURSOR index);
 CURSOR wzGetCursor();
 class iV_Image;
