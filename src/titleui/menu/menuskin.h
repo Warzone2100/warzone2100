@@ -125,8 +125,9 @@ enum class MenuFont : uint8_t
 	Small,        ///< notes, values at the right of rows
 	SmallBold,    ///< tabs, chips, segments
 	Badge,        ///< badges and tags
+	Mono,         ///< fingerprints and player IDs (DejaVu Sans Mono)
 };
-constexpr size_t MENU_FONT_COUNT = static_cast<size_t>(MenuFont::Badge) + 1;
+constexpr size_t MENU_FONT_COUNT = static_cast<size_t>(MenuFont::Mono) + 1;
 
 /// The state a control is drawn in (each skin decides how each looks)
 struct MenuState
