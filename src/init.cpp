@@ -2042,6 +2042,8 @@ LoadingTask<> stageThreeInitialiseTask(ResourceLoadingController& controller)
 			co_return load_fail();
 		}
 	}
+	// The level's background work is done, so let the workers stop once they're idle
+	wz::stopIdleBackgroundWorkers();
 
 	co_return stageThreeInitialiseSync() ? load_ok() : load_fail();
 }

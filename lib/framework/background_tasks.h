@@ -151,9 +151,20 @@ auto runInBackgroundWithResult(Fn&& fn) -> BackgroundResult<std::invoke_result_t
 /// For threads that wait for background work.
 bool runOneQueuedBackgroundTask();
 
-/// How many worker threads run background tasks.
+/// How many worker threads run background tasks while there is work: the workers start with the first
+/// task, and stop when idle (see stopIdleBackgroundWorkers()). Asking doesn't start them.
 /// 0 means tasks run on the thread that waits for them.
 size_t backgroundWorkerCount();
+
+/// The worker threads running now (between tasks, they stop once idle)
+size_t runningBackgroundWorkerCount();
+
+/// Lets the workers stop once they have nothing to do (the idle ones now), rather than after the idle timeout.
+/// The next task starts them again.
+void stopIdleBackgroundWorkers();
+
+/// How long a worker waits for a task before it stops (5 s by default). For tuning and tests.
+void setBackgroundWorkerIdleTimeout(std::chrono::milliseconds timeout);
 
 /// Limits of a BackgroundPrefetch (see defaultBackgroundPrefetchLimits())
 struct BackgroundPrefetchLimits
@@ -165,8 +176,7 @@ struct BackgroundPrefetchLimits
 	size_t maxReadyBytes = 0;
 };
 
-/// The worker count plus 2 (0 without workers), and 64 MiB of ready results (32 MiB on the web).
-/// Doesn't start the workers: they start with the first task.
+/// The worker count plus 2 (0 without workers), and 64 MiB of ready results (32 MiB on the web)
 BackgroundPrefetchLimits defaultBackgroundPrefetchLimits();
 
 /// Prepares results in the background, ahead of a consumer that takes them by key, in any order.

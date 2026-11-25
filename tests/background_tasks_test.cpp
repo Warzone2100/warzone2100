@@ -68,6 +68,12 @@ int wzThreadJoin(WZ_THREAD *thread)
 	return 0;
 }
 
+void wzThreadDetach(WZ_THREAD *thread)
+{
+	thread->thread.detach();
+	delete thread;
+}
+
 bool assertEnabled = false;
 bool enabled_debug[LOG_LAST] = {};
 char last_called_script_event[MAX_EVENT_NAME_LEN] = {};
@@ -468,6 +474,63 @@ static void testFinishBackgroundTasks()
 	CHECK(counter.load() == 50, "all ran (%d)", counter.load());
 }
 
+static void testIdleWorkersStop()
+{
+	const size_t count = wz::backgroundWorkerCount();
+	if (count == 0)
+	{
+		CHECK(wz::runningBackgroundWorkerCount() == 0, "no workers to run");
+		return;
+	}
+	wz::setBackgroundWorkerIdleTimeout(50ms);
+	{
+		WorkerBlocker blocker; // (starts every worker)
+		std::this_thread::sleep_for(200ms);
+		CHECK(wz::runningBackgroundWorkerCount() == count, "busy workers keep running past the idle timeout (%zu)", wz::runningBackgroundWorkerCount());
+	}
+	CHECK(waitFor([] { return wz::runningBackgroundWorkerCount() == 0; }), "idle workers stop after the timeout (%zu running)", wz::runningBackgroundWorkerCount());
+	{
+		WorkerBlocker blocker;
+		CHECK(wz::runningBackgroundWorkerCount() == count, "the next task starts them again (%zu)", wz::runningBackgroundWorkerCount());
+		auto result = wz::runInBackgroundWithResult([] { return wz::isBackgroundWorkerThread(); });
+		blocker.release();
+		waitFor([&result] { return result.done(); });
+		CHECK(result.take(), "restarted workers run tasks");
+	}
+	wz::setBackgroundWorkerIdleTimeout(std::chrono::hours(1));
+}
+
+static void testStopIdleWorkers()
+{
+	const size_t count = wz::backgroundWorkerCount();
+	if (count == 0)
+	{
+		wz::stopIdleBackgroundWorkers(); // nothing to stop
+		return;
+	}
+	{
+		WorkerBlocker blocker;
+		wz::stopIdleBackgroundWorkers();
+		std::this_thread::sleep_for(30ms);
+		CHECK(wz::runningBackgroundWorkerCount() == count, "busy workers finish first (%zu)", wz::runningBackgroundWorkerCount());
+	} // (released: they find nothing to do)
+	CHECK(waitFor([] { return wz::runningBackgroundWorkerCount() == 0; }), "then they stop, without the idle timeout (%zu running)", wz::runningBackgroundWorkerCount());
+	std::atomic<int> counter(0);
+	std::vector<std::shared_ptr<wz::BackgroundTask>> tasks;
+	for (int i = 0; i < 20; ++i)
+	{
+		tasks.push_back(wz::runInBackground([&counter] { ++counter; }));
+	}
+	CHECK(wz::runningBackgroundWorkerCount() == count, "a new task starts them again (%zu)", wz::runningBackgroundWorkerCount());
+	for (auto& task : tasks)
+	{
+		task->wait();
+	}
+	CHECK(counter.load() == 20, "and they run (%d)", counter.load());
+	std::this_thread::sleep_for(30ms);
+	CHECK(wz::runningBackgroundWorkerCount() == count, "new work keeps them running (%zu)", wz::runningBackgroundWorkerCount());
+}
+
 static void testShutdownDrains()
 {
 	std::atomic<int> counter(0);
@@ -502,6 +565,8 @@ int main()
 	testPrefetchException();
 	testPrefetchWithoutLimits();
 	testFinishBackgroundTasks();
+	testIdleWorkersStop();
+	testStopIdleWorkers();
 	testShutdownDrains(); // last: stops the workers
 
 	CHECK(assertionsLogged.load() == 0, "no assertion failed (%d)", assertionsLogged.load());
