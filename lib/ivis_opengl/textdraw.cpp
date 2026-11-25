@@ -1309,8 +1309,9 @@ struct SizedFontSlot
 };
 static SizedFontSlot videoFontSlots[font_video_4 - font_video_1 + 1];
 static SizedFontSlot displayFontSlots[font_display_6 - font_display_1 + 1];
-static SizedFontSlot menuFontSlots[font_menu_10 - font_menu_1 + 1];
+static SizedFontSlot menuFontSlots[font_menu_11 - font_menu_1 + 1];
 static bool failedToLoadDisplayFont = false;
+static bool failedToLoadMonoFont = false;
 
 static optional<size_t> videoFontSlotIndex(iV_fonts fontID)
 {
@@ -1332,7 +1333,7 @@ static optional<size_t> displayFontSlotIndex(iV_fonts fontID)
 
 static optional<size_t> menuFontSlotIndex(iV_fonts fontID)
 {
-	if (fontID < font_menu_1 || fontID > font_menu_10)
+	if (fontID < font_menu_1 || fontID > font_menu_11)
 	{
 		return nullopt;
 	}
@@ -1469,7 +1470,7 @@ static FTFace *getMenuFontFace(size_t index, hb_script_t script)
 	ASSERT_OR_RETURN(nullptr, slot.charSize > 0, "Menu font %zu is not bound", index + 1);
 	uint32_t horizDPI = static_cast<uint32_t>(DEFAULT_DPI * _horizScaleFactor);
 	uint32_t vertDPI = static_cast<uint32_t>(DEFAULT_DPI * _vertScaleFactor);
-	const bool bold = slot.face != iV_MenuFontFace::Regular;
+	const bool bold = slot.face == iV_MenuFontFace::Bold || slot.face == iV_MenuFontFace::CondensedBold;
 	try {
 		if (usesCJKFont(script) && initializeCJKFontsIfNeeded())
 		{
@@ -1489,6 +1490,16 @@ static FTFace *getMenuFontFace(size_t index, hb_script_t script)
 				catch (const std::exception &e) {
 					debug(LOG_WARNING, "Failed to load the display font, using DejaVu Sans Bold:\n%s", e.what());
 					failedToLoadDisplayFont = true;
+				}
+			}
+			if (slot.face == iV_MenuFontFace::Mono && !failedToLoadMonoFont)
+			{
+				try {
+					slot.base = std::make_unique<FTFace>(getGlobalFTlib().lib, "fonts/DejaVuSansMono.ttf", slot.charSize, horizDPI, vertDPI);
+				}
+				catch (const std::exception &e) {
+					debug(LOG_WARNING, "Failed to load the monospaced font, using DejaVu Sans:\n%s", e.what());
+					failedToLoadMonoFont = true;
 				}
 			}
 			if (!slot.base)
@@ -1513,7 +1524,8 @@ static FTFace &getFTFace(iV_fonts FontID, hb_script_t script)
 		{
 			return *face;
 		}
-		FontID = (menuFontSlots[index.value()].face == iV_MenuFontFace::Regular) ? font_regular : font_regular_bold;
+		const iV_MenuFontFace face = menuFontSlots[index.value()].face;
+		FontID = (face == iV_MenuFontFace::Regular || face == iV_MenuFontFace::Mono) ? font_regular : font_regular_bold;
 	}
 	if (auto index = videoFontSlotIndex(FontID))
 	{
@@ -1967,8 +1979,9 @@ optional<iV_fonts> iV_FontModifyBold(iV_fonts fontID, bool bold)
 			case font_menu_8:
 			case font_menu_9:
 			case font_menu_10:
+			case font_menu_11:
 				// (their face is their caller's)
-				return (menuFontSlots[fontID - font_menu_1].face != iV_MenuFontFace::Regular) ? optional<iV_fonts>(fontID) : nullopt;
+				return (menuFontSlots[fontID - font_menu_1].face == iV_MenuFontFace::Bold || menuFontSlots[fontID - font_menu_1].face == iV_MenuFontFace::CondensedBold) ? optional<iV_fonts>(fontID) : nullopt;
 		}
 	}
 	else
@@ -2015,7 +2028,8 @@ optional<iV_fonts> iV_FontModifyBold(iV_fonts fontID, bool bold)
 			case font_menu_8:
 			case font_menu_9:
 			case font_menu_10:
-				return (menuFontSlots[fontID - font_menu_1].face == iV_MenuFontFace::Regular) ? optional<iV_fonts>(fontID) : nullopt;
+			case font_menu_11:
+				return (menuFontSlots[fontID - font_menu_1].face == iV_MenuFontFace::Regular || menuFontSlots[fontID - font_menu_1].face == iV_MenuFontFace::Mono) ? optional<iV_fonts>(fontID) : nullopt;
 		}
 	}
 
@@ -2066,6 +2080,7 @@ optional<iV_fonts> iV_ShrinkFont(iV_fonts fontID)
 		case font_menu_8:
 		case font_menu_9:
 		case font_menu_10:
+		case font_menu_11:
 		case font_count:
 			return nullopt;
 	}

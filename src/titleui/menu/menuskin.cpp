@@ -136,10 +136,12 @@ const FontRole FONT_ROLES[MENU_FONT_COUNT] = {
 	{{11.5f, iV_MenuFontFace::Regular, 0.f}, 9.f},          // Small
 	{{12.f, iV_MenuFontFace::Bold, 0.f}, 9.5f},             // SmallBold
 	{{10.5f, iV_MenuFontFace::Bold, 0.04f}, 8.5f},          // Badge
+	{{12.f, iV_MenuFontFace::Mono, 0.f}, 9.5f},             // Mono
 };
 
 const iV_fonts FONT_SLOTS[MENU_FONT_COUNT] = {
 	font_menu_1, font_menu_2, font_menu_3, font_menu_4, font_menu_5, font_menu_6, font_menu_7, font_menu_8, font_menu_9, font_menu_10,
+	font_menu_11,
 };
 
 /// The skins share the font slots: bound again when the size or the skin changes

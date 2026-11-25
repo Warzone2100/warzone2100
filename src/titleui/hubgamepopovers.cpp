@@ -117,7 +117,7 @@ private:
 	{
 		MenuText name{MenuFont::BodyBold};
 		MenuText status{MenuFont::Small};
-		MenuText hash{MenuFont::Small};
+		MenuText hash{MenuFont::Mono};
 		bool here = false;
 	};
 
