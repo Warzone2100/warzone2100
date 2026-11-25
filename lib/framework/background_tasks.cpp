@@ -132,18 +132,37 @@ public:
 		return *workers;
 	}
 
+	/// How many workers run while there is work (without starting them)
 	size_t workerCount()
 	{
 		std::lock_guard<std::mutex> lock(m_mutex);
-		startIfNeeded();
-		return m_threads.size();
+		return desiredWorkerCountLocked();
 	}
 
-	/// The worker count, without starting the workers if they haven't started (they start with the first task)
-	size_t expectedWorkerCount()
+	size_t runningWorkerCount()
 	{
 		std::lock_guard<std::mutex> lock(m_mutex);
-		return (m_started) ? m_threads.size() : desiredWorkerCountLocked();
+		return m_workers.size();
+	}
+
+	void setIdleTimeout(std::chrono::milliseconds timeout)
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_idleTimeout = timeout;
+	}
+
+	/// The workers stop once they have nothing to do (the idle ones now). The next task starts them again.
+	void stopIdle()
+	{
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			if (m_workers.empty())
+			{
+				return;
+			}
+			m_stopIdle = true;
+		}
+		m_queueCondition.notify_all();
 	}
 
 	void submit(std::shared_ptr<BackgroundTask> task)
@@ -151,7 +170,7 @@ public:
 		{
 			std::lock_guard<std::mutex> lock(m_mutex);
 			startIfNeeded();
-			if (m_threads.empty())
+			if (m_workers.empty())
 			{
 				return; // runs where it is waited for
 			}
@@ -202,16 +221,19 @@ public:
 
 	void shutdown()
 	{
+		std::vector<Worker *> workers;
 		{
 			std::lock_guard<std::mutex> lock(m_mutex);
 			m_stopping = true;
+			workers = std::move(m_workers);
+			m_workers.clear();
 		}
 		m_queueCondition.notify_all();
-		for (WZ_THREAD *thread : m_threads)
+		for (Worker *worker : workers)
 		{
-			wzThreadJoin(thread);
+			wzThreadJoin(worker->thread);
+			delete worker;
 		}
-		m_threads.clear();
 	}
 
 private:
@@ -250,46 +272,80 @@ private:
 		return m_desiredWorkerCount.value();
 	}
 
-	/// With m_mutex held.
+	struct Worker
+	{
+		BackgroundWorkers *pool = nullptr;
+		WZ_THREAD *thread = nullptr;
+	};
+
+	/// With m_mutex held: starts workers up to the desired count, as there is work for them
 	void startIfNeeded()
 	{
-		if (m_started || m_stopping)
+		if (m_stopping)
 		{
 			return;
 		}
-		m_started = true;
-		const size_t count = desiredWorkerCountLocked();
-		for (size_t i = 0; i < count; ++i)
+		m_stopIdle = false; // work came: the workers stay
+		const size_t desired = desiredWorkerCountLocked();
+		size_t started = 0;
+		while (m_workers.size() < desired)
 		{
-			WZ_THREAD *thread = wzThreadCreate(workerMain, this, "wzBackground");
-			if (thread == nullptr)
+			auto worker = std::make_unique<Worker>();
+			worker->pool = this;
+			// (The worker can't stop before m_mutex, held here, is released: by then its handle is set)
+			worker->thread = wzThreadCreate(workerMain, worker.get(), "wzBackground");
+			if (worker->thread == nullptr)
 			{
+				debug(LOG_WZ, "Could not start more than %zu background worker threads", m_workers.size());
+				m_desiredWorkerCount = m_workers.size(); // don't try again with every task
 				break;
 			}
-			m_threads.push_back(thread);
-			wzThreadStart(thread);
+			m_workers.push_back(worker.release());
+			wzThreadStart(m_workers.back()->thread);
+			++started;
 		}
-		debug(LOG_WZ, "Started %zu background worker threads", m_threads.size());
+		if (started > 0)
+		{
+			debug(LOG_WZ, "Started %zu background worker threads", started);
+		}
 	}
 
 	static int workerMain(void *data)
 	{
 		tlsIsBackgroundWorker = true;
-		static_cast<BackgroundWorkers *>(data)->run();
+		Worker *self = static_cast<Worker *>(data);
+		self->pool->run(self);
 		return 0;
 	}
 
-	void run()
+	void run(Worker *self)
 	{
 		for (;;)
 		{
 			std::shared_ptr<BackgroundTask> task;
 			{
 				std::unique_lock<std::mutex> lock(m_mutex);
-				m_queueCondition.wait(lock, [this] { return m_stopping || !m_queue.empty(); });
+				const bool woken = m_queueCondition.wait_for(lock, m_idleTimeout, [this] { return m_stopping || m_stopIdle || !m_queue.empty(); });
 				if (m_queue.empty())
 				{
-					return; // stopping, and nothing left to do
+					if (m_stopping)
+					{
+						return; // shutdown() joins this thread
+					}
+					if (!woken || m_stopIdle)
+					{
+						// Idle: stop, detached so the thread frees itself as it ends
+						m_workers.erase(std::find(m_workers.begin(), m_workers.end(), self));
+						wzThreadDetach(self->thread);
+						if (m_workers.empty())
+						{
+							debug(LOG_WZ, "Stopped the idle background worker threads");
+						}
+						lock.unlock();
+						delete self;
+						return;
+					}
+					continue;
 				}
 				task = std::move(m_queue.front());
 				m_queue.pop_front();
@@ -314,9 +370,10 @@ private:
 	std::condition_variable m_idleCondition;
 	size_t m_active = 0; // tasks the workers run
 	std::deque<std::shared_ptr<BackgroundTask>> m_queue;
-	std::vector<WZ_THREAD *> m_threads;
+	std::vector<Worker *> m_workers; // running
 	std::optional<size_t> m_desiredWorkerCount;
-	bool m_started = false;
+	std::chrono::milliseconds m_idleTimeout = std::chrono::seconds(5);
+	bool m_stopIdle = false;
 	bool m_stopping = false;
 };
 
@@ -340,7 +397,7 @@ bool runOneQueuedBackgroundTask()
 BackgroundPrefetchLimits defaultBackgroundPrefetchLimits()
 {
 	BackgroundPrefetchLimits limits;
-	const size_t workers = BackgroundWorkers::instance().expectedWorkerCount();
+	const size_t workers = backgroundWorkerCount();
 	limits.maxRunning = (workers > 0) ? workers + 2 : 0;
 #if defined(__EMSCRIPTEN__)
 	limits.maxReadyBytes = size_t(32) << 20;
@@ -358,6 +415,21 @@ void finishBackgroundTasks()
 bool isBackgroundWorkerThread() noexcept
 {
 	return tlsIsBackgroundWorker;
+}
+
+size_t runningBackgroundWorkerCount()
+{
+	return BackgroundWorkers::instance().runningWorkerCount();
+}
+
+void stopIdleBackgroundWorkers()
+{
+	BackgroundWorkers::instance().stopIdle();
+}
+
+void setBackgroundWorkerIdleTimeout(std::chrono::milliseconds timeout)
+{
+	BackgroundWorkers::instance().setIdleTimeout(timeout);
 }
 
 void shutdownBackgroundWorkers()
