@@ -624,6 +624,8 @@ src/titleui/options/multiplayeroptions.cpp
 src/titleui/options/optionsforms.cpp
 src/titleui/options/windowoptions.cpp
 src/titleui/optionstitleui.cpp
+src/titleui/profile/profilescreen.cpp
+src/titleui/profile/profilewidgets.cpp
 src/titleui/titleui.cpp
 src/titleui/widgets/advcheckbox.cpp
 src/titleui/widgets/frontendimagebutton.cpp

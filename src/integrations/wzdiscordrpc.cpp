@@ -32,6 +32,7 @@
 #include "../urlrequest.h"
 #include "../version.h"
 #include "../multijoin_helpers.h"
+#include "../titleui/profile/profilescreen.h"
 #include <sstream>
 #include <algorithm>
 #include <chrono>
@@ -207,11 +208,13 @@ static void joinGameImpl(const std::vector<JoinConnectionDescription>& joinConne
 		debug(LOG_ERROR, "Can't join a game while already in a game / lobby.");
 		return;
 	}
-	// join the game!
-	NetPlay.bComms = true; // use network = true
 	// Ensure the joinGame has a place to return to
 	changeTitleMode(TITLE);
-	joinGame(joinConnectionDetails);
+	profileRequireThen([joinConnectionDetails]() {
+		// join the game!
+		NetPlay.bComms = true; // use network = true
+		joinGame(joinConnectionDetails);
+	});
 	cancelOrDismissNotificationsWithTag(JOIN_FIND_AND_CONNECT_TAG);
 }
 
@@ -230,7 +233,9 @@ static void findAndJoinLobbyGameImpl(std::string lobbyAddress, std::string lobby
 		// Joining a game wouldn't be a good idea to do *during* a game, hence the check above to
 		// ensure we're still in the menus...
 
-		joinLobbyGame(lobbyAddress, lobbyGameId);
+		profileRequireThen([lobbyAddress, lobbyGameId]() {
+			joinLobbyGame(lobbyAddress, lobbyGameId);
+		});
 	});
 }
 
