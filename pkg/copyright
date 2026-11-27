@@ -768,6 +768,7 @@ Files: data/base/menuscene/*
        src/titleui/menu/*
        src/titleui/menuscene/*
        src/titleui/multiplayerhub.*
+       src/titleui/profile/*
        src/titleui/widgets/lobbyhostoptionsform.*
        src/titleui/widgets/optionsbrowserparts.*
        src/titleui/widgets/optionsform.*

@@ -27,6 +27,7 @@
 
 #include "mainmenu.h"
 #include "library/librarytitleui.h"
+#include "profile/profilescreen.h"
 #include "menu/menulayout.h"
 #include "menu/menulist.h"
 #include "menu/menurow.h"
@@ -1099,14 +1100,14 @@ void MainMenuForm::build()
 	// Play
 	addSection(WzString::fromUtf8(_("Play")).toUpper());
 	addRow("row:campaign", WzString::fromUtf8(_("Campaign")), MenuIcon::Campaign, WzString::fromUtf8(_("Alpha, Beta, Gamma and community campaigns")), []() { frontendOpenCampaign(); })->cue = MenuSceneCue::Campaign;
-	addRow("row:skirmish", WzString::fromUtf8(_("Skirmish")), MenuIcon::Skirmish, WzString::fromUtf8(_("You against AI on any map")), []() { frontendOpenSkirmish(); })->cue = MenuSceneCue::Multiplayer;
-	addRow("row:multiplayer", WzString::fromUtf8(_("Multiplayer")), MenuIcon::Multiplayer, WzString::fromUtf8(_("Host, join or browse online games")), []() { frontendOpenMultiplayer(); })->cue = MenuSceneCue::Multiplayer;
+	addRow("row:skirmish", WzString::fromUtf8(_("Skirmish")), MenuIcon::Skirmish, WzString::fromUtf8(_("You against AI on any map")), []() { profileRequireThen(frontendOpenSkirmish); })->cue = MenuSceneCue::Multiplayer;
+	addRow("row:multiplayer", WzString::fromUtf8(_("Multiplayer")), MenuIcon::Multiplayer, WzString::fromUtf8(_("Host, join or browse online games")), []() { profileRequireThen(frontendOpenMultiplayer); })->cue = MenuSceneCue::Multiplayer;
 	const WzString challengesHint = data.challenges > 0
 		// TRANSLATORS: how many challenges the player has won, ex. "2 of 7 won"
 		? WzString::fromUtf8(astringf(_("%zu of %zu won"), data.challengesWon, data.challenges))
 		: WzString::fromUtf8(_("Set battles with a score to beat"));
 	addRow("row:challenges", WzString::fromUtf8(_("Challenges")), MenuIcon::Challenges, challengesHint, []() {
-		frontendOpenChallenges();
+		profileRequireThen(frontendOpenChallenges);
 	});
 
 	// Library
