@@ -37,6 +37,8 @@
 #include "menu/menulist.h"
 #include "menu/menuwidgets.h"
 #include "mainmenu.h"
+#include "profile/profilescreen.h"
+#include "profile/profilewidgets.h"
 
 #include "lib/framework/gamepad_input.h"
 #include "lib/framework/input.h"
@@ -52,9 +54,11 @@
 #include "../activity.h"
 #include "../frontend.h"
 #include "../hci.h"
+#include "../identitymarks.h"
 #include "../multiint.h"
 #include "../multijoin_helpers.h"
 #include "../multistat.h"
+#include "../profiles.h"
 #include "../warzoneconfig.h"
 
 #include <algorithm>
@@ -77,19 +81,6 @@ static const WzString &dotSeparator()
 {
 	static const WzString separator = WzString::fromUtf8(" · ");
 	return separator;
-}
-
-/// The colors of the stars' and the medal's tiers (1 gold, 2 silver, 3 bronze), the same in both skins
-static PIELIGHT tierColor(uint8_t tier)
-{
-	switch (tier)
-	{
-	case 1: return pal_RGBA(0xf0, 0xc2, 0x4a, 255);
-	case 2: return pal_RGBA(0xc9, 0xd2, 0xdc, 255);
-	case 3: return pal_RGBA(0xcf, 0x8a, 0x4c, 255);
-	default: break;
-	}
-	return currentMenuSkin().colors().label;
 }
 
 // MARK: - The table's columns
@@ -429,7 +420,8 @@ private:
 
 // MARK: - The player's name and stars
 
-class HubProfileChip : public WIDGET
+/// The player's card: a click opens Your profile
+class HubProfileChip : public MenuControl
 {
 public:
 	void refresh()
@@ -438,55 +430,54 @@ public:
 		PLAYERSTATS stats;
 		loadMultiStats(sPlayer, &stats);
 		rank = getPlayerStatsRank(stats);
-		tip = astringf(_("Games played: %u, won: %u, kills: %u"), stats.played, stats.wins, stats.totalKills);
+		setTip(astringf(_("Games played: %u, won: %u, kills: %u"), stats.played, stats.wins, stats.totalKills));
+		const Profile *profile = activeProfile();
+		markId = profile ? profile->id() : IdentityId();
 	}
 
-	std::string getTip() override { return tip; }
+	/// (the edit button beside it opens Your profile from the keys)
+	bool focusable() const override { return false; }
 
 	void display(int xOffset, int yOffset) override
 	{
 		MenuSkin &skin = currentMenuSkin();
 		const MenuMetrics &m = skin.metrics();
 		const MenuColors &c = skin.colors();
-		const WzRect rect(xOffset + x(), yOffset + y(), width(), height());
-		skin.drawCard(rect, MenuState());
+		const WzRect whole(xOffset + x(), yOffset + y(), width(), height());
+		// "Playing as:" before the chip, when there's room
+		const int captionW = captionWidth();
+		if (captionW > 0)
+		{
+			const int captionH = caption.lineSize(skin);
+			caption.drawLeft(skin, WzRect(whole.x(), whole.y() + (whole.height() - captionH) / 2, captionW, captionH), c.label);
+		}
+		const WzRect rect(whole.x() + captionW, whole.y(), std::max(0, whole.width() - captionW), whole.height());
+		// (its border lit under the pointer)
+		MenuState shown;
+		shown.hover = hover || pressed;
+		shown.selected = shown.hover;
+		skin.drawCard(rect, shown);
 		const int padX = m.rowPadX;
+		// the player's mark, then the name over the stars
+		const int markSize = markWidth();
+		if (!markId.empty())
+		{
+			drawIdentityMark(&markId, rect.x() + padX * 2 / 3, rect.y() + (rect.height() - markSize) / 2, markSize);
+		}
+		const int textX = rect.x() + padX + (markId.empty() ? 0 : markSize + padX * 2 / 3);
 		const int nameH = name.lineSize(skin);
 		const int starSize = std::max(8, m.smallIconSize * 3 / 4);
 		const int top = rect.y() + (rect.height() - nameH - starSize - scaled(2)) / 2;
-		name.drawLeft(skin, WzRect(rect.x() + padX, top, rect.width() - 2 * padX, nameH), c.text);
-		int x0 = rect.x() + padX;
-		const int starY = top + nameH + scaled(2);
-		if (rank.newPlayer)
-		{
-			skin.drawIcon(MenuIcon::Seedling, WzRect(x0, starY, starSize, starSize), c.good);
-			return;
-		}
-		// Stars for kills, games played and games won (a dot where none is earned), then the win rate's medal
-		for (uint8_t star : rank.stars)
-		{
-			if (star != 0)
-			{
-				skin.drawIcon(MenuIcon::StarFilled, WzRect(x0, starY, starSize, starSize), tierColor(star));
-			}
-			else
-			{
-				const int dot = std::max(2, starSize / 4);
-				pie_UniTransBoxFill(static_cast<float>(x0 + (starSize - dot) / 2), static_cast<float>(starY + (starSize - dot) / 2), static_cast<float>(x0 + (starSize + dot) / 2), static_cast<float>(starY + (starSize + dot) / 2), c.label);
-			}
-			x0 += starSize + scaled(3);
-		}
-		if (rank.medal != 0)
-		{
-			skin.drawIcon(MenuIcon::Medal, WzRect(x0 + scaled(2), starY, starSize, starSize), tierColor(rank.medal));
-		}
+		name.drawLeft(skin, WzRect(textX, top, std::max(0, rect.right() - padX - textX), nameH), c.text);
+		profileDrawRank(skin, rank, textX, top + nameH + scaled(2), starSize);
 	}
 
 	int32_t idealWidth() override
 	{
 		MenuSkin &skin = currentMenuSkin();
 		const MenuMetrics &m = skin.metrics();
-		return std::min(2 * m.rowPadX + std::max(name.naturalWidth(skin), scaled(80)), scaled(260));
+		const int mark = markId.empty() ? 0 : markWidth() + m.rowPadX * 2 / 3;
+		return captionWidth() + std::min(2 * m.rowPadX + mark + std::max(name.naturalWidth(skin), scaled(80)), scaled(300));
 	}
 
 	int32_t idealHeight() override
@@ -498,9 +489,28 @@ public:
 	std::string text() const { return name.getText().toUtf8(); }
 
 private:
+	int markWidth()
+	{
+		return std::max(16, idealHeight() - scaled(10));
+	}
+
+	int captionWidth()
+	{
+		if (MenuLayout::current().compact())
+		{
+			return 0;
+		}
+		if (caption.empty())
+		{
+			caption.setText(WzString::fromUtf8(_("Playing as:")));
+		}
+		return caption.naturalWidth(currentMenuSkin()) + currentMenuSkin().metrics().gap;
+	}
+
 	MenuText name{MenuFont::BodyBold};
+	MenuText caption{MenuFont::Small};
 	PlayerStatsRank rank;
-	std::string tip;
+	IdentityId markId;
 };
 
 // MARK: - The Filters button
@@ -1952,6 +1962,7 @@ private:
 	std::shared_ptr<HubStatsLine> stats;
 	std::shared_ptr<MenuKeyHints> keyHints;
 	std::shared_ptr<HubProfileChip> profile;
+	std::shared_ptr<MenuButton> editProfile;
 	std::shared_ptr<MenuSearchField> search;
 	std::shared_ptr<HubFiltersButton> filtersButton;
 	std::shared_ptr<MenuButton> refreshButton;
@@ -2006,7 +2017,18 @@ void MultiplayerHubForm::initialize(const std::shared_ptr<MenuScreenFrame> &scre
 		{"F5", _("Refresh")},
 		{"H", _("Host")},
 	});
+	auto openProfile = [weakSelf](MenuControl &) {
+		if (auto self = weakSelf.lock())
+		{
+			self->closePopovers();
+		}
+		widgScheduleTask([]() { profileOpenYourProfile({WzString::fromUtf8(_("Multiplayer"))}); });
+	};
 	profile = std::make_shared<HubProfileChip>();
+	profile->setOnClick(openProfile);
+	editProfile = MenuButton::make(WzString(), MenuButtonKind::Secondary, MenuIcon::Edit);
+	editProfile->setTip(_("Your profile"));
+	editProfile->setOnClick(openProfile);
 
 	search = MenuSearchField::make(WzString::fromUtf8(_("Search games, hosts, maps")));
 	search->setOnChange([weakSelf](MenuSearchField &, const WzString &) {
@@ -2095,6 +2117,7 @@ void MultiplayerHubForm::initialize(const std::shared_ptr<MenuScreenFrame> &scre
 	});
 	screenFrame->setHeaderAccessory(stats);
 	screenFrame->addAction(keyHints, true);
+	screenFrame->addAction(editProfile);
 	screenFrame->addAction(profile);
 	screenFrame->setContent(shared_from_this());
 	applyFilters();
@@ -2752,6 +2775,7 @@ std::vector<MultiplayerHubPart> MultiplayerHubForm::describe() const
 	parts.push_back({"notices", notices->screenGeometry(), notices->visible(), false, 0, notices->getText().toUtf8()});
 	parts.push_back({"keys", keyHints->screenGeometry(), keyHints->visible(), false, 0, std::string()});
 	parts.push_back({"profile", profile->screenGeometry(), true, false, 0, profile->text()});
+	parts.push_back({"button:profile", editProfile->screenGeometry(), true, false, minHeight, std::string()});
 	if (auto popover = filtersPopover.lock())
 	{
 		parts.push_back({"popover:filters", popover->screenGeometry(), true, false, 0, std::string()});
