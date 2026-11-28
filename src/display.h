@@ -112,6 +112,9 @@ void	setPinchToZoomTouchGesture(bool enabled);
 bool	getPanTouchGesture();
 void	setPanTouchGesture(bool enabled);
 
+bool	getTwistToRotateTouchGesture();
+void	setTwistToRotateTouchGesture(bool enabled);
+
 void	setDrawShadows(bool val);
 bool	getDrawShadows();
 

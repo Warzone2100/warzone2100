@@ -1232,6 +1232,26 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 
+	{
+		auto optionInfo = OptionInfo("controls.touch.twistToRotate", N_("Twist to Rotate"), N_("Turn the camera by twisting two fingers (if two-finger / multi-touch input is supported)."));
+		auto valueChanger = OptionsDropdown<bool>::make(
+			[]() {
+				OptionChoices<bool> result;
+				result.choices = {
+					{ _("Off"), "", false },
+					{ _("On"), "", true },
+				};
+				result.setCurrentIdxForValue(getTwistToRotateTouchGesture());
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				setTwistToRotateTouchGesture(newValue);
+				return true;
+			}, true
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+
 	// Camera:
 	result->addSection(OptionsSection(N_("Camera"), ""), true);
 	{
