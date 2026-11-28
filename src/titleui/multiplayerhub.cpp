@@ -854,7 +854,7 @@ private:
 	int hostWidth(MenuSkin &skin);
 	void drawHost(MenuSkin &skin, const WzRect &rect, PIELIGHT colour, bool right);
 	/// The cells with a popover
-	enum class Cell { None, Map, Limits };
+	enum class Cell { None, Game, Map, Limits };
 	Cell cellUnderPointer();
 	WzRect cellRect(Cell cell, const WzRect &rect, const HubColumns &c) const;
 	void openCellPopover(Cell cell);
@@ -1153,6 +1153,10 @@ GameRow::Cell GameRow::cellUnderPointer()
 		return Cell::None;
 	}
 	const int px = mouseX() - screenPosX();
+	if (px >= c.gameX && px < c.gameX + c.gameW)
+	{
+		return Cell::Game;
+	}
 	if (!info.matchmaking && !listing.details.map.name.isEmpty() && px >= c.mapX && px < c.mapX + c.mapW)
 	{
 		return Cell::Map;
@@ -1168,8 +1172,8 @@ WzRect GameRow::cellRect(Cell cell, const WzRect &rect, const HubColumns &c) con
 {
 	const int inset = scaled(4);
 	const int pad = scaled(6);
-	const int cellX = cell == Cell::Map ? c.mapX : c.limitsX;
-	const int cellW = cell == Cell::Map ? c.mapW : c.limitsW;
+	const int cellX = cell == Cell::Game ? c.gameX : (cell == Cell::Map ? c.mapX : c.limitsX);
+	const int cellW = cell == Cell::Game ? c.gameW : (cell == Cell::Map ? c.mapW : c.limitsW);
 	return WzRect(rect.x() + cellX - pad, rect.y() + inset, cellW + pad, rect.height() - 2 * inset);
 }
 
@@ -1177,7 +1181,11 @@ void GameRow::openCellPopover(Cell cell)
 {
 	closeCellPopover();
 	std::shared_ptr<WIDGET> card;
-	if (cell == Cell::Map)
+	if (cell == Cell::Game)
+	{
+		card = hubMakeHostCard(listing.details);
+	}
+	else if (cell == Cell::Map)
 	{
 		card = hubMakeMapCard(listing.details, mode.getText());
 	}
@@ -1458,6 +1466,7 @@ std::vector<MultiplayerHubPart> GameRow::describe() const
 	if (!c.compact)
 	{
 		const WzRect rect = screenGeometry();
+		parts.push_back({"cell-game:" + rowId, cellRect(Cell::Game, rect, c), true, false, 0, openCell == Cell::Game ? "open" : ""});
 		parts.push_back({"cell-map:" + rowId, cellRect(Cell::Map, rect, c), true, false, 0, openCell == Cell::Map ? "open" : ""});
 		parts.push_back({"cell-limits:" + rowId, cellRect(Cell::Limits, rect, c), true, false, 0, openCell == Cell::Limits ? "open" : ""});
 	}

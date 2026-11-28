@@ -28,10 +28,12 @@
 #include "hubgamepopovers.h"
 #include "hubmappreviews.h"
 #include "mapbrowserwidgets.h"
+#include "../identitymarks.h"
 #include "menu/menuskin.h"
 #include "menu/menuwidgets.h"
 
 #include "lib/framework/frame.h"
+#include "lib/framework/identity.h"
 
 #include <physfs.h>
 
@@ -421,12 +423,132 @@ private:
 	bool compact = false;
 };
 
+// MARK: - Host
+
+class HostCard : public WIDGET
+{
+public:
+	void set(const netlobby::GameDetails &details)
+	{
+		const netlobby::HostDetails &host = details.host;
+		verified = host.verification.has_value();
+		trusted = verified && host.verification->level > 0;
+		if (auto parsed = identityIdFromText(host.publicIdentity))
+		{
+			markId = parsed.value();
+			idValue.setText(WzString::fromUtf8(host.publicIdentity));
+		}
+		eyebrow.setText(WzString::fromUtf8(_("Host")).toUpper());
+		name.setText(verified ? host.verification->name : host.name);
+		badge.setText(WzString::fromUtf8(_("Verified")));
+		fingerprintLabel.setText(WzString::fromUtf8(_("Fingerprint")));
+		idLabel.setText(WzString::fromUtf8(_("ID")));
+		noIdentity.setText(WzString::fromUtf8(_("This host didn't list an ID")));
+		const int pad = scaled(16);
+		setGeometry(0, 0, scaled(340), pad + headerHeight(currentMenuSkin()) + pad);
+	}
+
+	void display(int xOffset, int yOffset) override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const MenuMetrics &m = skin.metrics();
+		const MenuColors &c = skin.colors();
+		const WzRect rect = cardRect(*this, xOffset, yOffset);
+		skin.drawDialogFrame(rect, MenuShapeKind::Card);
+		const int pad = scaled(16);
+		const int x0 = rect.x() + pad;
+		const int y0 = rect.y() + pad;
+		const int headerH = headerHeight(skin);
+
+		const int mark = markSize();
+		drawIdentityMark(markId.empty() ? nullptr : &markId, x0, y0 + (headerH - mark) / 2, mark, false);
+		if (fingerprint.empty() && !markId.empty())
+		{
+			if (auto value = identityMarkFingerprint(markId, false))
+			{
+				fingerprint.setText(WzString::fromUtf8(value.value()));
+			}
+		}
+		const int tx = x0 + mark + scaled(12);
+		const int tw = rect.right() - pad - tx;
+		int ty = y0 + (headerH - textHeight(skin)) / 2;
+		const int eyebrowH = eyebrow.lineSize(skin);
+		eyebrow.drawLeft(skin, WzRect(tx, ty, tw, eyebrowH), c.label);
+		ty += eyebrowH + scaled(1);
+
+		const int nameH = name.lineSize(skin);
+		const int icon = m.smallIconSize;
+		const WzSize badgeSize = MenuBadge::sizeFor(badge, skin);
+		int extrasW = verified ? scaled(4) + icon : 0;
+		if (trusted)
+		{
+			extrasW += scaled(6) + badgeSize.width();
+		}
+		const int nameW = std::min(name.naturalWidth(skin), std::max(0, tw - extrasW));
+		const PIELIGHT nameColour = trusted ? c.accentText : (verified ? c.textRegular : c.text2);
+		name.drawLeft(skin, WzRect(tx, ty, nameW, nameH), nameColour);
+		if (verified)
+		{
+			int ix = tx + nameW + scaled(4);
+			skin.drawIcon(MenuIcon::ShieldCheck, WzRect(ix, ty + (nameH - icon) / 2, icon, icon), trusted ? c.accentText : c.text2);
+			if (trusted)
+			{
+				ix += icon + scaled(6);
+				MenuBadge::draw(badge, MenuTone::Accent, WzRect(ix, ty + (nameH - badgeSize.height()) / 2, badgeSize.width(), badgeSize.height()), skin);
+			}
+		}
+		ty += nameH + scaled(4);
+		const int lineH = fingerprintLabel.lineSize(skin);
+		if (markId.empty())
+		{
+			noIdentity.drawLeft(skin, WzRect(tx, ty, tw, lineH), c.label);
+			return;
+		}
+		const int gap = scaled(6);
+		const int fingerprintW = fingerprintLabel.naturalWidth(skin);
+		fingerprintLabel.drawLeft(skin, WzRect(tx, ty, fingerprintW, lineH), c.label);
+		fingerprint.drawLeft(skin, WzRect(tx + fingerprintW + gap, ty, std::max(0, tw - fingerprintW - gap), lineH), c.text2);
+		ty += lineH + scaled(2);
+		const int idW = idLabel.naturalWidth(skin);
+		idLabel.drawLeft(skin, WzRect(tx, ty, idW, lineH), c.label);
+		idValue.drawLeft(skin, WzRect(tx + idW + gap, ty, std::max(0, tw - idW - gap), lineH), c.text2);
+	}
+
+private:
+	int markSize() const { return scaled(52); }
+	int textHeight(MenuSkin &skin)
+	{
+		const int lineH = fingerprintLabel.lineSize(skin);
+		return eyebrow.lineSize(skin) + scaled(1) + name.lineSize(skin) + scaled(4) + (markId.empty() ? lineH : 2 * lineH + scaled(2));
+	}
+	int headerHeight(MenuSkin &skin) { return std::max(markSize(), textHeight(skin)); }
+
+	IdentityId markId;
+	bool verified = false;
+	bool trusted = false;
+	MenuText eyebrow{MenuFont::Eyebrow};
+	MenuText name{MenuFont::RowValue};
+	MenuText badge{MenuFont::Badge};
+	MenuText fingerprintLabel{MenuFont::Small};
+	MenuText fingerprint{MenuFont::Mono};
+	MenuText idLabel{MenuFont::Small};
+	MenuText idValue{MenuFont::Mono};
+	MenuText noIdentity{MenuFont::Small};
+};
+
 } // namespace
 
 std::shared_ptr<WIDGET> hubMakeLimitsModsCard(const netlobby::GameDetails &details, const std::vector<WzString> &limits)
 {
 	auto card = std::make_shared<LimitsModsCard>();
 	card->set(details, limits);
+	return card;
+}
+
+std::shared_ptr<WIDGET> hubMakeHostCard(const netlobby::GameDetails &details)
+{
+	auto card = std::make_shared<HostCard>();
+	card->set(details);
 	return card;
 }
 
