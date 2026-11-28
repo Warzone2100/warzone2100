@@ -261,7 +261,8 @@ public:
 	}
 };
 
-/// The mark and the name, which open the player card: drawn by the row, with the hover (under them) and the focus ring
+/// The mark, the name and the rank (the player card), a team badge or a color flag: drawn by the row, with the
+/// hover (under them) and the focus ring
 class LobbyCardButton : public MenuControl
 {
 public:
@@ -396,14 +397,48 @@ void LobbyRow::initialize(const LobbyRowActions &newActions)
 	});
 
 	cardButton = std::make_shared<LobbyCardButton>();
-	cardButton->setTip(_("Player card"));
 	attach(cardButton);
 	cardButton->setOnClick([weakSelf, slotOf](MenuControl &button) {
 		auto self = weakSelf.lock();
 		auto slot = slotOf();
-		if (self && slot.has_value() && self->actions.openCard)
+		if (!self || !slot.has_value())
+		{
+			return;
+		}
+		if (self->view.kind == LobbySlotKind::AI)
+		{
+			if (self->actions.openSeatMenu)
+			{
+				self->actions.openSeatMenu(slot.value(), button);
+			}
+		}
+		else if (self->actions.openCard)
 		{
 			self->actions.openCard(slot.value(), button);
+		}
+	});
+
+	teamButton = std::make_shared<LobbyCardButton>();
+	teamButton->setTip(_("Team"));
+	attach(teamButton);
+	teamButton->setOnClick([weakSelf, slotOf](MenuControl &button) {
+		auto self = weakSelf.lock();
+		auto slot = slotOf();
+		if (self && slot.has_value() && self->actions.openTeamPicker)
+		{
+			self->actions.openTeamPicker(slot.value(), button);
+		}
+	});
+
+	flagButton = std::make_shared<LobbyCardButton>();
+	flagButton->setTip(_("Color"));
+	attach(flagButton);
+	flagButton->setOnClick([weakSelf, slotOf](MenuControl &button) {
+		auto self = weakSelf.lock();
+		auto slot = slotOf();
+		if (self && slot.has_value() && self->actions.openColourPicker)
+		{
+			self->actions.openColourPicker(slot.value(), button);
 		}
 	});
 
@@ -481,6 +516,7 @@ void LobbyRow::update(const LobbySlotView &newView, const LobbyRowContext &newCo
 	}
 
 	nameText.setText(view.name);
+	nameTextSmall.setText(view.kind == LobbySlotKind::Human ? view.name : WzString());
 	if (view.host)
 	{
 		badgeText.setText(WzString::fromUtf8(view.spectator ? _("Spectator host") : _("Host")));
@@ -637,15 +673,82 @@ int LobbyRow::markLeft() const
 	const MenuMetrics &m = skin.metrics();
 	const bool compact = skin.size() == MenuSize::Compact;
 	const int pad = m.rowPadX * 3 / 4;
+	// (past the line, with room for the mark's notches)
 	if (view.spectator)
 	{
-		return pad + scaled(skin, 24) + m.gap + scaled(skin, 22) + m.gap;
+		return pad + scaled(skin, 24) + m.gap + m.gap / 2;
 	}
 	const int number = scaled(skin, compact ? 20 : 24);
 	const int team = scaled(skin, 24);
 	const int flag = scaled(skin, 24);
-	const int stars = scaled(skin, 24);
-	return pad + number + m.gap / 2 + team + m.gap / 2 + flag + m.gap + stars + m.gap;
+	return pad + number + m.gap / 2 + team + m.gap / 2 + flag + m.gap + m.gap / 2;
+}
+
+WzRect LobbyRow::starsRect(int textRight) const
+{
+	if (!view.showsStars || view.kind == LobbySlotKind::AI)
+	{
+		return WzRect();
+	}
+	const MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const bool compact = skin.size() == MenuSize::Compact;
+	// A column after the name, at the same place in every row: left of the room the controls at the right
+	// usually take (a row whose controls take more puts it left of them)
+	const int pad = m.rowPadX * 3 / 4;
+	const int controls = std::min(m.chipHeight, height() - 4) + m.gap / 2 + scaled(skin, compact ? 84 : 112) + m.gap / 2;
+	const int w = scaled(skin, compact ? 16 : 24);
+	const int right = std::min(textRight, width() - pad - controls);
+	if (right - w - m.gap - textLeft() < scaled(skin, 40))
+	{
+		return WzRect(); // (the name comes first: the player card still has them)
+	}
+	return WzRect(right - w, 3, w, height() - 6);
+}
+
+int LobbyRow::controlsLeft() const
+{
+	const MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const int pad = m.rowPadX * 3 / 4;
+	int left = width() - pad;
+	for (const auto &button : std::initializer_list<std::shared_ptr<WIDGET>>{readyButton, statusButton, moveButton, pickButton, moreButton, closeButton})
+	{
+		if (button->visible())
+		{
+			left = std::min(left, button->x() - m.gap / 2);
+		}
+	}
+	if (!view.spectator && !moreButton->visible())
+	{
+		left = std::min(left, width() - pad - std::min(m.chipHeight, height() - 4) - m.gap / 2);
+	}
+	return left;
+}
+
+int LobbyRow::stateWidth() const
+{
+	if (stateText.empty() && !stateIcon.has_value())
+	{
+		return 0;
+	}
+	MenuSkin &skin = currentMenuSkin();
+	const int textW = stateText.empty() ? 0 : const_cast<MenuText &>(stateText).naturalWidth(skin);
+	const int iconW = stateIcon.has_value() ? skin.metrics().smallIconSize : 0;
+	return textW + iconW + ((textW > 0 && iconW > 0) ? skin.metrics().gap / 2 : 0);
+}
+
+int LobbyRow::nameRight() const
+{
+	const int gap = currentMenuSkin().metrics().gap;
+	int right = controlsLeft();
+	const int state = stateWidth();
+	if (state > 0)
+	{
+		right -= state + gap;
+	}
+	const WzRect stars = starsRect(right);
+	return stars.width() > 0 ? stars.x() - gap : right;
 }
 
 int LobbyRow::markSize() const
@@ -708,15 +811,46 @@ void LobbyRow::layOut()
 			right -= w + m.gap / 2;
 		}
 	}
-	// the mark and the name, up to the buttons
-	const bool card = view.kind == LobbySlotKind::Human && view.showsMark && actions.openCard && !context.moving.has_value();
+	// (nearly the row's height, so a hover holds the whole mark)
+	const int buttonH = std::max(0, h - 2 * std::max(2, scaled(skin, 2)));
+	// the mark, the name and the rank after it, up to the buttons (a bot's chip and name, for its seat menu)
+	const bool idle = !context.moving.has_value();
+	const bool playerCard = view.kind == LobbySlotKind::Human && view.showsMark && actions.openCard;
+	const bool botSeat = view.kind == LobbySlotKind::AI && view.canChangeAI && actions.openSeatMenu;
+	const bool card = idle && (playerCard || botSeat);
 	cardButton->show(card);
 	if (card)
 	{
+		cardButton->setTip(botSeat ? _("Change AI") : _("Player card"));
 		const int left = markLeft() - m.gap / 2;
-		// (nearly the row's height, so its hover holds the whole mark)
-		const int buttonH = std::max(0, h - 2 * std::max(2, scaled(skin, 2)));
-		cardButton->setGeometry(left, (h - buttonH) / 2, std::max(0, std::min(right + m.gap / 4, left + nameReach()) - left), buttonH);
+		int cardRight = std::min(nameRight() + m.gap / 2, left + nameReach());
+		int textRight = controlsLeft();
+		if (stateWidth() > 0)
+		{
+			textRight -= stateWidth() + m.gap;
+		}
+		const WzRect stars = starsRect(textRight);
+		if (stars.width() > 0)
+		{
+			cardRight = stars.right() + m.gap / 2;
+		}
+		cardButton->setGeometry(left, (h - buttonH) / 2, std::max(0, cardRight - left), buttonH);
+	}
+	// the team badge and the color flag, where you may change them
+	const int teamX = pad + numberW + m.gap / 2;
+	const int boxW = scaled(skin, 24);
+	const int margin = m.gap / 4; // (around the badge or flag, inside the gap between them)
+	const bool team = idle && !view.spectator && view.canChangeTeam && view.team >= 0 && actions.openTeamPicker;
+	teamButton->show(team);
+	if (team)
+	{
+		teamButton->setGeometry(teamX - margin, (h - buttonH) / 2, boxW + 2 * margin, buttonH);
+	}
+	const bool flag = idle && !view.spectator && view.canChangeColour && view.colour >= 0 && actions.openColourPicker;
+	flagButton->show(flag);
+	if (flag)
+	{
+		flagButton->setGeometry(teamX + boxW + m.gap / 2 - margin, (h - buttonH) / 2, boxW + 2 * margin, buttonH);
 	}
 }
 
@@ -757,7 +891,7 @@ std::string LobbyRow::getTip()
 	{
 		return lobbyAIName(view.ai).toUtf8();
 	}
-	if (view.kind == LobbySlotKind::Human && nameText.truncated())
+	if (view.kind == LobbySlotKind::Human && (nameShrunk ? nameTextSmall.truncated() : nameText.truncated()))
 	{
 		return view.name.toUtf8();
 	}
@@ -781,13 +915,13 @@ void LobbyRow::display(int xOffset, int yOffset)
 	state.selected = view.you || movingThis;
 	state.hover = context.moving.has_value() && context.movingTarget;
 	skin.drawCard(rect, state);
-	if (cardButton->visible())
+	for (const auto &button : {cardButton, teamButton, flagButton})
 	{
-		// The mark and the name under the pointer: a hovered button's look, under them
-		const MenuState cardState = static_cast<const LobbyCardButton &>(*cardButton).hoverState();
-		if (cardState.hover || cardState.pressed)
+		// The player info, a team badge or a flag under the pointer: a hovered button's look, under them
+		const MenuState buttonState = static_cast<const LobbyCardButton &>(*button).hoverState();
+		if (button->visible() && (buttonState.hover || buttonState.pressed))
 		{
-			skin.drawButton(WzRect(rect.x() + cardButton->x(), rect.y() + cardButton->y(), cardButton->width(), cardButton->height()), MenuButtonKind::Secondary, cardState);
+			skin.drawButton(WzRect(rect.x() + button->x(), rect.y() + button->y(), button->width(), button->height()), MenuButtonKind::Secondary, buttonState);
 		}
 	}
 
@@ -803,9 +937,6 @@ void LobbyRow::display(int xOffset, int yOffset)
 		skin.drawIcon(MenuIcon::Eye, WzRect(x + (scaled(skin, 24) - eye) / 2, midY - eye / 2, eye, eye), c.text2);
 		x += scaled(skin, 24) + m.gap / 2;
 		pie_BoxFill(x, midY - iconBox / 2, x + 1, midY + iconBox / 2, c.divider);
-		x += m.gap / 2;
-		lobbyDrawStars(skin, WzRect(x, rect.y() + 2, scaled(skin, 22), rect.height() - 4), view);
-		x += scaled(skin, 22) + m.gap;
 	}
 	else
 	{
@@ -826,14 +957,8 @@ void LobbyRow::display(int xOffset, int yOffset)
 		}
 		x += scaled(skin, 24) + m.gap / 2;
 		pie_BoxFill(x, midY - iconBox / 2, x + 1, midY + iconBox / 2, c.divider);
-		x += m.gap / 2;
-		const WzRect starsRect(x, rect.y() + 3, scaled(skin, 24), rect.height() - 6);
-		if (view.kind != LobbySlotKind::AI)
-		{
-			lobbyDrawStars(skin, starsRect, view);
-		}
-		x += scaled(skin, 24) + m.gap;
 	}
+	x = rect.x() + markLeft();
 
 	// The mark (an AI's chip in its place), before the name
 	const int markW = scaled(skin, 32);
@@ -849,24 +974,13 @@ void LobbyRow::display(int xOffset, int yOffset)
 	}
 	x += markW + m.gap * 2 / 3;
 
-	// The right edge of the text: the leftmost button, or the state at the right
-	int textRight = rect.right() - pad;
-	for (const auto &button : std::initializer_list<std::shared_ptr<WIDGET>>{readyButton, statusButton, moveButton, pickButton, moreButton, closeButton})
-	{
-		if (button->visible())
-		{
-			textRight = std::min(textRight, rect.x() + button->x() - m.gap / 2);
-		}
-	}
-	if (!view.spectator && !moreButton->visible())
-	{
-		textRight = std::min(textRight, rect.right() - pad - std::min(m.chipHeight, rect.height() - 4) - m.gap / 2);
-	}
+	// The right edge of the text: the leftmost button, or the state at the right, or the stars before them
+	int textRight = rect.x() + controlsLeft();
 	if (!stateText.empty() || stateIcon.has_value())
 	{
 		const int textW = stateText.empty() ? 0 : stateText.naturalWidth(skin);
 		const int iconW = stateIcon.has_value() ? m.smallIconSize : 0;
-		const int w = textW + iconW + ((textW > 0 && iconW > 0) ? m.gap / 2 : 0);
+		const int w = stateWidth();
 		const int x0 = textRight - w;
 		if (stateIcon.has_value())
 		{
@@ -877,6 +991,12 @@ void LobbyRow::display(int xOffset, int yOffset)
 			stateText.drawLeft(skin, WzRect(x0 + w - textW, rect.y(), textW, rect.height()), stateColour);
 		}
 		textRight = x0 - m.gap;
+	}
+	const WzRect stars = starsRect(textRight - rect.x());
+	if (stars.width() > 0)
+	{
+		lobbyDrawStars(skin, WzRect(rect.x() + stars.x(), rect.y() + stars.y(), stars.width(), stars.height()), view);
+		textRight = rect.x() + stars.x() - m.gap;
 	}
 
 	// Name, tags and the second line
@@ -904,12 +1024,23 @@ void LobbyRow::display(int xOffset, int yOffset)
 	{
 		tagsW += chatSize.width() + m.gap / 2;
 	}
-	const int nameW = std::min(nameText.naturalWidth(skin), std::max(available / 3, available - tagsW));
-	nameText.drawLeft(skin, WzRect(x, top, nameW, nameH), nameColour);
-	int tagX = x + std::min(nameW, nameText.naturalWidth(skin)) + m.gap / 2;
-	if (cardButton->visible())
+	// A name that doesn't fit is drawn one size smaller. If neither size fits beside the tags, the tags give way to
+	// the name when that shows it whole, and otherwise the name is cut
+	const int nameNatural = nameText.naturalWidth(skin);
+	const int smallNatural = nameTextSmall.empty() ? nameNatural : nameTextSmall.naturalWidth(skin);
+	int nameRoom = available - tagsW;
+	if (std::min(nameNatural, smallNatural) > nameRoom)
 	{
-		// (clear of the mark and name's hover)
+		nameRoom = (smallNatural <= available) ? available : std::max(available / 3, available - tagsW);
+	}
+	nameShrunk = nameNatural > nameRoom && !nameTextSmall.empty();
+	MenuText &name = nameShrunk ? nameTextSmall : nameText;
+	const int nameW = std::min(name.naturalWidth(skin), nameRoom);
+	name.drawLeft(skin, WzRect(x, top + (nameH - name.lineSize(skin)) / 2, nameW, name.lineSize(skin)), nameColour);
+	int tagX = x + nameW + m.gap / 2;
+	if (cardButton->visible() && stars.width() <= 0)
+	{
+		// (clear of the mark and name's hover, when it ends at the name)
 		tagX = std::max(tagX, rect.x() + cardButton->x() + cardButton->width() + m.gap / 3);
 	}
 	const int tagLimit = x + available;
@@ -939,6 +1070,7 @@ std::vector<std::pair<std::string, WzRect>> LobbyRow::parts() const
 	const std::pair<const char *, std::shared_ptr<WIDGET>> buttons[] = {
 		{"number", numberButton}, {"ready", readyButton}, {"status", statusButton}, {"pick", pickButton},
 		{"move", moveButton}, {"more", moreButton}, {"close", closeButton}, {"card", cardButton},
+		{"team", teamButton}, {"flag", flagButton},
 	};
 	for (const auto &b : buttons)
 	{
