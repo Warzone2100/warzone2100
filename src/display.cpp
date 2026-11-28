@@ -423,6 +423,16 @@ bool getPanTouchGesture()
 	return bPanTouchGesture;
 }
 
+bool getTwistToRotateTouchGesture()
+{
+	return bTwistToRotateTouchGesture;
+}
+
+void setTwistToRotateTouchGesture(bool enabled)
+{
+	bTwistToRotateTouchGesture = enabled;
+}
+
 void setPanTouchGesture(bool enabled)
 {
 	bPanTouchGesture = enabled;

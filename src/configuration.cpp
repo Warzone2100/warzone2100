@@ -465,6 +465,7 @@ bool loadConfig()
 	}
 	setPinchToZoomTouchGesture(iniGetBool("pinchToZoom", getPinchToZoomTouchGesture()).value());
 	setPanTouchGesture(iniGetBool("touchPan", getPanTouchGesture()).value());
+	setTwistToRotateTouchGesture(iniGetBool("touchTwistToRotate", getTwistToRotateTouchGesture()).value());
 	setEdgeScrollOutsideWindowBounds(iniGetBool("edgeScrollOutsideWindow", getEdgeScrollOutsideWindowBounds()).value());
 	if (auto value = iniGetIntegerOpt("cursorScale"))
 	{
@@ -1086,6 +1087,7 @@ bool saveConfig()
 	iniSetMouseKeyOpt("mouseKeyRotate", getRotateMouseKey());
 	iniSetInteger("pinchToZoom", (int)(getPinchToZoomTouchGesture()));
 	iniSetInteger("touchPan", (int)(getPanTouchGesture()));
+	iniSetInteger("touchTwistToRotate", (int)(getTwistToRotateTouchGesture()));
 	iniSetInteger("edgeScrollOutsideWindow", (int)(getEdgeScrollOutsideWindowBounds()));
 	iniSetInteger("cursorScale", (int)war_getCursorScale());
 	iniSetInteger("textureCompression", (wz_texture_compression) ? 1 : 0);
