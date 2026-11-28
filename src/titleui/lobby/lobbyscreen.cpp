@@ -29,6 +29,7 @@
 #include "lobbycards.h"
 #include "lobbychat.h"
 #include "lobbymenus.h"
+#include "lobbyplayercard.h"
 #include "lobbywidgets.h"
 
 #include "lib/framework/gamepad_input.h"
@@ -660,6 +661,12 @@ void LobbyScreen::initialize(const LobbyScreenActions &newActions)
 			self->openPlayerMenu(slot, anchor);
 		}
 	};
+	rowActions.openCard = [weak](uint32_t slot, WIDGET &anchor) {
+		if (auto self = weak.lock())
+		{
+			self->openPlayerCard(slot, anchor);
+		}
+	};
 	rowActions.openSeatMenu = [weak](uint32_t slot, WIDGET &anchor) {
 		if (auto self = weak.lock())
 		{
@@ -803,6 +810,7 @@ void LobbyScreen::readRoom()
 	hasView = true;
 	dirty = false;
 	lastRead = realTime;
+	syncOpenPicks();
 
 	// When you move between the players and the spectators, show the list you're now in
 	const bool youWatch = std::any_of(current.spectators.begin(), current.spectators.end(), [](const LobbySlotView &row) { return row.you; });
@@ -1904,6 +1912,56 @@ void LobbyScreen::openAdvancedHosting()
 
 // MARK: - Menus
 
+void LobbyScreen::openSlotCard(uint32_t slot)
+{
+	for (const auto *rows : {&playerRows, &spectatorRows})
+	{
+		for (const auto &row : *rows)
+		{
+			if (row->slotView().slot == slot)
+			{
+				openPlayerCard(slot, *row);
+				return;
+			}
+		}
+	}
+}
+
+void LobbyScreen::openPlayerCard(uint32_t slot, WIDGET &anchor)
+{
+	if (const LobbySlotView *found = current.find(slot))
+	{
+		lobbyOpenPlayerCard(*found, anchor);
+	}
+}
+
+/// A color picker for \p slot, with the colors the rules allow
+static std::shared_ptr<LobbyColourPicker> colourPicker(uint32_t slot, int selected, const std::function<void ()> &picked)
+{
+	const LobbyRules::State state = currentLobbyRulesState();
+	std::vector<bool> available;
+	for (uint32_t colour = 0; colour < MAX_PLAYERS_IN_GUI; ++colour)
+	{
+		available.push_back(static_cast<bool>(lobbyColourRule(state, slot, colour)));
+	}
+	return LobbyColourPicker::make(selected, available, [slot, picked](int colour) {
+		multiLobbyChooseColour(slot, static_cast<uint32_t>(colour));
+		picked();
+	});
+}
+
+std::function<void ()> LobbyScreen::pickedCallback()
+{
+	auto weak = weakSelf();
+	return [weak]() {
+		if (auto self = weak.lock())
+		{
+			self->openPicks.pickedAt = std::max<uint32_t>(1, realTime);
+			self->refresh();
+		}
+	};
+}
+
 void LobbyScreen::openPlayerMenu(uint32_t slot, WIDGET &anchor)
 {
 	const LobbySlotView *found = current.find(slot);
@@ -1919,6 +1977,9 @@ void LobbyScreen::openPlayerMenu(uint32_t slot, WIDGET &anchor)
 			self->refresh();
 		}
 	};
+	auto picked = pickedCallback();
+	OpenPicks picks;
+	picks.slot = slot;
 	std::weak_ptr<WIDGET> weakAnchor = anchor.shared_from_this();
 
 	auto menu = LobbyMenu::make(400);
@@ -1948,23 +2009,15 @@ void LobbyScreen::openPlayerMenu(uint32_t slot, WIDGET &anchor)
 		{
 			teams.push_back(lobbyTeamName(team));
 		}
-		menu->addChoices(WzString::fromUtf8(_("Team")), WzString(), teams, static_cast<size_t>(std::max(0, row.team)), [slot, refreshLater](size_t team) {
+		picks.team = menu->addChoices(WzString::fromUtf8(_("Team")), WzString(), teams, static_cast<size_t>(std::max(0, row.team)), [slot, picked](size_t team) {
 			multiLobbyChooseTeam(slot, static_cast<uint32_t>(team));
-			refreshLater();
+			picked();
 		});
 	}
 	if (row.canChangeColour)
 	{
-		const LobbyRules::State state = currentLobbyRulesState();
-		std::vector<bool> available;
-		for (uint32_t colour = 0; colour < MAX_PLAYERS_IN_GUI; ++colour)
-		{
-			available.push_back(static_cast<bool>(lobbyColourRule(state, slot, colour)));
-		}
-		auto picker = LobbyColourPicker::make(row.colour, available, [slot, refreshLater](int colour) {
-			multiLobbyChooseColour(slot, static_cast<uint32_t>(colour));
-			refreshLater();
-		});
+		auto picker = colourPicker(slot, row.colour, picked);
+		picks.colour = picker;
 		menu->addRow(WzString::fromUtf8(_("Color")), WzString(), picker);
 	}
 	if (row.canChangeFaction)
@@ -1974,9 +2027,9 @@ void LobbyScreen::openPlayerMenu(uint32_t slot, WIDGET &anchor)
 		{
 			factions.push_back(lobbyFactionName(static_cast<FactionID>(faction)));
 		}
-		menu->addChoices(WzString::fromUtf8(_("Faction")), WzString::fromUtf8(_("cosmetic")), factions, static_cast<size_t>(row.faction), [slot, refreshLater](size_t faction) {
+		picks.faction = menu->addChoices(WzString::fromUtf8(_("Faction")), WzString::fromUtf8(_("cosmetic")), factions, static_cast<size_t>(row.faction), [slot, picked](size_t faction) {
 			multiLobbyChooseFaction(slot, static_cast<FactionID>(faction));
-			refreshLater();
+			picked();
 		});
 	}
 	if (row.kind == LobbySlotKind::AI && row.canChangeAI)
@@ -2062,7 +2115,36 @@ void LobbyScreen::openPlayerMenu(uint32_t slot, WIDGET &anchor)
 			refreshLater();
 		}, true);
 	}
+	openPicks = picks;
 	menu->open(anchor);
+}
+
+void LobbyScreen::syncOpenPicks()
+{
+	// (a pick waits up to two seconds for the host's answer, so it doesn't flick back before the room changes)
+	constexpr uint32_t ANSWER_MS = 2000;
+	if (openPicks.pickedAt != 0 && realTime - openPicks.pickedAt < ANSWER_MS)
+	{
+		return;
+	}
+	openPicks.pickedAt = 0;
+	const LobbySlotView *row = current.find(openPicks.slot);
+	if (row == nullptr)
+	{
+		return;
+	}
+	if (auto team = openPicks.team.lock())
+	{
+		team->setSelectedIndex(static_cast<size_t>(std::max(0, row->team)));
+	}
+	if (auto colour = openPicks.colour.lock())
+	{
+		colour->setSelected(row->colour);
+	}
+	if (auto faction = openPicks.faction.lock())
+	{
+		faction->setSelectedIndex(static_cast<size_t>(row->faction));
+	}
 }
 
 void LobbyScreen::openSeatMenu(uint32_t slot, WIDGET &anchor)

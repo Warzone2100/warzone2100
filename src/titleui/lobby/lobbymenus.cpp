@@ -38,6 +38,7 @@
 #include "src/titleui/menu/menulist.h"
 
 #include <algorithm>
+#include <cmath>
 
 static WzRect menuItemRect(const WIDGET &widget, int xOffset, int yOffset)
 {
@@ -522,6 +523,12 @@ void LobbyMenu::addList(const std::shared_ptr<LobbyMenuList> &rows)
 {
 	shrinkingList = rows;
 	list->addItem(rows);
+}
+
+void LobbyMenu::fitContentWidth(int contentWidth)
+{
+	const float scale = std::max(0.01f, currentMenuSkin().metrics().scale);
+	regularWidth = std::max(regularWidth, static_cast<int>(std::ceil(static_cast<float>(contentWidth + 2 * padding()) / scale)));
 }
 
 int32_t LobbyMenu::idealWidth()
