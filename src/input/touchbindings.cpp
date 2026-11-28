@@ -46,8 +46,10 @@
 #include "lib/widget/widget.h"
 #include "../objmem.h"
 #include "../ordersource.h"
+#include "../screens/guidescreen.h"
 #include "../worldpoint.h"
 
+#include <algorithm>
 #include <cmath>
 
 // The world touch modes, in priority order, and the one that took the drag in progress
@@ -543,6 +545,19 @@ static void boxTo(const TouchGesture &gesture)
 		static_cast<int>(gesture.x), static_cast<int>(gesture.y));
 }
 
+static bool guideOffered = false;
+
+// The first touch in the 3D view in a game adds the touch controls to the game guide, and opens it there if the
+// player has never read that topic
+static void offerTouchGuide()
+{
+	if (!guideOffered)
+	{
+		guideOffered = true;
+		addGuideTopic("wz2100::general::touchcontrols", ShowTopicFlags::NeverViewed);
+	}
+}
+
 void touchProcessWorldBindings()
 {
 	const std::vector<TouchGesture> gestures = inputTakeTouchGestures();
@@ -565,6 +580,11 @@ void touchProcessWorldBindings()
 		{
 			mode->idle();
 		}
+	}
+
+	if (std::any_of(gestures.begin(), gestures.end(), [](const TouchGesture &g) { return g.kind != TouchGestureKind::Cancelled; }))
+	{
+		offerTouchGuide();
 	}
 
 	for (const TouchGesture &gesture : gestures)
@@ -685,6 +705,7 @@ void touchBindingsGameStarted()
 	endGestures();
 	lastTapTarget.reset();
 	lastTapTakenByMode = false;
+	guideOffered = false;
 }
 
 void touchBindingsShutdown()
