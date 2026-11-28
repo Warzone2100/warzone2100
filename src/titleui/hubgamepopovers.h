@@ -25,7 +25,7 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 /** \file
- *  The Multiplayer screen's hover popovers: a game's limits and mods, and its map
+ *  The Multiplayer screen's hover popovers: a game's host, its limits and mods, and its map
  */
 
 #ifndef __INCLUDED_SRC_TITLEUI_HUBGAMEPOPOVERS_H__
@@ -42,5 +42,8 @@ std::shared_ptr<WIDGET> hubMakeLimitsModsCard(const netlobby::GameDetails &detai
 /// A game's map: its picture, its players and `mode` (the alliances and blind mode), its details, and whether the
 /// player has it
 std::shared_ptr<WIDGET> hubMakeMapCard(const netlobby::GameDetails &details, const WzString &mode);
+
+/// A game's host: their mark, name, fingerprint and ID
+std::shared_ptr<WIDGET> hubMakeHostCard(const netlobby::GameDetails &details);
 
 #endif // __INCLUDED_SRC_TITLEUI_HUBGAMEPOPOVERS_H__
