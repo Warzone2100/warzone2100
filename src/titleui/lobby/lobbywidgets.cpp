@@ -36,8 +36,10 @@
 #include "lib/widget/editbox.h"
 
 #include "src/frend.h"
+#include "src/identitymarks.h"
 #include "src/init.h"
 #include "src/intimage.h"
+#include "src/titleui/profile/profilewidgets.h"
 #include "src/vectorimageloader.h"
 
 #include <algorithm>
@@ -197,11 +199,9 @@ void lobbyDrawStars(MenuSkin &skin, const WzRect &rect, const LobbySlotView &row
 	}
 	if (row.medal >= 1 && row.medal <= 3)
 	{
-		const float r = static_cast<float>(star) * 0.45f;
-		const float cx = static_cast<float>(column + star) + r + 1.f;
-		const float cy = static_cast<float>(rect.y() + rect.height() / 2) + r * 0.5f;
-		pie_DrawRoundedBox(cx - r, cy - r, cx + r, cy + r, rankColour(row.medal), r);
-		pie_BoxFillf(cx - r * 0.35f, cy - r * 2.2f, cx + r * 0.35f, cy - r, pal_RGBA(0xd0, 0x40, 0x50, 255));
+		// (larger than a star, beside the three)
+		const int size = star * 8 / 5;
+		profileDrawRankMedal(skin, WzRect(column + star - star / 5, rect.y() + (rect.height() - size) / 2, size, size), row.medal);
 	}
 }
 
@@ -600,7 +600,7 @@ void LobbyRow::update(const LobbySlotView &newView, const LobbyRowContext &newCo
 	layOut();
 }
 
-int LobbyRow::textLeft() const
+int LobbyRow::markLeft() const
 {
 	const MenuSkin &skin = currentMenuSkin();
 	const MenuMetrics &m = skin.metrics();
@@ -615,6 +615,19 @@ int LobbyRow::textLeft() const
 	const int flag = scaled(skin, 24);
 	const int stars = scaled(skin, 24);
 	return pad + number + m.gap / 2 + team + m.gap / 2 + flag + m.gap + stars + m.gap;
+}
+
+int LobbyRow::markSize() const
+{
+	const MenuSkin &skin = currentMenuSkin();
+	// (larger than its column: the notches around it reach into the gaps)
+	return std::min(height() - 4, scaled(skin, 38));
+}
+
+int LobbyRow::textLeft() const
+{
+	const MenuSkin &skin = currentMenuSkin();
+	return markLeft() + scaled(skin, 32) + skin.metrics().gap * 2 / 3;
 }
 
 void LobbyRow::layOut()
@@ -757,17 +770,26 @@ void LobbyRow::display(int xOffset, int yOffset)
 		pie_BoxFill(x, midY - iconBox / 2, x + 1, midY + iconBox / 2, c.divider);
 		x += m.gap / 2;
 		const WzRect starsRect(x, rect.y() + 3, scaled(skin, 24), rect.height() - 6);
-		if (view.kind == LobbySlotKind::AI)
-		{
-			const int size = m.smallIconSize;
-			skin.drawIcon(MenuIcon::Cpu, WzRect(starsRect.x() + (starsRect.width() - size) / 2, midY - size / 2, size, size), c.text2);
-		}
-		else
+		if (view.kind != LobbySlotKind::AI)
 		{
 			lobbyDrawStars(skin, starsRect, view);
 		}
 		x += scaled(skin, 24) + m.gap;
 	}
+
+	// The mark (an AI's chip in its place), before the name
+	const int markW = scaled(skin, 32);
+	const int mark = markSize();
+	if (view.kind == LobbySlotKind::AI)
+	{
+		const int size = m.smallIconSize;
+		skin.drawIcon(MenuIcon::Cpu, WzRect(x + (markW - size) / 2, midY - size / 2, size, size), c.text2);
+	}
+	else if (view.kind == LobbySlotKind::Human && view.showsMark)
+	{
+		drawIdentityMark(view.markId.empty() ? nullptr : &view.markId, x + (markW - mark) / 2, midY - mark / 2, mark, false);
+	}
+	x += markW + m.gap * 2 / 3;
 
 	// The right edge of the text: the leftmost button, or the state at the right
 	int textRight = rect.right() - pad;
