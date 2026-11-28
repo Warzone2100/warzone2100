@@ -1,0 +1,23 @@
+{
+	"type": "wz2100.guidetopic.v1",
+	"id": "wz2100::general::touchcontrols",
+	"title": "Touch Controls",
+	"sort": "90",
+	"contents": [
+		"On a touchscreen, the map works with these gestures:",
+		"",
+		"Tap a unit or structure to select it. With units selected, tap the ground to move them there, or tap an enemy to attack it.",
+		"",
+		"Double-tap one of your units to select all units of that type on screen.",
+		"",
+		"Drag with one finger to move the camera. Pinch to zoom, and twist two fingers to turn the camera.",
+		"",
+		"To select a group, rest your finger until a ring appears, then drag a box around the units.",
+		"",
+		"Press and hold one of your structures or units for more options, or an enemy to see its health.",
+		"",
+		"Tap with two fingers to clear the selection.",
+		"",
+		"While placing a structure, tap where it should go, or drag it there, then press Build. To lay out a wall, rest on the outline, then drag."
+	]
+}
