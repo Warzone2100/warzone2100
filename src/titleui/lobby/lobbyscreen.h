@@ -139,10 +139,12 @@ private:
 	void numberClicked(uint32_t slot);
 	void moveHere(uint32_t target);
 	void openPlayerMenu(uint32_t slot, WIDGET &anchor);
+	void openTeamPicker(uint32_t slot, WIDGET &anchor);
+	void openColourPicker(uint32_t slot, WIDGET &anchor);
 	/// Sets an open popover's team, color and faction back to the room's, once the host had time to answer a pick
 	void syncOpenPicks();
 	/// For a pick in a popover of openPicks: notes that it waits for the host, and refreshes the screen
-	std::function<void ()> pickedCallback();
+	std::function<void (bool)> pickedCallback();
 	void openPlayerCard(uint32_t slot, WIDGET &anchor);
 	void openSeatMenu(uint32_t slot, WIDGET &anchor);
 	void openDifficultyMenu(uint32_t slot, WIDGET &anchor);

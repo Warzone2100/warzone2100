@@ -78,6 +78,8 @@ struct LobbyRowActions
 	std::function<void (uint32_t slot)> askToPlay;                   ///< ask a spectator to play (or ask the host, for yourself)
 	std::function<void (uint32_t slot)> closeSeat;
 	std::function<void (uint32_t slot, WIDGET &anchor)> openCard;    ///< the player card (a click on the mark or name)
+	std::function<void (uint32_t slot, WIDGET &anchor)> openTeamPicker;   ///< a click on the team badge
+	std::function<void (uint32_t slot, WIDGET &anchor)> openColourPicker; ///< a click on the color flag
 };
 
 /// How the screen is showing rows now
@@ -119,6 +121,13 @@ private:
 	int markSize() const;
 	/// How far right of the mark column the name (or its second line) reaches
 	int nameReach() const;
+	/// The stars and the medal's column after the name (empty when none show), left of textRight at most
+	WzRect starsRect(int textRight) const;
+	/// The left edge of the buttons at the right, the width of the state left of them, and the name's room up to
+	/// those and the stars
+	int controlsLeft() const;
+	int stateWidth() const;
+	int nameRight() const;
 
 	LobbyRowActions actions;
 	LobbySlotView view;
@@ -132,11 +141,15 @@ private:
 	std::shared_ptr<MenuButton> moveButton;    ///< Move here, Ask to play, Cancel
 	std::shared_ptr<MenuButton> moreButton;    ///< ⋯
 	std::shared_ptr<MenuButton> closeButton;   ///< closes an empty spectator seat
-	std::shared_ptr<MenuControl> cardButton;   ///< the mark and the name: opens the player card
+	std::shared_ptr<MenuControl> cardButton;   ///< the mark, the name and the rank: the player card (a bot's seat menu)
+	std::shared_ptr<MenuControl> teamButton;   ///< the team badge: the team picker
+	std::shared_ptr<MenuControl> flagButton;   ///< the color flag: the color picker
 
 	MenuText numberText{MenuFont::SmallBold};
 	MenuText teamText{MenuFont::SmallBold};
 	MenuText nameText{MenuFont::RowValue};
+	MenuText nameTextSmall{MenuFont::BodyBold}; ///< a name too long for nameText, one size down
+	bool nameShrunk = false;                    ///< the last drawn name was nameTextSmall
 	MenuText detailText{MenuFont::RowSub};
 	MenuText badgeText{MenuFont::Badge};
 	MenuText chatTagText{MenuFont::Badge};
