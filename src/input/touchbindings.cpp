@@ -26,6 +26,7 @@
 */
 
 #include "touchbindings.h"
+#include "touchfeedback.h"
 #include "manager.h"
 
 #include "lib/framework/frame.h"
@@ -407,6 +408,7 @@ static void stopInspecting()
 
 static void endGestures()
 {
+	touchFeedbackEnded();
 	if (dragOwner != nullptr)
 	{
 		dragOwner->cancelled();
@@ -567,6 +569,15 @@ void touchProcessWorldBindings()
 
 	for (const TouchGesture &gesture : gestures)
 	{
+		if (gesture.kind == TouchGestureKind::Arm)
+		{
+			const TouchGestureTunables &tunables = inputTouchGestureTunables();
+			touchFeedbackArmed(gesture.x, gesture.y, tunables.armDelayMs, tunables.longPressDelayMs);
+		}
+		else if (gesture.kind != TouchGestureKind::DragMove)
+		{
+			touchFeedbackEnded();
+		}
 		switch (gesture.kind)
 		{
 			case TouchGestureKind::Tap:
@@ -680,4 +691,5 @@ void touchBindingsShutdown()
 {
 	endGestures();
 	showPlacementButtons(false);
+	touchFeedbackShutdown();
 }
