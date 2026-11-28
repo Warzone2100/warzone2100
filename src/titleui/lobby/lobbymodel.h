@@ -35,6 +35,7 @@
  */
 
 #include "lib/framework/frame.h"
+#include "lib/framework/identity.h"
 #include "lib/framework/wzstring.h"
 #include "lib/netplay/netplay.h"
 #include "src/faction.h"
@@ -96,6 +97,8 @@ struct LobbySlotView
 	uint8_t medal = 0;             ///< 1 gold, 2 silver, 3 bronze, 0 none
 	bool rookie = false;           ///< fewer than five games: a sprout instead of stars
 	bool showsStars = false;       ///< stars, medal or sprout show (not for AIs, open slots or hidden identities)
+	bool showsMark = false;        ///< a mark shows before the name (not for others in a blind lobby)
+	IdentityId markId;             ///< the verified ID the mark is drawn from (empty: the placeholder)
 	bool mutedForYou = false;      ///< you hid their typed chat
 	bool quickChatOnly = false;    ///< the host set them to Quick Chat only
 	bool verified = false;

@@ -40,6 +40,7 @@
 #include "src/multistat.h"
 #include "src/stats.h"
 #include "src/structure.h"
+#include "src/wrappers.h"
 
 #include <algorithm>
 
@@ -49,7 +50,8 @@ bool LobbySlotView::operator==(const LobbySlotView &o) const
 		&& host == o.host && admin == o.admin && name == o.name && detail == o.detail && codename == o.codename
 		&& team == o.team && colour == o.colour && faction == o.faction && ready == o.ready
 		&& showsReady == o.showsReady && readyCheckable == o.readyCheckable && readyNeeded == o.readyNeeded && ai == o.ai && difficulty == o.difficulty && stars == o.stars
-		&& medal == o.medal && rookie == o.rookie && showsStars == o.showsStars && mutedForYou == o.mutedForYou
+		&& medal == o.medal && rookie == o.rookie && showsStars == o.showsStars && showsMark == o.showsMark
+		&& markId == o.markId && mutedForYou == o.mutedForYou
 		&& quickChatOnly == o.quickChatOnly && verified == o.verified && lagging == o.lagging
 		&& download == o.download && presence == o.presence && presenceUntil == o.presenceUntil
 		&& canChangeTeam == o.canChangeTeam && blockedTeam == o.blockedTeam && canChangeColour == o.canChangeColour
@@ -263,6 +265,23 @@ static void setActions(LobbySlotView &row, const LobbyRules::State &rules)
 	}
 }
 
+/// A human's mark: theirs once this client verified their identity (a placeholder until then), and none for others in a
+/// blind lobby
+static void setMark(LobbySlotView &row, uint32_t i)
+{
+	row.showsMark = !headlessGameMode() && (game.blindMode == BLIND_MODE::NONE || row.you);
+	if (!row.showsMark)
+	{
+		return;
+	}
+	const PLAYERSTATS &stats = getMultiStats(i);
+	if (stats.identity.empty() || !(row.you || ingame.VerifiedIdentity[i]))
+	{
+		return;
+	}
+	row.markId = stats.identity.id();
+}
+
 static LobbySlotView humanRow(uint32_t i, const LobbyRules::State &rules, bool canCheckReady)
 {
 	const PLAYER &player = NetPlay.players[i];
@@ -322,6 +341,7 @@ static LobbySlotView humanRow(uint32_t i, const LobbyRules::State &rules, bool c
 	row.mutedForYou = !row.you && ingame.muteChat[i];
 	row.quickChatOnly = NetPlay.bComms && !ingame.hostChatPermissions[i];
 	row.verified = ingame.VerifiedIdentity[i];
+	setMark(row, i);
 	setActions(row, rules);
 	return row;
 }

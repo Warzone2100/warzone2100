@@ -112,8 +112,10 @@ public:
 private:
 	void initialize(const LobbyRowActions &actions);
 	void layOut();
-	/// The width of the name column's left edge
+	/// The left edge of the mark column, and of the name column after it
+	int markLeft() const;
 	int textLeft() const;
+	int markSize() const;
 
 	LobbyRowActions actions;
 	LobbySlotView view;
