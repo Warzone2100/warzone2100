@@ -77,6 +77,7 @@ struct LobbyRowActions
 	std::function<void (uint32_t slot)> moveHere;                    ///< move the player being moved to this slot
 	std::function<void (uint32_t slot)> askToPlay;                   ///< ask a spectator to play (or ask the host, for yourself)
 	std::function<void (uint32_t slot)> closeSeat;
+	std::function<void (uint32_t slot, WIDGET &anchor)> openCard;    ///< the player card (a click on the mark or name)
 };
 
 /// How the screen is showing rows now
@@ -116,6 +117,8 @@ private:
 	int markLeft() const;
 	int textLeft() const;
 	int markSize() const;
+	/// How far right of the mark column the name (or its second line) reaches
+	int nameReach() const;
 
 	LobbyRowActions actions;
 	LobbySlotView view;
@@ -129,6 +132,7 @@ private:
 	std::shared_ptr<MenuButton> moveButton;    ///< Move here, Ask to play, Cancel
 	std::shared_ptr<MenuButton> moreButton;    ///< ⋯
 	std::shared_ptr<MenuButton> closeButton;   ///< closes an empty spectator seat
+	std::shared_ptr<MenuControl> cardButton;   ///< the mark and the name: opens the player card
 
 	MenuText numberText{MenuFont::SmallBold};
 	MenuText teamText{MenuFont::SmallBold};

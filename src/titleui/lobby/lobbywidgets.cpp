@@ -261,6 +261,25 @@ public:
 	}
 };
 
+/// The mark and the name, which open the player card: drawn by the row, with the hover (under them) and the focus ring
+class LobbyCardButton : public MenuControl
+{
+public:
+	void display(int xOffset, int yOffset) override
+	{
+		drawFocus(lobbyScreenRect(*this, xOffset, yOffset));
+	}
+	MenuShapeKind focusShape() const override { return MenuShapeKind::Button; }
+	/// Its hover as a button's, for the row to draw under the mark and the name
+	MenuState hoverState() const
+	{
+		MenuState state;
+		state.hover = !disabled && hover;
+		state.pressed = !disabled && pressed;
+		return state;
+	}
+};
+
 // MARK: - LobbyRow
 
 std::shared_ptr<LobbyRow> LobbyRow::make(const LobbyRowActions &actions)
@@ -373,6 +392,18 @@ void LobbyRow::initialize(const LobbyRowActions &newActions)
 		else if (self->actions.moveHere)
 		{
 			self->actions.moveHere(slot.value());
+		}
+	});
+
+	cardButton = std::make_shared<LobbyCardButton>();
+	cardButton->setTip(_("Player card"));
+	attach(cardButton);
+	cardButton->setOnClick([weakSelf, slotOf](MenuControl &button) {
+		auto self = weakSelf.lock();
+		auto slot = slotOf();
+		if (self && slot.has_value() && self->actions.openCard)
+		{
+			self->actions.openCard(slot.value(), button);
 		}
 	});
 
@@ -677,6 +708,24 @@ void LobbyRow::layOut()
 			right -= w + m.gap / 2;
 		}
 	}
+	// the mark and the name, up to the buttons
+	const bool card = view.kind == LobbySlotKind::Human && view.showsMark && actions.openCard && !context.moving.has_value();
+	cardButton->show(card);
+	if (card)
+	{
+		const int left = markLeft() - m.gap / 2;
+		// (nearly the row's height, so its hover holds the whole mark)
+		const int buttonH = std::max(0, h - 2 * std::max(2, scaled(skin, 2)));
+		cardButton->setGeometry(left, (h - buttonH) / 2, std::max(0, std::min(right + m.gap / 4, left + nameReach()) - left), buttonH);
+	}
+}
+
+int LobbyRow::nameReach() const
+{
+	MenuSkin &skin = currentMenuSkin();
+	const int name = const_cast<MenuText &>(nameText).naturalWidth(skin);
+	const int detail = detailText.empty() ? 0 : const_cast<MenuText &>(detailText).naturalWidth(skin);
+	return textLeft() - markLeft() + std::max(name, detail) + skin.metrics().gap;
 }
 
 void LobbyRow::geometryChanged()
@@ -732,6 +781,15 @@ void LobbyRow::display(int xOffset, int yOffset)
 	state.selected = view.you || movingThis;
 	state.hover = context.moving.has_value() && context.movingTarget;
 	skin.drawCard(rect, state);
+	if (cardButton->visible())
+	{
+		// The mark and the name under the pointer: a hovered button's look, under them
+		const MenuState cardState = static_cast<const LobbyCardButton &>(*cardButton).hoverState();
+		if (cardState.hover || cardState.pressed)
+		{
+			skin.drawButton(WzRect(rect.x() + cardButton->x(), rect.y() + cardButton->y(), cardButton->width(), cardButton->height()), MenuButtonKind::Secondary, cardState);
+		}
+	}
 
 	const int pad = m.rowPadX * 3 / 4;
 	const int midY = rect.y() + rect.height() / 2;
@@ -849,6 +907,11 @@ void LobbyRow::display(int xOffset, int yOffset)
 	const int nameW = std::min(nameText.naturalWidth(skin), std::max(available / 3, available - tagsW));
 	nameText.drawLeft(skin, WzRect(x, top, nameW, nameH), nameColour);
 	int tagX = x + std::min(nameW, nameText.naturalWidth(skin)) + m.gap / 2;
+	if (cardButton->visible())
+	{
+		// (clear of the mark and name's hover)
+		tagX = std::max(tagX, rect.x() + cardButton->x() + cardButton->width() + m.gap / 3);
+	}
 	const int tagLimit = x + available;
 	if (badgeSize.width() > 0 && tagX + badgeSize.width() <= tagLimit)
 	{
@@ -875,7 +938,7 @@ std::vector<std::pair<std::string, WzRect>> LobbyRow::parts() const
 	std::vector<std::pair<std::string, WzRect>> result;
 	const std::pair<const char *, std::shared_ptr<WIDGET>> buttons[] = {
 		{"number", numberButton}, {"ready", readyButton}, {"status", statusButton}, {"pick", pickButton},
-		{"move", moveButton}, {"more", moreButton}, {"close", closeButton},
+		{"move", moveButton}, {"more", moreButton}, {"close", closeButton}, {"card", cardButton},
 	};
 	for (const auto &b : buttons)
 	{

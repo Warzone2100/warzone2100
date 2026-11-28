@@ -95,6 +95,8 @@ public:
 	void addList(const std::shared_ptr<LobbyMenuList> &rows);
 	/// Puts the notes of the rows added after this under their labels (else after the label, on its line)
 	void setNotesBelowLabels(bool value) { notesBelow = value; }
+	/// Widens it to give its items \p contentWidth pixels, if that's wider (it still fits the screen)
+	void fitContentWidth(int contentWidth);
 
 	/// Opens it under `anchor` (its right edge on the anchor's, or its left edge), closing any lobby menu open
 	void open(WIDGET &anchor, bool alignRight = true);

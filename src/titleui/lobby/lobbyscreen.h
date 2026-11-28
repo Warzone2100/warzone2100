@@ -61,6 +61,7 @@ class LobbyHeaderBadges;
 class LobbyRoomHeader;
 class LobbyIconChip;
 class MenuTextLine;
+class LobbyColourPicker;
 
 /// What the screen asks of the lobby's controller
 struct LobbyScreenActions
@@ -111,6 +112,8 @@ public:
 	void openSlotMenu(uint32_t slot);
 	/// Opens the difficulty menu of the slot's AI, as its row's difficulty button does
 	void openSlotDifficultyMenu(uint32_t slot);
+	/// Opens the player card of the slot's player (as a click on their mark or name)
+	void openSlotCard(uint32_t slot);
 	/// Opens your status menu, as the button beside your Ready does
 	void openYourStatusMenu();
 	void showPane(Pane pane);
@@ -136,6 +139,11 @@ private:
 	void numberClicked(uint32_t slot);
 	void moveHere(uint32_t target);
 	void openPlayerMenu(uint32_t slot, WIDGET &anchor);
+	/// Sets an open popover's team, color and faction back to the room's, once the host had time to answer a pick
+	void syncOpenPicks();
+	/// For a pick in a popover of openPicks: notes that it waits for the host, and refreshes the screen
+	std::function<void ()> pickedCallback();
+	void openPlayerCard(uint32_t slot, WIDGET &anchor);
 	void openSeatMenu(uint32_t slot, WIDGET &anchor);
 	void openDifficultyMenu(uint32_t slot, WIDGET &anchor);
 	/// Your Ready (Ready also ends Be right back or Away)
@@ -159,6 +167,16 @@ private:
 	bool dirty = true;
 	bool readScheduled = false;
 	uint32_t lastRead = 0;
+	/// The controls of the open popover that picks a slot's team, color or faction
+	struct OpenPicks
+	{
+		uint32_t slot = 0;
+		std::weak_ptr<MenuChoiceBar> team;
+		std::weak_ptr<LobbyColourPicker> colour;
+		std::weak_ptr<MenuChoiceBar> faction;
+		uint32_t pickedAt = 0; ///< when one was picked (0: none waiting for the host)
+	};
+	OpenPicks openPicks;
 	std::string laidOutFor;
 	Shape appliedShape = Shape::Columns; ///< the shape the tabs and cards were last filled for
 	Pane shownPane = Pane::Players;
