@@ -30,6 +30,7 @@
 #include "../loop.h"
 #include "../mission.h"
 #include "../intdisplay.h"
+#include "../hud/hudwindow.h"
 
 struct WzInGameOptionsScreen;
 
@@ -166,6 +167,9 @@ public:
 		return iV_GetTextWidth(pText, FontID) + (GuideNavBarButtonHorizontalPadding * 2);
 	}
 
+	/// Drawn as the HUD skin's close button, outside the Classic skin
+	void setHudClose() { hudClose = true; }
+
 	// Display the text, shrunk to fit, with a faint border around it (that gets bright when highlighted)
 	virtual void display(int xOffset, int yOffset) override
 	{
@@ -180,6 +184,12 @@ public:
 		bool isDown = (getState() & (WBUT_DOWN | WBUT_LOCK | WBUT_CLICKLOCK)) != 0;
 		bool isDisabled = (state & WBUT_DISABLE) != 0;
 		bool isHighlight = (state & WBUT_HIGHLIGHT) != 0;
+
+		if (hudClose && hudWindowSkinned())
+		{
+			hudDrawWindowCloseButton(WzRect(xPos, yPos, w, h), isHighlight || isDown);
+			return;
+		}
 
 		// Draw background (if needed)
 		optional<PIELIGHT> backColor;
@@ -265,6 +275,7 @@ private:
 	int imageDimensions = 16;
 	int lastWidgetWidth = 0;
 	bool isTruncated = false;
+	bool hudClose = false;
 };
 
 class InGameOptionsTitleBar : public WIDGET
@@ -287,8 +298,9 @@ private:
 	void triggerCloseHandler();
 
 private:
-	std::shared_ptr<W_BUTTON> m_closeButton;
+	std::shared_ptr<InGameOptionsTitleBarButton> m_closeButton;
 	OnCloseFunc m_onCloseHandler;
+	WzText m_title;
 };
 
 std::shared_ptr<InGameOptionsTitleBar> InGameOptionsTitleBar::make(const OnCloseFunc& onCloseHandler)
@@ -308,6 +320,7 @@ void InGameOptionsTitleBar::initialize(const OnCloseFunc& onCloseHandler)
 	// Close button
 	m_closeButton = InGameOptionsTitleBarButton::make(WzString::fromUtf8("\u2715"), font_regular); // ✕
 	m_closeButton->setTip(_("Close"));
+	m_closeButton->setHudClose();
 	attach(m_closeButton);
 	m_closeButton->addOnClickHandler([weakSelf](W_BUTTON&) {
 		auto strongSelf = weakSelf.lock();
@@ -322,6 +335,12 @@ void InGameOptionsTitleBar::display(int xOffset, int yOffset)
 	int y0 = y() + yOffset;
 	int h = height();
 	int w = width();
+	if (hudWindowSkinned())
+	{
+		m_title.setText(_("Options"), font_medium_bold);
+		hudDrawWindowTitleBar(WzRect(x0, y0, w, h), m_title, x0 + HUD_WINDOW_PAD_X);
+		return;
+	}
 	iV_Line(x0, y0 + h, x0 + w, y0 + h, pal_RGBA(0,0,0,150));
 }
 
@@ -334,6 +353,13 @@ void InGameOptionsTitleBar::updateLayout()
 {
 	int w = width();
 	int h = height();
+
+	if (hudWindowSkinned())
+	{
+		const WzRect close = hudWindowCloseRect(w, h);
+		m_closeButton->setGeometry(close.x(), close.y(), close.width(), close.height());
+		return;
+	}
 
 	int widgetHeight = h - (GuideNavBarButtonHorizontalPadding * 2);
 	int widgetY0 = (h - widgetHeight) / 2;
@@ -352,7 +378,7 @@ void InGameOptionsTitleBar::triggerCloseHandler()
 
 int32_t InGameOptionsTitleBar::idealHeight()
 {
-	return 30;
+	return hudWindowSkinned() ? HUD_WINDOW_TITLE_HEIGHT : 30;
 }
 
 class InGameOptionsBaseForm : public IntFormAnimated
@@ -360,9 +386,12 @@ class InGameOptionsBaseForm : public IntFormAnimated
 protected:
 	InGameOptionsBaseForm()
 	: IntFormAnimated(true)
-	{ }
+	{
+		setHudSkinnedOpaque();
+	}
 	void initialize(const std::shared_ptr<WIDGET>& displayForm_, const std::function<void ()>& onCloseFunc)
 	{
+		laidOutSkinned = hudWindowSkinned();
 		titleBar = InGameOptionsTitleBar::make(onCloseFunc);
 		attach(titleBar);
 
@@ -394,7 +423,32 @@ public:
 	{
 		return titleBar->idealHeight() + displayForm->idealHeight() + (internalFormPadding * 2);
 	}
+	void display(int xOffset, int yOffset) override
+	{
+		IntFormAnimated::display(xOffset, yOffset);
+		if (laidOutSkinned != hudWindowSkinned())
+		{
+			// The HUD skin was changed (ex. by the HUD Preset here): the title bar is laid out again for it
+			laidOutSkinned = hudWindowSkinned();
+			std::weak_ptr<WIDGET> weakSelf = shared_from_this();
+			widgScheduleTask([weakSelf]() {
+				auto self = std::static_pointer_cast<InGameOptionsBaseForm>(weakSelf.lock());
+				if (self == nullptr)
+				{
+					return;
+				}
+				if (self->onRelayout)
+				{
+					self->onRelayout();
+				}
+				self->geometryChanged();
+			});
+		}
+	}
+	/// Lays the screen around it out again (ex. when its title bar changes height)
+	std::function<void ()> onRelayout;
 private:
+	bool laidOutSkinned = false;
 	std::shared_ptr<InGameOptionsTitleBar> titleBar;
 	std::shared_ptr<WIDGET> displayForm;
 	int32_t internalFormPadding = 1;
@@ -404,13 +458,20 @@ void WzInGameOptionsScreen_CLICKFORM::initialize(const std::shared_ptr<WIDGET>& 
 {
 	auto weakSelf = std::weak_ptr<WzInGameOptionsScreen_CLICKFORM>(std::dynamic_pointer_cast<WzInGameOptionsScreen_CLICKFORM>(shared_from_this()));
 
-	wrapperForm = InGameOptionsBaseForm::make(displayForm_, [weakSelf]() {
+	auto baseForm = InGameOptionsBaseForm::make(displayForm_, [weakSelf]() {
 		widgScheduleTask([weakSelf](){
 			auto strongSelf = weakSelf.lock();
 			ASSERT_OR_RETURN(, strongSelf != nullptr, "No parent?");
 			strongSelf->handleCloseButtonPressed();
 		});
 	});
+	wrapperForm = baseForm;
+	baseForm->onRelayout = [weakSelf]() {
+		if (auto strongSelf = weakSelf.lock())
+		{
+			strongSelf->recalcLayout();
+		}
+	};
 	attach(wrapperForm);
 	recalcLayout();
 }
