@@ -351,4 +351,35 @@ private:
 	std::vector<std::shared_ptr<MenuButton>> buttons;
 };
 
+/// Your profile at the top of the Multiplayer options: your mark, name, fingerprint and stars, and a button that opens
+/// Your profile (or the setup, when there's no profile yet). It follows the profile as it changes
+class ProfileOptionsCard : public WIDGET
+{
+public:
+	static std::shared_ptr<ProfileOptionsCard> make(const std::function<void ()> &onEdit);
+
+	void display(int xOffset, int yOffset) override;
+	void geometryChanged() override;
+	int32_t idealWidth() override;
+	int32_t idealHeight() override;
+
+private:
+	void initialize(const std::function<void ()> &onEdit);
+	/// Takes the profile's name, mark and rank, if they changed
+	void follow();
+	int markSize() const;
+	int pad() const;
+	bool followed = false; ///< whether the texts show the profile (or that there's none) yet
+	bool hasProfile = false;
+	std::string shownName;
+	IdentityId id;
+	nonstd::optional<PlayerStatsRank> rank;
+	MenuText nameText{MenuFont::RowValue};
+	MenuText fingerprintLabel{MenuFont::Small};
+	MenuText fingerprintValue{MenuFont::Mono};
+	MenuText separator{MenuFont::Small};
+	MenuText noteText{MenuFont::Small};
+	std::shared_ptr<MenuButton> button;
+};
+
 #endif // __INCLUDED_SRC_TITLEUI_PROFILE_PROFILEWIDGETS_H__

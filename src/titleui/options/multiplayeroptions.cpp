@@ -29,10 +29,13 @@
  */
 
 #include "optionsforms.h"
+#include "../profile/profilescreen.h"
+#include "../profile/profilewidgets.h"
 #include "../widgets/optionspickers.h"
 
 #include "../../warzoneconfig.h"
 #include "../../multiint.h"
+#include "../../main.h"
 #include "../../multiplay.h"
 #include "lib/netplay/netplay.h"
 
@@ -47,6 +50,15 @@ static OptionInfo::AvailabilityResult IsLobbyIPv6Enabled(const OptionInfo&)
 std::shared_ptr<OptionsForm> makeMultiplayerOptionsForm(bool inGame)
 {
 	auto result = OptionsForm::make();
+
+	// Your profile (not in a game, which can't leave for it)
+	if (GetGameMode() != GS_NORMAL)
+	{
+		result->addSection(OptionsSection(N_("Your profile"), ""), false);
+		result->addWidgetRow(ProfileOptionsCard::make([]() {
+			profileOpenYourProfile({WzString::fromUtf8(_("Options"))});
+		}));
+	}
 
 	// Chat:
 	result->addSection(OptionsSection(N_("Chat"), ""), true);

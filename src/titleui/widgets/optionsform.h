@@ -618,6 +618,8 @@ public:
 	virtual ~OptionsForm();
 
 	void addSection(const OptionsSection& optionsSection, bool bottomBorder = false);
+	/// A widget of its own as a row, the list's width (in the menu style only, and not while searching)
+	void addWidgetRow(const std::shared_ptr<WIDGET>& widget);
 	/// Adds a widget across the list, between the rows (ex. the Gamepad page's controller card). It hides while searching
 	void addCard(const std::shared_ptr<WIDGET>& card);
 

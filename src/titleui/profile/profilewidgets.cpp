@@ -1306,3 +1306,155 @@ void ProfileHero::display(int xOffset, int yOffset)
 		profileDrawRank(skin, rank.value(), textX, y + scaled(6), std::max(8, skin.metrics().smallIconSize * 3 / 4));
 	}
 }
+
+// MARK: - Your profile in the Multiplayer options
+
+std::shared_ptr<ProfileOptionsCard> ProfileOptionsCard::make(const std::function<void ()> &onEdit)
+{
+	auto card = std::make_shared<ProfileOptionsCard>();
+	card->initialize(onEdit);
+	return card;
+}
+
+void ProfileOptionsCard::initialize(const std::function<void ()> &onEdit)
+{
+	// TRANSLATORS: before the player's fingerprint ("JVLW BBYM DJXQ")
+	fingerprintLabel.setText(profileText(_("Fingerprint")));
+	separator.setText(profileText("·"));
+	button = MenuButton::make(WzString(), MenuButtonKind::Secondary, MenuIcon::Edit);
+	button->setOnClick([onEdit](MenuControl &) {
+		if (onEdit)
+		{
+			widgScheduleTask(onEdit);
+		}
+	});
+	attach(button);
+	follow();
+}
+
+void ProfileOptionsCard::follow()
+{
+	const Profile *profile = activeProfile();
+	if (followed && (profile != nullptr) == hasProfile && (!profile || (profile->name == shownName && profile->id() == id)))
+	{
+		if (profile)
+		{
+			rank = profileRank(profile->stats);
+		}
+		return;
+	}
+	followed = true;
+	hasProfile = profile != nullptr;
+	if (profile)
+	{
+		shownName = profile->name;
+		id = profile->id();
+		rank = profileRank(profile->stats);
+		nameText.setText(profileText(shownName));
+		fingerprintValue.setText(WzString());
+		button->setLabel(profileText(_("Edit profile")));
+		button->setTip(std::string());
+	}
+	else
+	{
+		shownName.clear();
+		id.clear();
+		rank = nonstd::nullopt;
+		nameText.setText(profileText(_("Set up your profile")));
+		noteText.setText(profileText(_("Your mark, name and stats, for playing online.")));
+		button->setLabel(profileText(_("Set up…")));
+	}
+	geometryChanged();
+}
+
+int ProfileOptionsCard::markSize() const
+{
+	return scaled(44);
+}
+
+int ProfileOptionsCard::pad() const
+{
+	return currentMenuSkin().metrics().rowPadX;
+}
+
+int32_t ProfileOptionsCard::idealWidth()
+{
+	return scaled(360);
+}
+
+int32_t ProfileOptionsCard::idealHeight()
+{
+	MenuSkin &skin = currentMenuSkin();
+	const int textH = nameText.lineSize(skin) + scaled(3) + fingerprintLabel.lineSize(skin);
+	return std::max({markSize(), textH, button->idealHeight()}) + 2 * pad();
+}
+
+void ProfileOptionsCard::geometryChanged()
+{
+	if (!button)
+	{
+		return;
+	}
+	const int h = button->idealHeight();
+	const int w = std::min(button->idealWidth(), std::max(0, width() / 2));
+	button->setGeometry(width() - pad() - w, (height() - h) / 2, w, h);
+}
+
+void ProfileOptionsCard::display(int xOffset, int yOffset)
+{
+	follow();
+	MenuSkin &skin = currentMenuSkin();
+	const MenuColors &c = skin.colors();
+	const MenuMetrics &m = skin.metrics();
+	const WzRect rect = localRect(*this, xOffset, yOffset);
+	// (a faint lift off the panel, or the classic look's navy tile)
+	if (skin.id() == MenuSkinId::Classic)
+	{
+		skin.drawCard(rect, pal_RGBA(0, 1, 97, 230), pal_RGBA(0, 0x15, 0xf0, 255));
+	}
+	else
+	{
+		skin.drawCard(rect, pal_RGBA(255, 255, 255, 8), c.divider);
+	}
+	// (with no profile yet, the placeholder mark)
+	int x = rect.x() + pad();
+	drawMarkIn(hasProfile ? &id : nullptr, WzRect(x, rect.y() + (rect.height() - markSize()) / 2, markSize(), markSize()), true);
+	x += markSize() + m.gap + scaled(2);
+	if (hasProfile)
+	{
+		if (fingerprintValue.empty())
+		{
+			if (auto fingerprint = identityMarkFingerprint(id, true))
+			{
+				fingerprintValue.setText(profileText(fingerprint.value()));
+			}
+		}
+	}
+	const int right = rect.x() + button->x() - m.gap;
+	const int w = std::max(0, right - x);
+	const int nameH = nameText.lineSize(skin);
+	const int lineH = fingerprintLabel.lineSize(skin);
+	int y = rect.y() + (rect.height() - nameH - scaled(3) - lineH) / 2;
+	nameText.drawLeft(skin, WzRect(x, y, w, nameH), c.text);
+	y += nameH + scaled(3);
+	if (!hasProfile)
+	{
+		noteText.drawLeft(skin, WzRect(x, y, w, lineH), c.text2);
+		return;
+	}
+	const int labelW = fingerprintLabel.naturalWidth(skin);
+	fingerprintLabel.drawLeft(skin, WzRect(x, y, std::min(labelW, w), lineH), c.text2);
+	const int valueX = x + labelW + scaled(4);
+	const int valueW = std::min(fingerprintValue.naturalWidth(skin), std::max(0, right - valueX));
+	fingerprintValue.drawLeft(skin, WzRect(valueX, y, valueW, lineH), c.text);
+	// then " · " and the stars, where there's room
+	const int starSize = std::max(8, m.smallIconSize * 3 / 4);
+	const int separatorX = valueX + valueW + scaled(5);
+	const int separatorW = separator.naturalWidth(skin);
+	const int starsX = separatorX + separatorW + scaled(5);
+	if (rank && starsX + 4 * (starSize + scaled(3)) <= right)
+	{
+		separator.drawLeft(skin, WzRect(separatorX, y, separatorW, lineH), c.text2);
+		profileDrawRank(skin, rank.value(), starsX, y + (lineH - starSize) / 2, starSize);
+	}
+}
