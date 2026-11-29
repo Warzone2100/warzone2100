@@ -83,6 +83,8 @@ public:
 	/// The section jump bar and Search settings. A screen frame can show it in its header (MenuScreenFrame::
 	/// setHeaderAccessory with headerBarInset()): the browser then lays out only the rail and the page
 	void setHeaderBarExternal(bool external);
+	/// Over the game, in a window the HUD skin frames (outside the Classic skin), which draws the panel
+	void setHudFramed() { hudFramed = true; }
 	const std::shared_ptr<WIDGET>& getHeaderBar() const { return headerBar; }
 	/// How far right of the browser's left edge the header bar starts (past the rail)
 	int32_t headerBarInset();
@@ -149,6 +151,7 @@ private:
 	uint32_t jumpedScrollPos = 0;
 	uint32_t laidOutSkinGeneration = UINT32_MAX;
 	bool headerBarExternal = false;
+	bool hudFramed = false;
 	std::shared_ptr<OptionsHelpCard> helpCard;
 	std::function<WzRect()> helpAnchor;
 	bool helpStrip = false;

@@ -34,6 +34,7 @@
 #include "../menu/menuwidgets.h"
 #include "../menu/menuframe.h"
 #include "../widgets/optionsbrowserparts.h"
+#include "../../hud/hudwindow.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1404,8 +1405,8 @@ void OptionsBrowserForm::run(W_CONTEXT *)
 void OptionsBrowserForm::display(int xOffset, int yOffset)
 {
 	MenuSkin& skin = currentMenuSkin();
-	// (with a screen frame, the frame draws the panel)
-	if (!headerBarExternal)
+	// (with a screen frame, or in the HUD skin's window over the game, the frame draws the panel)
+	if (!headerBarExternal && !(hudFramed && hudWindowSkinned()))
 	{
 		skin.drawPanel(WzRect(x() + xOffset, y() + yOffset, width(), height()), true);
 	}
@@ -1602,6 +1603,10 @@ void OptionsBrowserForm::informLanguageDidChange()
 std::shared_ptr<OptionsBrowserForm> createOptionsBrowser(bool inGame)
 {
 	auto result = OptionsBrowserForm::make();
+	if (inGame)
+	{
+		result->setHudFramed();
+	}
 
 	auto weakOptionsBrowserForm = std::weak_ptr<OptionsBrowserForm>(result);
 	auto informOnLanguageChangeHandler = [weakOptionsBrowserForm]() {

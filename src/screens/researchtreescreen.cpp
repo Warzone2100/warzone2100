@@ -40,6 +40,7 @@
 #include "../researchtree/researchtreeview.h"
 #include "../hci.h"
 #include "../intdisplay.h"
+#include "../hud/hudwindow.h"
 #include "../multiplay.h"
 #include "../keybind.h"
 #include "lib/netplay/netplay.h"
@@ -70,6 +71,8 @@ static const int TITLE_BAR_PAD = 5;
 // they have down there rather than whatever is left after the bar's own padding. The
 // bar is a little taller than the options screen's to give them room.
 static const int TITLE_BAR_CONTROL_HEIGHT = 20;
+// The HUD's control height
+static const int HUD_TITLE_BAR_CONTROL_HEIGHT = 24;
 
 // Dims whatever is behind, swallows the click that lands on the backdrop, and
 // watches for the key that closes the whole thing
@@ -160,6 +163,11 @@ public:
 		const int y0 = yOffset + y();
 		const bool down = (getState() & (WBUT_DOWN | WBUT_LOCK | WBUT_CLICKLOCK)) != 0;
 		const bool over = (getState() & WBUT_HIGHLIGHT) != 0;
+		if (hudWindowSkinned())
+		{
+			hudDrawWindowCloseButton(WzRect(x0, y0, width(), height()), down || over);
+			return;
+		}
 		if (down || over)
 		{
 			pie_UniTransBoxFill(static_cast<float>(x0), static_cast<float>(y0),
@@ -184,7 +192,6 @@ public:
 	{
 		class make_shared_enabler : public WzResearchTreeTitleBar {};
 		auto bar = std::make_shared<make_shared_enabler>();
-		bar->m_title.setText(WzString::fromUtf8(_("Research Tree")), font_regular);
 		bar->m_close = WzResearchTreeCloseButton::make();
 		bar->attach(bar->m_close);
 		bar->m_close->addOnClickHandler([](W_BUTTON&) {
@@ -219,21 +226,33 @@ public:
 		return bar;
 	}
 
-	int32_t idealHeight() override { return TITLE_BAR_HEIGHT; }
+	int32_t idealHeight() override { return hudWindowSkinned() ? HUD_WINDOW_TITLE_HEIGHT : TITLE_BAR_HEIGHT; }
 
 	void geometryChanged() override
 	{
-		const int controlHeight = std::min(TITLE_BAR_CONTROL_HEIGHT, std::max(1, height() - TITLE_BAR_PAD * 2));
-		const int buttonWidth = m_close->idealWidth();
+		const bool skinned = hudWindowSkinned();
+		m_title.setText(WzString::fromUtf8(_("Research Tree")), skinned ? font_medium_bold : font_regular);
+		const int controlHeight = std::min(skinned ? HUD_TITLE_BAR_CONTROL_HEIGHT : TITLE_BAR_CONTROL_HEIGHT, std::max(1, height() - TITLE_BAR_PAD * 2));
 		const int controlY = (height() - controlHeight) / 2;
-		m_close->setGeometry(width() - (buttonWidth + TITLE_BAR_PAD), controlY, buttonWidth, controlHeight);
+		if (skinned)
+		{
+			const WzRect close = hudWindowCloseRect(width(), height());
+			m_close->setGeometry(close.x(), close.y(), close.width(), close.height());
+		}
+		else
+		{
+			const int buttonWidth = m_close->idealWidth();
+			m_close->setGeometry(width() - (buttonWidth + TITLE_BAR_PAD), controlY, buttonWidth, controlHeight);
+		}
 
 		// Lined up with the toolbar's contents below rather than the bar's own padding. The
 		// switcher keeps its place as the chip comes and goes, so the chip follows it.
 		//
 		// The bar and the view are both children of the window at the same x, so an offset
 		// that lines up inside one lines up inside the other.
-		int at = researchTreeContentInset();
+		//
+		// In the HUD skin the title leads, as in the HUD's other windows, and the controls follow it
+		int at = skinned ? HUD_WINDOW_PAD_X + m_title.width() + HUD_WINDOW_PAD_X : researchTreeContentInset();
 		if (m_switcher)
 		{
 			// Back by what the switcher writes its own text in by, so the text lands on the
@@ -255,6 +274,11 @@ public:
 	{
 		const int x0 = xOffset + x();
 		const int y0 = yOffset + y();
+		if (hudWindowSkinned())
+		{
+			hudDrawWindowTitleBar(WzRect(x0, y0, width(), height()), m_title, x0 + HUD_WINDOW_PAD_X);
+			return;
+		}
 		// Centered on the bar, in the same ink as everything else on it. Held clear of the
 		// controls on the left, which on a narrow window would have the title across them.
 		const int titleX = std::max(x0 + m_leadingEnd, x0 + (width() - m_title.width()) / 2);
@@ -289,16 +313,28 @@ public:
 
 	void geometryChanged() override
 	{
+		m_laidOutSkinned = hudWindowSkinned();
 		const int inner = width() - FRAME_PAD * 2;
-		m_bar->setGeometry(FRAME_PAD, FRAME_PAD, std::max(10, inner), TITLE_BAR_HEIGHT);
-		const int top = FRAME_PAD + TITLE_BAR_HEIGHT;
+		const int barHeight = m_bar->idealHeight();
+		m_bar->setGeometry(FRAME_PAD, FRAME_PAD, std::max(10, inner), barHeight);
+		m_bar->geometryChanged();
+		const int top = FRAME_PAD + barHeight;
 		m_view->setGeometry(FRAME_PAD, top, std::max(10, inner), std::max(10, height() - top - FRAME_PAD));
 	}
 
 	void display(int xOffset, int yOffset) override
 	{
+		if (m_laidOutSkinned != hudWindowSkinned())
+		{
+			geometryChanged();
+		}
 		const int x0 = xOffset + x();
 		const int y0 = yOffset + y();
+		if (m_laidOutSkinned)
+		{
+			hudDrawWindowFrame(WzRect(x0, y0, width(), height()));
+			return;
+		}
 		// Behind the frame, which is translucent. The options screen is a small window over
 		// a dimmed game and gets away with what shows through. This one covers the screen,
 		// so the reticule ends up behind the title bar and reads through the close button.
@@ -311,6 +347,7 @@ public:
 private:
 	std::shared_ptr<WzResearchTreeTitleBar> m_bar;
 	std::shared_ptr<WIDGET> m_view;
+	bool m_laidOutSkinned = false;
 };
 
 bool researchTreeScreenIsUp()
