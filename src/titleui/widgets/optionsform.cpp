@@ -1292,6 +1292,37 @@ static int32_t optionsCardInsetX()
 	return currentMenuSkin().metrics().rowPadX;
 }
 
+// MARK: OptionsWidgetRow
+
+/// A widget of its own as a row (OptionsForm::addWidgetRow)
+class OptionsWidgetRow: public OptionsRowWidgetBase
+{
+public:
+	static std::shared_ptr<OptionsWidgetRow> make(const std::shared_ptr<WIDGET>& content)
+	{
+		class make_shared_enabler: public OptionsWidgetRow {};
+		auto result = std::make_shared<make_shared_enabler>();
+		result->content = content;
+		result->attach(content);
+		result->setGeometry(0, 0, result->idealWidth(), result->idealHeight());
+		return result;
+	}
+
+	void setIsHighlighted(bool) override { }
+	int32_t idealWidth() override { return content->idealWidth() + 2 * optionsCardInsetX(); }
+	int32_t idealHeight() override { return content->idealHeight(); }
+	int32_t menuHeightForWidth(int32_t w) override
+	{
+		content->setGeometry(optionsCardInsetX(), 0, std::max(0, w - 2 * optionsCardInsetX()), content->height());
+		return content->idealHeight();
+	}
+	void geometryChanged() override { content->setGeometry(optionsCardInsetX(), 0, std::max(0, width() - 2 * optionsCardInsetX()), height()); }
+protected:
+	void display(int, int) override { }
+private:
+	std::shared_ptr<WIDGET> content;
+};
+
 // MARK: OptionsCardRow
 
 /// A widget across the list, between the rows (see OptionsForm::addCard())
@@ -1336,6 +1367,8 @@ public:
 
 	void setIsHighlighted(bool val) override;
 	void setShowBottomBorder(bool show) { showBottomBorder = show; }
+	/// The line under the title (in the menu style)
+	void setShowDivider(bool show) { showDivider = show; }
 	void setSectionName(const WzString& sectionName, const WzString& sectionDescription = WzString());
 	/// No space above it (the first row in the list)
 	void setIsFirst(bool value) { isFirst = value; }
@@ -1355,6 +1388,7 @@ private:
 	MenuText menuLabel{MenuFont::Eyebrow};
 	MenuText menuDescription{MenuFont::RowSub};
 	bool showBottomBorder = false;
+	bool showDivider = true;
 	bool isFirst = false;
 	optional<uint32_t> flashHighlightStart = nullopt;
 	const int32_t outerPaddingX = 1;
@@ -1456,7 +1490,10 @@ void OptionsSectionRow::displayMenuStyled(int xOffset, int yOffset)
 		menuDescription.drawLeft(skin, WzRect(textX0, lineY, textW, menuDescription.lineSize(skin)), skin.colors().text2);
 	}
 	// The line under the title, at the top of the section's first row, as the lines between the rows
-	skin.drawDivider(x0 + m.rowPadX, x0 + width() - m.rowPadX, y0 + height() - 1);
+	if (showDivider)
+	{
+		skin.drawDivider(x0 + m.rowPadX, x0 + width() - m.rowPadX, y0 + height() - 1);
+	}
 }
 
 void OptionsSectionRow::display(int xOffset, int yOffset)
@@ -2432,6 +2469,27 @@ void OptionsForm::addSection(const OptionsSection& optionsSection, bool bottomBo
 	insertResult.first->second.idxInOptionsList = itemListIdx;
 }
 
+void OptionsForm::addWidgetRow(const std::shared_ptr<WIDGET>& widget)
+{
+	// A section's title right above it has no line under it: the widget draws its own card
+	if (!orderedSectionIds.empty())
+	{
+		const SectionDetails &section = sectionDetailsMap.at(orderedSectionIds.back());
+		if (section.idxInOptionsList + 1 == optionsList->numItems())
+		{
+			if (auto sectionRow = std::dynamic_pointer_cast<OptionsSectionRow>(section.optionSectionWidget))
+			{
+				sectionRow->setShowDivider(false);
+			}
+		}
+	}
+	auto row = OptionsWidgetRow::make(widget);
+	row->setMenuStyled(menuStyled);
+	row->show(menuStyled && searchFilter.isEmpty());
+	measuredRowsWidth = -1;
+	optionsList->addItem(row);
+}
+
 void OptionsForm::addCard(const std::shared_ptr<WIDGET>& card)
 {
 	optionsList->addItem(OptionsCardRow::make(card));
@@ -2662,6 +2720,12 @@ void OptionsForm::setMenuStyled(bool value)
 			paddingRow->show(!menuStyled);
 			continue;
 		}
+		if (auto widgetRow = std::dynamic_pointer_cast<OptionsWidgetRow>(item))
+		{
+			widgetRow->setMenuStyled(menuStyled);
+			widgetRow->show(menuStyled && searchFilter.isEmpty());
+			continue;
+		}
 		if (auto row = std::dynamic_pointer_cast<OptionsRowWidgetBase>(item))
 		{
 			row->setMenuStyled(menuStyled);
@@ -2847,6 +2911,12 @@ static void forEachSearchResult(const std::vector<std::shared_ptr<WIDGET>>& item
 			anyInSection = false;
 			continue;
 		}
+		if (std::dynamic_pointer_cast<OptionsWidgetRow>(item))
+		{
+			// (shown only when not searching)
+			anyInSection = anyInSection || emptyFilter;
+			continue;
+		}
 		auto optionRow = std::dynamic_pointer_cast<OptionRow>(item);
 		if (!optionRow)
 		{
@@ -2903,7 +2973,11 @@ size_t OptionsForm::setSearchFilter(const WzString& filter)
 		});
 	for (const auto& item : optionsList->getItems())
 	{
-		if (std::dynamic_pointer_cast<OptionsCardRow>(item))
+		if (auto widgetRow = std::dynamic_pointer_cast<OptionsWidgetRow>(item))
+		{
+			widgetRow->show(menuStyled && words.empty());
+		}
+		else if (std::dynamic_pointer_cast<OptionsCardRow>(item))
 		{
 			item->show(words.empty());
 		}
