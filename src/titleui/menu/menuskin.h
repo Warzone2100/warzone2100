@@ -423,7 +423,8 @@ void menuSetSkinSettings(const MenuSkinSettings &settings);
 void menuLoadSkinSettings(const std::function<nonstd::optional<int> (const std::string &key)> &getInteger);
 void menuSaveSkinSettings(const std::function<void (const std::string &key, int value)> &setInteger);
 
-/// The skin the settings choose, up to date for the menu layout's size (MenuLayout::current())
+/// The skin the settings choose (over a game, the one matching the HUD's skin), up to date for the menu layout's size
+/// (MenuLayout::current())
 MenuSkin &currentMenuSkin();
 MenuSkin &modernMenuSkin();
 MenuSkin &classicMenuSkin();

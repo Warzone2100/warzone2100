@@ -29,6 +29,8 @@
 #include "menulayout.h"
 
 #include "src/vectorimageloader.h"
+#include "src/main.h"
+#include "src/hud/hudskin.h"
 
 #include <algorithm>
 #include <cmath>
@@ -396,7 +398,13 @@ void menuSaveSkinSettings(const std::function<void (const std::string &key, int 
 
 MenuSkin &currentMenuSkin()
 {
-	MenuSkin &skin = currentSettings.skin == MenuSkinId::Classic ? classicMenuSkin() : modernMenuSkin();
+	MenuSkinId id = currentSettings.skin;
+	// Over a game, the menus take the skin that matches the HUD's
+	if (GetGameMode() == GS_NORMAL)
+	{
+		id = currentHudSkin().id() == HudSkinId::Classic ? MenuSkinId::Classic : MenuSkinId::Modern;
+	}
+	MenuSkin &skin = id == MenuSkinId::Classic ? classicMenuSkin() : modernMenuSkin();
 	skin.update(menuLayoutSize(), currentSettings.corners);
 	return skin;
 }
