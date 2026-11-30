@@ -425,9 +425,17 @@ void W_EDITBOX::run(W_CONTEXT *psContext)
 			break;
 		case INPBUF_UP :
 			debug(LOG_INPUT, "EditBox cursor up");
+			if (onVerticalMove)
+			{
+				onVerticalMove(*this, -1);
+			}
 			break;
 		case INPBUF_DOWN :
 			debug(LOG_INPUT, "EditBox cursor down");
+			if (onVerticalMove)
+			{
+				onVerticalMove(*this, 1);
+			}
 			break;
 		case INPBUF_HOME :
 			/* Move the cursor to the start of the buffer */
@@ -496,6 +504,12 @@ void W_EDITBOX::run(W_CONTEXT *psContext)
 			break;
 		case INPBUF_CR :
 		case KEY_KPENTER:					// either normal return key || keypad enter
+			if (multiline && !keyDown(KEY_LCTRL) && !keyDown(KEY_RCTRL))
+			{
+				insertChar(WzUniCodepoint::fromUTF32('\n'));
+				fitStringStart();
+				break;
+			}
 			/* Finish editing */
 			StopTextInput(this);
 			if (onRetHandler)

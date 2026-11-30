@@ -81,6 +81,8 @@ public:
 	/// Shows a dot for each character in place of the text (ex. for a password)
 	void setMasked(bool value);
 	void setMaxStringSize(int size);
+	/// Enter types a new line, and Ctrl+Enter finishes (for a box that draws the text over several lines itself)
+	void setMultiline(bool value) { multiline = value; }
 
 	void setTip(std::string string) override;
 	std::string getTip() override
@@ -100,6 +102,10 @@ public:
 
 	typedef std::function<bool (W_EDITBOX&)> OnTabHandler; // Returns true if the editbox should be done processing the current input
 	void setOnTabHandler(const OnTabHandler& func);
+
+	/// Up (-1) and Down (1), for a box whose owner lays the text out over several lines
+	typedef std::function<void (W_EDITBOX&, int direction)> OnVerticalMoveHandler;
+	void setOnVerticalMoveHandler(const OnVerticalMoveHandler& func) { onVerticalMove = func; }
 
 	UDWORD		state;						// The current edit box state
 	WzString	aText;						// The text in the edit box
@@ -137,6 +143,8 @@ private:
 	EditBoxDisplayCache displayCache;
 	bool suppressAudioCallback = false;
 	bool masked = false;
+	bool multiline = false;
+	OnVerticalMoveHandler onVerticalMove = nullptr;
 	OnReturnHandler	onRetHandler = nullptr;
 	OnTabHandler onTabHandler = nullptr;
 	OnReturnHandler onEscHandler = nullptr;
