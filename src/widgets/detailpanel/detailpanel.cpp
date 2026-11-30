@@ -37,8 +37,11 @@
 #include "../../intimage.h"
 #include "../../component.h"
 #include "../../multiplay.h"
+#include "../../hud/hudskin.h"
+#include "../../hud/hudwindow.h"
 
 #include <algorithm>
+#include <cmath>
 
 static constexpr int MIN_BODY_HEIGHT = 60;
 static constexpr int BODY_LINE_SPACING = DETAIL_PANEL_BODY_LINE_SPACING;
@@ -942,6 +945,12 @@ public:
 		const bool down = !disabled && (getState() & (WBUT_DOWN | WBUT_LOCK | WBUT_CLICKLOCK)) != 0;
 		const bool highlight = !disabled && (getState() & WBUT_HIGHLIGHT) != 0;
 
+		if (m_hud && hudWindowSkinned())
+		{
+			displayHud(WzRect(x() + xOffset, y() + yOffset, width(), height()), disabled, down, highlight);
+			return;
+		}
+
 		PIELIGHT fill;
 		if (m_quiet)
 		{
@@ -971,10 +980,39 @@ public:
 	}
 
 	void setQuiet(bool quiet) { m_quiet = quiet; }
+	void setHud(bool warning) { m_hud = true; m_warning = warning; }
 
 private:
+	void displayHud(const WzRect &rect, bool disabled, bool down, bool highlight)
+	{
+		HudSkin &skin = currentHudSkin();
+		PIELIGHT text = skin.colors().textPrimary;
+		if (m_warning)
+		{
+			skin.drawChip(rect, HudTone::Warn, down || highlight);
+			text = (down || highlight) ? skin.colors().textPrimary : skin.toneColor(HudTone::Warn);
+		}
+		else if (auto headerText = skin.drawHeaderButton(rect, highlight, down))
+		{
+			text = *headerText;
+		}
+		if (disabled)
+		{
+			text.byte.a = text.byte.a / 2;
+		}
+		if (!pText.isEmpty())
+		{
+			m_text.setText(pText, FontID);
+			m_text.render(static_cast<float>(rect.x()) + (static_cast<float>(rect.width()) - static_cast<float>(m_text.width())) / 2.f,
+			              std::round(static_cast<float>(rect.y()) + (static_cast<float>(rect.height()) - static_cast<float>(m_text.lineSize())) / 2.f - static_cast<float>(m_text.aboveBase())),
+			              text);
+		}
+	}
+
 	WzText m_text;
 	bool m_quiet = false;
+	bool m_hud = false;
+	bool m_warning = false;
 };
 
 static std::shared_ptr<W_BUTTON> makeButton(const WzString& text, const WzString& tip, bool quiet)
@@ -995,6 +1033,17 @@ std::shared_ptr<W_BUTTON> makeDetailPanelActionButton(const WzString& text, cons
 std::shared_ptr<W_BUTTON> makeDetailPanelQuietButton(const WzString& text, const WzString& tip)
 {
 	return makeButton(text, tip, true);
+}
+
+std::shared_ptr<W_BUTTON> makeDetailPanelToolbarButton(const WzString& text, const WzString& tip, bool warning, bool quiet)
+{
+	auto button = std::make_shared<DetailPanelActionButton>();
+	button->setString(text);
+	button->FontID = font_small;
+	button->setTip(tip.toUtf8());
+	button->setQuiet(quiet);
+	button->setHud(warning);
+	return button;
 }
 
 class DetailPanelActionRow : public WIDGET

@@ -148,6 +148,9 @@ PIELIGHT detailPanelReadableTeamColor(PIELIGHT color);
 std::shared_ptr<W_BUTTON> makeDetailPanelActionButton(const WzString& text, const WzString& tip);
 // The same button without the accent, for secondary buttons beside whatever is the primary action
 std::shared_ptr<W_BUTTON> makeDetailPanelQuietButton(const WzString& text, const WzString& tip);
+/// The action button (or `quiet` one) in the research view's toolbar. Outside the Classic HUD skin it's one of the HUD's
+/// header buttons, or with `warning` a chip in the warning tone (ex. labs left idle)
+std::shared_ptr<W_BUTTON> makeDetailPanelToolbarButton(const WzString& text, const WzString& tip, bool warning = false, bool quiet = false);
 /// A row that lays out action buttons side by side
 std::shared_ptr<WIDGET> makeDetailPanelActionRow();
 
