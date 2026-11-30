@@ -210,4 +210,59 @@ private:
 	uint32_t skinGeneration = UINT32_MAX;
 };
 
+/// A text field over several lines (ex. a note): the text wraps at the field's width, Enter types a new line, and
+/// Ctrl+Enter commits. It's \p lines high, and scrolls to keep the cursor in view
+class LobbyTextArea : public MenuControl
+{
+public:
+	typedef std::function<void (LobbyTextArea &, const WzString &text)> OnCommit;
+	static std::shared_ptr<LobbyTextArea> make(const WzString &placeholder, int maxLength, int lines);
+	WzString getText() const;
+	/// Sets the text, unless someone is typing in it
+	void setText(const WzString &text);
+	/// Ctrl+Enter
+	void setOnCommit(const OnCommit &handler) { onCommit = handler; }
+	/// Called when Esc ends its editing
+	void setOnEscape(const std::function<void ()> &handler) { onEscape = handler; }
+	bool editing() const;
+	void startEditing();
+	void activate() override;
+	bool handleKey(MenuKey key) override;
+	void clicked(W_CONTEXT *psContext, WIDGET_KEY key) override;
+	void run(W_CONTEXT *psContext) override;
+	void display(int xOffset, int yOffset) override;
+	void geometryChanged() override;
+	int32_t idealWidth() override;
+	int32_t idealHeight() override;
+
+private:
+	struct Line
+	{
+		int start = 0;   ///< in characters
+		int length = 0;  ///< not counting the space or new line it broke at
+	};
+	void initialize(const WzString &placeholder, int maxLength, int lines);
+	/// Wraps the text at \p width (again only when the text, width or skin changed)
+	void layOut(int width);
+	size_t lineOf(int position) const;
+	int xOf(const Line &line, int position) const;
+	int positionAt(const Line &line, int x) const;
+	void moveVertically(int direction);
+	int padX() const;
+	int padY() const;
+	int lineHeight() const;
+
+	std::shared_ptr<W_EDITBOX> editBox;
+	OnCommit onCommit;
+	std::function<void ()> onEscape;
+	MenuText placeholderText{MenuFont::Body};
+	std::vector<Line> lines;
+	std::vector<std::unique_ptr<MenuText>> lineTexts;
+	WzString laidOutText;
+	int laidOutWidth = -1;
+	uint32_t laidOutGeneration = UINT32_MAX;
+	int visibleLines = 3;
+	int firstLine = 0;
+};
+
 #endif // __INCLUDED_SRC_TITLEUI_LOBBY_LOBBYWIDGETS_H__

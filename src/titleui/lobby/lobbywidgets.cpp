@@ -1282,3 +1282,320 @@ int32_t LobbyTextField::idealHeight()
 {
 	return currentMenuSkin().metrics().fieldHeight;
 }
+
+// MARK: - Text area
+
+std::shared_ptr<LobbyTextArea> LobbyTextArea::make(const WzString &placeholder, int maxLength, int lines)
+{
+	auto area = std::make_shared<LobbyTextArea>();
+	area->initialize(placeholder, maxLength, lines);
+	return area;
+}
+
+void LobbyTextArea::initialize(const WzString &placeholder, int maxLength, int lineCount)
+{
+	visibleLines = std::max(1, lineCount);
+	placeholderText.setText(placeholder);
+	// (the edit box takes the keys, and this draws its text over several lines)
+	editBox = std::make_shared<W_EDITBOX>();
+	editBox->pBoxDisplay = displayNoBox;
+	editBox->setMaxStringSize(maxLength);
+	editBox->setMultiline(true);
+	editBox->setTextColor(pal_RGBA(0, 0, 0, 0));
+	editBox->setCursorColor(pal_RGBA(0, 0, 0, 0));
+	editBox->setTransparentToMouse(true);
+	attach(editBox);
+	std::weak_ptr<LobbyTextArea> weakSelf = std::static_pointer_cast<LobbyTextArea>(shared_from_this());
+	editBox->setOnReturnHandler([weakSelf](W_EDITBOX &box) {
+		inputLoseFocus();
+		auto self = weakSelf.lock();
+		if (self && self->onCommit)
+		{
+			self->onCommit(*self, box.getString());
+		}
+	});
+	editBox->setOnEscapeHandler([weakSelf](W_EDITBOX &box) {
+		inputLoseFocus();
+		box.stopEditing();
+		auto self = weakSelf.lock();
+		if (self && self->onEscape)
+		{
+			self->onEscape();
+		}
+	});
+	editBox->setOnVerticalMoveHandler([weakSelf](W_EDITBOX &, int direction) {
+		if (auto self = weakSelf.lock())
+		{
+			self->moveVertically(direction);
+		}
+	});
+	setGeometry(0, 0, idealWidth(), idealHeight());
+}
+
+WzString LobbyTextArea::getText() const
+{
+	return editBox->getString();
+}
+
+void LobbyTextArea::setText(const WzString &text)
+{
+	if (!editBox->isEditing() && editBox->getString() != text)
+	{
+		editBox->setString(text);
+	}
+}
+
+bool LobbyTextArea::editing() const
+{
+	return editBox->isEditing();
+}
+
+void LobbyTextArea::startEditing()
+{
+	if (disabled || editBox->isEditing())
+	{
+		return;
+	}
+	W_CONTEXT context = W_CONTEXT::ZeroContext();
+	context.mx = editBox->screenPosX() + editBox->width();
+	context.my = editBox->screenPosY();
+	editBox->simulateClick(&context, true);
+	editBox->insPos = editBox->getString().length();
+}
+
+void LobbyTextArea::activate()
+{
+	startEditing();
+}
+
+bool LobbyTextArea::handleKey(MenuKey key)
+{
+	if (key == MenuKey::Activate)
+	{
+		activate();
+		return true;
+	}
+	return false;
+}
+
+void LobbyTextArea::clicked(W_CONTEXT *psContext, WIDGET_KEY key)
+{
+	MenuControl::clicked(psContext, key);
+	if (disabled)
+	{
+		return;
+	}
+	startEditing();
+	// The cursor where the click was
+	layOut(width());
+	if (lines.empty())
+	{
+		return;
+	}
+	const int localY = psContext->my - screenPosY() - padY();
+	const int row = std::max(0, std::min(static_cast<int>(lines.size()) - 1, firstLine + localY / std::max(1, lineHeight())));
+	editBox->insPos = positionAt(lines[row], psContext->mx - screenPosX() - padX());
+}
+
+int LobbyTextArea::padX() const
+{
+	return currentMenuSkin().metrics().fieldPadX;
+}
+
+int LobbyTextArea::padY() const
+{
+	return std::max(4, currentMenuSkin().metrics().fieldPadX * 2 / 3);
+}
+
+int LobbyTextArea::lineHeight() const
+{
+	MenuSkin &skin = currentMenuSkin();
+	return iV_GetTextLineSize(skin.font(MenuFont::Body)) + 2;
+}
+
+void LobbyTextArea::layOut(int width)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const WzString text = editBox->getString();
+	const int available = std::max(1, width - 2 * padX());
+	if (text == laidOutText && available == laidOutWidth && skin.generation() == laidOutGeneration)
+	{
+		return;
+	}
+	laidOutText = text;
+	laidOutWidth = available;
+	laidOutGeneration = skin.generation();
+	const iV_fonts font = skin.font(MenuFont::Body);
+	lines.clear();
+	const int length = text.length();
+	int start = 0;
+	while (start <= length)
+	{
+		// The longest run that fits, broken after a space where there is one
+		int end = start;
+		int lastSpace = -1;
+		while (end < length && text.at(end) != WzUniCodepoint::fromUTF32('\n'))
+		{
+			if (iV_GetTextWidth(text.substr(start, end - start + 1), font) > static_cast<unsigned>(available))
+			{
+				break;
+			}
+			if (text.at(end) == WzUniCodepoint::fromUTF32(' '))
+			{
+				lastSpace = end;
+			}
+			++end;
+		}
+		Line line;
+		line.start = start;
+		if (end < length && text.at(end) == WzUniCodepoint::fromUTF32('\n'))
+		{
+			line.length = end - start;
+			start = end + 1;
+		}
+		else if (end >= length)
+		{
+			line.length = length - start;
+			start = length + 1;
+		}
+		else if (lastSpace >= start)
+		{
+			line.length = lastSpace - start;
+			start = lastSpace + 1;
+		}
+		else
+		{
+			line.length = std::max(1, end - start);
+			start += line.length;
+		}
+		lines.push_back(line);
+	}
+	lineTexts.clear();
+	for (const auto &line : lines)
+	{
+		auto lineText = std::make_unique<MenuText>(MenuFont::Body);
+		lineText->setText(text.substr(line.start, line.length));
+		lineTexts.push_back(std::move(lineText));
+	}
+}
+
+size_t LobbyTextArea::lineOf(int position) const
+{
+	for (size_t i = lines.size(); i-- > 0;)
+	{
+		if (position >= lines[i].start)
+		{
+			return i;
+		}
+	}
+	return 0;
+}
+
+int LobbyTextArea::xOf(const Line &line, int position) const
+{
+	const int count = std::max(0, std::min(line.length, position - line.start));
+	return static_cast<int>(iV_GetTextWidth(laidOutText.substr(line.start, count), currentMenuSkin().font(MenuFont::Body)));
+}
+
+int LobbyTextArea::positionAt(const Line &line, int x) const
+{
+	int best = line.start;
+	int bestDistance = INT32_MAX;
+	for (int i = 0; i <= line.length; ++i)
+	{
+		const int distance = std::abs(xOf(line, line.start + i) - x);
+		if (distance < bestDistance)
+		{
+			bestDistance = distance;
+			best = line.start + i;
+		}
+	}
+	return best;
+}
+
+void LobbyTextArea::moveVertically(int direction)
+{
+	layOut(width());
+	if (lines.empty())
+	{
+		return;
+	}
+	const size_t row = lineOf(editBox->insPos);
+	const int target = static_cast<int>(row) + direction;
+	if (target < 0)
+	{
+		editBox->insPos = 0;
+		return;
+	}
+	if (target >= static_cast<int>(lines.size()))
+	{
+		editBox->insPos = editBox->getString().length();
+		return;
+	}
+	editBox->insPos = positionAt(lines[target], xOf(lines[row], editBox->insPos));
+}
+
+void LobbyTextArea::geometryChanged()
+{
+	editBox->setGeometry(0, 0, width(), height());
+}
+
+void LobbyTextArea::run(W_CONTEXT *)
+{
+	editBox->FontID = currentMenuSkin().font(MenuFont::Body);
+}
+
+void LobbyTextArea::display(int xOffset, int yOffset)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuColors &c = skin.colors();
+	const WzRect rect = lobbyScreenRect(*this, xOffset, yOffset);
+	MenuState state = menuState();
+	const bool typing = editBox->isEditing();
+	state.focused = state.focused || typing;
+	skin.drawField(rect, state);
+	layOut(rect.width());
+	const int lineH = lineHeight();
+	const int x = rect.x() + padX();
+	const int top = rect.y() + padY();
+	if (laidOutText.isEmpty())
+	{
+		if (!placeholderText.empty())
+		{
+			placeholderText.drawLeft(skin, WzRect(x, top, std::max(0, rect.width() - 2 * padX()), lineH), c.label);
+		}
+	}
+	// Keep the cursor's line in view
+	const int caret = std::max(0, std::min(editBox->insPos, laidOutText.length()));
+	const int caretLine = static_cast<int>(lineOf(caret));
+	if (typing)
+	{
+		firstLine = std::max(0, std::min(firstLine, caretLine));
+		firstLine = std::max(firstLine, caretLine - visibleLines + 1);
+	}
+	firstLine = std::max(0, std::min(firstLine, std::max(0, static_cast<int>(lines.size()) - visibleLines)));
+	for (int i = 0; i < visibleLines && firstLine + i < static_cast<int>(lineTexts.size()); ++i)
+	{
+		lineTexts[firstLine + i]->drawLeft(skin, WzRect(x, top + i * lineH, std::max(0, rect.width() - 2 * padX()), lineH), c.text);
+	}
+	if (typing && caretLine >= firstLine && caretLine < firstLine + visibleLines && (wzGetTicks() - editBox->blinkOffset) % 1000 < 600)
+	{
+		const int cx = x + xOf(lines[caretLine], caret);
+		const int cy = top + (caretLine - firstLine) * lineH;
+		skin.drawCaret(cx, cy + 2, cy + lineH - 2);
+	}
+	if (!typing)
+	{
+		drawFocus(rect);
+	}
+}
+
+int32_t LobbyTextArea::idealWidth()
+{
+	return currentMenuSkin().metrics().sliderWidth;
+}
+
+int32_t LobbyTextArea::idealHeight()
+{
+	return 2 * padY() + visibleLines * lineHeight();
+}
