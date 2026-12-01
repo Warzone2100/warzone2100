@@ -515,8 +515,10 @@ void LobbyRow::update(const LobbySlotView &newView, const LobbyRowContext &newCo
 		number->setTip("");
 	}
 
-	nameText.setText(view.name);
-	nameTextSmall.setText(view.kind == LobbySlotKind::Human ? view.name : WzString());
+	// Your alias for them in place of their name, and their name on the second line
+	const WzString &shownName = view.alias.isEmpty() ? view.name : view.alias;
+	nameText.setText(shownName);
+	nameTextSmall.setText(view.kind == LobbySlotKind::Human ? shownName : WzString());
 	if (view.host)
 	{
 		badgeText.setText(WzString::fromUtf8(view.spectator ? _("Spectator host") : _("Host")));
@@ -537,6 +539,12 @@ void LobbyRow::update(const LobbySlotView &newView, const LobbyRowContext &newCo
 	if (!view.codename.isEmpty())
 	{
 		detail = WzString::fromUtf8(astringf(_("Others see you as %s"), view.codename.toUtf8().c_str()));
+	}
+	else if (!view.alias.isEmpty() && view.alias != view.name)
+	{
+		detail = WzString::fromUtf8(detail.isEmpty()
+			? astringf(_("as %s"), view.name.toUtf8().c_str())
+			: astringf(_("as %s · %s"), view.name.toUtf8().c_str(), detail.toUtf8().c_str()));
 	}
 	detailText.setText(context.compact ? WzString() : detail);
 
@@ -1017,6 +1025,14 @@ void LobbyRow::display(int xOffset, int yOffset)
 	{
 		tagsW += m.smallIconSize + m.gap / 2;
 	}
+	// Your alias's tag, before it
+	const int detailX = x;
+	if (!view.alias.isEmpty())
+	{
+		const int size = m.smallIconSize;
+		skin.drawIcon(MenuIcon::Tag, WzRect(x, top + (nameH - size) / 2, size, size), c.gold);
+		x += size + m.gap / 3;
+	}
 	const int available = std::max(0, textRight - x);
 	// The Quick Chat tag gives way to the name (the row's menu says it too)
 	const bool chatTag = chatSize.width() > 0 && !compact && nameText.naturalWidth(skin) + tagsW + chatSize.width() + m.gap / 2 <= available;
@@ -1060,7 +1076,7 @@ void LobbyRow::display(int xOffset, int yOffset)
 	}
 	if (twoLines)
 	{
-		detailText.drawLeft(skin, WzRect(x, top + nameH, available, detailH), view.download != 100 ? c.gold : c.text2);
+		detailText.drawLeft(skin, WzRect(detailX, top + nameH, std::max(0, textRight - detailX), detailH), view.download != 100 ? c.gold : c.text2);
 	}
 }
 
