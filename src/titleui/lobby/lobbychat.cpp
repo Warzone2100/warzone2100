@@ -45,7 +45,9 @@
 #include "src/hud/intel/intelkit.h"
 #include "src/multilobbyactions.h"
 #include "src/multilobbycommands.h"
+#include "src/knownplayers.h"
 #include "src/multiplay.h"
+#include "src/multistat.h"
 #include "src/titleui/menu/menulist.h"
 #include "src/warzoneconfig.h"
 
@@ -66,6 +68,7 @@ enum class HiddenKind : uint8_t
 struct ChatEntry
 {
 	nonstd::optional<RoomMessage> message;
+	std::string alias;   ///< your alias for the sender, as it was when the message came
 	HiddenKind hidden = HiddenKind::None;
 	int hiddenCount = 0;
 };
@@ -576,10 +579,32 @@ void LobbyChat::startTyping()
 	}
 }
 
+/// Your alias for a message's sender: a verified identity, outside a blind lobby
+static std::string senderAlias(const RoomMessage &message)
+{
+	if (message.type != RoomMessagePlayer || !message.sender || message.sender->isDetached() || game.blindMode != BLIND_MODE::NONE)
+	{
+		return std::string();
+	}
+	const uint32_t sender = message.sender->originalIndex();
+	if (sender == selectedPlayer || sender >= MAX_CONNECTED_PLAYERS || !ingame.VerifiedIdentity[sender])
+	{
+		return std::string();
+	}
+	const PLAYERSTATS &stats = getMultiStats(sender);
+	if (stats.identity.empty())
+	{
+		return std::string();
+	}
+	const auto label = getIdentityLabel(stats.identity.id());
+	return label.has_value() ? label->alias : std::string();
+}
+
 void LobbyChat::addMessage(const RoomMessage &message)
 {
 	ChatEntry entry;
 	entry.message = message;
+	entry.alias = senderAlias(message);
 	history.push_back(entry);
 	if (history.size() > MAX_HISTORY)
 	{
@@ -638,9 +663,24 @@ void LobbyChat::showLine(size_t index)
 			const PLAYER &sender = *(*message.sender).operator->();
 			const bool spectator = sender.isSpectator && !message.sender->isHost();
 			paragraph->setFont(skin.font(MenuFont::BodyBold));
-			paragraph->setFontColour(spectator ? c.text2 : pal_GetTeamColour(sender.colour));
-			const std::string name = spectator ? astringf(_("%s (spectator):"), sender.name) : astringf("%s:", sender.name);
-			paragraph->addText(WzString::fromUtf8(name));
+			const PIELIGHT nameColour = spectator ? c.text2 : pal_GetTeamColour(sender.colour);
+			paragraph->setFontColour(nameColour);
+			if (!entry.alias.empty() && entry.alias != sender.name)
+			{
+				// Their name, then your alias for them, dimmed
+				paragraph->addText(WzString::fromUtf8(sender.name));
+				paragraph->setFont(skin.font(MenuFont::Body));
+				paragraph->setFontColour(c.label);
+				paragraph->addText(WzString::fromUtf8(astringf(" (%s)", entry.alias.c_str())));
+				paragraph->setFont(skin.font(MenuFont::BodyBold));
+				paragraph->setFontColour(nameColour);
+				paragraph->addText(WzString::fromUtf8(spectator ? std::string(" ") + _("(spectator):") : std::string(":")));
+			}
+			else
+			{
+				const std::string name = spectator ? astringf(_("%s (spectator):"), sender.name) : astringf("%s:", sender.name);
+				paragraph->addText(WzString::fromUtf8(name));
+			}
 			paragraph->setFont(skin.font(MenuFont::Body));
 			paragraph->setFontColour(spectator ? c.text2 : c.text);
 			paragraph->addText(WzString::fromUtf8(" " + message.text));

@@ -84,6 +84,7 @@ struct LobbySlotView
 	WzString name;
 	WzString detail;               ///< the second line (ping, "AI bot", "Waiting for a player"...)
 	WzString codename;             ///< a blind lobby's codename for your own row ("Others see you as Beta")
+	WzString alias;                ///< your alias for their verified identity (knownplayers.h), shown in place of the name
 	int team = -1;                 ///< -1: teams aren't shown
 	int colour = -1;               ///< -1: no flag
 	FactionID faction = FACTION_NORMAL;

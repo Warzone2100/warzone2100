@@ -34,6 +34,7 @@
 #include "src/challenge.h"
 #include "src/component.h"
 #include "src/frontend.h"
+#include "src/knownplayers.h"
 #include "src/multiint.h"
 #include "src/multilobbyactions.h"
 #include "src/multiplay.h"
@@ -47,7 +48,7 @@
 bool LobbySlotView::operator==(const LobbySlotView &o) const
 {
 	return slot == o.slot && number == o.number && kind == o.kind && spectator == o.spectator && you == o.you
-		&& host == o.host && admin == o.admin && name == o.name && detail == o.detail && codename == o.codename
+		&& host == o.host && admin == o.admin && name == o.name && detail == o.detail && codename == o.codename && alias == o.alias
 		&& team == o.team && colour == o.colour && faction == o.faction && ready == o.ready
 		&& showsReady == o.showsReady && readyCheckable == o.readyCheckable && readyNeeded == o.readyNeeded && ai == o.ai && difficulty == o.difficulty && stars == o.stars
 		&& medal == o.medal && rookie == o.rookie && showsStars == o.showsStars && showsMark == o.showsMark
@@ -280,6 +281,14 @@ static void setMark(LobbySlotView &row, uint32_t i)
 		return;
 	}
 	row.markId = stats.identity.id();
+	if (!row.you)
+	{
+		const auto label = getIdentityLabel(row.markId);
+		if (label.has_value())
+		{
+			row.alias = WzString::fromUtf8(label->alias);
+		}
+	}
 }
 
 static LobbySlotView humanRow(uint32_t i, const LobbyRules::State &rules, bool canCheckReady)
