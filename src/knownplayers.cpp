@@ -32,10 +32,13 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/physfs_ext.h"
+#include "lib/framework/displayname.h"
 
 #include <SQLiteCpp/SQLiteCpp.h>
 
 #include <ctime>
+#include <functional>
+#include <map>
 #include <memory>
 #include <unordered_set>
 
@@ -173,6 +176,12 @@ private:
 				db->exec("CREATE INDEX idx_game_players_identity ON game_players (identity_id)");
 				db->exec("PRAGMA user_version = 1");
 				// fall-through
+			case 1:
+				db->exec("ALTER TABLE identity_options ADD COLUMN alias TEXT");
+				db->exec("ALTER TABLE identity_options ADD COLUMN note TEXT");
+				db->exec("ALTER TABLE identity_options ADD COLUMN note_updated INTEGER");
+				db->exec("PRAGMA user_version = 2");
+				// fall-through
 			default:
 				break;
 		}
@@ -286,7 +295,7 @@ static void importOldDatabase(KnownPlayersStore &s, std::string const &oldPath)
 static void pruneForgotten(KnownPlayersStore &s)
 {
 	SQLite::Statement prune(s.database(), "DELETE FROM identities WHERE id IN (SELECT id FROM identities "
-		"WHERE id NOT IN (SELECT identity_id FROM identity_options WHERE muted > 0 OR banned > 0) "
+		"WHERE id NOT IN (SELECT identity_id FROM identity_options WHERE muted > 0 OR banned > 0 OR alias IS NOT NULL OR note IS NOT NULL) "
 		"AND id NOT IN (SELECT identity_id FROM game_players WHERE identity_id IS NOT NULL) "
 		"AND id NOT IN (SELECT me FROM games WHERE me IS NOT NULL) "
 		"AND id NOT IN (SELECT old_identity_id FROM identity_links) "
@@ -323,8 +332,11 @@ void initKnownPlayers()
 	}
 }
 
+static void clearLabelCache();
+
 void shutdownKnownPlayers()
 {
+	clearLabelCache();
 	store.reset();
 	metThisMeeting.clear();
 }
@@ -827,4 +839,235 @@ std::vector<KnownGameSummary> getKnownRecentGames(IdentityId const &me, size_t l
 		debug(LOG_ERROR, "Failed to read the recent games: %s", e.what());
 	}
 	return games;
+}
+
+// ---- your labels and the known players list ------------------------------------------------------
+
+// (the lobby asks for each row as it updates)
+static std::map<IdentityId, optional<IdentityLabel>, IdentityIdLess> labelCache;
+
+optional<IdentityLabel> getIdentityLabel(IdentityId const &id)
+{
+	if (!store || id.empty())
+	{
+		return nullopt;
+	}
+	auto cached = labelCache.find(id);
+	if (cached != labelCache.end())
+	{
+		return cached->second;
+	}
+	optional<IdentityLabel> &entry = labelCache[id];
+	try {
+		SQLite::Statement query(store->database(), "SELECT o.alias, o.note, o.note_updated FROM identity_options o "
+			"JOIN identities i ON i.id = o.identity_id WHERE i.pk = ?");
+		query.bind(1, keyToText(id));
+		if (!query.executeStep())
+		{
+			return nullopt;
+		}
+		IdentityLabel label;
+		label.alias = query.getColumn(0).isNull() ? std::string() : query.getColumn(0).getString();
+		label.note = query.getColumn(1).isNull() ? std::string() : query.getColumn(1).getString();
+		if (!query.getColumn(2).isNull())
+		{
+			label.noteUpdated = query.getColumn(2).getInt64();
+		}
+		if (label.alias.empty() && label.note.empty())
+		{
+			return nullopt;
+		}
+		entry = label;
+		return label;
+	}
+	catch (std::exception const &e) {
+		debug(LOG_ERROR, "Failed to look up an identity's label: %s", e.what());
+		return nullopt;
+	}
+}
+
+/// At most \p bytes of \p text, not cutting a UTF-8 character
+static std::string utf8Prefix(std::string const &text, size_t bytes)
+{
+	if (text.size() <= bytes)
+	{
+		return text;
+	}
+	while (bytes > 0 && (static_cast<unsigned char>(text[bytes]) & 0xC0) == 0x80)
+	{
+		--bytes;
+	}
+	return text.substr(0, bytes);
+}
+
+static void setIdentityOption(IdentityId const &id, const char *assignment, std::function<void (SQLite::Statement &)> const &bindValues)
+{
+	if (!store || id.empty())
+	{
+		return;
+	}
+	labelCache.erase(id);
+	try {
+		SQLite::Transaction transaction(store->database());
+		int64_t row = store->identityId(id, nowSeconds());
+		SQLite::Statement insert(store->database(), "INSERT OR IGNORE INTO identity_options(identity_id) VALUES(?)");
+		insert.bind(1, row);
+		insert.exec();
+		SQLite::Statement update(store->database(), std::string("UPDATE identity_options SET ") + assignment + " WHERE identity_id = ?1");
+		update.bind(1, row);
+		bindValues(update);
+		update.exec();
+		transaction.commit();
+	}
+	catch (std::exception const &e) {
+		debug(LOG_ERROR, "Failed to store an identity's option: %s", e.what());
+	}
+}
+
+void setIdentityAlias(IdentityId const &id, std::string const &alias)
+{
+	// (an alias is only seen here, so it can mix scripts and have any punctuation)
+	static constexpr DisplayNameLimits aliasLimits = {KNOWNPLAYERS_MAX_ALIAS_BYTES, KNOWNPLAYERS_MAX_ALIAS_CHARS, 3, false, false};
+	const std::string sanitized = sanitizeDisplayName(alias, aliasLimits);
+	setIdentityOption(id, "alias = ?2", [&sanitized](SQLite::Statement &statement) {
+		if (sanitized.empty())
+		{
+			statement.bind(2);
+		}
+		else
+		{
+			statement.bind(2, sanitized);
+		}
+	});
+}
+
+void setIdentityNote(IdentityId const &id, std::string const &note)
+{
+	setIdentityOption(id, "note = ?2, note_updated = ?3", [&note](SQLite::Statement &statement) {
+		if (note.empty())
+		{
+			statement.bind(2);
+			statement.bind(3);
+		}
+		else
+		{
+			statement.bind(2, utf8Prefix(note, KNOWNPLAYERS_MAX_NOTE_BYTES));
+			statement.bind(3, nowSeconds());
+		}
+	});
+}
+
+void setIdentityMuted(IdentityId const &id, bool muted)
+{
+	setIdentityOption(id, "muted = ?2", [muted](SQLite::Statement &statement) {
+		statement.bind(2, muted ? nowSeconds() : int64_t(0));
+	});
+}
+
+std::vector<KnownPlayerEntry> getKnownPlayers(std::vector<IdentityId> const &mine)
+{
+	std::vector<KnownPlayerEntry> result;
+	if (!store)
+	{
+		return result;
+	}
+	try {
+		SQLite::Statement query(store->database(),
+			"SELECT i.id, i.pk, i.last_seen, o.alias, o.note, COALESCE(o.muted, 0), "
+			"(SELECT COUNT(DISTINCT p.game_id) FROM game_players p WHERE p.identity_id = i.id AND p.verified_by > 0) "
+			"FROM identities i LEFT JOIN identity_options o ON o.identity_id = i.id "
+			"WHERE i.id NOT IN (SELECT me FROM games WHERE me IS NOT NULL) "
+			"AND i.id NOT IN (SELECT old_identity_id FROM identity_links) ORDER BY i.last_seen DESC");
+		std::unordered_set<std::string> mineText;
+		for (auto const &id : mine)
+		{
+			mineText.insert(keyToText(id));
+		}
+		// (ties, ex. two names seen in one second, in a fixed order)
+		SQLite::Statement names(store->database(), "SELECT name FROM identity_names WHERE identity_id = ? ORDER BY last_seen DESC, name DESC");
+		while (query.executeStep())
+		{
+			KnownPlayerEntry entry;
+			const std::string pk = query.getColumn(1).getString();
+			if (mineText.count(pk) > 0)
+			{
+				continue;
+			}
+			entry.id = base64Decode(pk);
+			entry.lastSeen = query.getColumn(2).isNull() ? 0 : query.getColumn(2).getInt64();
+			entry.alias = query.getColumn(3).isNull() ? std::string() : query.getColumn(3).getString();
+			entry.note = query.getColumn(4).isNull() ? std::string() : query.getColumn(4).getString();
+			entry.muted = query.getColumn(5).getInt64() > 0;
+			entry.games = static_cast<uint32_t>(query.getColumn(6).getInt64());
+			names.reset();
+			names.bind(1, query.getColumn(0).getInt64());
+			while (names.executeStep())
+			{
+				entry.names.push_back(names.getColumn(0).getString());
+			}
+			if (entry.names.empty())
+			{
+				continue; // (an identity seen without a name, ex. a revealed blind player: nothing to show)
+			}
+			result.push_back(std::move(entry));
+		}
+	}
+	catch (std::exception const &e) {
+		debug(LOG_ERROR, "Failed to list the known players: %s", e.what());
+	}
+	return result;
+}
+
+static void clearLabelCache()
+{
+	labelCache.clear();
+}
+
+bool forgetKnownPlayer(IdentityId const &id)
+{
+	if (!store || id.empty())
+	{
+		return false;
+	}
+	try {
+		auto row = store->findIdentity(id);
+		if (!row.has_value())
+		{
+			return false;
+		}
+		SQLite::Statement played(store->database(), "SELECT 1 FROM games WHERE me = ? LIMIT 1");
+		played.bind(1, row.value());
+		if (played.executeStep())
+		{
+			return false; // one of your own
+		}
+		SQLite::Transaction transaction(store->database());
+		std::vector<int64_t> rows = {row.value()};
+		SQLite::Statement oldIds(store->database(), "SELECT old_identity_id FROM identity_links WHERE new_identity_id = ? "
+			"AND old_identity_id NOT IN (SELECT me FROM games WHERE me IS NOT NULL)");
+		oldIds.bind(1, row.value());
+		while (oldIds.executeStep())
+		{
+			rows.push_back(oldIds.getColumn(0).getInt64());
+		}
+		// (the game log keeps its rows, without the link)
+		SQLite::Statement unlink(store->database(), "UPDATE game_players SET identity_id = NULL WHERE identity_id = ?");
+		SQLite::Statement remove(store->database(), "DELETE FROM identities WHERE id = ?");
+		for (int64_t each : rows)
+		{
+			unlink.bind(1, each);
+			unlink.exec();
+			unlink.reset();
+			remove.bind(1, each);
+			remove.exec();
+			remove.reset();
+		}
+		transaction.commit();
+		clearLabelCache();
+		return true;
+	}
+	catch (std::exception const &e) {
+		debug(LOG_ERROR, "Failed to forget a known player: %s", e.what());
+		return false;
+	}
 }

@@ -157,4 +157,43 @@ struct KnownGameSummary
 /// The newest games \p me played or watched that this client saw end, newest first.
 std::vector<KnownGameSummary> getKnownRecentGames(IdentityId const &me, size_t limit);
 
+// ---- your labels and the known players list ------------------------------------------------------
+
+#define KNOWNPLAYERS_MAX_ALIAS_BYTES	96		// 24 characters, at up to 4 bytes each
+#define KNOWNPLAYERS_MAX_ALIAS_CHARS	24
+#define KNOWNPLAYERS_MAX_NOTE_BYTES		1120	// 280 characters, at up to 4 bytes each
+
+/// This client's own label for an identity: a name shown in place of the one they chose, and a note. Kept with the
+/// ID, so it stays whatever name they use, and never sent.
+struct IdentityLabel
+{
+	std::string alias;               ///< empty: none
+	std::string note;                ///< empty: none
+	optional<int64_t> noteUpdated;   ///< unix seconds
+};
+/// The label for \p id, if it has an alias or a note.
+optional<IdentityLabel> getIdentityLabel(IdentityId const &id);
+/// Sets (or, empty, clears) the alias or note for \p id.
+void setIdentityAlias(IdentityId const &id, std::string const &alias);
+void setIdentityNote(IdentityId const &id, std::string const &note);
+void setIdentityMuted(IdentityId const &id, bool muted);
+
+struct KnownPlayerEntry
+{
+	IdentityId id;
+	std::vector<std::string> names;  ///< newest first (never empty)
+	std::string alias;
+	std::string note;
+	bool muted = false;
+	int64_t lastSeen = 0;            ///< unix seconds (0: not met since the import from knownPlayers.db)
+	uint32_t games = 0;              ///< logged games with them, where their identity was checked
+};
+/// Every identity this client has met, last met first, except your own (\p mine, and every identity a logged game
+/// was played as) and old IDs another identity carries on from.
+std::vector<KnownPlayerEntry> getKnownPlayers(std::vector<IdentityId> const &mine);
+/// Deletes \p id and the old IDs it carries on from (except any a logged game was played as),
+/// with everything kept for them but the game log's rows (which lose the link).
+/// False if it wasn't known, or a logged game was played as it.
+bool forgetKnownPlayer(IdentityId const &id);
+
 #endif // __INCLUDED_SRC_KNOWNPLAYERS_H__
