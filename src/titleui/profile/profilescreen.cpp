@@ -26,6 +26,7 @@
 */
 
 #include "profilescreen.h"
+#include "knownplayersdialog.h"
 #include "profilewidgets.h"
 
 #include "lib/framework/gamepad_input.h"
@@ -459,6 +460,14 @@ void ProfileScreen::buildLeft()
 		});
 		profileButtons->addWidget(copyButton);
 		profileButtons->addWidget(backUpButton);
+		auto knownButton = MenuButton::make(text(_("Known players…")), MenuButtonKind::Secondary, MenuIcon::Users);
+		knownButton->setTip(_("The players your game has verified, with your aliases, notes and mutes"));
+		std::vector<WzString> knownCrumbs = crumbs;
+		knownCrumbs.push_back(text(_("Your profile")));
+		knownButton->setOnClick([knownCrumbs](MenuControl &) {
+			widgScheduleTask([knownCrumbs]() { knownPlayersOpen(IdentityId(), knownCrumbs); });
+		});
+		profileButtons->addWidget(knownButton);
 		leftList->addItem(std::make_shared<ProfileSpacer>(4));
 		leftList->addItem(profileButtons);
 	}

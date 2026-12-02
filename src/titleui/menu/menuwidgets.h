@@ -357,6 +357,8 @@ public:
 	void setOnPaste(const std::function<WzString (const WzString &)> &transform);
 	/// Shows dots in place of the text (ex. for a password)
 	void setMasked(bool value);
+	/// Widens it past the skin's field width when the placeholder needs more room
+	void setFitsPlaceholder(bool value) { fitsPlaceholder = value; }
 	void activate() override;
 	bool handleKey(MenuKey key) override;
 	bool editing() const;
@@ -374,6 +376,8 @@ private:
 	WzString lastText;
 	OnChange onChange;
 	MenuIcon icon = MenuIcon::Search;
+	WzString placeholderText;
+	bool fitsPlaceholder = false;
 	uint32_t skinGeneration = UINT32_MAX;
 };
 

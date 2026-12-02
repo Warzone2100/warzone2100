@@ -918,6 +918,7 @@ void MenuSearchField::initialize(const WzString &placeholder)
 	editBox = std::make_shared<W_EDITBOX>();
 	editBox->pBoxDisplay = displayNothing;
 	editBox->setPlaceholder(placeholder);
+	placeholderText = placeholder;
 	editBox->setMaxStringSize(128);
 	attach(editBox);
 	std::weak_ptr<MenuSearchField> weakSelf = std::static_pointer_cast<MenuSearchField>(shared_from_this());
@@ -1072,7 +1073,16 @@ void MenuSearchField::display(int xOffset, int yOffset)
 
 int32_t MenuSearchField::idealWidth()
 {
-	return currentMenuSkin().metrics().sliderWidth;
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	if (!fitsPlaceholder || placeholderText.isEmpty())
+	{
+		return m.sliderWidth;
+	}
+	// The icon, the placeholder with a little room after it, and the clear button's place (as geometryChanged)
+	const int iconSpace = m.fieldPadX + m.smallIconSize + m.gap / 2;
+	const int textW = static_cast<int>(iV_GetTextWidth(placeholderText, skin.font(MenuFont::Body)));
+	return std::max(m.sliderWidth, iconSpace + textW + m.gap / 2 + m.fieldHeight);
 }
 
 int32_t MenuSearchField::idealHeight()

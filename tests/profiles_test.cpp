@@ -290,6 +290,9 @@ static void testSta2Import()
 	expect(!imported->confirmed && profileNeedsWelcome(), "the welcome screen shows once");
 	expect(profilesConfiguredId() == profileFileName(imported->id()), "the config names it");
 
+	auto own = ownProfileIds();
+	expect(std::find(own.begin(), own.end(), imported->id()) != own.end() && std::find(own.begin(), own.end(), publicKey) != own.end(), "your own IDs, old and new");
+
 	// Choose look: a new ML-DSA key, and so a new ID, until the profile is confirmed
 	const IdentityId firstId = imported->id();
 	const Identity look = imported->identity.withNewKey(IdentityAlgorithm::MlDsa65);
