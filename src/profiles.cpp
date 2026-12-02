@@ -633,6 +633,51 @@ static optional<Identity> sta2Identity(std::string const &privateKeyText)
 	return identity;
 }
 
+/// The ID and previous IDs every profile file names, read without checking its keys
+static std::vector<IdentityId> profileFilesIds()
+{
+	std::vector<IdentityId> ids;
+	const std::string ext = "." PROFILE_FILE_EXTENSION;
+	WZ_PHYSFS_enumerateFiles(PROFILES_DIR, [&](const char *file) -> bool {
+		std::string f = file;
+		if (f.size() <= ext.size() || f.compare(f.size() - ext.size(), ext.size(), ext) != 0)
+		{
+			return true;
+		}
+		std::string path = std::string(PROFILES_DIR "/") + f;
+		std::vector<char> data;
+		PHYSFS_Stat st = {};
+		if (PHYSFS_stat(path.c_str(), &st) == 0 || st.filesize < 0 || static_cast<uint64_t>(st.filesize) > PROFILE_MAX_SIZE
+			|| !loadFileToBufferVector(path.c_str(), data, false, false))
+		{
+			profileWipe(data);
+			return true;
+		}
+		nlohmann::json j;
+		try {
+			j = nlohmann::json::parse(data.begin(), data.end());
+			auto fileId = identityIdFromText(j.at("identity").at("id").get<std::string>());
+			if (fileId.has_value())
+			{
+				ids.push_back(std::move(fileId.value()));
+			}
+			for (auto const &text : j.at("identity").at("previousIds"))
+			{
+				auto id = identityIdFromText(text.get<std::string>());
+				if (id.has_value())
+				{
+					ids.push_back(std::move(id.value()));
+				}
+			}
+		}
+		catch (std::exception const &) { }
+		wipeProfileJson(j);
+		profileWipe(data);
+		return true;
+	});
+	return ids;
+}
+
 /// Makes a profile for one key in the .sta2 files: the key of \p configuredName's file, or else of the newest file.
 /// The other keys stay in their files.
 static optional<Profile> importSta2(std::string const &configuredName)
@@ -893,6 +938,30 @@ void profilesShutdown()
 		writeProfile(active.value());
 	}
 	active.reset();
+}
+
+std::vector<IdentityId> ownProfileIds()
+{
+	std::vector<IdentityId> ids;
+	auto add = [&ids](IdentityId const &id) {
+		if (!id.empty() && std::find(ids.begin(), ids.end(), id) == ids.end())
+		{
+			ids.push_back(id);
+		}
+	};
+	if (active.has_value())
+	{
+		add(active->id());
+		for (auto const &previous : active->identity.previousIds())
+		{
+			add(previous);
+		}
+	}
+	for (auto const &id : profileFilesIds())
+	{
+		add(id);
+	}
+	return ids;
 }
 
 Profile *activeProfile()

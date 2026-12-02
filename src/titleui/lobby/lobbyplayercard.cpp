@@ -35,6 +35,7 @@
 #include "src/knownplayers.h"
 #include "src/multistat.h"
 #include "src/titleui/menu/menulayout.h"
+#include "src/titleui/profile/knownplayersdialog.h"
 #include "src/titleui/profile/profilewidgets.h"
 
 #include <algorithm>
@@ -948,6 +949,84 @@ private:
 	std::vector<Chip> chips;
 };
 
+/// "You and <name>": what this computer saw of them (met, with you, against you, other names), or why there's nothing
+void lobbyAddPlayerCardHistory(const std::function<void (const std::shared_ptr<WIDGET> &)> &add, const IdentityId &id, const IdentityId &me, const WzString &name, const WzString &alias)
+{
+	// TRANSLATORS: a section of a player's card, ex. "YOU AND KESTREL"
+	const WzString title = text(astringf(_("You and %s"), (alias.isEmpty() ? name : alias).toUtf8().c_str())).toUpper();
+	auto facts = std::make_shared<PlayerCardFacts>();
+	nonstd::optional<KnownPlayerHistory> history;
+	if (!id.empty() && !me.empty())
+	{
+		history = getKnownPlayerHistory(id, me);
+	}
+	if (history.has_value())
+	{
+		if (history->timesMet > 0)
+		{
+			std::string since;
+			if (history->firstSeen.has_value())
+			{
+				const int64_t first = std::chrono::duration_cast<std::chrono::seconds>(history->firstSeen.value().time_since_epoch()).count();
+				// TRANSLATORS: when this computer first saw the player, ex. "since 3 Feb 2025"
+				since = astringf(_("since %s"), profileFormatDate(first).c_str());
+			}
+			// TRANSLATORS: how often this computer met the player, ex. "12 times"
+			facts->addRow(_("Met"), astringf(npgettext("player card", "%u time", "%u times", history->timesMet), history->timesMet), since);
+		}
+		if (history->withMe.played > 0)
+		{
+			// (on your team, so their results are yours)
+			facts->addRow(_("With you"), gamesText(history->withMe.played), recordText(history->withMe.won, history->withMe.lost));
+		}
+		if (history->againstMe.played > 0)
+		{
+			facts->addRow(_("Against you"), gamesText(history->againstMe.played), recordText(history->againstMe.lost, history->againstMe.won));
+		}
+		std::string others;
+		for (const auto &other : history->names)
+		{
+			if (WzString::fromUtf8(other) == name)
+			{
+				continue;
+			}
+			others += (others.empty() ? "" : ", ") + other;
+		}
+		if (!others.empty())
+		{
+			facts->addRow(_("Also seen as"), others, std::string());
+		}
+	}
+	add(std::make_shared<PlayerCardSection>(title, !facts->empty()));
+	if (!facts->empty())
+	{
+		add(facts);
+	}
+	else
+	{
+		add(std::make_shared<PlayerCardEmpty>(text(id.empty()
+			? _("Your game can't recognize them until it verifies their identity.")
+			: _("First time your game has seen them."))));
+	}
+}
+
+std::shared_ptr<WIDGET> lobbyMakePlayerCardSection(const WzString &label, bool divider)
+{
+	return std::make_shared<PlayerCardSection>(label, false, divider);
+}
+
+std::shared_ptr<WIDGET> lobbyMakePlayerCardCount(const std::shared_ptr<LobbyTextArea> &field, int limit, const WzString &left)
+{
+	return std::make_shared<PlayerCardCount>(field, limit, left);
+}
+
+std::shared_ptr<WIDGET> lobbyMakePlayerCardHeader(const LobbySlotView &row)
+{
+	auto header = std::make_shared<PlayerCardHeader>(row);
+	header->initialize();
+	return header;
+}
+
 // MARK: - Your alias and note
 
 #define PLAYERCARD_ALIAS_CHARACTERS	24
@@ -1156,62 +1235,8 @@ static void openPlayerCard(const LobbySlotView &row, const std::weak_ptr<WIDGET>
 	const PLAYERSTATS &mine = getMultiStats(selectedPlayer);
 	if (!row.you)
 	{
-		// TRANSLATORS: a section of a player's card, ex. "YOU AND KESTREL"
-		const WzString title = text(astringf(_("You and %s"), (row.alias.isEmpty() ? row.name : row.alias).toUtf8().c_str())).toUpper();
-		auto facts = std::make_shared<PlayerCardFacts>();
-		nonstd::optional<KnownPlayerHistory> history;
-		if (!row.markId.empty() && !mine.identity.empty())
-		{
-			history = getKnownPlayerHistory(row.markId, mine.identity.id());
-		}
-		if (history.has_value())
-		{
-			if (history->timesMet > 0)
-			{
-				std::string since;
-				if (history->firstSeen.has_value())
-				{
-					const int64_t first = std::chrono::duration_cast<std::chrono::seconds>(history->firstSeen.value().time_since_epoch()).count();
-					// TRANSLATORS: when this computer first saw the player, ex. "since 3 Feb 2025"
-					since = astringf(_("since %s"), profileFormatDate(first).c_str());
-				}
-				// TRANSLATORS: how often this computer met the player, ex. "12 times"
-				facts->addRow(_("Met"), astringf(npgettext("player card", "%u time", "%u times", history->timesMet), history->timesMet), since);
-			}
-			if (history->withMe.played > 0)
-			{
-				// (on your team, so their results are yours)
-				facts->addRow(_("With you"), gamesText(history->withMe.played), recordText(history->withMe.won, history->withMe.lost));
-			}
-			if (history->againstMe.played > 0)
-			{
-				facts->addRow(_("Against you"), gamesText(history->againstMe.played), recordText(history->againstMe.lost, history->againstMe.won));
-			}
-			std::string others;
-			for (const auto &name : history->names)
-			{
-				if (WzString::fromUtf8(name) == row.name)
-				{
-					continue;
-				}
-				others += (others.empty() ? "" : ", ") + name;
-			}
-			if (!others.empty())
-			{
-				facts->addRow(_("Also seen as"), others, std::string());
-			}
-		}
-		menu->addWidget(std::make_shared<PlayerCardSection>(title, !facts->empty()));
-		if (!facts->empty())
-		{
-			menu->addWidget(facts);
-		}
-		else
-		{
-			menu->addWidget(std::make_shared<PlayerCardEmpty>(text(row.markId.empty()
-				? _("Your game can't recognize them until it verifies their identity.")
-				: _("First time your game has seen them."))));
-		}
+		lobbyAddPlayerCardHistory([&menu](const std::shared_ptr<WIDGET> &widget) { menu->addWidget(widget); }, row.markId,
+			mine.identity.empty() ? IdentityId() : mine.identity.id(), row.name, row.alias);
 	}
 
 	// What their game reports, which can't be checked
@@ -1220,6 +1245,21 @@ static void openPlayerCard(const LobbySlotView &row, const std::weak_ptr<WIDGET>
 		const PLAYERSTATS &stats = getMultiStats(row.slot);
 		menu->addWidget(std::make_shared<PlayerCardSection>(text(row.you ? _("Your stats") : _("They report · not checked")).toUpper()));
 		menu->addWidget(std::make_shared<PlayerCardReported>(stats));
+	}
+	if (labels)
+	{
+		menu->addWidget(std::make_shared<PlayerCardSection>(WzString()));
+		auto links = std::make_shared<PlayerCardButtons>();
+		auto manage = PlayerCardLink::make(text(_("Manage known players")), MenuIcon::Users);
+		const IdentityId id = row.markId;
+		manage->setOnClick([id](MenuControl &) {
+			widgScheduleTask([id]() {
+				lobbyCloseMenu();
+				knownPlayersOpen(id, {text(_("Multiplayer"))});
+			});
+		});
+		links->add(manage);
+		menu->addWidget(links);
 	}
 	menu->addWidget(std::make_shared<PlayerCardGap>(2));
 	menu->open(*anchorWidget, false);

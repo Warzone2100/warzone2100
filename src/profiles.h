@@ -130,6 +130,8 @@ void profilesSetConfiguredId(std::string const &id);
 
 /// The active profile, or null before the player has one.
 Profile *activeProfile();
+/// The IDs of the active profile and of every profile file, and the IDs they carry on from.
+std::vector<IdentityId> ownProfileIds();
 bool saveActiveProfile();
 /// Makes \p profile active and writes it to disk. Replaces a profile file with the same ID.
 bool setActiveProfile(Profile profile);

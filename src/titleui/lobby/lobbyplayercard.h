@@ -37,10 +37,24 @@
 
 #include "lobbymodel.h"
 
+#include <functional>
+#include <memory>
+
+class LobbyTextArea;
 class WIDGET;
 
 /// Opens the card for the row under \p anchor (closing any lobby menu open). \p editing: with the fields for your
 /// alias and note open (ex. for tests)
 void lobbyOpenPlayerCard(const LobbySlotView &row, WIDGET &anchor, bool editing = false);
+
+// The card's parts, for the Known players screen
+/// The mark, the name (or your alias, then their name), the fingerprint and the ID
+std::shared_ptr<WIDGET> lobbyMakePlayerCardHeader(const LobbySlotView &row);
+/// A section's start, in the card's look: a divider (unless not \p divider) and the label (if any)
+std::shared_ptr<WIDGET> lobbyMakePlayerCardSection(const WzString &label, bool divider = true);
+/// The count of \p field's characters at the right, and \p left at the left (ex. "Noted 30 Nov 2026")
+std::shared_ptr<WIDGET> lobbyMakePlayerCardCount(const std::shared_ptr<LobbyTextArea> &field, int limit, const WzString &left);
+/// "You and <name>": what this computer saw of \p id with you (\p me), each part passed to \p add
+void lobbyAddPlayerCardHistory(const std::function<void (const std::shared_ptr<WIDGET> &)> &add, const IdentityId &id, const IdentityId &me, const WzString &name, const WzString &alias);
 
 #endif // __INCLUDED_SRC_TITLEUI_LOBBY_LOBBYPLAYERCARD_H__
