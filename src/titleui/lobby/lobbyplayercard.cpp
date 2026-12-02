@@ -27,6 +27,7 @@
 
 #include "lobbyplayercard.h"
 #include "lobbymenus.h"
+#include "lobbywidgets.h"
 
 #include "lib/framework/wzapp.h"
 
@@ -63,15 +64,22 @@ public:
 	std::string tip;
 };
 
-/// The mark beside the name and its badge, the fingerprint, and the player ID (with a check when this client verified
-/// it) and its copy button
+/// The mark beside the name and its badge (or your alias for them, then their name), the fingerprint, and the player
+/// ID (with a check when this client verified it) and its copy button
 class PlayerCardHeader : public WIDGET
 {
 public:
 	explicit PlayerCardHeader(const LobbySlotView &row)
 		: markId(row.markId), verified(row.you || !row.markId.empty()), id(row.markId.empty() ? std::string() : identityIdText(row.markId))
+		, aliased(!row.alias.isEmpty())
 	{
-		name.setText(row.name);
+		name.setText(aliased ? row.alias : row.name);
+		if (aliased)
+		{
+			// TRANSLATORS: under your alias for a player, on their card, before the name they chose
+			playsAs.setText(text(_("Plays as")));
+			playsAsName.setText(row.name);
+		}
 		if (row.host)
 		{
 			badge.setText(text(row.spectator ? _("Spectator host") : _("Host")));
@@ -162,17 +170,34 @@ public:
 		const int w = std::max(0, rect.right() - x);
 		const int nameH = name.lineSize(skin);
 		int y = rect.y() + textTop();
-		const int nameW = std::min(name.naturalWidth(skin), w);
-		name.drawLeft(skin, WzRect(x, y, nameW, nameH), c.text);
+		// Your alias, after its tag
+		int nameX = x;
+		if (aliased)
+		{
+			const int iconSize = m.smallIconSize;
+			skin.drawIcon(MenuIcon::Tag, WzRect(nameX, y + (nameH - iconSize) / 2, iconSize, iconSize), c.gold);
+			nameX += iconSize + m.gap / 3;
+		}
+		const int nameW = std::min(name.naturalWidth(skin), std::max(0, rect.right() - nameX));
+		name.drawLeft(skin, WzRect(nameX, y, nameW, nameH), c.text);
 		if (!badge.empty())
 		{
 			const WzSize badgeSize = MenuBadge::sizeFor(badge, skin);
-			if (x + nameW + m.gap / 2 + badgeSize.width() <= rect.right())
+			if (nameX + nameW + m.gap / 2 + badgeSize.width() <= rect.right())
 			{
-				MenuBadge::draw(badge, tone, WzRect(x + nameW + m.gap / 2, y + (nameH - badgeSize.height()) / 2, badgeSize.width(), badgeSize.height()), skin);
+				MenuBadge::draw(badge, tone, WzRect(nameX + nameW + m.gap / 2, y + (nameH - badgeSize.height()) / 2, badgeSize.width(), badgeSize.height()), skin);
 			}
 		}
 		y += nameH + lineGap();
+		if (aliased)
+		{
+			const int playsAsH = playsAs.lineSize(skin);
+			const int labelW = std::min(playsAs.naturalWidth(skin), w);
+			playsAs.drawLeft(skin, WzRect(x, y, labelW, playsAsH), c.text2);
+			const int playsAsX = x + labelW + scaled(4);
+			playsAsName.drawLeft(skin, WzRect(playsAsX, y, std::max(0, rect.right() - playsAsX), playsAsH), c.text);
+			y += playsAsH + lineGap();
+		}
 		if (markId.empty())
 		{
 			notVerified.drawLeft(skin, WzRect(x, y, w, notVerified.lineSize(skin)), c.label);
@@ -196,16 +221,17 @@ public:
 	}
 
 private:
-	int markSize() const { return scaled(64); }
-	int lineGap() const { return scaled(5); }
+	int markSize() const { return scaled(56); }
+	int lineGap() const { return scaled(3); }
 	int copySize() const { return copy ? currentMenuSkin().metrics().minTouchHeight : 0; }
-	int textLeft() const { return markSize() + currentMenuSkin().metrics().gap + scaled(2); }
+	int textLeft() const { return markSize() + scaled(12); }
 	int idLineHeight() { return idValue.lineSize(currentMenuSkin()); }
-	/// The name, then the fingerprint and the ID (or the note that the identity isn't verified)
+	/// The name (and with an alias, their name), then the fingerprint and the ID (or the note that the identity isn't
+	/// verified)
 	int textHeight()
 	{
 		MenuSkin &skin = currentMenuSkin();
-		const int nameH = name.lineSize(skin) + lineGap();
+		const int nameH = name.lineSize(skin) + lineGap() + (aliased ? playsAs.lineSize(skin) + lineGap() : 0);
 		if (markId.empty())
 		{
 			return nameH + notVerified.lineSize(skin);
@@ -224,7 +250,10 @@ private:
 	IdentityId markId;
 	bool verified = false;
 	std::string id;
+	bool aliased = false;
 	MenuText name{MenuFont::RowValue};
+	MenuText playsAs{MenuFont::Small};
+	MenuText playsAsName{MenuFont::SmallBold};
 	MenuText badge{MenuFont::Badge};
 	MenuTone tone = MenuTone::Accent;
 	MenuText notVerified{MenuFont::Small};
@@ -251,27 +280,97 @@ private:
 	int regularHeight = 12;
 };
 
-/// A section's label, in line with the card's other parts (a menu's section labels sit in by a row's padding)
+/// A link-like action: an icon and a label in the accent's text color, no frame (ex. "Edit")
+class PlayerCardLink : public MenuControl
+{
+public:
+	static std::shared_ptr<PlayerCardLink> make(const WzString &labelText, nonstd::optional<MenuIcon> linkIcon)
+	{
+		auto link = std::make_shared<PlayerCardLink>();
+		link->label.setText(labelText);
+		link->icon = linkIcon;
+		return link;
+	}
+	int32_t idealWidth() override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		return (icon.has_value() ? iconSize() + scaled(5) : 0) + label.naturalWidth(skin) + 2 * scaled(4);
+	}
+	int32_t idealHeight() override
+	{
+		return label.lineSize(currentMenuSkin()) + scaled(6);
+	}
+	void display(int xOffset, int yOffset) override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const MenuColors &c = skin.colors();
+		const WzRect rect = localRect(*this, xOffset, yOffset);
+		const MenuState state = menuState();
+		const PIELIGHT colour = (state.hover || state.pressed) ? c.text : c.accentText;
+		int x = rect.x() + scaled(4);
+		if (icon.has_value())
+		{
+			const int size = iconSize();
+			skin.drawIcon(icon.value(), WzRect(x, rect.y() + (rect.height() - size) / 2, size, size), colour);
+			x += size + scaled(5);
+		}
+		label.drawLeft(skin, WzRect(x, rect.y(), std::max(0, rect.right() - x), rect.height()), colour);
+		drawFocus(rect);
+	}
+
+private:
+	int iconSize() const { return currentMenuSkin().metrics().smallIconSize * 3 / 4; }
+	MenuText label{MenuFont::SmallBold};
+	nonstd::optional<MenuIcon> icon;
+};
+
+/// A section's start: a divider with room above and below it, then its label (and a check, and an action at the
+/// right). Without a divider, only the label, a little below what's above it (ex. the note's label under the alias)
 class PlayerCardSection : public WIDGET
 {
 public:
-	explicit PlayerCardSection(const WzString &labelText, bool checked = false) : check(checked)
+	explicit PlayerCardSection(const WzString &labelText, bool checked = false, bool withDivider = true) : check(checked), divider(withDivider)
 	{
 		label.setText(labelText);
-		setTransparentToMouse(true);
+	}
+	/// An action at the right, in line with the label (ex. Edit)
+	void setAction(const std::shared_ptr<WIDGET> &widget)
+	{
+		action = widget;
+		attach(action);
 	}
 	int32_t idealHeight() override
 	{
 		MenuSkin &skin = currentMenuSkin();
-		return skin.metrics().sectionGap + label.lineSize(skin) + scaled(6);
+		return labelTop() + (label.empty() ? 0 : label.lineSize(skin) + scaled(6));
+	}
+	void geometryChanged() override
+	{
+		if (!action)
+		{
+			return;
+		}
+		const int lineH = label.lineSize(currentMenuSkin());
+		const int h = action->idealHeight();
+		const int w = action->idealWidth();
+		action->setGeometry(std::max(0, width() - w + scaled(4)), std::max(0, labelTop() + (lineH - h) / 2), w, h);
 	}
 	void display(int xOffset, int yOffset) override
 	{
 		MenuSkin &skin = currentMenuSkin();
 		const WzRect rect = localRect(*this, xOffset, yOffset);
+		if (divider)
+		{
+			skin.drawDivider(rect.x(), rect.right(), rect.y() + scaled(12));
+		}
+		if (label.empty())
+		{
+			return;
+		}
 		const int lineH = label.lineSize(skin);
-		const int top = rect.bottom() - scaled(6) - lineH;
-		const int labelW = std::min(label.naturalWidth(skin), rect.width());
+		const int top = rect.y() + labelTop();
+		const int right = action ? rect.x() + action->x() : rect.right();
+		const int labelW = std::min(label.naturalWidth(skin), std::max(0, right - rect.x()));
 		label.drawLeft(skin, WzRect(rect.x(), top, labelW, lineH), skin.colors().label);
 		if (check)
 		{
@@ -281,8 +380,285 @@ public:
 	}
 
 private:
+	/// Below the divider and its room, or a little below what's above
+	int labelTop() const { return divider ? scaled(12) + 1 + scaled(10) : scaled(10); }
+
 	bool check = false;
+	bool divider = true;
 	MenuText label{MenuFont::Eyebrow};
+	std::shared_ptr<WIDGET> action;
+};
+
+/// Wrapped text in a color of the skin's (ex. "Only you see these...", "Noted 30 Nov 2026"), some room above it
+class PlayerCardText : public WIDGET
+{
+public:
+	enum class Tone { Text, Secondary, Label };
+	PlayerCardText(const WzString &value, MenuFont textRole, Tone textTone, int roomAbove) : role(textRole), tone(textTone), above(roomAbove)
+	{
+		content = value;
+		setTransparentToMouse(true);
+	}
+	int32_t idealHeight() override
+	{
+		layOut(width());
+		return scaled(above) + static_cast<int>(lineTexts.size()) * lineHeight();
+	}
+	void display(int xOffset, int yOffset) override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const MenuColors &c = skin.colors();
+		const WzRect rect = localRect(*this, xOffset, yOffset);
+		layOut(rect.width());
+		const PIELIGHT colour = tone == Tone::Text ? c.text : tone == Tone::Secondary ? c.text2 : c.label;
+		int y = rect.y() + scaled(above);
+		for (auto &line : lineTexts)
+		{
+			line->drawLeft(skin, WzRect(rect.x(), y, rect.width(), lineHeight()), colour);
+			y += lineHeight();
+		}
+	}
+
+private:
+	int lineHeight() const { return iV_GetTextLineSize(currentMenuSkin().font(role)) + scaled(2); }
+	void layOut(int w)
+	{
+		MenuSkin &skin = currentMenuSkin();
+		if (w <= 0 || (w == laidOutWidth && skin.generation() == laidOutGeneration))
+		{
+			return;
+		}
+		laidOutWidth = w;
+		laidOutGeneration = skin.generation();
+		lineTexts.clear();
+		const iV_fonts font = skin.font(role);
+		for (const auto &paragraph : content.split(WzString::fromUtf8("\n")))
+		{
+			WzString line;
+			for (const auto &word : paragraph.split(WzString::fromUtf8(" ")))
+			{
+				const WzString candidate = line.isEmpty() ? word : line + " " + word;
+				if (!line.isEmpty() && iV_GetTextWidth(candidate, font) > static_cast<unsigned>(w))
+				{
+					lineTexts.push_back(makeLine(line));
+					line = word;
+				}
+				else
+				{
+					line = candidate;
+				}
+			}
+			lineTexts.push_back(makeLine(line));
+		}
+	}
+	std::unique_ptr<MenuText> makeLine(const WzString &value)
+	{
+		auto line = std::make_unique<MenuText>(role);
+		line->setText(value);
+		return line;
+	}
+
+	WzString content;
+	MenuFont role = MenuFont::Small;
+	Tone tone = Tone::Label;
+	int above = 0;
+	std::vector<std::unique_ptr<MenuText>> lineTexts;
+	int laidOutWidth = -1;
+	uint32_t laidOutGeneration = UINT32_MAX;
+};
+
+/// Your note, in a sunken box
+class PlayerCardNoteBox : public WIDGET
+{
+public:
+	explicit PlayerCardNoteBox(const WzString &note)
+	{
+		text = std::make_shared<PlayerCardText>(note, MenuFont::Body, PlayerCardText::Tone::Text, 0);
+		setTransparentToMouse(true);
+	}
+	void initialize()
+	{
+		attach(text);
+	}
+	int32_t idealHeight() override
+	{
+		text->setGeometry(padX(), padY(), std::max(0, width() - 2 * padX()), text->height());
+		return text->idealHeight() + 2 * padY();
+	}
+	void geometryChanged() override
+	{
+		const int w = std::max(0, width() - 2 * padX());
+		text->setGeometry(padX(), padY(), w, text->height());
+		text->setGeometry(padX(), padY(), w, text->idealHeight());
+	}
+	void display(int xOffset, int yOffset) override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		skin.drawCard(localRect(*this, xOffset, yOffset), skin.colors().well, skin.colors().divider);
+	}
+
+private:
+	int padX() const { return scaled(10); }
+	int padY() const { return scaled(8); }
+	std::shared_ptr<PlayerCardText> text;
+};
+
+/// A small button: its label in the small bold font (ex. the editor's Cancel and Save)
+class PlayerCardSmallButton : public MenuControl
+{
+public:
+	static std::shared_ptr<PlayerCardSmallButton> make(const WzString &labelText, MenuButtonKind buttonKind)
+	{
+		auto button = std::make_shared<PlayerCardSmallButton>();
+		button->label.setText(labelText);
+		button->kind = buttonKind;
+		return button;
+	}
+	int32_t idealWidth() override { return label.naturalWidth(currentMenuSkin()) + 2 * scaled(12); }
+	int32_t idealHeight() override { return label.lineSize(currentMenuSkin()) + 2 * scaled(6); }
+	MenuShapeKind focusShape() const override { return MenuShapeKind::Button; }
+	void display(int xOffset, int yOffset) override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const WzRect rect = localRect(*this, xOffset, yOffset);
+		const MenuState state = menuState();
+		skin.drawButton(rect, kind, state);
+		label.drawCentered(skin, rect, kind == MenuButtonKind::Primary ? skin.colors().accentText : skin.colors().text);
+		drawFocus(rect);
+	}
+
+private:
+	MenuText label{MenuFont::SmallBold};
+	MenuButtonKind kind = MenuButtonKind::Secondary;
+};
+
+/// "＋ Add an alias": a dashed outline and its label in the accent's text color
+class PlayerCardAddChip : public MenuControl
+{
+public:
+	static std::shared_ptr<PlayerCardAddChip> make(const WzString &labelText)
+	{
+		auto chip = std::make_shared<PlayerCardAddChip>();
+		chip->label.setText(labelText);
+		return chip;
+	}
+	int32_t idealWidth() override { return 2 * scaled(10) + iconSize() + scaled(6) + label.naturalWidth(currentMenuSkin()); }
+	int32_t idealHeight() override { return label.lineSize(currentMenuSkin()) + 2 * scaled(6); }
+	MenuShapeKind focusShape() const override { return MenuShapeKind::Button; }
+	void display(int xOffset, int yOffset) override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const MenuColors &c = skin.colors();
+		const WzRect rect = localRect(*this, xOffset, yOffset);
+		const MenuState state = menuState();
+		// A dashed outline (with slightly rounded corners in Modern), and a fill under the pointer
+		const bool lit = state.hover || state.pressed;
+		UiBoxStyle boxStyle;
+		boxStyle.shape = UiBoxShape::Rounded;
+		boxStyle.corners = glm::vec4(static_cast<float>(skin.id() == MenuSkinId::Modern ? scaled(5) : 0));
+		boxStyle.fill = lit ? c.hover : menuWithAlpha(c.hover, 0);
+		boxStyle.border = lit ? c.accentText : menuWithAlpha(c.text2, 120);
+		boxStyle.borderWidth = 1.f;
+		boxStyle.dashLength = static_cast<float>(scaled(4));
+		boxStyle.dashGap = static_cast<float>(scaled(3));
+		pie_DrawRoundedBox(static_cast<float>(rect.x()), static_cast<float>(rect.y()), static_cast<float>(rect.right()), static_cast<float>(rect.bottom()), boxStyle);
+		int x = rect.x() + scaled(10);
+		const int size = iconSize();
+		skin.drawIcon(MenuIcon::Plus, WzRect(x, rect.y() + (rect.height() - size) / 2, size, size), c.accentText);
+		x += size + scaled(6);
+		label.drawLeft(skin, WzRect(x, rect.y(), std::max(0, rect.right() - x), rect.height()), c.accentText);
+		drawFocus(rect);
+	}
+
+private:
+	int iconSize() const { return currentMenuSkin().metrics().smallIconSize * 3 / 4; }
+	MenuText label{MenuFont::SmallBold};
+};
+
+/// Controls in a line, at the left (or the right), some room above them
+class PlayerCardButtons : public WIDGET
+{
+public:
+	explicit PlayerCardButtons(bool alignRight = false, int roomAbove = 0) : right(alignRight), above(roomAbove) {}
+	void add(const std::shared_ptr<WIDGET> &button)
+	{
+		buttons.push_back(button);
+		attach(button);
+	}
+	int32_t idealHeight() override
+	{
+		int h = 0;
+		for (auto &button : buttons)
+		{
+			h = std::max(h, button->idealHeight());
+		}
+		return scaled(above) + h;
+	}
+	void geometryChanged() override
+	{
+		const int gap = scaled(8);
+		int total = 0;
+		for (auto &button : buttons)
+		{
+			total += button->idealWidth() + (total > 0 ? gap : 0);
+		}
+		int x = right ? std::max(0, width() - total) : 0;
+		for (auto &button : buttons)
+		{
+			const int w = std::min(button->idealWidth(), std::max(0, width() - x));
+			button->setGeometry(x, scaled(above), w, std::max(0, height() - scaled(above)));
+			x += w + gap;
+		}
+	}
+	void display(int, int) override {}
+
+private:
+	bool right = false;
+	int above = 0;
+	std::vector<std::shared_ptr<WIDGET>> buttons;
+};
+
+/// A count of a field's characters at the right (ex. "73 / 280"), and a note at the left (ex. "Noted 30 Nov 2026")
+class PlayerCardCount : public WIDGET
+{
+public:
+	PlayerCardCount(const std::shared_ptr<LobbyTextArea> &countedField, int countLimit, const WzString &leftText = WzString())
+		: field(countedField), limit(countLimit)
+	{
+		left.setText(leftText);
+		setTransparentToMouse(true);
+	}
+	int32_t idealHeight() override
+	{
+		return count.lineSize(currentMenuSkin()) + scaled(3);
+	}
+	void display(int xOffset, int yOffset) override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const WzRect rect = localRect(*this, xOffset, yOffset);
+		auto counted = field.lock();
+		if (!counted)
+		{
+			return;
+		}
+		const int length = static_cast<int>(counted->getText().length());
+		if (length != shownLength)
+		{
+			shownLength = length;
+			count.setText(text(astringf("%d / %d", length, limit)));
+		}
+		const int w = count.naturalWidth(skin);
+		const WzRect line(rect.x(), rect.y() + scaled(3), rect.width(), std::max(0, rect.height() - scaled(3)));
+		count.drawLeft(skin, WzRect(line.right() - w, line.y(), w, line.height()), length >= limit ? skin.colors().gold : skin.colors().label);
+		left.drawLeft(skin, WzRect(line.x(), line.y(), std::max(0, line.width() - w - scaled(10)), line.height()), skin.colors().label);
+	}
+
+private:
+	std::weak_ptr<LobbyTextArea> field;
+	int limit = 0;
+	int shownLength = -1;
+	MenuText count{MenuFont::Small};
+	MenuText left{MenuFont::Small};
 };
 
 // MARK: - A changed mark
@@ -368,7 +744,7 @@ public:
 		for (auto &row : rows)
 		{
 			row.label.drawLeft(skin, WzRect(rect.x(), y, labelW, h), c.text2);
-			const int valueX = rect.x() + labelW + m.gap;
+			const int valueX = rect.x() + labelW + scaled(10);
 			const int w = std::min(row.value.naturalWidth(skin), std::max(0, rect.right() - valueX));
 			row.value.drawLeft(skin, WzRect(valueX, y, w, h), c.text);
 			const int noteX = valueX + w + m.gap * 2 / 3;
@@ -572,10 +948,176 @@ private:
 	std::vector<Chip> chips;
 };
 
+// MARK: - Your alias and note
+
+#define PLAYERCARD_ALIAS_CHARACTERS	24
+#define PLAYERCARD_NOTE_CHARACTERS	280
+
+enum class PlayerCardMode
+{
+	View,
+	Edit,
+};
+
+enum class PlayerCardFocus
+{
+	Alias,
+	Note,
+};
+
+static void openPlayerCard(const LobbySlotView &row, const std::weak_ptr<WIDGET> &anchor, PlayerCardMode mode, PlayerCardFocus focus);
+
+/// Opens the card again (after the button or field that asks has finished with its click or key)
+static void reopenPlayerCard(const LobbySlotView &row, const std::weak_ptr<WIDGET> &anchor, PlayerCardMode mode, PlayerCardFocus focus = PlayerCardFocus::Alias)
+{
+	widgScheduleTask([row, anchor, mode, focus]() {
+		if (!anchor.expired())
+		{
+			openPlayerCard(row, anchor, mode, focus);
+		}
+	});
+}
+
+static std::string trimmed(const WzString &value)
+{
+	return value.trimmed().toUtf8();
+}
+
+/// Your alias and note for them: chips to add them, what you wrote with an Edit link, or the fields.
+/// Returns what starts editing the focused field, once the card is open (nothing if it isn't editing).
+static std::function<void ()> addLabelSection(LobbyMenu &menu, const LobbySlotView &row, const std::weak_ptr<WIDGET> &anchor, PlayerCardMode mode, PlayerCardFocus focus)
+{
+	const nonstd::optional<IdentityLabel> label = getIdentityLabel(row.markId);
+	const std::string alias = label.has_value() ? label->alias : std::string();
+	const std::string note = label.has_value() ? label->note : std::string();
+	if (mode == PlayerCardMode::Edit)
+	{
+		menu.addWidget(std::make_shared<PlayerCardSection>(text(_("Your alias")).toUpper()));
+		// TRANSLATORS: the placeholder of the alias field on a player's card, ex. "An alias for Kestrel"
+		auto aliasField = LobbyTextField::make(text(astringf(_("An alias for %s"), row.name.toUtf8().c_str())), MenuIcon::Tag, PLAYERCARD_ALIAS_CHARACTERS);
+		aliasField->setText(text(alias));
+		menu.addWidget(aliasField);
+		menu.addWidget(std::make_shared<PlayerCardSection>(text(_("Your note")).toUpper(), false, false));
+		auto noteField = LobbyTextArea::make(text(_("A note only you see")), PLAYERCARD_NOTE_CHARACTERS, 3);
+		noteField->setText(text(note));
+		menu.addWidget(noteField);
+		menu.addWidget(std::make_shared<PlayerCardCount>(noteField, PLAYERCARD_NOTE_CHARACTERS));
+
+		std::weak_ptr<LobbyTextField> weakAlias = aliasField;
+		std::weak_ptr<LobbyTextArea> weakNote = noteField;
+		const IdentityId id = row.markId;
+		auto save = [row, anchor, weakAlias, weakNote, id, alias, note]() {
+			auto aliasNow = weakAlias.lock();
+			auto noteNow = weakNote.lock();
+			if (!aliasNow || !noteNow)
+			{
+				return;
+			}
+			const std::string newAlias = trimmed(aliasNow->getText());
+			const std::string newNote = trimmed(noteNow->getText());
+			if (newAlias != alias)
+			{
+				setIdentityAlias(id, newAlias);
+			}
+			if (newNote != note)
+			{
+				setIdentityNote(id, newNote);
+			}
+			if (newAlias != alias || newNote != note)
+			{
+				identityMarkKeep(id);
+			}
+			LobbySlotView updated = row;
+			updated.alias = text(newAlias);
+			reopenPlayerCard(updated, anchor, PlayerCardMode::View);
+		};
+		auto cancel = [row, anchor]() {
+			reopenPlayerCard(row, anchor, PlayerCardMode::View);
+		};
+		// Enter in the alias, Ctrl+Enter in the note
+		aliasField->setOnCommit([save](LobbyTextField &, const WzString &) { save(); });
+		aliasField->setOnEscape(cancel);
+		noteField->setOnCommit([save](LobbyTextArea &, const WzString &) { save(); });
+		noteField->setOnEscape(cancel);
+		auto buttons = std::make_shared<PlayerCardButtons>(true, 8);
+		auto cancelButton = PlayerCardSmallButton::make(text(_("Cancel")), MenuButtonKind::Secondary);
+		cancelButton->setOnClick([cancel](MenuControl &) { cancel(); });
+		buttons->add(cancelButton);
+		auto saveButton = PlayerCardSmallButton::make(text(_("Save")), MenuButtonKind::Primary);
+		saveButton->setOnClick([save](MenuControl &) { save(); });
+		buttons->add(saveButton);
+		menu.addWidget(buttons);
+
+		const bool noteFirst = focus == PlayerCardFocus::Note;
+		return [weakAlias, weakNote, noteFirst]() {
+			if (noteFirst)
+			{
+				if (auto field = weakNote.lock())
+				{
+					field->startEditing();
+				}
+			}
+			else if (auto field = weakAlias.lock())
+			{
+				field->startEditing();
+			}
+		};
+	}
+
+	auto edit = [row, anchor](PlayerCardFocus where) {
+		return [row, anchor, where](MenuControl &) {
+			reopenPlayerCard(row, anchor, PlayerCardMode::Edit, where);
+		};
+	};
+	if (alias.empty() && note.empty())
+	{
+		menu.addWidget(std::make_shared<PlayerCardSection>(WzString()));
+		auto chips = std::make_shared<PlayerCardButtons>();
+		auto addAlias = PlayerCardAddChip::make(text(_("Add an alias")));
+		addAlias->setOnClick(edit(PlayerCardFocus::Alias));
+		chips->add(addAlias);
+		auto addNote = PlayerCardAddChip::make(text(_("Add a note")));
+		addNote->setOnClick(edit(PlayerCardFocus::Note));
+		chips->add(addNote);
+		menu.addWidget(chips);
+		// TRANSLATORS: under the buttons that add an alias and a note on a player's card
+		menu.addWidget(std::make_shared<PlayerCardText>(text(_("Stored locally. Only you see this. It stays with this identity, even if the name changes.")), MenuFont::Small, PlayerCardText::Tone::Label, 4));
+		return nullptr;
+	}
+	auto section = std::make_shared<PlayerCardSection>(text(_("Your note")).toUpper());
+	auto editLink = PlayerCardLink::make(text(_("Edit")), MenuIcon::Edit);
+	editLink->setOnClick(edit(note.empty() ? PlayerCardFocus::Note : PlayerCardFocus::Alias));
+	section->setAction(editLink);
+	menu.addWidget(section);
+	if (note.empty())
+	{
+		auto chips = std::make_shared<PlayerCardButtons>();
+		auto addNote = PlayerCardAddChip::make(text(_("Add a note")));
+		addNote->setOnClick(edit(PlayerCardFocus::Note));
+		chips->add(addNote);
+		menu.addWidget(chips);
+		return nullptr;
+	}
+	auto box = std::make_shared<PlayerCardNoteBox>(text(note));
+	box->initialize();
+	menu.addWidget(box);
+	if (label->noteUpdated.has_value())
+	{
+		// TRANSLATORS: when you last changed your note on a player, ex. "Noted 30 Nov 2026"
+		menu.addWidget(std::make_shared<PlayerCardText>(text(astringf(_("Noted %s"), profileFormatDate(label->noteUpdated.value()).c_str())), MenuFont::Small, PlayerCardText::Tone::Label, 4));
+	}
+	return nullptr;
+}
+
 // MARK: - The card
 
-void lobbyOpenPlayerCard(const LobbySlotView &row, WIDGET &anchor)
+static void openPlayerCard(const LobbySlotView &row, const std::weak_ptr<WIDGET> &anchor, PlayerCardMode mode, PlayerCardFocus focus)
 {
+	auto anchorWidget = anchor.lock();
+	if (!anchorWidget)
+	{
+		return;
+	}
 	// (in Compact, wider than the menus)
 	const bool compact = MenuLayout::current().compact();
 	auto menu = LobbyMenu::make(compact ? 520 : 392);
@@ -583,7 +1125,6 @@ void lobbyOpenPlayerCard(const LobbySlotView &row, WIDGET &anchor)
 	header->initialize();
 	menu->fitContentWidth(header->idealWidth());
 	menu->addWidget(header);
-	menu->addWidget(std::make_shared<PlayerCardGap>(12));
 	// (two IDs for one old ID: a profile imported twice, or someone passing as them)
 	if (!row.you && !row.markId.empty())
 	{
@@ -591,7 +1132,23 @@ void lobbyOpenPlayerCard(const LobbySlotView &row, WIDGET &anchor)
 		const auto firstId = oldId.empty() ? nonstd::nullopt : getKnownContinuingId(oldId);
 		if (firstId.has_value() && firstId.value() != row.markId)
 		{
+			menu->addWidget(std::make_shared<PlayerCardGap>(10));
 			menu->addWidget(std::make_shared<PlayerCardLinkNote>(firstId.value()));
+		}
+	}
+
+	// Yours, for a verified identity (the model gives no ID for an unverified one, or in a blind game)
+	const bool labels = !row.you && !row.markId.empty();
+	if (labels)
+	{
+		auto startEditing = addLabelSection(*menu, row, anchor, mode, focus);
+		if (mode == PlayerCardMode::Edit)
+		{
+			menu->addWidget(std::make_shared<PlayerCardGap>(2));
+			menu->open(*anchorWidget, false);
+			// (after the popover's own task, which puts the card on the screen, where the field can take the focus)
+			widgScheduleTask(startEditing);
+			return;
 		}
 	}
 
@@ -600,7 +1157,7 @@ void lobbyOpenPlayerCard(const LobbySlotView &row, WIDGET &anchor)
 	if (!row.you)
 	{
 		// TRANSLATORS: a section of a player's card, ex. "YOU AND KESTREL"
-		const WzString title = text(astringf(_("You and %s"), row.name.toUtf8().c_str())).toUpper();
+		const WzString title = text(astringf(_("You and %s"), (row.alias.isEmpty() ? row.name : row.alias).toUtf8().c_str())).toUpper();
 		auto facts = std::make_shared<PlayerCardFacts>();
 		nonstd::optional<KnownPlayerHistory> history;
 		if (!row.markId.empty() && !mine.identity.empty())
@@ -664,6 +1221,11 @@ void lobbyOpenPlayerCard(const LobbySlotView &row, WIDGET &anchor)
 		menu->addWidget(std::make_shared<PlayerCardSection>(text(row.you ? _("Your stats") : _("They report · not checked")).toUpper()));
 		menu->addWidget(std::make_shared<PlayerCardReported>(stats));
 	}
-	menu->addWidget(std::make_shared<PlayerCardGap>(4));
-	menu->open(anchor, false);
+	menu->addWidget(std::make_shared<PlayerCardGap>(2));
+	menu->open(*anchorWidget, false);
+}
+
+void lobbyOpenPlayerCard(const LobbySlotView &row, WIDGET &anchor, bool editing)
+{
+	openPlayerCard(row, anchor.shared_from_this(), editing ? PlayerCardMode::Edit : PlayerCardMode::View, PlayerCardFocus::Alias);
 }
