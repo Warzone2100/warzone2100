@@ -39,7 +39,8 @@
 
 class WIDGET;
 
-/// Opens the card for the row under \p anchor (closing any lobby menu open)
-void lobbyOpenPlayerCard(const LobbySlotView &row, WIDGET &anchor);
+/// Opens the card for the row under \p anchor (closing any lobby menu open). \p editing: with the fields for your
+/// alias and note open (ex. for tests)
+void lobbyOpenPlayerCard(const LobbySlotView &row, WIDGET &anchor, bool editing = false);
 
 #endif // __INCLUDED_SRC_TITLEUI_LOBBY_LOBBYPLAYERCARD_H__
