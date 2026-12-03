@@ -817,16 +817,18 @@ int cmdInputThreadFunc(void *)
 			{
 				std::string newAdminStrCopy(newadmin);
 				wzAsyncExecOnMainThread([newAdminStrCopy]{
+					wz_command_interface_output("WZCMD warning: admin add-hash is deprecated, use admin add-public-key or admin add-identity with the player's ID\n");
 					wz_command_interface_output("WZCMD info: Room admin hash added: %s\n", newAdminStrCopy.c_str());
 					addLobbyAdminIdentityHash(newAdminStrCopy);
 					refreshLobbyAdminStatusForConnectedPlayers();
 				});
 			}
 		}
-		else if(!strncmpl(line, "admin add-public-key "))
+		else if(!strncmpl(line, "admin add-identity ") || !strncmpl(line, "admin add-public-key "))
 		{
+			// admin add-identity is another name for admin add-public-key
 			char newadmin[1024] = {0};
-			int r = sscanf(line, "admin add-public-key %1023[^\n]s", newadmin);
+			int r = sscanf(line, "admin add-%*s %1023[^\n]s", newadmin);
 			if (r != 1)
 			{
 				wz_command_interface_output_onmainthread("WZCMD error: Failed to add room admin public key! (Expecting one parameter)\n");

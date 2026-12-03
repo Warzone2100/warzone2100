@@ -32,6 +32,9 @@ Player identity fields:
 	`info` messages carry non-critical data, but can help check that
 	`stdin` commands are executed correctly.
 
+* `WZCMD warning: <warning message>`\
+	`warning` messages say that a command still worked but is deprecated, and what to use instead.
+
 * `WZCHATCMD: <index> <ip> <hash> <b64pubkey> <b64name> <b64msg> <V|?> <oldid>`\
 	Passes a lobby slash command message - to log use of slash commands or implement additional operations.\
 	Fields after `WZCHATCMD: `:
@@ -84,14 +87,17 @@ If state of interface buffer is unknown and/or corrupted, interface can send a f
 * `exit`\
 	Shuts down **stdin reader interface**
 
+* `admin add-public-key <id>`\
+  `admin add-identity <id>`\
+	Adds a player ID to the list of room admins.
+	`admin add-public-key` also works with older versions, which take the old ID (the player's public key).
+
 * `admin add-hash <hash>`\
 	Adds hash to the list of room admins
+	- Deprecated: it replies with a warning. Use `admin add-public-key` or `admin add-identity` with the player's ID instead.
 
-* `admin add-public-key <pkey>`\
-	Adds public key to the list of room admins
-
-* `admin remove <pkey|hash>`\
-	Removes admin from room admins list by public key or hash
+* `admin remove <id|hash>`\
+	Removes admin from room admins list by ID or hash
 
 * `join <approve|approvespec|reject> <joinid> <code> <rejectmsg [^\n]>`\
 	Approve or reject an attempt to join the game.\
