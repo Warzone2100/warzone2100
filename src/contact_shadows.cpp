@@ -30,6 +30,7 @@
 
 #include "contact_shadows.h"
 
+#include "display.h"
 #include "display3d_render_graph.h"
 #include "display3d_render_internal.h"
 #include "depth_aware_blur.h"
@@ -98,8 +99,8 @@ struct Tuning
 	// STARTDISTANCE (2600) and zooms out to MAXDISTANCE (5000). A
 	// replay zooms out to MAXDISTANCE_REPLAY (7000). Full strength
 	// through the game limit, then fade across the replay range.
-	float fadeStartViewZ = 5000.f;
-	float fadeEndViewZ = 7000.f;
+	float fadeStartViewZ = static_cast<float>(MAXDISTANCE);
+	float fadeEndViewZ = static_cast<float>(MAXDISTANCE_REPLAY);
 	float edgeFadeWidth = 0.05f;
 	float blurDepthSigma = 0.0015f;
 };

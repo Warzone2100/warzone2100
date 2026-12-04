@@ -223,7 +223,11 @@ void main()
 		return;
 	}
 
-	int n = clamp(int(min(pixelCount + 0.5, stepCount)), 1, MAX_STEPS);
+	// The step count follows screen travel only. A ray near the view axis travels little
+	// on screen but far in view Z, and one step's view-Z gap could exceed the widened
+	// slab's cap and jump the caster, so also bound it by the view-Z span.
+	float zSteps = ceil(abs(rayEnd.z - rayOrig.z) / THICKNESS_MIN);
+	int n = clamp(int(min(max(pixelCount + 0.5, zSteps), stepCount)), 1, MAX_STEPS);
 	// jitter in [0, 1). Every step uses it, so t increases.
 	//   i = 1 -> about [0.5/n, 1/n]
 	//   i = 2 -> (1 + jitter) / n  which is always greater
