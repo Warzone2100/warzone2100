@@ -1066,7 +1066,7 @@ namespace gfx_api
 		>
 	>,
 	std::tuple<
-		texture_description<0, sampler_type::nearest_clamped, kSampler_depthTexture, pixel_format_target::texture_2d>,
+		texture_description<0, sampler_type::nearest_depth, kSampler_depthTexture, pixel_format_target::texture_2d>,
 		texture_description<1, sampler_type::nearest_clamped, kSampler_normalsTexture, pixel_format_target::texture_2d>
 	>, SHADER_CONTACT_SHADOW_GENERATE>;
 
@@ -1082,7 +1082,7 @@ namespace gfx_api
 	>,
 	std::tuple<
 		texture_description<0, sampler_type::bilinear, kSampler_occlusionTexture, pixel_format_target::texture_2d>,
-		texture_description<1, sampler_type::nearest_clamped, kSampler_depthTexture, pixel_format_target::texture_2d>
+		texture_description<1, sampler_type::nearest_depth, kSampler_depthTexture, pixel_format_target::texture_2d>
 	>, SHADER_CONTACT_SHADOW_BLUR>;
 
 	template<>

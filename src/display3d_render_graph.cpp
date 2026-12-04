@@ -351,6 +351,10 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 	one(gfx_api::PassId::SSRBlurH, &gfx_api::SSRBlurPSO::prewarm);
 	one(gfx_api::PassId::SSRBlurV, &gfx_api::SSRBlurPSO::prewarm);
 	one(gfx_api::PassId::SSRCompose, &gfx_api::SceneComposeSSRPSO::prewarm);
+	one(gfx_api::PassId::ContactShadowGenerate, &gfx_api::ContactShadowGeneratePSO::prewarm);
+	one(gfx_api::PassId::ContactShadowDownsample, &gfx_api::BilinearResamplePSO::prewarm);
+	one(gfx_api::PassId::ContactShadowBlurH, &gfx_api::ContactShadowBlurPSO::prewarm);
+	one(gfx_api::PassId::ContactShadowBlurV, &gfx_api::ContactShadowBlurPSO::prewarm);
 	one(gfx_api::PassId::FogApply, &gfx_api::SceneFogPSO::prewarm);
 	one(gfx_api::PassId::RangeRingSdfSensor, &gfx_api::RangeRingSdfSensorPSO::prewarm);
 	one(gfx_api::PassId::RangeRingSdfWeapon, &gfx_api::RangeRingSdfWeaponPSO::prewarm);
