@@ -111,6 +111,7 @@
 #include <unordered_set>
 #include <cstdlib>
 #include <queue>
+#include <concepts>
 
 static void to_json(nlohmann::ordered_json &j, const CorridorGateCarry &carry)
 {
@@ -990,8 +991,8 @@ static nlohmann::ordered_json upgradeDelta(const nlohmann::ordered_json &live, c
 	return v != 0 ? nlohmann::ordered_json(v) : nlohmann::ordered_json();
 }
 
-template<typename T>
-static std::enable_if_t<std::is_integral<T>::value> addUpgradeDelta(T &field, const nlohmann::ordered_json &delta)
+template<std::integral T>
+static void addUpgradeDelta(T &field, const nlohmann::ordered_json &delta)
 {
 	static_assert(sizeof(T) < sizeof(int64_t), "upgrade fields are expected to fit in an int64_t with room to add");
 	const int64_t v = static_cast<int64_t>(field) + delta.get<int64_t>();
