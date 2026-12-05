@@ -55,6 +55,8 @@
 #include <vector>
 #include <cstring>
 #include <limits>
+#include <mutex>
+#include <condition_variable>
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
 #endif
@@ -226,8 +228,27 @@ void wzPerfEnd(PERF_POINT pp)
 	gfx_api::context::get().debugPerfEnd(pp);
 }
 
+/// The screenshots being written, which screenShutDown() waits for (they write with PhysFS)
+static std::mutex screenshotSavesMutex;
+static std::condition_variable screenshotSavesDone;
+static size_t screenshotSavesRunning = 0;
+
+static void screenshotSaveFinished()
+{
+	{
+		std::lock_guard<std::mutex> lock(screenshotSavesMutex);
+		--screenshotSavesRunning;
+	}
+	screenshotSavesDone.notify_all();
+}
+
 void screenShutDown()
 {
+	{
+		std::unique_lock<std::mutex> lock(screenshotSavesMutex);
+		screenshotSavesDone.wait(lock, []() { return screenshotSavesRunning == 0; });
+	}
+
 	pie_ShutDown();
 	pie_TexShutDown();
 	iV_TextShutdown();
@@ -524,6 +545,7 @@ static int saveScreenshotThreadFunc(void * saveRequest)
 	}
 
 	delete pSaveRequest;
+	screenshotSaveFinished();
 	return 0;
 }
 
@@ -579,11 +601,16 @@ void screenDoDumpToDiskIfRequired()
 					}
 				}
 			);
+		{
+			std::lock_guard<std::mutex> lock(screenshotSavesMutex);
+			++screenshotSavesRunning;
+		}
 		WZ_THREAD * pSaveThread = wzThreadCreate(saveScreenshotThreadFunc, pSaveRequest);
 		if (pSaveThread == nullptr)
 		{
 			debug(LOG_ERROR, "Failed to create thread for PNG encoding");
 			delete pSaveRequest;
+			screenshotSaveFinished();
 		}
 		else
 		{
