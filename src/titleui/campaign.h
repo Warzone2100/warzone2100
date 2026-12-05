@@ -85,6 +85,8 @@ std::string campaignModCompatibilityText(const WzCampaignModInfo& modInfo);
 /// thread
 typedef std::function<void (std::vector<WzCampaignModInfo> availableCampaignMods)> LoadCampaignModsCompletion;
 void loadCampaignModsAsync(LoadCampaignModsCompletion completionHandler);
+/// Waits for the mods being listed, and lists no more (before the file system shuts down)
+void campaignModsShutdown();
 
 /// Starts a campaign (the original, or a campaign mod) at a campaign file's level, with a balance mod for the original
 /// campaign if one is given, and the tweak options' current values

@@ -33,6 +33,9 @@
 #include "../modding.h"
 #include "../version.h"
 
+#include <condition_variable>
+#include <mutex>
+
 #define WZ2100_CORE_CLASSIC_BALANCE_MOD_FILENAME "wz2100_camclassic.wz"
 #define WZ2100_CORE_PUMPKIN_BALANCE_MOD_FILENAME "wz2100_campumpkin.wz"
 
@@ -222,25 +225,80 @@ static int loadCampaignModsAsyncImpl(void* data)
 	return 0;
 }
 
+/// The threads listing the campaign mods
+struct CampaignModListings
+{
+	std::mutex turn;                 ///< held by the listing in progress (each mounts its mods at the same temporary path)
+	std::mutex mutex;
+	std::condition_variable idle;
+	size_t running = 0;              ///< started and not finished
+	bool shutDown = false;
+};
+static CampaignModListings campaignModListings;
+
+static int listCampaignModsThread(void *data)
+{
+	{
+		std::lock_guard<std::mutex> turn(campaignModListings.turn);
+		bool shutDown;
+		{
+			std::lock_guard<std::mutex> lock(campaignModListings.mutex);
+			shutDown = campaignModListings.shutDown;
+		}
+		if (shutDown)
+		{
+			delete static_cast<LoadCampaingModsRequest *>(data);
+		}
+		else
+		{
+			loadCampaignModsAsyncImpl(data);
+		}
+	}
+	{
+		std::lock_guard<std::mutex> lock(campaignModListings.mutex);
+		--campaignModListings.running;
+	}
+	campaignModListings.idle.notify_all();
+	return 0;
+}
+
 void loadCampaignModsAsync(LoadCampaignModsCompletion completionHandler)
 {
+	{
+		std::lock_guard<std::mutex> lock(campaignModListings.mutex);
+		if (campaignModListings.shutDown)
+		{
+			return;
+		}
+		++campaignModListings.running;
+	}
+
 	// Build the configuration data
 	auto pRequest = new LoadCampaingModsRequest();
 	pRequest->versionedCampaignModsPath = versionedModsPath(MODS_CAMPAIGN);
 	pRequest->versionedCampaignModsPath_platformDependent = convertToPlatformDependentPath(pRequest->versionedCampaignModsPath.c_str()).toUtf8();
 	pRequest->completionHandler = completionHandler;
 
-	WZ_THREAD * pLoadModsThread = wzThreadCreate(loadCampaignModsAsyncImpl, pRequest);
+	WZ_THREAD * pLoadModsThread = wzThreadCreate(listCampaignModsThread, pRequest);
 	if (pLoadModsThread == nullptr)
 	{
 		debug(LOG_ERROR, "Failed to create thread for loading campaign mods");
 		delete pRequest;
+		std::lock_guard<std::mutex> lock(campaignModListings.mutex);
+		--campaignModListings.running;
 	}
 	else
 	{
 		wzThreadDetach(pLoadModsThread);
 		// the thread handles deleting pRequest
 	}
+}
+
+void campaignModsShutdown()
+{
+	std::unique_lock<std::mutex> lock(campaignModListings.mutex);
+	campaignModListings.shutDown = true;
+	campaignModListings.idle.wait(lock, []() { return campaignModListings.running == 0; });
 }
 
 std::vector<WzCampaignTweakOptionSetting> buildTweakOptionSettings(optional<WzCampaignModInfo> modInfo)
