@@ -214,13 +214,13 @@ void SetStdOutToConsole_Win()
 
 #endif /* defined(WZ_OS_WIN) */
 
-static void poptPrintHelp(poptContext ctx, FILE *output)
+static void poptPrintHelp(poptContext ctx, FILE *output, bool listHidden = false)
 {
 	// TRANSLATORS: Summary of commandline option syntax
 	fprintf(output, _("Usage: %s [OPTION...]\n"), ctx->argv[0]);
 	for (int i = 0; i < ctx->size; i++)
 	{
-		if (ctx->table[i].hidden)
+		if (ctx->table[i].hidden && !listHidden)
 		{
 			continue;
 		}
@@ -368,6 +368,7 @@ typedef enum
 	CLI_FULLSCREEN,
 	CLI_GAME,
 	CLI_HELP,
+	CLI_HELP_DEV,
 	CLI_MOD_GLOB,
 	CLI_MOD_CA,
 	CLI_MOD_MP,
@@ -494,6 +495,7 @@ static const struct poptOption *getOptionsTable()
 		{ "fullscreen", POPT_ARG_NONE, CLI_FULLSCREEN, N_("Play in fullscreen mode"),           nullptr },
 		{ "game", POPT_ARG_STRING, CLI_GAME,       N_("Load a specific game mode"),         N_("level name") },
 		{ "help",  POPT_ARG_NONE, CLI_HELP,       N_("Show options and exit"),             nullptr },
+		{ "help-dev", POPT_ARG_NONE, CLI_HELP_DEV, "Show every option, with the test and debug ones --help leaves out, and exit", nullptr, true },
 		{ "mod", POPT_ARG_STRING, CLI_MOD_GLOB,   N_("Enable a global mod"),               N_("mod") },
 		{ "mod_ca", POPT_ARG_STRING, CLI_MOD_CA,     N_("Enable a campaign only mod"),        N_("mod") },
 		{ "mod_mp", POPT_ARG_STRING, CLI_MOD_MP,     N_("Enable a multiplay only mod"),       N_("mod") },
@@ -787,6 +789,10 @@ ParseCLIEarlyResult ParseCommandLineEarly(int argc, const char * const *argv)
 			poptPrintHelp(poptCon, stdout);
 			return ParseCLIEarlyResult::HANDLED_QUIT_EARLY_COMMAND;
 
+		case CLI_HELP_DEV:
+			poptPrintHelp(poptCon, stdout, true);
+			return ParseCLIEarlyResult::HANDLED_QUIT_EARLY_COMMAND;
+
 		case CLI_VERSION:
 			printf("Warzone 2100 - %s\n", version_getFormattedVersionString());
 			printf("%s, %s\n", version_getProjectCopyrightNotice(), version_getOriginalReleaseCopyrightNotice());
@@ -929,6 +935,7 @@ bool ParseCommandLine(int argc, const char * const *argv)
 		case CLI_FLUSHDEBUGSTDERR:
 		case CLI_CONFIGDIR:
 		case CLI_HELP:
+		case CLI_HELP_DEV:
 		case CLI_VERSION:
 		case CLI_GAMESTATE_SELFTEST:
 #if defined(WZ_OS_WIN)
