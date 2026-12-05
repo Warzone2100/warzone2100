@@ -152,7 +152,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 			[]() {
 				OptionChoices<HudReticuleChoice> result;
 				result.choices = {
-					{ _("Auto"), _("Compact with the Compact layout, otherwise Full."), HudReticuleChoice::Auto },
+					{ _("Auto"), _("Adjust automatically to match the HUD Layout."), HudReticuleChoice::Auto },
 					{ _("Full"), _("The standard reticule."), HudReticuleChoice::Full },
 					{ _("Compact"), _("Its buttons in a band two hexes high. Provides room in the Compact layout to see more content of other panels."), HudReticuleChoice::Compact },
 				};
