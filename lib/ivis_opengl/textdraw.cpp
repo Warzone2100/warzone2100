@@ -933,7 +933,8 @@ struct TextShaper
 			}
 			width += advances[i];
 		}
-		fit.belowWidth = static_cast<int32_t>((nextWidth + ellipsisAdvance) / 64);
+		// (the whole text, without an ellipsis, can fit before the next cluster does with one)
+		fit.belowWidth = static_cast<int32_t>(std::min<int64_t>(nextWidth + ellipsisAdvance, whole.x_advance) / 64);
 
 		const auto isSpace = [](uint32_t c) { return c == ' ' || c == '\t' || c == 0xA0 || c == 0x3000; };
 		const std::vector<uint32_t> text = codePoints;
