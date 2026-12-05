@@ -165,6 +165,33 @@ file(WRITE "${THORVG_CONFIG_DIR}/config.h.in"
 	"#define THORVG_SVG_LOADER_SUPPORT 1\n"
 )
 configure_file("${THORVG_CONFIG_DIR}/config.h.in" "${THORVG_CONFIG_DIR}/config.h" COPYONLY)
+# tvgInitializer.cpp defines the global operator new, new[], delete and delete[] (as tvg::malloc and tvg::free),
+# which replaces them for the whole game, and makes a failed new return null instead of throwing.
+# It's built from a copy without them.
+set(THORVG_INITIALIZER "${THORVG_DIR}/src/renderer/tvgInitializer.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${THORVG_INITIALIZER}")
+file(READ "${THORVG_INITIALIZER}" _thorvg_initializer)
+string(FIND "${_thorvg_initializer}" "void* operator new(std::size_t size)" _thorvg_operators_at)
+if(_thorvg_operators_at EQUAL -1)
+	message(FATAL_ERROR "No global operator new to leave out of ${THORVG_INITIALIZER}")
+endif()
+string(SUBSTRING "${_thorvg_initializer}" ${_thorvg_operators_at} -1 _thorvg_operators)
+string(SUBSTRING "${_thorvg_initializer}" 0 ${_thorvg_operators_at} _thorvg_initializer)
+# Only the four operators may follow, so that nothing else is left out
+string(REGEX REPLACE "[ \t\r\n]" "" _thorvg_operators "${_thorvg_operators}")
+if(NOT _thorvg_operators STREQUAL "void*operatornew(std::size_tsize){returntvg::malloc(size);}voidoperatordelete(void*ptr)noexcept{tvg::free(ptr);}void*operatornew[](std::size_tsize){returntvg::malloc(size);}voidoperatordelete[](void*ptr)noexcept{tvg::free(ptr);}")
+	message(FATAL_ERROR "${THORVG_INITIALIZER} doesn't end with the four global operators, as in ThorVG 1.1.3")
+endif()
+set(THORVG_INITIALIZER_COPY "${THORVG_CONFIG_DIR}/tvgInitializer.cpp")
+set(_thorvg_initializer_copied "")
+if(EXISTS "${THORVG_INITIALIZER_COPY}")
+	file(READ "${THORVG_INITIALIZER_COPY}" _thorvg_initializer_copied)
+endif()
+if(NOT _thorvg_initializer_copied STREQUAL _thorvg_initializer)
+	file(WRITE "${THORVG_INITIALIZER_COPY}" "${_thorvg_initializer}")
+endif()
+list(REMOVE_ITEM THORVG_SOURCES thorvg/src/renderer/tvgInitializer.cpp)
+list(APPEND THORVG_SOURCES "${THORVG_INITIALIZER_COPY}")
 add_library(thorvg STATIC ${THORVG_SOURCES})
 set_property(TARGET thorvg PROPERTY FOLDER "3rdparty")
 target_include_directories(thorvg BEFORE PRIVATE
