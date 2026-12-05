@@ -127,6 +127,7 @@
 #include "hci/teamstrategy.h"
 #include "screens/guidescreen.h"
 #include "titleui/library/ingamelibrary.h"
+#include "titleui/campaign.h"
 #include "titleui/widgets/gamebrowserform.h"
 #include "wzapi.h"
 #include "urlrequest.h"
@@ -1186,6 +1187,7 @@ void systemShutdown()
 	setUiObjectRefsEnabled(false);
 
 	inGameLibraryClose();
+	campaignModsShutdown(); // (its threads mount and read files)
 
 	NETclose();
 
