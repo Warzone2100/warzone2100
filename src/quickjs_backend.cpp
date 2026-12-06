@@ -453,6 +453,7 @@ static const char* serializableBuiltinKindConstructorName(JSBuiltinObjectKind ki
 }
 
 class quickjs_scripting_instance;
+static void QuickJS_FreeLiteralAtoms(JSContext *ctx);
 static std::map<JSContext*, quickjs_scripting_instance *> engineToInstanceMap;
 
 static void QJSRuntimeFree_LeakHandler_Error(const char* msg)
@@ -519,6 +520,7 @@ public:
 	virtual ~quickjs_scripting_instance()
 	{
 		engineToInstanceMap.erase(ctx);
+		QuickJS_FreeLiteralAtoms(ctx);
 
 		debug(LOG_INFO, "Destroying [%d]:%s/%s", player(), scriptPath().c_str(), scriptName().c_str());
 
@@ -1501,7 +1503,8 @@ JSValue convMax(const BASE_OBJECT *psObj, JSContext *ctx);
 JSValue convTemplate(const DROID_TEMPLATE *psTemplate, JSContext *ctx);
 JSValue convResearch(const RESEARCH *psResearch, JSContext *ctx, int player);
 
-static int QuickJS_DefinePropertyValue(JSContext *ctx, JSValueConst this_obj, const char* prop, JSValue val, int flags)
+/// For a property name that isn't a string literal (see QuickJS_DefinePropertyValue below).
+static int QuickJS_DefinePropertyValueDyn(JSContext *ctx, JSValueConst this_obj, const char* prop, JSValue val, int flags)
 {
 	JSAtom prop_name = JS_NewAtom(ctx, prop);
 	ASSERT_OR_RETURN(-1, prop_name != JS_ATOM_NULL, "Failed to create atom: %s", prop);
@@ -1509,6 +1512,69 @@ static int QuickJS_DefinePropertyValue(JSContext *ctx, JSValueConst this_obj, co
 	JS_FreeAtom(ctx, prop_name);
 	return ret;
 }
+
+/// Atoms for the string literal property names game objects are converted with, per context, keyed by the
+/// literal's address (a literal's address and contents never change). Main thread only (as engineToInstanceMap).
+static std::unordered_map<JSContext *, std::unordered_map<const char *, JSAtom>> literalAtomCache;
+static JSContext *literalAtomCacheLastCtx = nullptr;
+static std::unordered_map<const char *, JSAtom> *literalAtomCacheLast = nullptr;  // (references to elements survive a rehash)
+
+static JSAtom QuickJS_LiteralAtom(JSContext *ctx, const char *literal)
+{
+	if (ctx != literalAtomCacheLastCtx)
+	{
+		literalAtomCacheLast = &literalAtomCache[ctx];
+		literalAtomCacheLastCtx = ctx;
+	}
+	auto it = literalAtomCacheLast->find(literal);
+	if (it != literalAtomCacheLast->end())
+	{
+		return it->second;
+	}
+	JSAtom atom = JS_NewAtom(ctx, literal);
+	if (atom != JS_ATOM_NULL)
+	{
+		literalAtomCacheLast->emplace(literal, atom);
+	}
+	return atom;
+}
+
+/// Frees the cached atoms of a context, before the context goes.
+static void QuickJS_FreeLiteralAtoms(JSContext *ctx)
+{
+	auto it = literalAtomCache.find(ctx);
+	if (it != literalAtomCache.end())
+	{
+		for (const auto &entry : it->second)
+		{
+			JS_FreeAtom(ctx, entry.second);
+		}
+		literalAtomCache.erase(it);
+	}
+	if (literalAtomCacheLastCtx == ctx)
+	{
+		literalAtomCacheLastCtx = nullptr;
+		literalAtomCacheLast = nullptr;
+	}
+}
+
+/// The function behind QuickJS_DefinePropertyValue().
+template <size_t N>
+static int QuickJS_DefinePropertyValueLiteral(JSContext *ctx, JSValueConst this_obj, const char (&prop)[N], JSValue val, int flags)
+{
+	JSAtom prop_name = QuickJS_LiteralAtom(ctx, prop);
+	if (prop_name == JS_ATOM_NULL)
+	{
+		JS_FreeValue(ctx, val);
+		ASSERT_OR_RETURN(-1, false, "Failed to create atom: %s", prop);
+	}
+	return JS_DefinePropertyValue(ctx, this_obj, prop_name, val, flags);
+}
+
+/// Takes only a string literal for the name, whose atom is cached (`"" prop` compiles for nothing else).
+/// Use QuickJS_DefinePropertyValueDyn() for any other name.
+#define QuickJS_DefinePropertyValue(ctx, this_obj, prop, val, flags) \
+	QuickJS_DefinePropertyValueLiteral(ctx, this_obj, "" prop, val, flags)
 
 //;; ## Research
 //;;
@@ -1851,9 +1917,19 @@ JSValue convObj(const BASE_OBJECT *psObj, JSContext *ctx)
 	QuickJS_DefinePropertyValue(ctx, value, "name", JS_NewString(ctx, objInfo(psObj)), JS_PROP_ENUMERABLE);
 	QuickJS_DefinePropertyValue(ctx, value, "born", JS_NewUint32(ctx, psObj->born), JS_PROP_ENUMERABLE);
 	scripting_engine::GROUPMAP *psMap = scripting_engine::instance().getGroupMap(engineToInstanceMap.at(ctx));
-	if (psMap != nullptr && psMap->map().count(psObj) > 0) // FIXME:
+	bool hasGroup = false;
+	int group = 0;
+	if (psMap != nullptr)
 	{
-		int group = psMap->map().at(psObj); // FIXME:
+		const auto groupIt = psMap->map().find(psObj);
+		if (groupIt != psMap->map().end())
+		{
+			hasGroup = true;
+			group = groupIt->second;
+		}
+	}
+	if (hasGroup)
+	{
 		QuickJS_DefinePropertyValue(ctx, value, "group", JS_NewInt32(ctx, group), JS_PROP_ENUMERABLE);
 	}
 	else
@@ -4272,9 +4348,9 @@ JSValue constructUpgradesQuickJSValue(JSContext *ctx)
 						return JS_EXCEPTION;
 					}
 				}
-				QuickJS_DefinePropertyValue(ctx, entityBase, gameEntityName.c_str(), v, JS_PROP_ENUMERABLE);
+				QuickJS_DefinePropertyValueDyn(ctx, entityBase, gameEntityName.c_str(), v, JS_PROP_ENUMERABLE);
 			}
-			QuickJS_DefinePropertyValue(ctx, node, gameEntityClassName.c_str(), entityBase, JS_PROP_ENUMERABLE);
+			QuickJS_DefinePropertyValueDyn(ctx, node, gameEntityClassName.c_str(), entityBase, JS_PROP_ENUMERABLE);
 		}
 
 		// Finally
