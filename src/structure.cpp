@@ -3837,12 +3837,15 @@ static float CalcStructureSmokeInterval(float damage)
 	return static_cast<float>((((1. - damage) + 0.1) * 10) * STRUCTURE_DAMAGE_SCALING);
 }
 
-void _syncDebugStructure(const char *function, STRUCTURE const *psStruct, char ch)
+/// The values a structure's sync debug entry carries, ch first. See syncDebugStructureFormat.
+static constexpr size_t STRUCTURE_SYNC_VALUES = 12;
+static const char *const syncDebugStructureFormat = "%c structure%d = p%d;pos(%d,%d,%d),status%d,type%d,%c%.0d,bld%d,body%d";
+
+static void syncDebugStructureValues(STRUCTURE const *psStruct, char ch, int (&list)[STRUCTURE_SYNC_VALUES])
 {
 	if (psStruct->type != OBJ_STRUCTURE) {
 		ASSERT(false, "%c Broken psStruct->type %u!", ch, psStruct->type);
 		syncDebug("Broken psStruct->type %u!", psStruct->type);
-		return;
 	}
 	int ref = 0;
 	int refChr = ' ';
@@ -3877,7 +3880,7 @@ void _syncDebugStructure(const char *function, STRUCTURE const *psStruct, char c
 		break;
 	}
 
-	int list[] =
+	int values[] =
 	{
 		ch,
 
@@ -3890,7 +3893,15 @@ void _syncDebugStructure(const char *function, STRUCTURE const *psStruct, char c
 		(int)psStruct->currentBuildPts,
 		(int)psStruct->body,
 	};
-	_syncDebugIntList(function, "%c structure%d = p%d;pos(%d,%d,%d),status%d,type%d,%c%.0d,bld%d,body%d", list, ARRAY_SIZE(list));
+	static_assert(ARRAY_SIZE(values) == STRUCTURE_SYNC_VALUES, "STRUCTURE_SYNC_VALUES is out of step with the entry's values");
+	std::copy(std::begin(values), std::end(values), std::begin(list));
+}
+
+void _syncDebugStructure(const char *function, STRUCTURE const *psStruct, char ch)
+{
+	int list[STRUCTURE_SYNC_VALUES];
+	syncDebugStructureValues(psStruct, ch, list);
+	_syncDebugIntList(function, syncDebugStructureFormat, list, STRUCTURE_SYNC_VALUES);
 }
 
 int requestOpenGate(STRUCTURE *psStructure)
@@ -3957,7 +3968,9 @@ void structureUpdate(STRUCTURE *psBuilding, GameWorld& world)
 
 	const bool bMission = &world == &mission.gameWorld;
 
-	syncDebugStructure(psBuilding, '<');
+	int syncBefore[STRUCTURE_SYNC_VALUES];
+	syncDebugStructureValues(psBuilding, '<', syncBefore);
+	_syncDebugIntList(__FUNCTION__, syncDebugStructureFormat, syncBefore, STRUCTURE_SYNC_VALUES);
 
 	if (psBuilding->flags.test(OBJECT_FLAG_DIRTY) && !bMission)
 	{
@@ -4192,7 +4205,13 @@ void structureUpdate(STRUCTURE *psBuilding, GameWorld& world)
 		}
 	}
 
-	syncDebugStructure(psBuilding, '>');
+	// The closing entry only when this update changed something the entry carries.
+	int syncAfter[STRUCTURE_SYNC_VALUES];
+	syncDebugStructureValues(psBuilding, '>', syncAfter);
+	if (!std::equal(syncAfter + 1, syncAfter + STRUCTURE_SYNC_VALUES, syncBefore + 1))
+	{
+		_syncDebugIntList(__FUNCTION__, syncDebugStructureFormat, syncAfter, STRUCTURE_SYNC_VALUES);
+	}
 
 	CHECK_STRUCTURE(psBuilding);
 }
