@@ -2322,6 +2322,10 @@ static nlohmann::ordered_json writeFeature(const FEATURE *psFeature)
 {
 	nlohmann::ordered_json j = writeBaseObjectCommon(psFeature);
 	j["statId"] = psFeature->psStats->id.toUtf8();
+	// What the sync log last recorded for the feature (see featureUpdate).
+	j["syncLogged"] = psFeature->syncLogged;
+	j["syncLoggedBody"] = psFeature->syncLoggedBody;
+	j["syncLoggedPos"] = writeVector3i(psFeature->syncLoggedPos);
 	return j;
 }
 
@@ -2355,7 +2359,22 @@ static FEATURE *readFeature(GameWorld &world, const nlohmann::ordered_json &j, s
 		throw StateError("failed to reconstruct feature id " + std::to_string(id));
 	}
 	readBaseObjectCommon(j, psFeature);
-	// pos.z (foundation depth) is derived from the map by buildFeature - x/y are authoritative.
+	// The sync log's record of the feature (see featureUpdate). pos was restored exactly above, z included, so
+	// the saved logged position compares equal to it on the first update after the load, as it did before the save.
+	if (j.contains("syncLogged"))
+	{
+		psFeature->syncLogged = j.at("syncLogged").get<bool>();
+		psFeature->syncLoggedBody = j.at("syncLoggedBody").get<uint32_t>();
+		psFeature->syncLoggedPos = readVector3i(j.at("syncLoggedPos"));
+	}
+	else
+	{
+		// A document from before the logged state was saved: treat the feature as logged as it is now. (A classic save
+		// has no record either, and the feature's constructor makes it log once on its first update, like a new game.)
+		psFeature->syncLogged = true;
+		psFeature->syncLoggedBody = psFeature->body;
+		psFeature->syncLoggedPos = psFeature->pos;
+	}
 	return psFeature;
 }
 

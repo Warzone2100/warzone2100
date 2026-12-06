@@ -73,6 +73,12 @@ struct FEATURE : public BASE_OBJECT
 	float foundationDepth;           ///< Depth of features's foundation		// DISPLAY-ONLY
 
 	inline Vector2i size() const { return psStats->size(); }
+
+	/// The state the sync log last recorded for this feature (see featureUpdate). Saved, so a loaded game writes
+	/// the same sync stream.
+	bool     syncLogged = false;
+	uint32_t syncLoggedBody = 0;
+	Vector3i syncLoggedPos = Vector3i(0, 0, 0);
 };
 
 #endif // __INCLUDED_FEATUREDEF_H__
