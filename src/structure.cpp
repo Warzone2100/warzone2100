@@ -7115,6 +7115,11 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 			// remove structure from one list
 			removeStructureFromList(psStructure, gameWorld.objects);
 
+			// Clear the tile bits set for the old owner (AUXBITS_OUR_BUILDING for its allies, a gate's AUXBITS_NONPASSABLE
+			// for its enemies), and set them below as a load does for the new owner.
+			const bool padBlocking = structureRearmPadBlocking(psStructure, gameWorld.map);
+			auxStructureNonblocking(psStructure, gameWorld.map);
+
 			psStructure->selected = false;
 
 			// change player id
@@ -7126,6 +7131,14 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 
 			// add to other list.
 			addStructure(psStructure, gameWorld.objects);
+			if (psStructure->pStructureType->type != REF_REARM_PAD)  // as buildStructureDir() places it
+			{
+				auxStructureBlocking(psStructure, gameWorld.map);
+			}
+			else if (padBlocking)
+			{
+				structureApplyRearmPadBlocking(psStructure, gameWorld.map);
+			}
 
 			// increment structure count for new owner
 			UDWORD max = psStructure->pStructureType - asStructureStats;
@@ -7166,6 +7179,8 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 			{
 				buildingComplete(psStructure, gameWorld);
 			}
+			// buildingComplete() sets a gate's bits as closed: set them for the state the gate is in
+			structureApplyGateStateBlocking(psStructure, gameWorld.map);
 			//since the structure isn't being rebuilt, the visibility code needs to be adjusted
 			//make sure this structure is visible to selectedPlayer
 			psStructure->visible[attackPlayer] = UINT8_MAX;
