@@ -44,9 +44,49 @@
 
 #include <math.h>
 #include <algorithm>
+#include <cfenv>
 
 static uint16_t trigSinTable[0x4001];
 static uint16_t trigAtanTable[0x2001];
+
+// Checks iSqrt() and i64Sqrt() on every perfect square and on the value one below the next, for every root of
+// a 32-bit input (`step` roots at a time), plus the 64-bit roots around UINT32_MAX and around 2^26, above
+// which a double sqrt is no longer exact on its own.
+// Inputs go through a volatile so the square roots can't be evaluated at compile time or hoisted across the
+// fesetround() calls (the build doesn't set FENV_ACCESS), which would side-step the rounding mode in effect.
+static void checkSquareRoots(uint32_t step, const char *environment)
+{
+	volatile uint32_t v32 = 0;
+	volatile uint64_t v64 = 0;
+
+	for (uint32_t test = 0x0000; test < 0x10000; test += step)
+	{
+		v32 = test * test;
+		uint32_t lower = v32;
+		v32 = (test + 1) * (test + 1) - 1;
+		uint32_t upper = v32;
+		ASSERT((uint32_t)iSqrt(lower) == test, "Sanity check failed (%s), iSqrt(%" PRIu32") gave %" PRIu32" instead of %" PRIu32"!", environment, lower, (uint32_t)iSqrt(lower), test);
+		ASSERT((uint32_t)iSqrt(upper) == test, "Sanity check failed (%s), iSqrt(%" PRIu32") gave %" PRIu32" instead of %" PRIu32"!", environment, upper, (uint32_t)iSqrt(upper), test);
+	}
+
+	static const struct { uint64_t from, to; } ranges64[] = {
+		{ 0xFFFE0000u, 0x100020000ull },                   // around the top of the 32-bit root range, wrapping past UINT32_MAX
+		{ (1ull << 26) - 0x400, (1ull << 26) + 0x400 },  // around 2^26
+	};
+	for (const auto &range : ranges64)
+	{
+		for (uint64_t test = range.from; test < range.to; test += step)
+		{
+			const uint64_t root = test & 0xFFFFFFFF;
+			v64 = root * root;
+			uint64_t lower = v64;
+			v64 = (root + 1) * (root + 1) - 1;  // wraps to UINT64_MAX for root == UINT32_MAX, as intended
+			uint64_t upper = v64;
+			ASSERT((uint32_t)i64Sqrt(lower) == root, "Sanity check failed (%s), i64Sqrt(%" PRIu64") gave %" PRIu32" instead of %" PRIu64"!", environment, lower, (uint32_t)i64Sqrt(lower), root);
+			ASSERT((uint32_t)i64Sqrt(upper) == root, "Sanity check failed (%s), i64Sqrt(%" PRIu64") gave %" PRIu32" instead of %" PRIu64"!", environment, upper, (uint32_t)i64Sqrt(upper), root);
+		}
+	}
+}
 
 /* Initialise the Trig tables */
 bool trigInitialise(void)
@@ -72,21 +112,27 @@ bool trigInitialise(void)
 	crc = ~crcSumU16(0, trigAtanTable, sizeof(trigAtanTable) / sizeof(*trigAtanTable));
 	ASSERT(crc == 0xD2797F85, "Bad trigAtanTable CRC = 0x%08X, atan function is broken.", crc);
 
-	// Test large and small square roots.
-	for (uint32_t test = 0x0000; test != 0x10000; ++test)
-	{
-		uint32_t lower = test * test;
-		uint32_t upper = (test + 1) * (test + 1) - 1;
-		ASSERT((uint32_t)iSqrt(lower) == test, "Sanity check failed, iSqrt(%" PRIu32") gave %" PRIu32" instead of %" PRIu32"!", lower, (uint32_t)iSqrt(lower), test);
-		ASSERT((uint32_t)iSqrt(upper) == test, "Sanity check failed, iSqrt(%" PRIu32") gave %" PRIu32" instead of %" PRIu32"!", upper, (uint32_t)iSqrt(upper), test);
-	}
-	for (uint64_t test = 0xFFFE0000; test != 0x00020000; test = (test + 1) & 0xFFFFFFFF)
-	{
-		uint64_t lower = test * test;
-		uint64_t upper = (test + 1) * (test + 1) - 1;
-		ASSERT((uint32_t)i64Sqrt(lower) == test, "Sanity check failed, i64Sqrt(%" PRIu64") gave %" PRIu32" instead of %" PRIu64"!", lower, (uint32_t)i64Sqrt(lower), test);
-		ASSERT((uint32_t)i64Sqrt(upper) == test, "Sanity check failed, i64Sqrt(%" PRIu64") gave %" PRIu32" instead of %" PRIu64"!", upper, (uint32_t)i64Sqrt(upper), test);
-	}
+	// Test large and small square roots, in the default floating-point environment and under each directed
+	// rounding mode (a library may leave a thread in one). <cfenv> only names the modes the platform has
+	// (Emscripten's has round-to-nearest alone), and fesetround() may still refuse one at run time.
+	checkSquareRoots(1, "default");
+	const int originalRoundingMode = fegetround();
+	auto checkUnderRoundingMode = [](int mode, const char *name) {
+		if (fesetround(mode) == 0)
+		{
+			checkSquareRoots(7, name);  // sparser sweep
+		}
+	};
+#if defined(FE_UPWARD)
+	checkUnderRoundingMode(FE_UPWARD, "FE_UPWARD");
+#endif
+#if defined(FE_DOWNWARD)
+	checkUnderRoundingMode(FE_DOWNWARD, "FE_DOWNWARD");
+#endif
+#if defined(FE_TOWARDZERO)
+	checkUnderRoundingMode(FE_TOWARDZERO, "FE_TOWARDZERO");
+#endif
+	fesetround(originalRoundingMode);
 
 	return true;
 }
@@ -152,52 +198,7 @@ uint16_t iAtan2(int32_t s, int32_t c)
 	       : d + 0x4000 - trigAtanTable[((int64_t)k * 0x2000 + j / 2) / j];
 }
 
-int32_t iSqrt(uint32_t n)
-{
-	uint32_t r = (uint32_t) sqrt((double)n);          // Calculate square root, rounded down. Excess precision does not change the result.
-
-	// Check that we got the right result.
-	ASSERT((int32_t)(r * r - n) <= 0 && (int32_t)((r + 1) * (r + 1) - n) > 0, "Too badly broken sqrt function, iSqrt(%u) = %u.", (unsigned)n, (unsigned)r);
-
-	return r;
-}
-
-int32_t i64Sqrt(uint64_t n)
-{
-	uint64_t r;
-	if (sizeof(void *) > 4)
-	{
-		r = (uint64_t) sqrt((double)n);          // Calculate square root, usually rounded down. Excess precision may result in rounding down instead of up, which is fine.
-	}
-	else
-	{
-		// Bad compiler workaround. On some compilers, sqrt() seems to have somehow been taking 64-bit doubles and returning 80-bit doubles, breaking expected rounding behaviour.
-		r = (uint64_t) sqrtl(n);         // Calculate square root, usually rounded down. Excess precision may result in rounding down instead of up, which is fine.
-	}
-
-	// Correct for different rounding & precision
-	// See: https://codereview.stackexchange.com/questions/69069/computing-the-square-root-of-a-64-bit-integer
-	r = std::min(r, (uint64_t)UINT32_MAX);
-	while (r * r > n)
-		r--;
-	while (n - r * r > r * 2)
-		r++;
-
-	// Check that we got the right result.
-	ASSERT((int64_t)(r * r - n) <= 0 && (int64_t)((r + 1) * (r + 1) - n) > 0, "Too badly broken sqrt function, i64Sqrt(%" PRIu64") = %" PRIu64".", n, r);
-
-	return static_cast<int32_t>(r);
-}
-
-int32_t iHypot(int32_t x, int32_t y)
-{
-	return i64Sqrt((uint64_t)x * x + (uint64_t)y * y); // Casting from int32_t to uint64_t does sign extend.
-}
-
-int32_t iHypot3(int32_t x, int32_t y, int32_t z)
-{
-	return i64Sqrt((uint64_t)x * x + (uint64_t)y * y + (uint64_t)z * z); // Casting from int32_t to uint64_t does sign extend.
-}
+// iSqrt(), i64Sqrt(), iHypot() and iHypot3() are defined inline in trig.h.
 
 // For testing above functions.
 #if 0
