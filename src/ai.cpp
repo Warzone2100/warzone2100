@@ -1004,14 +1004,36 @@ bool aiChooseTarget(BASE_OBJECT *psObj, BASE_OBJECT **ppsTarget, int weapon_slot
 
 			const STRUCTURE *psStructAttacker = (const STRUCTURE *)psObj;
 			const bool canAttack = psStructAttacker->numWeaps > 0 && psStructAttacker->asWeaps[0].nStat != 0;
+			auto isShootable = [&](const BASE_OBJECT *psCurr) {
+				return canAttack && psCurr->type != OBJ_FEATURE && !psCurr->died
+				    && !aiCheckAlliances(psCurr->player, psObj->player)
+				    && validTarget(psObj, psCurr, weapon_slot) && psCurr->visible[psObj->player] == UBYTE_MAX
+				    && objPosDiffSq(psObj, psCurr) < longRange * longRange;
+			};
+
+			// Keep the slot's current target unless a candidate beats its weight by more than OLD_TARGET_THRESHOLD, as
+			// droids do. A doomed target's weight is a tenth of what it would be (-1 for a slow weapon, which drops it).
+			// Only a target within the scan's own radius is kept, so one a sensor designated beyond the structure's sight
+			// is dropped when the designation ends. A kept target is held by the structure's own sight (a sensor still
+			// designating it was answered above), so its origin is ORIGIN_VISUAL.
+			BASE_OBJECT *psCurrTarget = bUpdateTarget ? psStructAttacker->psTarget[weapon_slot] : nullptr;
+			if (psCurrTarget != nullptr && isShootable(psCurrTarget)
+			    && objPosDiffSq(psObj, psCurrTarget) <= srange * srange
+			    && lineOfFire(psObj, psCurrTarget, weapon_slot, true))
+			{
+				const int currTargetValue = targetAttackWeightIfGreaterThan(-1, psCurrTarget, psObj, weapon_slot, true);
+				if (currTargetValue > 0)
+				{
+					tmpOrigin = ORIGIN_VISUAL;
+					psTarget = psCurrTarget;
+					tarDist = 0;  // a candidate of exactly the seeded weight doesn't win on distance: it has to beat it
+					targetValue = currTargetValue + OLD_TARGET_THRESHOLD;
+				}
+			}
 
 			for (BASE_OBJECT *psCurr : gridStartIterate(psObj->pos.x, psObj->pos.y, srange))
 			{
-				/* Check that it is a valid target */
-				if (canAttack && psCurr->type != OBJ_FEATURE && !psCurr->died
-				    && !aiCheckAlliances(psCurr->player, psObj->player)
-				    && validTarget(psObj, psCurr, weapon_slot) && psCurr->visible[psObj->player] == UBYTE_MAX
-				    && objPosDiffSq(psObj, psCurr) < longRange * longRange)
+				if (isShootable(psCurr))
 				{
 					int newTargetValue = targetAttackWeightIfGreaterThan(targetValue - 1, psCurr, psObj, weapon_slot, true);
 					// See if in sensor range and visible
