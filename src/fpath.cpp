@@ -24,6 +24,7 @@
  *
  */
 
+#include <algorithm>
 #include <future>
 #include <thread>
 #include <unordered_map>
@@ -393,6 +394,69 @@ bool fpathBaseBlockingTile(const WorldMapState& mapState, SDWORD x, SDWORD y, PR
 
 	// the MAX hack below is because blockTile() range does not include player-specific versions...
 	return (blockTile(mapState, x, y, MAX(0, mapIndex - MAX_PLAYERS)) & unitbits) != 0;  // finally check if move is blocked by propulsion related factors
+}
+
+void fpathBaseBlockingRow(const WorldMapState& mapState, SDWORD y, PROPULSION_TYPE propulsion, int mapIndex, FPATH_MOVETYPE moveType, uint8_t *row)
+{
+	// fpathBaseBlockingTile()'s tests in the same order, with the x-independent ones done once per row.
+	// Keep the two in step.
+	const int width = mapState.width;
+	const bool scrollLimited = propulsion != PROPULSION_TYPE_LIFT;
+
+	// Rows blocked outright: off the map or on its top border, and outside the scroll limits.
+	if (y < 1 || y > mapState.height - 1
+	    || (scrollLimited && (y < mapState.scroll.minY + 1 || y >= mapState.scroll.maxY - 1)))
+	{
+		std::fill_n(row, width, 1);
+		return;
+	}
+
+	// The columns the tile test reads the maps for, [first, last). The rest is blocked.
+	int first = 1;
+	int last = width;
+	if (scrollLimited)
+	{
+		first = std::max(first, mapState.scroll.minX + 1);
+		last = std::min(last, mapState.scroll.maxX - 1);
+	}
+	first = std::min(first, width);
+	last = std::clamp(last, first, width);
+	std::fill_n(row, first, 1);
+	std::fill_n(row + last, width - last, 1);
+
+	int auxMask = 0;
+	switch (moveType)
+	{
+	case FMT_MOVE:   auxMask = AUXBITS_NONPASSABLE; break;
+	case FMT_ATTACK: auxMask = AUXBITS_OUR_BUILDING; break;
+	case FMT_BLOCK:  auxMask = AUXBITS_BLOCKING; break;
+	}
+	const unsigned unitbits = prop2bits(propulsion);
+	const bool buildingsBlock = (unitbits & FEATURE_BLOCKED) != 0;
+
+	const size_t rowStart = static_cast<size_t>(y) * static_cast<size_t>(width);
+	// For a player index outside its table auxTile() answers AUXBITS_ALL.
+	const bool auxValid = mapIndex >= 0 && mapIndex < MAX_PLAYERS + AUX_MAX;
+	ASSERT(auxValid, "invalid player: %d", mapIndex);
+	if (!auxValid && buildingsBlock && (AUXBITS_ALL & auxMask) != 0)
+	{
+		std::fill(row + first, row + last, true);
+		return;
+	}
+	const uint8_t *block = mapState.blockMap[MAX(0, mapIndex - MAX_PLAYERS)].get() + rowStart;
+	if (!auxValid)
+	{
+		for (int x = first; x < last; ++x)
+		{
+			row[x] = (block[x] & unitbits) != 0;
+		}
+		return;
+	}
+	const uint8_t *aux = mapState.auxMap[mapIndex].get() + rowStart;
+	for (int x = first; x < last; ++x)
+	{
+		row[x] = (buildingsBlock && (aux[x] & auxMask) != 0) || (block[x] & unitbits) != 0;
+	}
 }
 
 bool fpathDroidBlockingTile(DROID *psDroid, const WorldMapState& mapState, int x, int y, FPATH_MOVETYPE moveType)

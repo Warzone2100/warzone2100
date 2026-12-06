@@ -127,6 +127,10 @@ bool fpathBlockingTileScrollIgnored(const WorldMapState& mapState, SDWORD x, SDW
 bool fpathDroidBlockingTile(DROID *psDroid, const WorldMapState& mapState, int x, int y, FPATH_MOVETYPE moveType);
 bool fpathBaseBlockingTile(const WorldMapState& mapState, SDWORD x, SDWORD y, PROPULSION_TYPE propulsion, int player, FPATH_MOVETYPE moveType);
 
+/// Writes fpathBaseBlockingTile(mapState, x, y, propulsion, player, moveType) for every x of row y into
+/// row[0 .. width), as 0 or 1.
+void fpathBaseBlockingRow(const WorldMapState& mapState, SDWORD y, PROPULSION_TYPE propulsion, int player, FPATH_MOVETYPE moveType, uint8_t *row);
+
 static inline bool fpathBlockingTile(const WorldMapState& mapState, Vector2i tile, PROPULSION_TYPE propulsion)
 {
 	return fpathBlockingTile(mapState, tile.x, tile.y, propulsion);
