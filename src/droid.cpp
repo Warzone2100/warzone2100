@@ -3170,7 +3170,7 @@ bool isTransporter(DROID_TEMPLATE const *psTemplate)
 
 bool DROID::isFlightBasedTransporter() const
 {
-	return getPropulsionStats()->propulsionType == PROPULSION_TYPE_LIFT && isTransporter();
+	return isTransporter() && getPropulsionStats()->propulsionType == PROPULSION_TYPE_LIFT;
 }
 
 //access functions for vtols
