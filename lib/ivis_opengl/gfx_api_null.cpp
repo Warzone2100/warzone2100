@@ -587,7 +587,12 @@ gfx_api::context::swap_interval_mode null_context::getSwapInterval() const
 
 bool null_context::textureFormatIsSupported(gfx_api::pixel_format_target target, gfx_api::pixel_format format, gfx_api::pixel_format_usage::flags usage)
 {
-	// no matter what the input is, return true (since this null backend doesn't care and no-ops whatever it gets)
+	// Report the compressed formats as unsupported, so the texture loaders don't transcode every texture on the CPU for a backend that discards it.
+	if ((format >= gfx_api::pixel_format::FORMAT_RGB_BC1_UNORM && format <= gfx_api::pixel_format::FORMAT_ASTC_4x4_UNORM)
+	    || (format >= gfx_api::pixel_format::FORMAT_RGB_BC1_SRGB && format <= gfx_api::pixel_format::FORMAT_ASTC_4x4_SRGB))
+	{
+		return false;
+	}
 	return true;
 }
 
