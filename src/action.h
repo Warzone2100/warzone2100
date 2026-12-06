@@ -119,6 +119,7 @@ bool actionVTOLLandingPos(DROID const *psDroid, Vector2i *p);
 
 // Throttle how often we look for a new target
 // Notes: deltaGameTime is either 0 (if no gameTime update was processed) or GAME_TICKS_PER_UPDATE
+// Reads only the object's id, so it serves any BASE_OBJECT (structures use it too)
 #define IS_TIME_TO_CHECK_FOR_NEW_TARGET(psDroid) \
 (psDroid->id + gameTime) / TARGET_CHECK_NEW_SKIP_TICKS != (psDroid->id + gameTime - deltaGameTime) / TARGET_CHECK_NEW_SKIP_TICKS
 
