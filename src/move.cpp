@@ -65,6 +65,8 @@
 #include "movebench.h"
 #include "perfcounters.h"
 
+#include <optional>
+
 /* max and min vtol heights above terrain */
 #define	VTOL_HEIGHT_MIN				250
 #define	VTOL_HEIGHT_LEVEL			300
@@ -124,6 +126,65 @@ static steering::SteeringManager& moveSteeringManager()
 	}();
 	return instance;
 }
+
+namespace
+{
+
+/// The objects within OBJ_MAXRADIUS of a droid, fetched from the grid once per moveUpdateDroid() and shared by
+/// the steering obstacle scan, the squish check and the collision slide. Nothing between those moves an object,
+/// and the one that kills (the squish check) leaves the victim in the grid with its died flag set, which every
+/// consumer reads live. Made on first use.
+///
+/// The query keeps its keys so the steering scan can take its smaller radius as a gridSubQuery().
+struct MoveNeighbourhood
+{
+	explicit MoveNeighbourhood(const DROID *psDroid)
+		: nearby(gridStartIterateWithKeys(psDroid->pos.x, psDroid->pos.y, OBJ_MAXRADIUS))
+		, centre(psDroid->pos.xy())
+	{}
+	GridQuery nearby;
+	Vector2i centre;
+};
+
+/// Installed by moveUpdateDroid() for the droid it is updating. The optional lives in that frame, so the grid
+/// buffer is released after every query nested inside the update (the buffer pool is LIFO).
+struct MoveNeighbourhoodScope
+{
+	MoveNeighbourhoodScope(const DROID *psDroid, std::optional<MoveNeighbourhood> &storage)
+	{
+		ASSERT(current == nullptr, "moveUpdateDroid is not re-entrant");
+		current = &storage;
+		droid = psDroid;
+	}
+	~MoveNeighbourhoodScope()
+	{
+		current = nullptr;
+		droid = nullptr;
+	}
+	static std::optional<MoveNeighbourhood> *current;
+	static const DROID *droid;
+};
+std::optional<MoveNeighbourhood> *MoveNeighbourhoodScope::current = nullptr;
+const DROID *MoveNeighbourhoodScope::droid = nullptr;
+
+/// The shared neighbourhood query of the droid moveUpdateDroid() is updating, made on the first call.
+const GridQuery &moveNeighbours(const DROID *psDroid)
+{
+	ASSERT(MoveNeighbourhoodScope::current != nullptr && MoveNeighbourhoodScope::droid == psDroid,
+	       "moveNeighbours() outside moveUpdateDroid() of this droid");
+	std::optional<MoveNeighbourhood> &storage = *MoveNeighbourhoodScope::current;
+	if (!storage.has_value())
+	{
+		storage.emplace(psDroid);
+	}
+	// Every consumer scans around the droid's current position, which the model function only moves after the
+	// last scan.
+	ASSERT(storage->centre == psDroid->pos.xy(), "droid %u moved from (%d,%d) to (%d,%d) between neighbourhood scans",
+	       psDroid->id, storage->centre.x, storage->centre.y, psDroid->pos.x, psDroid->pos.y);
+	return storage->nearby;
+}
+
+}  // namespace
 
 void moveInit()
 {
@@ -791,7 +852,7 @@ static void moveCheckSquished(DROID *psDroid, int32_t emx, int32_t emy)
 	const int32_t   mx = gameTimeAdjustedAverage(emx, EXTRA_PRECISION);
 	const int32_t   my = gameTimeAdjustedAverage(emy, EXTRA_PRECISION);
 
-	for (BASE_OBJECT *psObj : gridStartIterate(psDroid->pos.x, psDroid->pos.y, OBJ_MAXRADIUS))
+	for (BASE_OBJECT *psObj : moveNeighbours(psDroid))
 	{
 		if (psObj->type != OBJ_DROID || ((DROID *)psObj)->droidType != DROID_PERSON)
 		{
@@ -1379,7 +1440,7 @@ static void moveCalcDroidSlide(DROID *psDroid, int *pmx, int *pmy)
 	const int32_t steppedY = psDroid->pos.y + spmy;
 
 	BASE_OBJECT *psObst = nullptr;
-	for (BASE_OBJECT *psObj : gridStartIterate(psDroid->pos.x, psDroid->pos.y, OBJ_MAXRADIUS))
+	for (BASE_OBJECT *psObj : moveNeighbours(psDroid))
 	{
 		if (psObj->died)
 		{
@@ -1632,6 +1693,12 @@ static uint16_t moveGetDirection(DROID *psDroid)
 	ctx.speed = psDroid->sMove.speed;
 	ctx.maxSpeed = psDroid->getPropulsionStats()->maxSpeed;
 	ctx.radius = moveObjRadius(psDroid);
+	// The ground models share one 4-tile query between the obstacle scan, the squish check and the slide. A
+	// VTOL scans nothing but obstacles, so it makes its own 2-tile query, as before.
+	if (psDroid->getPropulsionStats()->propulsionType != PROPULSION_TYPE_LIFT)
+	{
+		ctx.nearbyObjects = moveNeighbours;
+	}
 
 	// Calculate steering direction
 	return moveSteeringManager().calculateSteeringDirection(ctx);
@@ -2529,6 +2596,8 @@ static bool droidMovingToWork(const DROID *psDroid)
 void moveUpdateDroid(DROID *psDroid)
 {
 	WZ_PERF_SCOPE(T_moveUpdateDroid);
+	std::optional<MoveNeighbourhood> neighbourhood;
+	MoveNeighbourhoodScope neighbourhoodScope(psDroid, neighbourhood);
 	UDWORD				oldx, oldy;
 	UBYTE				oldStatus = psDroid->sMove.Status;
 	SDWORD				moveSpeed;
