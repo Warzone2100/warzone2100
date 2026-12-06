@@ -36,6 +36,7 @@
 #else
 #include <signal.h>
 #endif
+#include "wzglobal.h"	// For WZ_DECL_COLD
 #include "macros.h"
 #include "types.h"
 
@@ -84,12 +85,21 @@ extern bool assertEnabled;
 #endif
 
 
-/** Deals with failure in an assert. Expression is (re-)evaluated for output in the assert() call. */
+/**
+ * Logs a failed assert: the caller's message, then the "Assert in Warzone" line naming the location, the
+ * expression and the last script event.
+ */
+#if defined(__MINGW32__) || defined(__MINGW64__)
+WZ_DECL_COLD void _wzAssertFailed(int line, const char *function, const char *location_description, const char *expr_string, const char *str, ...) WZ_DEBUG_DECL_FORMAT(__MINGW_PRINTF_FORMAT, 5, 6);
+#else
+WZ_DECL_COLD void _wzAssertFailed(int line, const char *function, const char *location_description, const char *expr_string, const char *str, ...) WZ_DEBUG_DECL_FORMAT(printf, 5, 6);
+#endif
+
+/** Deals with failure in an assert. Expression is (re-)evaluated for output in the assert() call, which stays
+ *  at the call site so the platform assert dialog names the real expression and location. */
 #define ASSERT_FAILURE(expr, expr_string, location_description, function, ...) \
 	( \
-	  (void)_debug(__LINE__, LOG_INFO, function, __VA_ARGS__), \
-	  (void)_debug(__LINE__, LOG_INFO, function, "Assert in Warzone: %s (%s), last script event: '%s'", \
-	               location_description, expr_string, last_called_script_event), \
+	  (void)_wzAssertFailed(__LINE__, function, location_description, expr_string, __VA_ARGS__), \
 	  ( assertEnabled ? (void)wz_assert(expr) : (void)0 )\
 	)
 

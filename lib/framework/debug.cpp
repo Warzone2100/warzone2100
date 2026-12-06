@@ -759,6 +759,19 @@ void _debug(int line, code_part part, const char *function, const char *str, ...
 	useInputBuffer1 = !useInputBuffer1; // Swap buffers
 }
 
+void _wzAssertFailed(int line, const char *function, const char *location_description, const char *expr_string, const char *str, ...)
+{
+	// Formatted into a buffer of the size _debug() formats into, so the message truncates where it would there.
+	char message[MAX_LEN_LOG_LINE];
+	va_list ap;
+	va_start(ap, str);
+	vssprintf(message, str, ap);
+	va_end(ap);
+
+	_debug(line, LOG_INFO, function, "%s", message);
+	_debug(line, LOG_INFO, function, "Assert in Warzone: %s (%s), last script event: '%s'", location_description, expr_string, last_called_script_event);
+}
+
 void _debugBacktrace(code_part part)
 {
 #if defined(WZ_OS_LINUX) && defined(__GLIBC__)
