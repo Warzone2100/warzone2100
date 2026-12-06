@@ -117,6 +117,31 @@ struct MOVE_CONTROL
 		uint8_t flags = 0;
 		uint8_t value = 0;
 	} holdMemo;
+
+	/// The corridor layer's last classification of this droid (corridor_gate.cpp classifyDroid), with the state it
+	/// was taken against. Not saved: a miss recomputes the same answer.
+	struct ClassifyMemo
+	{
+		uint32_t stamp = 0;            ///< zero while empty
+		uint32_t gameTime = 0;
+		uint32_t routeGeneration = 0;
+		uint32_t backend = 0;
+		const void *flow = nullptr;
+		Vector2i pos = Vector2i(0, 0);
+		Vector2i target = Vector2i(0, 0);
+		int pathIndex = 0;
+		uint8_t flags = 0;
+		// the answer
+		int8_t relation = 0;
+		int8_t dir = 0;
+		bool coverLoSet = false;
+		bool coverHiSet = false;
+		int corridorId = -1;
+		uint32_t nearest = 0;
+		Vector2i axis = Vector2i(0, 0);
+		int coverLo = 0;
+		int coverHi = 0;
+	} classifyMemo;
 };
 
 #endif // __INCLUDED_MOVEDEF_H__
