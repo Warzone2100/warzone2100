@@ -67,7 +67,7 @@ struct SIMPLE_OBJECT
 	const uint32_t  id;                             ///< ID number of the object
 	Position        pos = Position(0, 0, 0);        ///< Position of the object
 	Rotation        rot;                            ///< Object's yaw +ve rotation around up-axis
-	uint8_t         player;                         ///< Which player the object belongs to
+	uint8_t         player;                         ///< Which player the object belongs to. NOTE: Changing it while the object is in the grid needs gridNoteOwnerChange().
 	uint32_t        born;                           ///< Time the game object was born
 	uint32_t        died;                           ///< When an object was destroyed, if 0 still alive
 	uint32_t        time;                           ///< Game time of given space-time position.
@@ -118,6 +118,7 @@ struct BASE_OBJECT : public SIMPLE_OBJECT
 	std::bitset<OBJECT_FLAG_COUNT> flags;
 
 	bool                hasExtraFunction = false;   ///< Does this object include some extra functionality?
+	uint32_t            gridCell = UINT32_MAX;      ///< Grid cell the last gridReset() put the object in, for gridNoTargetCandidates() (not saved)
 
 public:
 	// Query visibility for display purposes (i.e. for `selectedPlayer`)

@@ -368,10 +368,16 @@ static inline void _setDroidTarget(DROID *psDroid, BASE_OBJECT *psNewTarget, int
 #endif
 }
 
+void gridNoteTargeting(const BASE_OBJECT *psObj);  // mapgrid.h
+
 #define setDroidActionTarget(_psDroid, _psNewTarget, _idx) _setDroidActionTarget(_psDroid, _psNewTarget, _idx, __LINE__, __FUNCTION__)
 static inline void _setDroidActionTarget(DROID *psDroid, BASE_OBJECT *psNewTarget, UWORD idx, int line, const char *func)
 {
 	psDroid->psActionTarget[idx] = psNewTarget;
+	if (idx == 0 && psNewTarget != nullptr)
+	{
+		gridNoteTargeting(psDroid);
+	}
 	ASSERT(psNewTarget == nullptr || !psNewTarget->died || (psNewTarget->died == NOT_CURRENT_LIST && psDroid->died == NOT_CURRENT_LIST),
 	       "setDroidActionTarget: Set dead target");
 #ifdef DEBUG

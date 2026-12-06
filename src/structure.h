@@ -368,6 +368,8 @@ static inline Rotation structureGetInterpolatedWeaponRotation(const STRUCTURE *p
 	return interpolateRot(psStructure->asWeaps[weaponSlot].prevRot, psStructure->asWeaps[weaponSlot].rot, psStructure->prevTime, psStructure->time, time);
 }
 
+void gridNoteTargeting(const BASE_OBJECT *psObj);  // mapgrid.h
+
 #define setStructureTarget(_psBuilding, _psNewTarget, _idx, _targetOrigin) _setStructureTarget(_psBuilding, _psNewTarget, _idx, _targetOrigin, __LINE__, __FUNCTION__)
 static inline void _setStructureTarget(STRUCTURE *psBuilding, BASE_OBJECT *psNewTarget, UWORD idx, TARGET_ORIGIN targetOrigin, int line, const char *func)
 {
@@ -375,6 +377,10 @@ static inline void _setStructureTarget(STRUCTURE *psBuilding, BASE_OBJECT *psNew
 	ASSERT_OR_RETURN(, psNewTarget == nullptr || !psNewTarget->died, "setStructureTarget set dead target");
 	psBuilding->psTarget[idx] = psNewTarget;
 	psBuilding->asWeaps[idx].origin = targetOrigin;
+	if (idx == 0 && psNewTarget != nullptr)
+	{
+		gridNoteTargeting(psBuilding);
+	}
 #ifdef DEBUG
 	psBuilding->targetLine[idx] = line;
 	sstrcpy(psBuilding->targetFunc[idx], func);

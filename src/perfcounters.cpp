@@ -54,7 +54,7 @@ static const char *counterNames[] =
 	"T_renderEffects",
 	"C_gridQueries", "C_gridResultsReturned", "C_rayCasts", "C_fireLineTraces", "C_pathJobsQueued", "C_pathPollsNotReady",
 	"C_pathContextsAllocated", "C_blockingMapsBuilt", "C_effectsAlive", "C_projectilesAlive", "C_droidsAlive", "C_structuresAlive",
-	"C_framesDrawn"
+	"C_framesDrawn", "C_aiTargetScansSkipped"
 };
 static_assert(sizeof(counterNames) / sizeof(counterNames[0]) == NUM_COUNTERS, "counterNames is out of step with the Counter enum");
 

@@ -7103,6 +7103,7 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 
 			// change player id
 			psStructure->player	= (UBYTE)attackPlayer;
+			gridNoteOwnerChange(psStructure);  // still in the grid, now under its new owner
 
 			//restore the resistance value
 			psStructure->resistance = (UWORD)structureResistance(psStructure->pStructureType, psStructure->player);
