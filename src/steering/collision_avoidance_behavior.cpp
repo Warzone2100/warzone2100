@@ -216,23 +216,39 @@ Vector2i CollisionAvoidanceBehavior::estimateObstacleVelocity(const DROID* obsta
 		return Vector2i(0, 0);
 	}
 
+	// The estimate depends only on these inputs.
+	const Vector2i obstaclePos = obstacle->pos.xy();
+	const unsigned propMaxSpeed = obstacle->getPropulsionStats()->maxSpeed;
+	DROID::ObstacleVelocityMemo &memo = obstacle->obstacleVelocityMemo;
+	if (memo.valid && memo.pos == obstaclePos && memo.target == obstacle->sMove.target && memo.speed == obstacle->sMove.speed
+	    && memo.moveDir == obstacle->sMove.moveDir && memo.maxSpeed == propMaxSpeed)
+	{
+		return memo.velocity;
+	}
+
 	// Velocity guess 1: Guess the velocity the droid is actually moving at.
 	Vector2i velocityGuess1 = iSinCosR(obstacle->sMove.moveDir, obstacle->sMove.speed);
 
 	// Velocity guess 2: Guess the velocity the droid wants to move at.
-	Vector2i obstaclePos = obstacle->pos.xy();
 	Vector2i targetDiff = obstacle->sMove.target - obstaclePos;
 	int32_t targetDist = iHypot(targetDiff);
 
-	const PROPULSION_STATS* propStats = obstacle->getPropulsionStats();
-	int32_t maxSpeed = propStats->maxSpeed;
+	int32_t maxSpeed = propMaxSpeed;
 
 	// Scale intended speed by distance (slower when close to target)
 	int32_t intendedSpeed = maxSpeed * std::min(targetDist, OBSTACLE_SCAN_RADIUS) / OBSTACLE_SCAN_RADIUS;
 	Vector2i velocityGuess2 = iSinCosR(iAtan2(targetDiff), intendedSpeed);
 
 	// Average the two guesses
-	return (velocityGuess1 + velocityGuess2) / 2;
+	const Vector2i velocity = (velocityGuess1 + velocityGuess2) / 2;
+	memo.pos = obstaclePos;
+	memo.target = obstacle->sMove.target;
+	memo.speed = obstacle->sMove.speed;
+	memo.moveDir = obstacle->sMove.moveDir;
+	memo.maxSpeed = propMaxSpeed;
+	memo.velocity = velocity;
+	memo.valid = true;
+	return velocity;
 }
 
 bool CollisionAvoidanceBehavior::isValidObstacle(const BASE_OBJECT* obj, const DROID* ourDroid, bool ourDroidIsVtol)
