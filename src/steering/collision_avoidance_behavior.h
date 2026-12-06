@@ -89,8 +89,9 @@ private:
 	/// </summary>
 	/// <param name="obj">The object to check</param>
 	/// <param name="ourDroid">Our droid</param>
+	/// <param name="ourDroidIsVtol">ourDroid->isVtol(), computed once by the caller</param>
 	/// <returns>`true` if the object should be avoided</returns>
-	static bool isValidObstacle(const BASE_OBJECT* obj, const DROID* ourDroid);
+	static bool isValidObstacle(const BASE_OBJECT* obj, const DROID* ourDroid, bool ourDroidIsVtol);
 };
 
 } // namespace steering
