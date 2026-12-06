@@ -3313,14 +3313,18 @@ static void aiUpdateStructure(STRUCTURE *psStructure, GameWorld& world)
 	/* See if there is an enemy to attack */
 	if (psStructure->numWeaps > 0)
 	{
-		//structures always update their targets
+		// A slot holding a target chooses again every tick. A slot without one found nothing the last time it
+		// looked, or its target died since, and looks again when IS_TIME_TO_CHECK_FOR_NEW_TARGET(), as droids do.
+		// That reads only the structure's id and gameTime, so it needs no saved state.
+		const bool lookForNewTarget = IS_TIME_TO_CHECK_FOR_NEW_TARGET(psStructure);
 		for (UDWORD i = 0; i < psStructure->numWeaps; i++)
 		{
 			bDirect = proj_Direct(psStructure->getWeaponStats(i));
 			if (psStructure->asWeaps[i].nStat > 0 &&
 			    psStructure->getWeaponStats(i)->weaponSubClass != WSC_LAS_SAT)
 			{
-				if (aiChooseTarget(psStructure, &psChosenObjs[i], i, true, &tmpOrigin))
+				if ((psStructure->psTarget[i] != nullptr || lookForNewTarget)
+				    && aiChooseTarget(psStructure, &psChosenObjs[i], i, true, &tmpOrigin))
 				{
 					objTrace(psStructure->id, "Weapon %d is targeting %d at (%d, %d)", i, psChosenObjs[i]->id,
 					         psChosenObjs[i]->pos.x, psChosenObjs[i]->pos.y);
