@@ -990,6 +990,11 @@ void structureBuild(GameWorld& world, STRUCTURE *psStruct, DROID *psDroid, int b
 	{
 		for (unsigned player = 0; player < MAX_PLAYERS; player++)
 		{
+			// Only an enemy droid can block the site, and each list holds only its own player's droids.
+			if (aiCheckAlliances(psStruct->player, player))
+			{
+				continue;
+			}
 			for (const DROID *psCurr : world.objects.droids[player])
 			{
 				// An enemy droid is blocking it
