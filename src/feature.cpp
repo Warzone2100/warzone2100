@@ -397,7 +397,15 @@ void _syncDebugFeature(const char *function, FEATURE const *psFeature, char ch)
 /* Update routine for features */
 void featureUpdate(FEATURE *psFeat)
 {
-	syncDebugFeature(psFeat, '<');
+	// Logged on its first update and after any change to its body or position. The logged state is saved with the
+	// game, so a loaded game logs the same features on the same ticks as the game that saved it.
+	if (!psFeat->syncLogged || psFeat->syncLoggedBody != psFeat->body || psFeat->syncLoggedPos != psFeat->pos)
+	{
+		syncDebugFeature(psFeat, '<');
+		psFeat->syncLogged = true;
+		psFeat->syncLoggedBody = psFeat->body;
+		psFeat->syncLoggedPos = psFeat->pos;
+	}
 
 	/* Update the periodical damage data */
 	if (psFeat->periodicalDamageStart != 0 && psFeat->periodicalDamageStart != gameTime - deltaGameTime)  // -deltaGameTime, since projectiles are updated after features.
@@ -407,8 +415,6 @@ void featureUpdate(FEATURE *psFeat)
 		// Finished periodical damaging
 		psFeat->periodicalDamageStart = 0;
 	}
-
-	syncDebugFeature(psFeat, '>');
 }
 
 
