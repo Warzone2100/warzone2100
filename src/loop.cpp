@@ -255,7 +255,7 @@ static GAMECODE renderLoop()
 				multiPlayerLoop();
 			}
 
-			for (unsigned i = 0; i < MAX_PLAYERS; i++)
+			for (unsigned i = 0; i < MAX_PLAYERS && !headlessGameMode(); i++)  // (display only, see droidUpdate())
 			{
 				for (DROID *psCurr : gameWorld.objects.droids[i])
 				{
