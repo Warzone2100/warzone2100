@@ -405,21 +405,20 @@ public:
 /* Save the map data */
 bool mapSaveToWzMapData(WzMap::MapData& output, const WorldMapState& mapState);
 
+/** Out-of-range half of mapTile(): asserts (with one tile of leeway, for units/transporters coming in from
+ *  off-map) and clamps the coordinates onto the map. */
+WZ_DECL_NOINLINE WZ_DECL_COLD MAPTILE *mapTileOutOfRange(WorldMapState& mapState, int32_t x, int32_t y);
+
 /** Return a pointer to the tile structure at x,y in map coordinates */
 static inline WZ_DECL_PURE MAPTILE *mapTile(WorldMapState& mapState, int32_t x, int32_t y)
 {
-	// Clamp x and y values to actual ones
-	// Give one tile worth of leeway before asserting, for units/transporters coming in from off-map.
-	ASSERT(x >= -1, "mapTile: x value is too small (%d,%d) in %dx%d", x, y, mapState.width, mapState.height);
-	ASSERT(y >= -1, "mapTile: y value is too small (%d,%d) in %dx%d", x, y, mapState.width, mapState.height);
-	x = MAX(x, 0);
-	y = MAX(y, 0);
-	ASSERT(x < mapState.width + 1, "mapTile: x value is too big (%d,%d) in %dx%d", x, y, mapState.width, mapState.height);
-	ASSERT(y < mapState.height + 1, "mapTile: y value is too big (%d,%d) in %dx%d", x, y, mapState.width, mapState.height);
-	x = MIN(x, mapState.width - 1);
-	y = MIN(y, mapState.height - 1);
-
-	return &mapState.tiles[x + (y * mapState.width)];
+	// The unsigned compares cover both the negative and the too-big case.
+	if (static_cast<uint32_t>(x) < static_cast<uint32_t>(mapState.width)
+	    && static_cast<uint32_t>(y) < static_cast<uint32_t>(mapState.height))
+	{
+		return &mapState.tiles[x + (y * mapState.width)];
+	}
+	return mapTileOutOfRange(mapState, x, y);
 }
 
 static inline WZ_DECL_PURE const MAPTILE* mapTile(const WorldMapState& mapState, int32_t x, int32_t y)
