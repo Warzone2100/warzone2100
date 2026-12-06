@@ -677,6 +677,8 @@ The percentage must not be negative, and is capped at 32767.
 ## enumCargo(transporterDroid)
 
 Returns an array of droid objects inside given transport. (3.2+ only)
+The transport may also be on the campaign off-world mission list, as the transport given to
+```eventTransporterLaunch``` is when reinforcements are sent during an off-world mission. (4.8+ only)
 
 ## isSpectator(player)
 

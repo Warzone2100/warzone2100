@@ -2666,10 +2666,20 @@ bool wzapi::setExperienceModifier(WZAPI_PARAMS(int player, int percent))
 //-- ## enumCargo(transporterDroid)
 //--
 //-- Returns an array of droid objects inside given transport. (3.2+ only)
+//-- The transport may also be on the campaign off-world mission list, as the transport given to
+//-- ```eventTransporterLaunch``` is when reinforcements are sent during an off-world mission. (4.8+ only)
 //--
-std::vector<const DROID *> wzapi::enumCargo(WZAPI_PARAMS(const DROID *psDroid))
+std::vector<const DROID *> wzapi::enumCargo(WZAPI_PARAMS(game_object_identifier transporter))
 {
-	SCRIPT_ASSERT({}, context, psDroid, "No valid droid provided");
+	SCRIPT_ASSERT({}, context, transporter.type == OBJ_DROID, "No valid droid provided");
+	SCRIPT_ASSERT_PLAYER({}, context, transporter.player);
+	const DROID *psDroid = IdToDroid(gameWorld.objects, transporter.id, transporter.player);
+	if (psDroid == nullptr)
+	{
+		// A transport waiting at the home base during an off-world mission
+		psDroid = IdToDroid(mission.gameWorld.objects, transporter.id, transporter.player);
+	}
+	SCRIPT_ASSERT({}, context, psDroid, "No such droid id %d belonging to player %d", transporter.id, transporter.player);
 	SCRIPT_ASSERT({}, context, psDroid->isTransporter(), "Wrong droid type (expecting: transporter)");
 	std::vector<const DROID *> result;
 	SCRIPT_ASSERT({}, context, psDroid->psGroup, "Droid is not assigned to a group");

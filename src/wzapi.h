@@ -1169,7 +1169,7 @@ namespace wzapi
 	bool setCommanderLimit(WZAPI_PARAMS(int player, int maxNumber));
 	bool setConstructorLimit(WZAPI_PARAMS(int player, int maxNumber));
 	bool setExperienceModifier(WZAPI_PARAMS(int player, int percent));
-	std::vector<const DROID *> enumCargo(WZAPI_PARAMS(const DROID *psDroid));
+	std::vector<const DROID *> enumCargo(WZAPI_PARAMS(game_object_identifier transporter));
 	bool isSpectator(WZAPI_PARAMS(int player));
 
 	nlohmann::json getWeaponInfo(WZAPI_PARAMS(std::string weaponName)) WZAPI_DEPRECATED;
