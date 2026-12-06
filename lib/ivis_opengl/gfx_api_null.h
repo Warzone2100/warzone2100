@@ -183,6 +183,5 @@ private:
 private:
 
 	size_t frameNum = 0;
-	bool frameHasDrawCommands = false;
 	const gfx_api::RenderPassDesc* _activePassDesc = nullptr;
 };

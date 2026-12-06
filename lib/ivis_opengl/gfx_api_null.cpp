@@ -506,7 +506,6 @@ void null_context::beginPass(const gfx_api::RenderPassDesc& pass, const gfx_api:
 		setComputePassActive(false);
 		_activePassDesc = nullptr;
 	}
-	frameHasDrawCommands = true;
 }
 
 void null_context::endPass(const gfx_api::CompiledPass* /*compiledPass*/)
@@ -517,7 +516,6 @@ void null_context::endPass(const gfx_api::CompiledPass* /*compiledPass*/)
 
 void null_context::beginScreenFrame()
 {
-	frameHasDrawCommands = false;
 	purgeFrameResources();
 	advanceFrameUniformGeneration();
 }
@@ -529,14 +527,11 @@ bool null_context::ensurePipelineSurfaces(const gfx_api::ResolvedSurfaceTable& /
 
 void null_context::finishScreenFrame()
 {
-	if (frameHasDrawCommands)
-	{
-		// Backend is expected to handle throttling / sleeping
-		backend_impl->swapWindow();
-		current_program = nullptr;
-	}
+	// Backend is expected to handle throttling / sleeping, also for a frame that drew nothing
+	// (headless, nothing is drawn: without it, the main loop would never sleep)
+	backend_impl->swapWindow();
+	current_program = nullptr;
 
-	frameHasDrawCommands = false;
 	frameNum = std::max<size_t>(frameNum + 1, 1);
 	purgeFrameResources();
 }
