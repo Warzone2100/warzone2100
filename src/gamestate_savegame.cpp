@@ -1857,8 +1857,26 @@ static void restoreLocalPlayerMultiStats()
 	{
 		return;
 	}
-	PLAYERSTATS stats = getMultiStats(selectedPlayer); // preserve an already-loaded identity, if any
+	const PLAYERSTATS restored = getMultiStats(selectedPlayer); // the scores section of the save, and any identity already loaded
+	PLAYERSTATS stats = restored;
 	loadMultiStats(sPlayer, &stats);
+	// loadMultiStats() also zeroes the in-match ("recent") counts, as for a new match. Keep the counts the save
+	// restored, as every other player's slot does.
+	stats.recentKills = restored.recentKills;
+	stats.recentDroidsKilled = restored.recentDroidsKilled;
+	stats.recentDroidsLost = restored.recentDroidsLost;
+	stats.recentDroidsBuilt = restored.recentDroidsBuilt;
+	stats.recentStructuresKilled = restored.recentStructuresKilled;
+	stats.recentStructuresLost = restored.recentStructuresLost;
+	stats.recentStructuresBuilt = restored.recentStructuresBuilt;
+	stats.recentScore = restored.recentScore;
+	stats.recentResearchComplete = restored.recentResearchComplete;
+	stats.recentPowerLost = restored.recentPowerLost;
+	stats.recentDroidPowerLost = restored.recentDroidPowerLost;
+	stats.recentStructurePowerLost = restored.recentStructurePowerLost;
+	stats.recentPowerWon = restored.recentPowerWon;
+	stats.recentResearchPotential = restored.recentResearchPotential;
+	stats.recentResearchPerformance = restored.recentResearchPerformance;
 	setMultiStats(selectedPlayer, stats, false);
 	setMultiStats(selectedPlayer, stats, true);
 }
