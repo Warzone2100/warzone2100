@@ -2375,7 +2375,7 @@ static nlohmann::ordered_json writeAssemblyPoint(const FLAG_POSITION *psFlag)
 	return j;
 }
 
-static nlohmann::ordered_json writeStructure(const STRUCTURE *psStruct)
+static nlohmann::ordered_json writeStructure(const STRUCTURE *psStruct, const WorldMapState *mapState)
 {
 	nlohmann::ordered_json j = writeBaseObjectCommon(psStruct);
 	j["statId"] = psStruct->pStructureType->id.toUtf8();
@@ -2478,6 +2478,7 @@ static nlohmann::ordered_json writeStructure(const STRUCTURE *psStruct)
 		jra["timeStarted"] = ra->timeStarted;
 		jra["timeLastUpdated"] = ra->timeLastUpdated;
 		jra["target"] = writeObjRef(ra->psObj); // resolved in pass 2
+		jra["blocking"] = mapState != nullptr && structureRearmPadBlocking(psStruct, *mapState);
 		j["rearm"] = std::move(jra);
 	}
 	else if (type == REF_WALL || type == REF_GATE)
@@ -2716,6 +2717,11 @@ static STRUCTURE *readStructurePass1(GameWorld &world, const nlohmann::ordered_j
 	psStruct->state = static_cast<STRUCT_ANIM_STATES>(j.at("gateState").get<int>());
 	psStruct->lastStateTime = j.at("lastStateTime").get<uint32_t>();
 	structureApplyGateStateBlocking(psStruct, world.map);
+	// A rearm pad is placed not blocking. Set its tiles blocking if they were saved so.
+	if (type == REF_REARM_PAD && j.at("rearm").value("blocking", false))
+	{
+		structureApplyRearmPadBlocking(psStruct, world.map);
+	}
 	// body is the absolute value already restored by readBaseObjectCommon
 	return psStruct;
 }
@@ -4114,7 +4120,7 @@ static nlohmann::ordered_json writeWorldObjects(const GameWorld &world, bool onM
 	{
 		for (const STRUCTURE *psStruct : world.objects.structures[p])
 		{
-			jstructures.push_back(writeStructure(psStruct));
+			jstructures.push_back(writeStructure(psStruct, &world.map));
 		}
 	}
 	j["structures"] = std::move(jstructures);
@@ -4299,7 +4305,7 @@ static nlohmann::ordered_json writeDying()
 		switch (psObj->type)
 		{
 		case OBJ_DROID:     jo = writeDroid(static_cast<const DROID *>(psObj), false); break;
-		case OBJ_STRUCTURE: jo = writeStructure(static_cast<const STRUCTURE *>(psObj)); break;
+		case OBJ_STRUCTURE: jo = writeStructure(static_cast<const STRUCTURE *>(psObj), nullptr); break;  // a dead pad blocks nothing
 		case OBJ_FEATURE:   jo = writeFeature(static_cast<const FEATURE *>(psObj)); break;
 		default:
 			ASSERT(false, "Unexpected object type %d on the destroyed list", static_cast<int>(psObj->type));

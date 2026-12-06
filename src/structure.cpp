@@ -250,6 +250,22 @@ void structureApplyGateStateBlocking(STRUCTURE *psStructure, WorldMapState& mapS
 	}
 }
 
+bool structureRearmPadBlocking(const STRUCTURE *psStructure, const WorldMapState& mapState)
+{
+	if (psStructure->pStructureType->type != REF_REARM_PAD || !mapState.tiles || !mapState.auxMap[0])
+	{
+		return false;
+	}
+	// The pad sets AUXBITS_BLOCKING on all its tiles for every player, and nothing else sets it there
+	const StructureBounds b = getStructureBounds(psStructure);
+	return (auxTile(mapState, b.map.x, b.map.y, 0) & AUXBITS_BLOCKING) != 0;
+}
+
+void structureApplyRearmPadBlocking(STRUCTURE *psStructure, WorldMapState& mapState)
+{
+	auxStructureBlocking(psStructure, mapState);  // as the pad's update sets it
+}
+
 bool IsStatExpansionModule(const STRUCTURE_STATS *psStats)
 {
 	// If the stat is any of the 3 expansion types ... then return true

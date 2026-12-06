@@ -199,6 +199,12 @@ void removeStructFromMap(STRUCTURE *psStruct, WorldMapState& mapState);
 // Reapply a gate's tile blocking bits to match its restored SAS_* animation state (GameState restore).
 void structureApplyGateStateBlocking(STRUCTURE *psStructure, WorldMapState& mapState);
 
+/// Whether a rearm pad's tiles are set blocking (from its last update that had a VTOL to rearm,
+/// until its next update).
+bool structureRearmPadBlocking(const STRUCTURE *psStructure, const WorldMapState& mapState);
+/// Set a rearm pad's tiles blocking (GameState restore, and a pad given to another player).
+void structureApplyRearmPadBlocking(STRUCTURE *psStructure, WorldMapState& mapState);
+
 // these functions are used in game.c inplace of  building complete
 void checkForResExtractors(STRUCTURE *psPowerGen, WorldObjectState& objState);
 void checkForPowerGen(STRUCTURE *psPowerGen, WorldObjectState& objState);
