@@ -53,6 +53,7 @@
 #include <memory>
 #include <iterator>
 #include <cstddef>
+#include <type_traits>
 
 #include "lib/netplay/sync_debug.h"
 #include "game_world.h"
@@ -118,6 +119,58 @@ struct PathExploredTile
 	unsigned dist;                  // Shortest known distance to tile.
 	bool     visited;
 };
+// The explored map is reused across searches (PathSearchBuffers), so an entry is only meaningful when its
+// iteration equals the map's. Any new field must be written by fpathNewNode before it is read.
+static_assert(std::is_trivially_copyable<PathExploredTile>::value, "PathExploredTile is plain data");
+static_assert(sizeof(PathExploredTile) == 12, "PathExploredTile changed size: the memory figures in the comments assume 12 bytes a tile");
+
+/// The explored-tile map and open list of one search, kept per worker thread across ticks. Each map entry
+/// carries the generation that wrote it and is reachable only through explored() and explore(), which compare
+/// it with the current one, so an entry left by an earlier search is never read. The open list is cleared when
+/// a search begins. Nothing else carries over.
+class PathSearchBuffers
+{
+public:
+	std::vector<PathNode> nodes;        ///< Edge of the explored region. Cleared by beginSearch().
+
+	/// Starts a search over `cells` tiles with no tile explored and an empty open list.
+	void beginSearch(size_t cells)
+	{
+		nodes.clear();
+
+		// Make the iteration not match any value of iteration in map. The entries of a cleared or grown map
+		// carry 0xFFFF, which iteration never reaches.
+		if (++iteration == 0xFFFF)
+		{
+			map.clear();  // There are no values of iteration guaranteed not to exist in map, so clear the map.
+			iteration = 0;
+		}
+		map.resize(cells);  // Allocate space for map, if needed.
+#if defined(DEBUG)
+		ASSERT(std::none_of(map.begin(), map.end(), [this](const PathExploredTile &tile) { return tile.iteration == iteration; }),
+		       "explored map holds entries of the generation a new search is about to use");
+#endif
+	}
+
+	/// The entry of tile `idx` if the current search wrote it, else null.
+	PathExploredTile *explored(size_t idx)
+	{
+		PathExploredTile &entry = map[idx];
+		return entry.iteration == iteration ? &entry : nullptr;
+	}
+
+	/// The entry of tile `idx`, stamped as the current search's, for it to write.
+	PathExploredTile &explore(size_t idx)
+	{
+		PathExploredTile &entry = map[idx];
+		entry.iteration = iteration;
+		return entry;
+	}
+
+private:
+	std::vector<PathExploredTile> map;  ///< Map, with paths leading back to the search's start tile.
+	uint16_t iteration = 0;             ///< The generation the current search's entries carry.
+};
 
 struct PathBlockingType
 {
@@ -169,7 +222,7 @@ struct PathNonblockingArea
 // Data structures used for pathfinding, can contain cached results.
 struct PathfindContext
 {
-	PathfindContext() : myGameTime(0), iteration(0), blockingMap(nullptr) {}
+	PathfindContext() : myGameTime(0), blockingMap(nullptr) {}
 	bool isBlocked(int x, int y) const
 	{
 		if (dstIgnore.isNonblocking(x, y))
@@ -199,15 +252,7 @@ struct PathfindContext
 		tileS = tileS_;
 		dstIgnore = dstIgnore_;
 		myGameTime = blockingMap->type.gameTime;
-		nodes.clear();
-
-		// Make the iteration not match any value of iteration in map.
-		if (++iteration == 0xFFFF)
-		{
-			map.clear();  // There are no values of iteration guaranteed not to exist in map, so clear the map.
-			iteration = 0;
-		}
-		map.resize(static_cast<size_t>(gameWorld.map.width) * static_cast<size_t>(gameWorld.map.height));  // Allocate space for map, if needed.
+		buffers.beginSearch(static_cast<size_t>(gameWorld.map.width) * static_cast<size_t>(gameWorld.map.height));
 	}
 
 	PathCoord       tileS;                // Start tile for pathfinding. (May be either source or target tile.)
@@ -215,14 +260,7 @@ struct PathfindContext
 
 	PathCoord       nearestCoord;         // Nearest reachable tile to destination.
 
-	/** Counter to implement lazy deletion from map.
-	 *
-	 *  @see fpathTableReset
-	 */
-	uint16_t        iteration;
-
-	std::vector<PathNode> nodes;        ///< Edge of explored region of the map.
-	std::vector<PathExploredTile> map;  ///< Map, with paths leading back to tileS.
+	PathSearchBuffers buffers;          ///< Explored map (paths leading back to tileS) and open list.
 	std::shared_ptr<const PathBlockingMap> blockingMap; ///< Map of blocking tiles for the type of object which needs a path.
 	std::shared_ptr<const DynamicCostOverlay> overlay;  ///< Flow soft cost consumed by fpathNewNode, null for the legacy backend.
 	std::shared_ptr<const GroupFlowMap> groupFlow;      ///< The searching droid's group's flow, or null.
@@ -395,15 +433,15 @@ static inline void fpathNewNode(PathfindContext &context, PathCoord dest, PathCo
 	node.dist = prevDist + fpathEstimate(prevPos, pos) * costFactor + overlayCost;
 	node.est = node.dist + fpathGoodEstimate(pos, dest);
 
-	PathExploredTile &expl = context.map[pos.x + pos.y * gameWorld.map.width];
-	if (expl.iteration == context.iteration)
+	const size_t tileIdx = static_cast<size_t>(pos.x) + static_cast<size_t>(pos.y) * gameWorld.map.width;
+	if (const PathExploredTile *expl = context.buffers.explored(tileIdx))
 	{
-		if (expl.visited)
+		if (expl->visited)
 		{
 			return;  // Already visited this tile. Do nothing.
 		}
 		Vector2i deltaA = delta;
-		Vector2i deltaB = Vector2i(expl.dx, expl.dy);
+		Vector2i deltaB = Vector2i(expl->dx, expl->dy);
 		Vector2i deltaDelta = deltaA - deltaB;  // Vector pointing from current considered source tile leading to pos, to the previously considered source tile leading to pos.
 		// Skip the interpolation when this tile carries overlay cost. It smooths a
 		// path by backing the step cost out of the distance, which the extra
@@ -419,7 +457,7 @@ static inline void fpathNewNode(PathfindContext &context, PathCoord dest, PathCo
 			// | A | B |
 			// +---+---+
 			unsigned distA = node.dist - (isDiagonal ? 198 : 140) * costFactor; // If isDiagonal, node is A and expl is B.
-			unsigned distB = expl.dist - (isDiagonal ? 140 : 198) * costFactor;
+			unsigned distB = expl->dist - (isDiagonal ? 140 : 198) * costFactor;
 			if (!isDiagonal)
 			{
 				std::swap(distA, distB);
@@ -437,34 +475,34 @@ static inline void fpathNewNode(PathfindContext &context, PathCoord dest, PathCo
 				delta = (deltaA * gradientX + deltaB * (gradientY - gradientX)) / gradientY;
 			}
 		}
-		if (expl.dist <= node.dist)
+		if (expl->dist <= node.dist)
 		{
 			return;  // A different path to this tile is shorter.
 		}
 	}
 
 	// Remember where we have been, and remember the way back.
-	expl.iteration = context.iteration;
+	PathExploredTile &expl = context.buffers.explore(tileIdx);
 	expl.dx = delta.x;
 	expl.dy = delta.y;
 	expl.dist = node.dist;
 	expl.visited = false;
 
 	// Add the node to the node heap.
-	context.nodes.push_back(node);                               // Add the new node to nodes.
-	std::push_heap(context.nodes.begin(), context.nodes.end());  // Move the new node to the right place in the heap.
+	context.buffers.nodes.push_back(node);                       // Add the new node to nodes.
+	std::push_heap(context.buffers.nodes.begin(), context.buffers.nodes.end());  // Move the new node to the right place in the heap.
 }
 
 /// Recalculates estimates to new tileF tile.
 static void fpathAStarReestimate(PathfindContext &context, PathCoord tileF)
 {
-	for (auto &node : context.nodes)
+	for (auto &node : context.buffers.nodes)
 	{
 		node.est = node.dist + fpathGoodEstimate(node.p, tileF);
 	}
 
 	// Changing the estimates breaks the heap ordering. Fix the heap ordering.
-	std::make_heap(context.nodes.begin(), context.nodes.end());
+	std::make_heap(context.buffers.nodes.begin(), context.buffers.nodes.end());
 }
 
 /// Returns nearest explored tile to tileF.
@@ -475,14 +513,16 @@ static PathCoord fpathAStarExplore(PathfindContext &context, PathCoord tileF)
 
 	// search for a route
 	bool foundIt = false;
-	while (!context.nodes.empty() && !foundIt)
+	while (!context.buffers.nodes.empty() && !foundIt)
 	{
-		PathNode node = fpathTakeNode(context.nodes);
-		if (context.map[node.p.x + node.p.y * gameWorld.map.width].visited)
+		PathNode node = fpathTakeNode(context.buffers.nodes);
+		// A node on the open list was written by this search, so its entry is never null (the null arm is defensive).
+		PathExploredTile *tile = context.buffers.explored(static_cast<size_t>(node.p.x) + static_cast<size_t>(node.p.y) * gameWorld.map.width);
+		if (tile == nullptr || tile->visited)
 		{
 			continue;  // Already been here.
 		}
-		context.map[node.p.x + node.p.y * gameWorld.map.width].visited = true;
+		tile->visited = true;
 
 #if WZ_PATHFINDING_INSTRUMENTATION
 		if (g_pathNodesExpanded)
@@ -560,7 +600,7 @@ static void fpathInitContext(PathfindContext &context, const PATHJOB &job, PathC
 
 	// Add the start point to the open list
 	fpathNewNode(context, tileF, tileRealS, 0, tileRealS);
-	ASSERT(!context.nodes.empty(), "fpathNewNode failed to add node.");
+	ASSERT(!context.buffers.nodes.empty(), "fpathNewNode failed to add node.");
 }
 
 class PathfindContextList
@@ -622,15 +662,16 @@ public:
 
 public:
 
-	Iterator push_back(PathfindContext& ctx);
-	Iterator push_back(PathfindContext&& ctx);
+	/// Adds a fresh context at the back, with search buffers kept from a retired context when any are.
+	Iterator emplace();
 
 	void moveToFront(Iterator it); // invalidates any iterators
 
 	Iterator begin() { return Iterator(*this, 0); }
 	Iterator end() { return Iterator(*this, orderedIndexes.size()); }
 
-	void clear();
+	/// Drops every context, keeping up to MAX_SPARE_BUFFERS of their search buffers for the next emplace().
+	void retire();
 
 	bool empty() const { return contexts.empty(); }
 	PathfindContext& front() { return contexts[orderedIndexes.front()]; }
@@ -638,20 +679,22 @@ public:
 	size_t size() const { return contexts.size(); }
 
 private:
+	/// Search buffers kept past a retire(). More contexts than this in one tick allocate their own.
+	static constexpr size_t MAX_SPARE_BUFFERS = 16;
+
 	std::vector<PathfindContext> contexts;
 	std::vector<size_t> orderedIndexes;
+	std::vector<PathSearchBuffers> spareBuffers;
 };
 
-PathfindContextList::Iterator PathfindContextList::push_back(PathfindContext& ctx)
+PathfindContextList::Iterator PathfindContextList::emplace()
 {
-	contexts.push_back(ctx);
-	orderedIndexes.push_back(contexts.size() - 1);
-	return Iterator(*this, orderedIndexes.size() - 1);
-}
-
-PathfindContextList::Iterator PathfindContextList::push_back(PathfindContext&& ctx)
-{
-	contexts.push_back(std::move(ctx));
+	contexts.emplace_back();
+	if (!spareBuffers.empty())
+	{
+		contexts.back().buffers = std::move(spareBuffers.back());
+		spareBuffers.pop_back();
+	}
 	orderedIndexes.push_back(contexts.size() - 1);
 	return Iterator(*this, orderedIndexes.size() - 1);
 }
@@ -662,8 +705,16 @@ void PathfindContextList::moveToFront(Iterator it)
 	std::rotate(orderedIndexes.begin(), oIt, oIt + 1);
 }
 
-void PathfindContextList::clear()
+void PathfindContextList::retire()
 {
+	for (PathfindContext &ctx : contexts)
+	{
+		if (spareBuffers.size() >= MAX_SPARE_BUFFERS)
+		{
+			break;
+		}
+		spareBuffers.push_back(std::move(ctx.buffers));
+	}
 	contexts.clear();
 	orderedIndexes.clear();
 }
@@ -691,7 +742,7 @@ void FPathExecuteContextImpl::resetForNewGameTimeIfNeeded(const PATHJOB& job)
 {
 	if (!fpathContexts.empty() && job.blockingMap->type.gameTime != fpathContexts.front().myGameTime)
 	{
-		fpathContexts.clear();
+		fpathContexts.retire();
 	}
 }
 
@@ -1039,8 +1090,8 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 
 		// We have tried going to tileDest before.
 
-		if (contextIterator->map[tileOrig.x + tileOrig.y * gameWorld.map.width].iteration == contextIterator->iteration
-		    && contextIterator->map[tileOrig.x + tileOrig.y * gameWorld.map.width].visited)
+		const PathExploredTile *origin = contextIterator->buffers.explored(static_cast<size_t>(tileOrig.x) + static_cast<size_t>(tileOrig.y) * gameWorld.map.width);
+		if (origin != nullptr && origin->visited)
 		{
 			// Already know the path from orig to dest.
 			endCoord = tileOrig;
@@ -1066,7 +1117,7 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 	{
 		// We did not find an appropriate context. Make one.
 		WZ_PERF_COUNT(C_pathContextsAllocated, 1);
-		contextIterator = fpathContexts.push_back(PathfindContext());
+		contextIterator = fpathContexts.emplace();
 
 		// Init a new context, overwriting the oldest one if we are caching too many.
 		// We will be searching from orig to dest, since we don't know where the nearest reachable tile to dest is.
@@ -1095,8 +1146,11 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 
 		path.push_back(p);
 
-		PathExploredTile &tile = context.map[map_coord(p.x) + map_coord(p.y) * gameWorld.map.width];
-		newP = p - Vector2i(tile.dx, tile.dy) * (TILE_UNITS / 64);
+		const PathExploredTile *tile = context.buffers.explored(static_cast<size_t>(map_coord(p.x)) + static_cast<size_t>(map_coord(p.y)) * gameWorld.map.width);
+		// The interpolated walk can step into a tile this search never wrote. Read it as a zero step (which the rest
+		// of this loop still adjusts away from blocking tiles), whatever an earlier search left in the entry.
+		const Vector2i step = tile != nullptr ? Vector2i(tile->dx, tile->dy) : Vector2i(0, 0);
+		newP = p - step * (TILE_UNITS / 64);
 		Vector2i mapP = map_coord(newP);
 		int xSide = newP.x - world_coord(mapP.x) > TILE_UNITS / 2 ? 1 : -1; // 1 if newP is on right-hand side of the tile, or -1 if newP is on the left-hand side of the tile.
 		int ySide = newP.y - world_coord(mapP.y) > TILE_UNITS / 2 ? 1 : -1; // 1 if newP is on bottom side of the tile, or -1 if newP is on the top side of the tile.
