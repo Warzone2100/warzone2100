@@ -31,6 +31,7 @@
 #include "lib/ivis_opengl/ivisdef.h"
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 
 #include "visibility.h"
@@ -727,8 +728,23 @@ static void setSeenByInstantly(BASE_OBJECT *psObj, unsigned viewer, int val /*= 
 	}
 }
 
+// The players who see everything: those with a SAT_UPLINK structure, and the local player in godMode (unless a
+// spectator). One bit per player.
+static PlayerMask allSeeingViewers()
+{
+	PlayerMask viewers = 0;
+	for (unsigned viewer = 0; viewer < MAX_PLAYERS; viewer++)
+	{
+		if (getSatUplinkExists(viewer) || (viewer == selectedPlayer && godMode && !NetPlay.players[viewer].isSpectator))
+		{
+			viewers |= static_cast<PlayerMask>(1u << viewer);
+		}
+	}
+	return viewers;
+}
+
 // Calculate which objects we should know about based on alliances and satellite view.
-static void processVisibilitySelf(BASE_OBJECT *psObj)
+static void processVisibilitySelf(BASE_OBJECT *psObj, PlayerMask allSeeing)
 {
 	if (psObj->type != OBJ_FEATURE && objSensorRange(psObj) > 0)
 	{
@@ -736,14 +752,10 @@ static void processVisibilitySelf(BASE_OBJECT *psObj)
 		setSeenBy(psObj, psObj->player, UBYTE_MAX);
 	}
 
-	// if a player has a SAT_UPLINK structure, or has godMode enabled (and is not a spectator!!),
-	// they can see everything!
-	for (unsigned viewer = 0; viewer < MAX_PLAYERS; viewer++)
+	// The all-seeing viewers, in ascending order
+	for (unsigned mask = allSeeing; mask != 0; mask &= mask - 1)
 	{
-		if (getSatUplinkExists(viewer) || (viewer == selectedPlayer && godMode && !NetPlay.players[viewer].isSpectator))
-		{
-			setSeenBy(psObj, viewer, UBYTE_MAX);
-		}
+		setSeenBy(psObj, static_cast<unsigned>(std::countr_zero(mask)), UBYTE_MAX);
 	}
 
 	psObj->flags.set(OBJECT_FLAG_TARGETED, false); // Remove any targetting locks from last update.
@@ -887,20 +899,21 @@ void processVisibility()
 	WZ_PROFILE_SCOPE(processVisibility);
 	WZ_PERF_SCOPE(T_processVisibility);
 	updateSpotters();
+	const PlayerMask allSeeing = allSeeingViewers();
 	for (int player = 0; player < MAX_PLAYERS; ++player)
 	{
 		for (BASE_OBJECT* psObj : gameWorld.objects.droids[player])
 		{
-			processVisibilitySelf(psObj);
+			processVisibilitySelf(psObj, allSeeing);
 		}
 		for (BASE_OBJECT* psObj : gameWorld.objects.structures[player])
 		{
-			processVisibilitySelf(psObj);
+			processVisibilitySelf(psObj, allSeeing);
 		}
 	}
 	for (BASE_OBJECT* psObj : gameWorld.objects.features[0])
 	{
-		processVisibilitySelf(psObj);
+		processVisibilitySelf(psObj, allSeeing);
 	}
 	for (int player = 0; player < MAX_PLAYERS; ++player)
 	{
