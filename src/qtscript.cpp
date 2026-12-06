@@ -2559,33 +2559,73 @@ void scripting_engine::showLabel(const std::string &key, bool clear_old, bool ju
 // The int return value holds group id when a group callback needs to be called, 0 otherwise.
 std::pair<bool, int> scripting_engine::seenLabelCheck(wzapi::scripting_instance *instance, const BASE_OBJECT *seen, const BASE_OBJECT *viewer)
 {
+	// Visits the same labels in the same order as forEachScopedLabel(instance, ...): own labels, then the global
+	// labels not shadowed by an own label of the same name. The seen object's group and a global label's shadowing
+	// are looked up only for a label armed for this viewer.
+	LABELMAP *ownBucket = nullptr;
+	if (instance)
+	{
+		auto bucketIt = ownedLabels.find(instance);
+		if (bucketIt != ownedLabels.end())
+		{
+			ownBucket = &bucketIt->second;
+		}
+	}
 	GROUPMAP *psMap = getGroupMap(instance);
 	ASSERT_OR_RETURN(std::make_pair(false, 0), psMap != nullptr, "Non-existent groupmap for engine");
-	auto seenObjIt = psMap->map().find(seen);
-	int groupId = (seenObjIt != psMap->map().end()) ? seenObjIt->second : 0;
-	bool foundObj = false, foundGroup = false;
-	// Only union(this instance's own, global) labels - never another instance's owned labels
-	forEachScopedLabel(instance, [&](const std::string& /*name*/, LABEL& l) -> bool
+	bool groupIdKnown = false;
+	int groupId = 0;
+	auto seenGroupId = [&]() -> int
 	{
-		if (l.triggered != 0 || !(l.subscriber == ALL_PLAYERS || l.subscriber == viewer->player))
+		if (!groupIdKnown)
 		{
-			return true; // not a candidate - keep enumerating
+			groupIdKnown = true;
+			auto seenObjIt = psMap->map().find(seen);
+			groupId = (seenObjIt != psMap->map().end()) ? seenObjIt->second : 0;
 		}
-
+		return groupId;
+	};
+	bool foundObj = false, foundGroup = false;
+	auto check = [&](LABEL &l)
+	{
 		// Don't let a seen game object ID which matches a group label ID to prematurely
 		// trigger a group label.
-		if (l.type != SCRIPT_GROUP && l.id == seen->id)
+		if (l.type != SCRIPT_GROUP)
 		{
-			l.triggered = viewer->id; // record who made the discovery
-			foundObj = true;
+			if (l.id == seen->id)
+			{
+				l.triggered = viewer->id; // record who made the discovery
+				foundObj = true;
+			}
 		}
-		else if (l.type == SCRIPT_GROUP && l.id == groupId)
+		else if (l.id == seenGroupId())
 		{
 			l.triggered = viewer->id; // record who made the discovery
 			foundGroup = true;
 		}
-		return true; // check every visible label
-	});
+	};
+	auto candidate = [&](const LABEL &l) -> bool
+	{
+		return l.triggered == 0 && (l.subscriber == ALL_PLAYERS || l.subscriber == viewer->player);
+	};
+	if (ownBucket)
+	{
+		for (auto &it : *ownBucket)
+		{
+			if (candidate(it.second))
+			{
+				check(it.second);
+			}
+		}
+	}
+	for (auto &it : globalLabels)
+	{
+		// own-shadows-global: skip a global label whose name the instance overrides with its own
+		if (candidate(it.second) && !(ownBucket && ownBucket->count(it.first) > 0))
+		{
+			check(it.second);
+		}
+	}
 	if (foundObj || foundGroup)
 	{
 		jsDebugUpdateLabels();
