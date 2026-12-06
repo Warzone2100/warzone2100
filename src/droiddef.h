@@ -207,6 +207,19 @@ struct DROID : public BASE_OBJECT
 	int32_t			visOriginBand = INT32_MIN;
 	/* repair data */
 	uint16_t		underRepair;					///< Number of other droids / structures currently repairing this unit (does not include self-repair tech)
+	/// What steering's estimateObstacleVelocity() last worked out for this droid as an obstacle, with the inputs
+	/// it was worked out from. Not saved.
+	struct ObstacleVelocityMemo
+	{
+		Vector2i pos = Vector2i(0, 0);
+		Vector2i target = Vector2i(0, 0);
+		int speed = 0;
+		unsigned maxSpeed = 0;
+		uint16_t moveDir = 0;
+		Vector2i velocity = Vector2i(0, 0);
+		bool valid = false;
+	};
+	mutable ObstacleVelocityMemo obstacleVelocityMemo;
 };
 
 #endif // __INCLUDED_DROIDDEF_H__
