@@ -77,7 +77,9 @@ const std::vector<uint32_t> &checksumFactors(size_t count)
 	return factors;
 }
 
-uint32_t foldChecksum(const DynamicCostOverlay &overlay)
+// The fold over every cell of the overlay, which defines the checksum. Debug builds check foldChecksumTouched()
+// against it.
+[[maybe_unused]] uint32_t foldChecksum(const DynamicCostOverlay &overlay)
 {
 	const size_t flowCells = overlay.flowX.size();
 	const size_t massCells = overlay.mass.size();
@@ -94,6 +96,71 @@ uint32_t foldChecksum(const DynamicCostOverlay &overlay)
 	}
 	return checksum;
 }
+
+// The same fold over the cells in `touched`, each listed once. It equals foldChecksum(overlay) whenever
+// `touched` covers every stamped cell (an unstamped cell adds nothing to the XOR).
+uint32_t foldChecksumTouched(const DynamicCostOverlay &overlay, const std::vector<uint32_t> &touched)
+{
+	const size_t flowCells = overlay.flowX.size();
+	const size_t massCells = overlay.mass.size();
+	const std::vector<uint32_t> &factors = checksumFactors(2 * flowCells + massCells);
+	uint32_t checksum = 0;
+	for (uint32_t i : touched)
+	{
+		checksum ^= static_cast<uint16_t>(overlay.flowX[i]) * factors[2 * i];
+		checksum ^= static_cast<uint16_t>(overlay.flowY[i]) * factors[2 * i + 1];
+		checksum ^= overlay.mass[i] * factors[2 * flowCells + i];
+	}
+	return checksum;
+}
+
+// The cells each overlay stamped this build, each listed once (touchedBy holds one bit per player).
+// Lives across builds. reset() clears the previous build's marks from its lists, so a build that leaves early
+// can't spoil the next one's checksum. Main thread only, like the overlays.
+static_assert(MAX_PLAYERS <= 16, "touchedBy packs one bit per player into a uint16_t");
+struct TouchedCells
+{
+	std::vector<uint16_t> touchedBy;                 ///< per cell, bit `player` set once that overlay lists the cell
+	std::vector<uint32_t> perPlayer[MAX_PLAYERS];    ///< the cells each overlay stamped, in first-stamp order
+
+	void reset(size_t cells)
+	{
+		if (touchedBy.size() != cells)
+		{
+			touchedBy.assign(cells, 0);
+		}
+		else
+		{
+			clearMarks();
+		}
+		for (auto &list : perPlayer)
+		{
+			list.clear();
+		}
+	}
+
+	void record(int player, size_t idx)
+	{
+		const uint16_t bit = static_cast<uint16_t>(1u << player);
+		if ((touchedBy[idx] & bit) == 0)
+		{
+			touchedBy[idx] |= bit;
+			perPlayer[player].push_back(static_cast<uint32_t>(idx));
+		}
+	}
+
+private:
+	void clearMarks()
+	{
+		for (const auto &list : perPlayer)
+		{
+			for (uint32_t idx : list)
+			{
+				touchedBy[idx] = 0;
+			}
+		}
+	}
+};
 
 } // anonymous namespace
 
@@ -137,6 +204,10 @@ std::vector<std::shared_ptr<const DynamicCostOverlay>> buildCongestionOverlays(u
 	// Without the corridor features there is no manager, so mass applies
 	// everywhere.
 	const CorridorMap *interiorMask = pathfindingCorridorLanesEnabled() ? gameWorld.map.corridors.get() : nullptr;
+
+	// The cells each overlay stamps, for the checksum fold.
+	static TouchedCells touched;
+	touched.reset(cells);
 
 	// Stamp every droid into the overlays that treat it as own or allied. Owners
 	// ascending, then each list in its stored order, so the sum is deterministic.
@@ -188,6 +259,7 @@ std::vector<std::shared_ptr<const DynamicCostOverlay>> buildCongestionOverlays(u
 						const size_t idx = static_cast<size_t>(x) + static_cast<size_t>(y) * static_cast<size_t>(width);
 						if (flowDroid)
 						{
+							touched.record(player, idx);
 							overlay->flowX[idx] = static_cast<int16_t>(std::clamp<int32_t>(overlay->flowX[idx] + fx, INT16_MIN, INT16_MAX));
 							overlay->flowY[idx] = static_cast<int16_t>(std::clamp<int32_t>(overlay->flowY[idx] + fy, INT16_MIN, INT16_MAX));
 							const CorridorTileId interiorCorridor = interiorMask != nullptr ? interiorMask->interiorCorridor(x, y) : -1;
@@ -208,7 +280,11 @@ std::vector<std::shared_ptr<const DynamicCostOverlay>> buildCongestionOverlays(u
 	{
 		if (building[player])
 		{
-			building[player]->checksum = foldChecksum(*building[player]);
+			building[player]->checksum = foldChecksumTouched(*building[player], touched.perPlayer[player]);
+#if defined(DEBUG)
+			ASSERT(building[player]->checksum == foldChecksum(*building[player]),
+			       "touched-cell fold disagrees with the full fold for player %d", player);
+#endif
 			result[player] = building[player];
 		}
 	}
