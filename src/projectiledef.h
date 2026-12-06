@@ -59,7 +59,7 @@ struct PROJECTILE : public SIMPLE_OBJECT
 	SDWORD          vXY = 0, vZ = 0;        ///< axis velocities (only set, and only read, for indirect weapons)
 	Spacetime       prevSpacetime;          ///< Location of projectile in previous tick.
 	UDWORD          expectedDamageCaused;   ///< Expected damage that this projectile will cause to the target.
-	int             partVisible;            ///< how much of target was visible on shooting (important for homing)
+	int             partVisible = 0;        ///< how much of target was visible on shooting (important for homing), 0 for a shot with no target
 	bool            penetratingProjectile;  ///< If the projectile is the post-impact spawned one
 };
 
