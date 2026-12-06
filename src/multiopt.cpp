@@ -728,10 +728,14 @@ bool multiGameShutdown()
 	}
 
 	// if we terminate the socket too quickly, then, it is possible not to get the leave message
-	uint32_t time = wzGetTicks();
-	while (wzGetTicks() - time < 1000)
+	// (Only a network game has anyone to send it to.)
+	if (NetPlay.bComms && !NETisReplay())
 	{
-		wzYieldCurrentThread();  // TODO Make a wzDelay() function?
+		uint32_t time = wzGetTicks();
+		while (wzGetTicks() - time < 1000)
+		{
+			wzYieldCurrentThread();  // TODO Make a wzDelay() function?
+		}
 	}
 	// close game
 	NETclose();
