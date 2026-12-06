@@ -47,6 +47,17 @@
 namespace steering
 {
 
+/// The objects within OBSTACLE_SCAN_RADIUS of the droid, as a gridSubQuery() of the caller's ctx.nearbyObjects
+/// query when it provides one, otherwise a grid query.
+static GridQuery obstaclesNear(const SteeringContext& ctx)
+{
+	if (ctx.nearbyObjects != nullptr)
+	{
+		return gridSubQuery(ctx.nearbyObjects(ctx.droid), ctx.currentPos.x, ctx.currentPos.y, CollisionAvoidanceBehavior::OBSTACLE_SCAN_RADIUS);
+	}
+	return gridStartIterate(ctx.currentPos.x, ctx.currentPos.y, CollisionAvoidanceBehavior::OBSTACLE_SCAN_RADIUS);
+}
+
 SteeringForce CollisionAvoidanceBehavior::calculate(const SteeringContext& ctx)
 {
 	WZ_PERF_SCOPE(T_steeringScan);
@@ -70,8 +81,9 @@ SteeringForce CollisionAvoidanceBehavior::calculate(const SteeringContext& ctx)
 
 	const bool ourDroidIsVtol = ctx.droid->isVtol();
 
-	// Scan nearby objects for obstacles
-	for (BASE_OBJECT* obj : gridStartIterate(ctx.currentPos.x, ctx.currentPos.y, OBSTACLE_SCAN_RADIUS))
+	// Scan nearby objects for obstacles. Each adds to three running totals, and what it adds depends only on the
+	// obstacle and ctx, so their order doesn't matter (gridSubQuery() doesn't promise one).
+	for (BASE_OBJECT* obj : obstaclesNear(ctx))
 	{
 		// Skip invalid obstacles
 		if (!isValidObstacle(obj, ctx.droid, ourDroidIsVtol))

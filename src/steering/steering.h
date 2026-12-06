@@ -39,6 +39,8 @@
 #include <memory>
 #include <vector>
 
+class GridQuery;
+
 struct DROID;
 
 namespace steering
@@ -89,6 +91,10 @@ struct SteeringContext
 	int32_t maxSpeed = 0;
 	// Droid collision radius
 	int32_t radius = 0;
+	// Optional: returns a query from gridStartIterateWithKeys() around the droid, centered on currentPos with a
+	// radius of at least CollisionAvoidanceBehavior::OBSTACLE_SCAN_RADIUS. The avoidance scan then takes its
+	// obstacles from it as a gridSubQuery() instead of querying the grid itself. Called only when that scan runs.
+	const GridQuery &(*nearbyObjects)(const DROID *droid) = nullptr;
 };
 
 /// <summary>

@@ -33,6 +33,8 @@
 #include "game_world.h"
 #include "perfcounters.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <memory>
 
 
@@ -45,7 +47,17 @@ static PointTree::Filter *gridFiltersDroidsRepairCandidates;
 
 /// One result buffer per live GridQuery, indexed by nesting depth.
 /// The pool grows on-demand. Each buffer is its own allocation, so growing the pool never moves a buffer that a live GridQuery points at.
-static std::vector<std::unique_ptr<GridList>> gridQueryBuffers;
+struct GridQueryBuffer
+{
+	GridList objects;
+	// Set by gridStartIterateWithKeys() and gridSubQuery(): each result's grid key, in step with `objects`, and
+	// the query answered. x, y and radius mean nothing unless hasKeys.
+	std::vector<uint64_t> keys;
+	bool hasKeys = false;
+	int32_t x = 0, y = 0;
+	uint32_t radius = 0;
+};
+static std::vector<std::unique_ptr<GridQueryBuffer>> gridQueryBuffers;
 static unsigned gridQueryDepth = 0;
 
 /// Buffers allocated at init by gridInitialise(). Normal play nests only a few deep, so the pool is not expected to grow past this.
@@ -68,7 +80,7 @@ bool gridInitialise()
 	gridQueryBuffers.reserve(GRID_QUERY_BUFFERS_PREALLOCATED);
 	for (unsigned i = 0; i < GRID_QUERY_BUFFERS_PREALLOCATED; ++i)
 	{
-		gridQueryBuffers.push_back(std::make_unique<GridList>());
+		gridQueryBuffers.push_back(std::make_unique<GridQueryBuffer>());
 	}
 
 	return true;  // Yay, nothing failed!
@@ -174,7 +186,7 @@ static bool isInRadius(int32_t x, int32_t y, uint32_t radius)
 /// Claims the next result buffer, adding one to the pool if every existing buffer is in use.
 /// It stays claimed until the GridQuery built from the returned slot is destroyed.
 /// The buffer keeps the capacity its last use grew it to.
-static GridList &gridClaimBuffer(unsigned &slot)
+static GridQueryBuffer &gridClaimBuffer(unsigned &slot)
 {
 	slot = gridQueryDepth;
 	if (slot == gridQueryBuffers.size())
@@ -184,9 +196,11 @@ static GridList &gridClaimBuffer(unsigned &slot)
 			debug(LOG_INFO, "Grid queries nested %u deep, growing the buffer pool beyond its preallocated %u", slot + 1, GRID_QUERY_BUFFERS_PREALLOCATED);
 		}
 		ASSERT(slot != GRID_QUERY_DEPTH_SUSPICIOUS, "Grid queries nested %u deep - check the code!", slot + 1);
-		gridQueryBuffers.push_back(std::make_unique<GridList>());
+		gridQueryBuffers.push_back(std::make_unique<GridQueryBuffer>());
 	}
-	return *gridQueryBuffers[slot];
+	GridQueryBuffer &buffer = *gridQueryBuffers[slot];
+	buffer.hasKeys = false;  // the keyed factories set this after filling the buffer
+	return buffer;
 }
 
 GridQuery::~GridQuery()
@@ -224,7 +238,7 @@ static const GridList *gridStartIterateFiltered(unsigned &slot, int32_t x, int32
 	}
 	found.erase(w, i);  // Erase all points that were a bit too far.
 
-	GridList &gridList = gridClaimBuffer(slot);
+	GridList &gridList = gridClaimBuffer(slot).objects;
 	gridList.resize(found.size());
 	for (unsigned n = 0; n < gridList.size(); ++n)
 	{
@@ -235,6 +249,44 @@ static const GridList *gridStartIterateFiltered(unsigned &slot, int32_t x, int32
 	return &gridList;
 }
 
+/// gridStartIterate(x, y, radius) that also keeps each result's grid key (see gridStartIterateWithKeys).
+static const GridList *gridStartIterateKeyed(unsigned &slot, int32_t x, int32_t y, uint32_t radius)
+{
+	WZ_PERF_SCOPE(T_gridQuery);
+	WZ_PERF_COUNT(C_gridQueries, 1);
+	PointTree::ResultVector &found = gridPointTree->queryWithKeys(x, y, radius);
+	PointTree::KeyVector &foundKeys = gridPointTree->lastQueryKeys;
+
+	// Same compaction as gridStartIterateFiltered() with ConditionTrue, keeping the keys in step.
+	unsigned w = 0;
+	for (unsigned i = 0; i < found.size(); ++i)
+	{
+		BASE_OBJECT *obj = static_cast<BASE_OBJECT *>(found[i]);
+		if (isInRadius(obj->pos.x - x, obj->pos.y - y, radius))
+		{
+			found[w] = found[i];
+			foundKeys[w] = foundKeys[i];
+			++w;
+		}
+	}
+
+	GridQueryBuffer &buffer = gridClaimBuffer(slot);
+	buffer.objects.resize(w);
+	buffer.keys.resize(w);
+	for (unsigned n = 0; n < w; ++n)
+	{
+		buffer.objects[n] = (BASE_OBJECT *)found[n];
+		buffer.keys[n] = foundKeys[n];
+	}
+	buffer.hasKeys = true;
+	buffer.x = x;
+	buffer.y = y;
+	buffer.radius = radius;
+	WZ_PERF_COUNT(C_gridResultsReturned, w);
+	++gridQueryDepth;
+	return &buffer.objects;
+}
+
 template<class Condition>
 static const GridList *gridStartIterateFilteredArea(unsigned &slot, int32_t x, int32_t y, int32_t x2, int32_t y2, Condition const &condition)
 {
@@ -242,7 +294,7 @@ static const GridList *gridStartIterateFilteredArea(unsigned &slot, int32_t x, i
 	WZ_PERF_COUNT(C_gridQueries, 1);
 	PointTree::ResultVector &found = gridPointTree->query(x, y, x2, y2);
 
-	GridList &gridList = gridClaimBuffer(slot);
+	GridList &gridList = gridClaimBuffer(slot).objects;
 	gridList.resize(found.size());
 	for (unsigned n = 0; n < gridList.size(); ++n)
 	{
@@ -333,4 +385,58 @@ GridQuery gridStartIterateUnseen(int32_t x, int32_t y, uint32_t radius, int play
 	unsigned slot;
 	const GridList *results = gridStartIterateFiltered(slot, x, y, radius, &gridFiltersUnseen[player], ConditionUnseen(player));
 	return GridQuery(slot, results);
+}
+
+GridQuery gridStartIterateWithKeys(int32_t x, int32_t y, uint32_t radius)
+{
+	unsigned slot;
+	const GridList *results = gridStartIterateKeyed(slot, x, y, radius);
+	return GridQuery(slot, results);
+}
+
+GridQuery gridSubQuery(const GridQuery &parent, int32_t x, int32_t y, uint32_t radius)
+{
+	const GridQueryBuffer &from = *gridQueryBuffers[parent.slot];
+	// A parent without keys can't be filtered by key. Answer from the grid instead.
+	ASSERT_OR_RETURN(gridStartIterate(x, y, radius), from.hasKeys, "gridSubQuery from a query that did not keep its keys");
+	// A direct query selects by key square, then by live circle, so both of the sub-query's must lie inside
+	// the parent's (with the same center, both reduce to radius <= parent radius).
+	const int64_t dx = (int64_t)x - from.x, dy = (int64_t)y - from.y;
+	ASSERT(std::abs(dx) + radius <= from.radius && std::abs(dy) + radius <= from.radius
+	       && (dx * dx + dy * dy) <= (int64_t)(from.radius - radius) * (from.radius - radius),
+	       "gridSubQuery (%d,%d r%u) not covered by its parent (%d,%d r%u)", x, y, radius, from.x, from.y, from.radius);
+
+	const int32_t minXo = x - radius, maxXo = x + radius, minYo = y - radius, maxYo = y + radius;
+
+	unsigned slot;
+	GridQueryBuffer &to = gridClaimBuffer(slot);
+	to.objects.clear();
+	to.keys.clear();
+	for (size_t i = 0; i < from.objects.size(); ++i)
+	{
+		BASE_OBJECT *obj = from.objects[i];
+		if (PointTree::keyInSquare(from.keys[i], minXo, minYo, maxXo, maxYo) && isInRadius(obj->pos.x - x, obj->pos.y - y, radius))
+		{
+			to.objects.push_back(obj);
+			to.keys.push_back(from.keys[i]);
+		}
+	}
+	to.hasKeys = true;
+	to.x = x;
+	to.y = y;
+	to.radius = radius;
+	++gridQueryDepth;
+
+#if defined(DEBUG)
+	{
+		// Must equal the direct query as a set (the order is not part of the contract).
+		GridQuery direct = gridStartIterate(x, y, radius);
+		GridList a = to.objects, b = direct.results();
+		std::sort(a.begin(), a.end());
+		std::sort(b.begin(), b.end());
+		ASSERT(a == b, "gridSubQuery (%d,%d r%u) of (%d,%d r%u) returned %zu objects, direct query %zu", x, y, radius, from.x, from.y, from.radius, a.size(), b.size());
+	}
+#endif
+
+	return GridQuery(slot, &to.objects);
 }

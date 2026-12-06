@@ -65,17 +65,49 @@ public:
 	ResultVector &query(Filter &filter, int32_t x, int32_t y, uint32_t radius);
 	/// Returns all points which have not been filtered away within given rectangle. See function above on thread safety.
 	ResultVector &query(int32_t x, int32_t y, uint32_t x2, uint32_t y2);
+	/// As query(x, y, radius), also filling lastQueryKeys with each result's stored key, in step with lastQueryResults
+	/// (see mapgrid's gridSubQuery()).
+	ResultVector &queryWithKeys(int32_t x, int32_t y, uint32_t radius);
+
+	typedef std::vector<uint64_t> KeyVector;
+
+	/// The test queryMaybeFilter() applies to each point's stored key, for the square [minXo, maxXo] x [minYo, maxYo]
+	/// in world coordinates (inclusive). Arguments in queryMaybeFilter()'s order.
+	static inline bool keyInSquare(uint64_t key, int32_t minXo, int32_t minYo, int32_t maxXo, int32_t maxYo)
+	{
+		// The expanded coordinates compare in the same order as the originals. Keep in step with queryMaybeFilter().
+		uint64_t px = key & 0xAAAAAAAAAAAAAAAAULL;
+		uint64_t py = key & 0x5555555555555555ULL;
+		return px >= expandX(minXo) && px <= expandX(maxXo) && py >= expandY(minYo) && py <= expandY(maxYo);
+	}
 
 	ResultVector lastQueryResults;
 	IndexVector lastFilteredQueryIndices;
+	KeyVector lastQueryKeys;  ///< filled by queryWithKeys()
 
 private:
 	typedef std::pair<uint64_t, void *> Point;
 	typedef std::vector<Point> Vector;
 
-	/// filter is null exactly when !IsFiltered.
-	template<bool IsFiltered>
-	ResultVector &queryMaybeFilter(Filter *filter, int32_t minXo, int32_t maxXo, int32_t minYo, int32_t maxYo);
+	// Morton key construction. Expands bit pattern abcd efgh to 0a0b 0c0d 0e0f 0g0h, then interleaves x
+	// (odd bits) and y (even bits), after adding 0x80000000u to both to make their ranges unsigned.
+	static inline uint64_t expand(uint32_t x)
+	{
+		uint64_t r = x;
+		r = (r | r << 16) & 0x0000FFFF0000FFFFULL;
+		r = (r | r << 8)  & 0x00FF00FF00FF00FFULL;
+		r = (r | r << 4)  & 0x0F0F0F0F0F0F0F0FULL;
+		r = (r | r << 2)  & 0x3333333333333333ULL;
+		r = (r | r << 1)  & 0x5555555555555555ULL;
+		return r;
+	}
+	static inline uint64_t expandX(int32_t x) { return expand(x + 0x80000000u) << 1; }
+	static inline uint64_t expandY(int32_t y) { return expand(y + 0x80000000u); }
+	static inline uint64_t interleave(int32_t x, int32_t y) { return expandX(x) | expandY(y); }
+
+	/// filter is null exactly when !IsFiltered. RecordKeys also fills lastQueryKeys.
+	template<bool IsFiltered, bool RecordKeys>
+	ResultVector &queryMaybeFilter(Filter *filter, int32_t minXo, int32_t minYo, int32_t maxXo, int32_t maxYo);
 
 	Vector points;
 };
