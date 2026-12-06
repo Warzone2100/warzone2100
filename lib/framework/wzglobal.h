@@ -470,6 +470,36 @@
 
 
 /*!
+ * \def WZ_DECL_NOINLINE
+ * Prevents a function from being inlined (ex. the out-of-range path of a hot accessor, kept out of the
+ * inline fast path).
+ */
+#if WZ_CC_GNU_PREREQ(3,1)
+#  define WZ_DECL_NOINLINE __attribute__((__noinline__))
+#elif defined(WZ_CC_MSVC)
+#  define WZ_DECL_NOINLINE __declspec(noinline)
+#else
+#  define WZ_DECL_NOINLINE
+#endif
+
+
+/*!
+ * \def WZ_DECL_COLD
+ * GCC: "The cold attribute on functions is used to inform the compiler that the function is
+ *       unlikely executed. The function is optimized for size rather than speed and on many
+ *       targets it is placed into a special subsection of the text section so all cold functions
+ *       appear close together, improving code locality of non-cold parts of program."
+ * Calls to a cold function are also treated as unlikely.
+ * MSVC has no equivalent, so the attribute is omitted there.
+ */
+#if WZ_CC_GNU_PREREQ(4,3) || defined(WZ_CC_CLANG)
+#  define WZ_DECL_COLD __attribute__((__cold__))
+#else
+#  define WZ_DECL_COLD
+#endif
+
+
+/*!
  * \def WZ_DECL_PURE
  * GCC: "Many functions have no effects except the return value and their return value depends
  *       only on the parameters and/or global variables. Such a function can be subject to

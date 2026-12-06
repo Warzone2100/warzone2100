@@ -1875,6 +1875,37 @@ unsigned map_LineIntersect(Vector3i src, Vector3i dst, unsigned tMax)
 	}
 }
 
+// Noinline and cold, on the declaration in map.h.
+MAPTILE *mapTileOutOfRange(WorldMapState& mapState, int32_t x, int32_t y)
+{
+	// Clamp x and y values to actual ones
+	// Give one tile worth of leeway before asserting, for units/transporters coming in from off-map.
+	ASSERT(x >= -1, "mapTile: x value is too small (%d,%d) in %dx%d", x, y, mapState.width, mapState.height);
+	ASSERT(y >= -1, "mapTile: y value is too small (%d,%d) in %dx%d", x, y, mapState.width, mapState.height);
+	x = MAX(x, 0);
+	y = MAX(y, 0);
+	ASSERT(x < mapState.width + 1, "mapTile: x value is too big (%d,%d) in %dx%d", x, y, mapState.width, mapState.height);
+	ASSERT(y < mapState.height + 1, "mapTile: y value is too big (%d,%d) in %dx%d", x, y, mapState.width, mapState.height);
+	x = MIN(x, mapState.width - 1);
+	y = MIN(y, mapState.height - 1);
+
+	return &mapState.tiles[x + (y * mapState.width)];
+}
+
+/// Out-of-range half of map_Height(): asserts (with one tile of leeway, for units/transporters coming in
+/// from off-map) and clamps the world coordinates onto the map.
+static WZ_DECL_NOINLINE WZ_DECL_COLD void map_HeightClampOffMap(const WorldMapState& mapState, int &x, int &y)
+{
+	ASSERT(x >= -TILE_UNITS, "map_Height: x value is too small (%d,%d) in %dx%d", map_coord(x), map_coord(y), mapState.width, mapState.height);
+	ASSERT(y >= -TILE_UNITS, "map_Height: y value is too small (%d,%d) in %dx%d", map_coord(x), map_coord(y), mapState.width, mapState.height);
+	x = MAX(x, 0);
+	y = MAX(y, 0);
+	ASSERT(x < world_coord(mapState.width) + TILE_UNITS, "map_Height: x value is too big (%d,%d) in %dx%d", map_coord(x), map_coord(y), mapState.width, mapState.height);
+	ASSERT(y < world_coord(mapState.height) + TILE_UNITS, "map_Height: y value is too big (%d,%d) in %dx%d", map_coord(x), map_coord(y), mapState.width, mapState.height);
+	x = MIN(x, world_coord(mapState.width) - 1);
+	y = MIN(y, world_coord(mapState.height) - 1);
+}
+
 /// The max height of the terrain and water at the specified world coordinates
 extern int32_t map_Height(const WorldMapState& mapState, int x, int y)
 {
@@ -1886,16 +1917,12 @@ extern int32_t map_Height(const WorldMapState& mapState, int x, int y)
 	int32_t onBottom, result;
 	int towardsCenter, towardsRight;
 
-	// Clamp x and y values to actual ones
-	// Give one tile worth of leeway before asserting, for units/transporters coming in from off-map.
-	ASSERT(x >= -TILE_UNITS, "map_Height: x value is too small (%d,%d) in %dx%d", map_coord(x), map_coord(y), mapState.width, mapState.height);
-	ASSERT(y >= -TILE_UNITS, "map_Height: y value is too small (%d,%d) in %dx%d", map_coord(x), map_coord(y), mapState.width, mapState.height);
-	x = MAX(x, 0);
-	y = MAX(y, 0);
-	ASSERT(x < world_coord(mapState.width) + TILE_UNITS, "map_Height: x value is too big (%d,%d) in %dx%d", map_coord(x), map_coord(y), mapState.width, mapState.height);
-	ASSERT(y < world_coord(mapState.height) + TILE_UNITS, "map_Height: y value is too big (%d,%d) in %dx%d", map_coord(x), map_coord(y), mapState.width, mapState.height);
-	x = MIN(x, world_coord(mapState.width) - 1);
-	y = MIN(y, world_coord(mapState.height) - 1);
+	// Off-map coordinates are clamped onto the map (the unsigned compares cover both the negative and the too-big case)
+	if (static_cast<uint32_t>(x) >= static_cast<uint32_t>(world_coord(mapState.width))
+	    || static_cast<uint32_t>(y) >= static_cast<uint32_t>(world_coord(mapState.height)))
+	{
+		map_HeightClampOffMap(mapState, x, y);
+	}
 
 	// on which tile are these coords?
 	tileX = map_coord(x);
