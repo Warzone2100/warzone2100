@@ -357,6 +357,14 @@ static inline void fpathNewNode(PathfindContext &context, PathCoord dest, PathCo
 {
 	ASSERT_OR_RETURN(, (unsigned)pos.x < (unsigned)gameWorld.map.width && (unsigned)pos.y < (unsigned)gameWorld.map.height, "X (%d) or Y (%d) coordinate for path finding node is out of range!", pos.x, pos.y);
 
+	// Drop an explored tile before pricing it. Everything below until the node is added only computes into locals.
+	const size_t exploredIdx = static_cast<size_t>(pos.x) + static_cast<size_t>(pos.y) * gameWorld.map.width;
+	const PathExploredTile *const expl = context.buffers.explored(exploredIdx);
+	if (expl != nullptr && expl->visited)
+	{
+		return;  // Already visited this tile. Do nothing.
+	}
+
 	// Create the node.
 	PathNode node;
 	unsigned costFactor = context.isDangerous(pos.x, pos.y) ? 5 : 1;
@@ -431,15 +439,10 @@ static inline void fpathNewNode(PathfindContext &context, PathCoord dest, PathCo
 	}
 	node.p = pos;
 	node.dist = prevDist + fpathEstimate(prevPos, pos) * costFactor + overlayCost;
-	node.est = node.dist + fpathGoodEstimate(pos, dest);
+	// node.est is worked out below, once node.dist is final.
 
-	const size_t tileIdx = static_cast<size_t>(pos.x) + static_cast<size_t>(pos.y) * gameWorld.map.width;
-	if (const PathExploredTile *expl = context.buffers.explored(tileIdx))
+	if (expl != nullptr)
 	{
-		if (expl->visited)
-		{
-			return;  // Already visited this tile. Do nothing.
-		}
 		Vector2i deltaA = delta;
 		Vector2i deltaB = Vector2i(expl->dx, expl->dy);
 		Vector2i deltaDelta = deltaA - deltaB;  // Vector pointing from current considered source tile leading to pos, to the previously considered source tile leading to pos.
@@ -470,7 +473,6 @@ static inline void fpathNewNode(PathfindContext &context, PathCoord dest, PathCo
 				static const uint8_t gradYLookup[99] = {140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 139, 139, 139, 139, 139, 139, 139, 139, 139, 138, 138, 138, 138, 138, 138, 137, 137, 137, 137, 137, 136, 136, 136, 136, 135, 135, 135, 134, 134, 134, 134, 133, 133, 133, 132, 132, 132, 131, 131, 130, 130, 130, 129, 129, 128, 128, 127, 127, 126, 126, 126, 125, 125, 124, 123, 123, 122, 122, 121, 121, 120, 119, 119, 118, 118, 117, 116, 116, 115, 114, 113, 113, 112, 111, 110, 110, 109, 108, 107, 106, 106, 105, 104, 103, 102, 101, 100};
 				int gradientY = gradYLookup[gradientX];  // = sqrt(140² -  gradientX²), rounded to nearest integer
 				unsigned distP = gradientY * costFactor + distB;
-				node.est -= node.dist - distP;
 				node.dist = distP;
 				delta = (deltaA * gradientX + deltaB * (gradientY - gradientX)) / gradientY;
 			}
@@ -481,12 +483,14 @@ static inline void fpathNewNode(PathfindContext &context, PathCoord dest, PathCo
 		}
 	}
 
+	node.est = node.dist + fpathGoodEstimate(pos, dest);
+
 	// Remember where we have been, and remember the way back.
-	PathExploredTile &expl = context.buffers.explore(tileIdx);
-	expl.dx = delta.x;
-	expl.dy = delta.y;
-	expl.dist = node.dist;
-	expl.visited = false;
+	PathExploredTile &entry = context.buffers.explore(exploredIdx);
+	entry.dx = delta.x;
+	entry.dy = delta.y;
+	entry.dist = node.dist;
+	entry.visited = false;
 
 	// Add the node to the node heap.
 	context.buffers.nodes.push_back(node);                       // Add the new node to nodes.
