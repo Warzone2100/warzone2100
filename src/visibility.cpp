@@ -1010,7 +1010,7 @@ void	setUnderTilesVis(BASE_OBJECT *psObj, WorldMapState& mapState, UDWORD player
 }
 
 //forward declaration
-static int checkFireLine(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTarget, int weapon_slot, bool wallsBlock, bool direct);
+static int checkFireLine(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTarget, int weapon_slot, bool wallsBlock, bool direct, int minClearance = INT32_MIN);
 
 /**
  * Check whether psViewer can fire directly at psTarget.
@@ -1038,7 +1038,7 @@ bool lineOfFire(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTarget, int 
 	if (proj_Direct(psStats))
 	{
 		/** direct shots could collide with ground **/
-		return range >= distance && LINE_OF_FIRE_MINIMUM <= checkFireLine(psViewer, psTarget, weapon_slot, wallsBlock, true);
+		return range >= distance && LINE_OF_FIRE_MINIMUM <= checkFireLine(psViewer, psTarget, weapon_slot, wallsBlock, true, LINE_OF_FIRE_MINIMUM);
 	}
 	else
 	{
@@ -1111,8 +1111,11 @@ static inline void angle_check(int64_t *angletan, int positionSq, int height, in
 /**
  * Check fire line from psViewer to psTarget
  * psTarget can be any type of BASE_OBJECT (e.g. a tree).
+ * For a direct shot the result is how much of the target clears the highest obstruction, which can only fall as
+ * the walk goes on. A caller that only needs to know whether it reaches minClearance passes that: the walk stops
+ * at the first obstruction that rules it out and returns a value below it, not the exact clearance.
  */
-static int checkFireLine(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTarget, int weapon_slot, bool wallsBlock, bool direct)
+static int checkFireLine(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTarget, int weapon_slot, bool wallsBlock, bool direct, int minClearance)
 {
 	WZ_PERF_SCOPE(T_checkFireLine);
 	WZ_PERF_COUNT(C_fireLineTraces, 1);
@@ -1158,6 +1161,12 @@ static int checkFireLine(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTar
 	start = current;
 	angletan = -1000 * 65536;
 	partSq = 0;
+
+	const int dist = direct ? iSqrt(distSq) : 0;
+	const int targetHeight = direct ? establishTargetHeight(psTarget) : 0;
+	auto clearance = [&]() -> int { return targetHeight - (pos.z + (angletan * dist) / 65536 - dest.z); };
+	// A caller with no minimum (areaOfFire) walks to the end, without the check.
+	const bool stopBelowMinimum = direct && minClearance != INT32_MIN;
 	// run a manual trace along the line of fire until target is reached
 	while (partSq < distSq)
 	{
@@ -1168,6 +1177,14 @@ static int checkFireLine(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTar
 		if (partSq > 0)
 		{
 			angle_check(&angletan, partSq, map_Height(gameWorld.map, current) - pos.z, distSq, dest.z - pos.z, direct);
+			if (stopBelowMinimum)
+			{
+				const int c = clearance();
+				if (c < minClearance)
+				{
+					return c;
+				}
+			}
 		}
 
 		// intersect current tile with line of fire
@@ -1188,6 +1205,14 @@ static int checkFireLine(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTar
 			if (partSq > 0)
 			{
 				angle_check(&angletan, partSq, map_Height(gameWorld.map, halfway) - pos.z, distSq, dest.z - pos.z, direct);
+				if (stopBelowMinimum)
+				{
+					const int c = clearance();
+					if (c < minClearance)
+					{
+						return c;
+					}
+				}
 			}
 		}
 
@@ -1215,6 +1240,14 @@ static int checkFireLine(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTar
 					angle_check(&angletan, oldPartSq,
 					            psTile->psObject->pos.z + establishTargetHeight(psTile->psObject) - pos.z,
 					            distSq, dest.z - pos.z, direct);
+					if (stopBelowMinimum)
+					{
+						const int c = clearance();
+						if (c < minClearance)
+						{
+							return c;
+						}
+					}
 				}
 			}
 		}
@@ -1228,7 +1261,7 @@ static int checkFireLine(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTar
 	}
 	if (direct)
 	{
-		return establishTargetHeight(psTarget) - (pos.z + (angletan * iSqrt(distSq)) / 65536 - dest.z);
+		return clearance();
 	}
 	else
 	{
