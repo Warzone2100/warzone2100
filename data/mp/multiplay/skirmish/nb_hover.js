@@ -73,7 +73,9 @@ const subpersonalities = {
 function buildOrder()
 {
 	// HACK: Tweak the rocket path a bit.
-	personality.weaponPaths[0].weapons = [
+	// personality.weaponPaths[0] is weaponStats.rockets_AT, which guessWeaponRole() also reads. After a load they are
+	// separate objects (a save restores personality but not the const ruleset), so assign the tweak to both.
+	weaponStats.rockets_AT.weapons = personality.weaponPaths[0].weapons = [
 		{ res: "R-Wpn-Rocket05-MiniPod", stat: "Rocket-Pod", weight: WEIGHT.LIGHT }, // pod
 		{ res: "R-Wpn-Rocket02-MRL", stat: "Rocket-MRL", weight: WEIGHT.MEDIUM }, // mra
 		{ res: "R-Wpn-Rocket01-LtAT", stat: "Rocket-LtA-T", weight: WEIGHT.MEDIUM }, // lancer
