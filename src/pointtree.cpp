@@ -66,7 +66,55 @@ static bool pointTreeSortFunction(std::pair<uint64_t, void *> const &a, std::pai
 
 void PointTree::sort()
 {
-	std::stable_sort(points.begin(), points.end(), pointTreeSortFunction);  // Stable sort to avoid unspecified behaviour when two objects are in exactly the same place.
+	// Sort by key alone (not by pointer address), keeping points with equal keys (objects in exactly the same
+	// place) in insertion order. A least significant digit radix sort is stable, so the order is std::stable_sort's.
+	const size_t n = points.size();
+	if (n < 2)
+	{
+		return;
+	}
+	// All the passes' histograms in one read of the keys.
+	for (auto &counts : sortCounts)
+	{
+		counts.fill(0);
+	}
+	for (const Point &point : points)
+	{
+		const uint64_t key = point.first;
+		for (unsigned pass = 0; pass < SORT_PASSES; ++pass)
+		{
+			++sortCounts[pass][(key >> (pass * SORT_DIGIT_BITS)) & (SORT_BUCKETS - 1)];
+		}
+	}
+
+	sortScratch.resize(n);
+	Point *src = points.data();
+	Point *dst = sortScratch.data();
+	for (unsigned pass = 0; pass < SORT_PASSES; ++pass)
+	{
+		const unsigned shift = pass * SORT_DIGIT_BITS;
+		auto &counts = sortCounts[pass];
+		if (counts[(src[0].first >> shift) & (SORT_BUCKETS - 1)] == n)
+		{
+			continue;  // Every key has the same digit here (on a map, most of the high bits), so the pass would move nothing.
+		}
+		uint32_t start = 0;
+		for (uint32_t &count : counts)
+		{
+			const uint32_t bucketSize = count;
+			count = start;
+			start += bucketSize;
+		}
+		for (size_t i = 0; i < n; ++i)
+		{
+			dst[counts[(src[i].first >> shift) & (SORT_BUCKETS - 1)]++] = src[i];  // In order within a bucket: stable.
+		}
+		std::swap(src, dst);
+	}
+	if (src != points.data())
+	{
+		points.swap(sortScratch);  // The sorted points are in the other buffer.
+	}
 }
 
 //#define DUMP_IMAGE  // All x and y coordinates must be in range -500 to 499, if dumping an image.
