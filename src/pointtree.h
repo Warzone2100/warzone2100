@@ -24,6 +24,7 @@
 
 #include <vector>
 #include <algorithm>
+#include <array>
 
 class PointTree
 {
@@ -110,6 +111,13 @@ private:
 	ResultVector &queryMaybeFilter(Filter *filter, int32_t minXo, int32_t minYo, int32_t maxXo, int32_t maxYo);
 
 	Vector points;
+
+	// sort() is a least significant digit radix sort over the keys, SORT_DIGIT_BITS bits a pass.
+	static constexpr unsigned SORT_DIGIT_BITS = 11;
+	static constexpr unsigned SORT_BUCKETS = 1u << SORT_DIGIT_BITS;
+	static constexpr unsigned SORT_PASSES = (64 + SORT_DIGIT_BITS - 1) / SORT_DIGIT_BITS;
+	std::array<std::array<uint32_t, SORT_BUCKETS>, SORT_PASSES> sortCounts;  ///< sort()'s digit histograms (48 KiB)
+	Vector sortScratch;  ///< sort()'s second buffer
 };
 
 #endif //_point_tree_h
