@@ -30,6 +30,7 @@
 
 #include "mapgrid.h"
 #include "pointtree.h"
+#include "ai.h"
 #include "game_world.h"
 #include "perfcounters.h"
 
@@ -44,6 +45,77 @@ static bool gridDirty = false;
 static PointTree::Filter *gridFiltersUnseen;
 static PointTree::Filter *gridFiltersDroidsByPlayer;
 static PointTree::Filter *gridFiltersDroidsRepairCandidates;
+
+/// Per-owner bitmaps over 4x4-tile cells, for gridNoTargetCandidates(). Bit (cx, cy) of present[Q] is set if a
+/// droid or structure of Q was put in the grid in that cell, and of targeting[Q] if one of them held a target in
+/// its first weapon slot at the reset or has taken one since.
+struct GridTargetCells
+{
+	static const int CELL_SHIFT = TILE_SHIFT + 2;  // 4x4 tiles
+	int32_t worldWidth = 0, worldHeight = 0;       // map size in world units (0 when there is no map, which never skips)
+	unsigned cellsX = 0, cellsY = 0;
+	size_t wordsPerRow = 0;
+	uint32_t ownersPresent = 0, ownersTargeting = 0;  // owners with any bit set in present / targeting
+	std::vector<uint64_t> present[MAX_PLAYERS];
+	std::vector<uint64_t> targeting[MAX_PLAYERS];
+
+	void reset(int32_t mapWidth, int32_t mapHeight)
+	{
+		worldWidth = std::max(mapWidth, 0) << TILE_SHIFT;
+		worldHeight = std::max(mapHeight, 0) << TILE_SHIFT;
+		cellsX = (worldWidth + (1 << CELL_SHIFT) - 1) >> CELL_SHIFT;
+		cellsY = (worldHeight + (1 << CELL_SHIFT) - 1) >> CELL_SHIFT;
+		wordsPerRow = (cellsX + 63) / 64;
+		for (unsigned q = 0; q < MAX_PLAYERS; ++q)
+		{
+			present[q].assign(wordsPerRow * cellsY, 0);
+			targeting[q].assign(wordsPerRow * cellsY, 0);
+		}
+		ownersPresent = ownersTargeting = 0;
+	}
+	// The cell of a world coordinate, clamped to the map. Clamping is monotone, so a position inside a query's
+	// square lands in a cell inside the clamped square's cells.
+	unsigned cellX(int64_t x) const { return (unsigned)(std::min<int64_t>(std::max<int64_t>(x, 0), worldWidth - 1) >> CELL_SHIFT); }
+	unsigned cellY(int64_t y) const { return (unsigned)(std::min<int64_t>(std::max<int64_t>(y, 0), worldHeight - 1) >> CELL_SHIFT); }
+	static uint32_t packCell(unsigned cx, unsigned cy) { return cy << 16 | cx; }
+	void mark(bool targetingMap, unsigned owner, uint32_t cell)
+	{
+		const unsigned cx = cell & 0xFFFF, cy = cell >> 16;
+		if (owner >= MAX_PLAYERS || cx >= cellsX || cy >= cellsY)
+		{
+			return;  // not in the grid (UINT32_MAX), or a cell of a different map
+		}
+		std::vector<uint64_t> &bits = targetingMap ? targeting[owner] : present[owner];
+		bits[cy * wordsPerRow + cx / 64] |= uint64_t(1) << (cx % 64);
+		(targetingMap ? ownersTargeting : ownersPresent) |= 1u << owner;
+	}
+};
+static GridTargetCells gridTargetCells;
+static_assert(MAX_PLAYERS <= 32, "GridTargetCells owner masks are 32 bits");
+
+static bool objectHasTarget(const BASE_OBJECT *psObj)
+{
+	return psObj->type == OBJ_DROID ? ((const DROID *)psObj)->psActionTarget[0] != nullptr
+	       : psObj->type == OBJ_STRUCTURE ? ((const STRUCTURE *)psObj)->psTarget[0] != nullptr
+	       : false;
+}
+
+/// Put a droid or structure that gridReset() just inserted at its position into gridTargetCells.
+static void gridTargetCellsAdd(BASE_OBJECT *psObj)
+{
+	GridTargetCells &cells = gridTargetCells;
+	if (cells.cellsX == 0 || cells.cellsY == 0)
+	{
+		psObj->gridCell = UINT32_MAX;
+		return;
+	}
+	psObj->gridCell = GridTargetCells::packCell(cells.cellX(psObj->pos.x), cells.cellY(psObj->pos.y));
+	cells.mark(false, psObj->player, psObj->gridCell);
+	if (objectHasTarget(psObj))
+	{
+		cells.mark(true, psObj->player, psObj->gridCell);
+	}
+}
 
 /// One result buffer per live GridQuery, indexed by nesting depth.
 /// The pool grows on-demand. Each buffer is its own allocation, so growing the pool never moves a buffer that a live GridQuery points at.
@@ -91,6 +163,7 @@ void gridReset(GameWorld& world)
 {
 	gridPointTree->clear();
 	gridPersonCount = 0;
+	gridTargetCells.reset(world.map.width, world.map.height);
 
 	// Put all existing objects into the point tree.
 	for (unsigned player = 0; player < MAX_PLAYERS; player++)
@@ -100,6 +173,7 @@ void gridReset(GameWorld& world)
 			if (!psObj->died)
 			{
 				gridPointTree->insert(psObj, psObj->pos.x, psObj->pos.y);
+				gridTargetCellsAdd(psObj);
 				gridPersonCount += psObj->droidType == DROID_PERSON;
 				for (unsigned char& viewer : psObj->seenThisTick)
 				{
@@ -112,6 +186,7 @@ void gridReset(GameWorld& world)
 			if (!psObj->died)
 			{
 				gridPointTree->insert(psObj, psObj->pos.x, psObj->pos.y);
+				gridTargetCellsAdd(psObj);
 				for (unsigned char& viewer : psObj->seenThisTick)
 				{
 					viewer = 0;
@@ -154,6 +229,64 @@ void gridResetIfDirty(GameWorld& world)
 	{
 		gridReset(world);
 	}
+}
+
+bool gridNoTargetCandidates(unsigned player, int32_t x, int32_t y, uint32_t radius)
+{
+	const GridTargetCells &cells = gridTargetCells;
+	if (cells.cellsX == 0 || cells.cellsY == 0 || player >= MAX_PLAYERS)
+	{
+		return false;
+	}
+	// The cells of the query's square, in which the grid looks for objects' reset positions (as PointTree::query)
+	const unsigned cx0 = cells.cellX((int64_t)x - radius), cx1 = cells.cellX((int64_t)x + radius);
+	const unsigned cy0 = cells.cellY((int64_t)y - radius), cy1 = cells.cellY((int64_t)y + radius);
+	const unsigned w0 = cx0 / 64, w1 = cx1 / 64;
+	const uint64_t firstMask = ~uint64_t(0) << (cx0 % 64);
+	const uint64_t lastMask = ~uint64_t(0) >> (63 - cx1 % 64);
+	for (unsigned q = 0; q < MAX_PLAYERS; ++q)
+	{
+		// The scan's test, applied to each object's live owner: allied objects offer only the target they hold
+		const bool allied = aiCheckAlliances(q, player);
+		if (((allied ? cells.ownersTargeting : cells.ownersPresent) >> q & 1) == 0)
+		{
+			continue;
+		}
+		const uint64_t *bits = (allied ? cells.targeting[q] : cells.present[q]).data();
+		for (unsigned cy = cy0; cy <= cy1; ++cy)
+		{
+			const uint64_t *row = bits + cy * cells.wordsPerRow;
+			for (unsigned w = w0; w <= w1; ++w)
+			{
+				uint64_t mask = ~uint64_t(0);
+				if (w == w0)
+				{
+					mask &= firstMask;
+				}
+				if (w == w1)
+				{
+					mask &= lastMask;
+				}
+				if (row[w] & mask)
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+void gridNoteTargeting(const BASE_OBJECT *psObj)
+{
+	gridTargetCells.mark(true, psObj->player, psObj->gridCell);
+}
+
+void gridNoteOwnerChange(const BASE_OBJECT *psObj)
+{
+	// Under its new owner the object is a candidate wherever an object of that owner would be
+	gridTargetCells.mark(false, psObj->player, psObj->gridCell);
+	gridTargetCells.mark(true, psObj->player, psObj->gridCell);
 }
 
 unsigned gridLivePersonCount()

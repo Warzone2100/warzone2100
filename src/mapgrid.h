@@ -56,6 +56,20 @@ void gridResetIfDirty(GameWorld& world);
 /// one reset and the next, so a zero here means no query this update can return a person.
 unsigned gridLivePersonCount();
 
+/// Whether aiBestNearestTarget()'s grid scan for `player` around (x, y) within `radius` can find no candidate.
+/// The scan's candidates are droids and structures of players not allied with `player`, and allied ones
+/// (`player`'s own included) holding a target, plus features if the droid may shoot them in frustration
+/// (the caller checks that). gridReset() records, per owner and per 4x4-tile cell, where it put objects and
+/// where they hold a target. The records may cover more than the grid holds, never less, and are not saved.
+bool gridNoTargetCandidates(unsigned player, int32_t x, int32_t y, uint32_t radius);
+
+/// Record that `psObj` (a droid or structure) now holds a target in its first weapon slot. Called by
+/// setDroidActionTarget() and setStructureTarget(). Nothing to do for an object not in the grid.
+void gridNoteTargeting(const BASE_OBJECT *psObj);
+
+/// Record that `psObj` (a droid or structure in the grid) changed owner in place, for gridNoTargetCandidates().
+void gridNoteOwnerChange(const BASE_OBJECT *psObj);
+
 /// A query's results, held in a pooled buffer for the handle's lifetime. Handles are strictly LIFO, so a
 /// query made from inside a loop over another query's results has a buffer of its own and neither one
 /// disturbs the other.

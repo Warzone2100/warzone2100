@@ -187,7 +187,7 @@ struct DROID : public BASE_OBJECT
 	/* Action data */
 	DROID_ACTION    action;
 	Vector2i        actionPos;
-	BASE_OBJECT    *psActionTarget[MAX_WEAPONS] = {}; ///< Action target object
+	BASE_OBJECT    *psActionTarget[MAX_WEAPONS] = {}; ///< Action target object. NOTE: Set a non-null target through setDroidActionTarget() (see gridNoTargetCandidates()).
 	UDWORD			lastCheckNearestTargetFailed[MAX_WEAPONS] = {};	///< Set to the last gameTime that aiBestNearestTarget was called on for each weapon slot for this droid (and failed) - compare only == / != gameTime
 	UDWORD          actionStarted;                  ///< Game time action started
 	UDWORD          actionPoints;                   ///< number of points done by action since start

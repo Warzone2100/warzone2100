@@ -619,137 +619,162 @@ int aiBestNearestTarget(DROID *psDroid, BASE_OBJECT **ppsObj, int weapon_slot, i
 	// Range was previously 9*TILE_UNITS. Increasing this doesn't seem to help much, though. Not sure why.
 	int droidRange = std::min(aiDroidRange(psDroid, weapon_slot) + extraRange, objSensorRange(psDroid) + 6 * TILE_UNITS);
 
-	for (BASE_OBJECT *gridObj : gridStartIterate(psDroid->pos.x, psDroid->pos.y, droidRange))
+	// The scan below finds a target only among non-allied droids and structures and the targets of allied ones
+	// (or features, in frustration). Skip it where the grid has none of those in range.
+	const bool mayShootFeatures = psDroid->lastFrustratedTime > 0
+	                              && gameTime - psDroid->lastFrustratedTime < FRUSTRATED_TIME
+	                              && psDroid->player != scavengerPlayer();  // as the feature case below
+	const bool noCandidates = !mayShootFeatures && gridNoTargetCandidates(psDroid->player, psDroid->pos.x, psDroid->pos.y, droidRange);
+	if (noCandidates)
 	{
-		BASE_OBJECT *friendlyObj = nullptr;
-		BASE_OBJECT *targetInQuestion = gridObj;
-
-		if (targetInQuestion == nullptr || isDead(targetInQuestion))
+		WZ_PERF_COUNT(C_aiTargetScansSkipped, 1);
+	}
+#if defined(DEBUG)
+	const bool scanGrid = true;  // scan anyway, to check below that skipping it would have changed nothing
+	BASE_OBJECT *const unscannedTarget = bestTarget;
+	const int unscannedMod = bestMod;
+	const TARGET_ORIGIN unscannedOrigin = tmpOrigin;
+#else
+	const bool scanGrid = !noCandidates;
+#endif
+	if (scanGrid)
+	{
+		for (BASE_OBJECT *gridObj : gridStartIterate(psDroid->pos.x, psDroid->pos.y, droidRange))
 		{
-			continue;
-		}
+			BASE_OBJECT *friendlyObj = nullptr;
+			BASE_OBJECT *targetInQuestion = gridObj;
 
-		/* This is a friendly unit, check if we can reuse its target */
-		if (aiCheckAlliances(targetInQuestion->player, psDroid->player))
-		{
-			friendlyObj = targetInQuestion;
-			targetInQuestion = nullptr;
-
-			/* Can we see what it is doing? */
-			if (friendlyObj->visible[psDroid->player] == UBYTE_MAX)
+			if (targetInQuestion == nullptr || isDead(targetInQuestion))
 			{
-				if (friendlyObj->type == OBJ_DROID)
-				{
-					DROID	*friendlyDroid = (DROID *)friendlyObj;
+				continue;
+			}
 
-					/* See if friendly droid has a target */
-					tempTarget = friendlyDroid->psActionTarget[0];
-					if (tempTarget && !tempTarget->died)
+			/* This is a friendly unit, check if we can reuse its target */
+			if (aiCheckAlliances(targetInQuestion->player, psDroid->player))
+			{
+				friendlyObj = targetInQuestion;
+				targetInQuestion = nullptr;
+
+				/* Can we see what it is doing? */
+				if (friendlyObj->visible[psDroid->player] == UBYTE_MAX)
+				{
+					if (friendlyObj->type == OBJ_DROID)
 					{
-						//make sure a weapon droid is targeting it
-						if (friendlyDroid->numWeaps > 0)
+						DROID	*friendlyDroid = (DROID *)friendlyObj;
+
+						/* See if friendly droid has a target */
+						tempTarget = friendlyDroid->psActionTarget[0];
+						if (tempTarget && !tempTarget->died)
 						{
-							// make sure this target wasn't assigned explicitly to this droid
-							if (friendlyDroid->order.type != DORDER_ATTACK)
+							//make sure a weapon droid is targeting it
+							if (friendlyDroid->numWeaps > 0)
 							{
-								if (bestTarget != tempTarget && psTarget != tempTarget)
+								// make sure this target wasn't assigned explicitly to this droid
+								if (friendlyDroid->order.type != DORDER_ATTACK)
 								{
-									targetInQuestion = tempTarget;  //consider this target
+									if (bestTarget != tempTarget && psTarget != tempTarget)
+									{
+										targetInQuestion = tempTarget;  //consider this target
+									}
 								}
 							}
 						}
 					}
-				}
-				else if (friendlyObj->type == OBJ_STRUCTURE)
-				{
-					tempTarget = ((STRUCTURE *)friendlyObj)->psTarget[0];
-					if (tempTarget && !tempTarget->died)
+					else if (friendlyObj->type == OBJ_STRUCTURE)
 					{
-						if (bestTarget != tempTarget && psTarget != tempTarget)
+						tempTarget = ((STRUCTURE *)friendlyObj)->psTarget[0];
+						if (tempTarget && !tempTarget->died)
 						{
-							targetInQuestion = tempTarget;
+							if (bestTarget != tempTarget && psTarget != tempTarget)
+							{
+								targetInQuestion = tempTarget;
+							}
 						}
 					}
 				}
 			}
-		}
 
-		if (targetInQuestion != nullptr
-		    && targetInQuestion != psDroid  // in case friendly unit had me as target
-		    && (targetInQuestion->type == OBJ_DROID || targetInQuestion->type == OBJ_STRUCTURE || targetInQuestion->type == OBJ_FEATURE)
-		    && targetInQuestion->visible[psDroid->player] == UBYTE_MAX
-		    && !aiCheckAlliances(targetInQuestion->player, psDroid->player)
-		    && validTarget(psDroid, targetInQuestion, weapon_slot)
-		    && objPosDiffSq(psDroid, targetInQuestion) < droidRange * droidRange)
-		{
-			if (targetInQuestion->type == OBJ_DROID)
+			if (targetInQuestion != nullptr
+			    && targetInQuestion != psDroid  // in case friendly unit had me as target
+			    && (targetInQuestion->type == OBJ_DROID || targetInQuestion->type == OBJ_STRUCTURE || targetInQuestion->type == OBJ_FEATURE)
+			    && targetInQuestion->visible[psDroid->player] == UBYTE_MAX
+			    && !aiCheckAlliances(targetInQuestion->player, psDroid->player)
+			    && validTarget(psDroid, targetInQuestion, weapon_slot)
+			    && objPosDiffSq(psDroid, targetInQuestion) < droidRange * droidRange)
 			{
-				// in multiPlayer - don't attack Transporters with EW
-				if (bMultiPlayer)
+				if (targetInQuestion->type == OBJ_DROID)
 				{
-					// if not electronic then valid target
-					if (!electronic
-					    || (electronic
-					        && !((DROID*)targetInQuestion)->isTransporter()))
+					// in multiPlayer - don't attack Transporters with EW
+					if (bMultiPlayer)
 					{
-						//only a valid target if NOT a transporter
-						psTarget = targetInQuestion;
+						// if not electronic then valid target
+						if (!electronic
+						    || (electronic
+						        && !((DROID*)targetInQuestion)->isTransporter()))
+						{
+							//only a valid target if NOT a transporter
+							psTarget = targetInQuestion;
+						}
 					}
-				}
-				else
-				{
-					psTarget = targetInQuestion;
-				}
-			}
-			else if (targetInQuestion->type == OBJ_STRUCTURE)
-			{
-				STRUCTURE *psStruct = (STRUCTURE *)targetInQuestion;
-
-				if (electronic)
-				{
-					/* don't want to target structures with resistance of zero if using electronic warfare */
-					if (validStructResistance((STRUCTURE *)targetInQuestion))
+					else
 					{
 						psTarget = targetInQuestion;
 					}
 				}
-				else if (psStruct->asWeaps[0].nStat > 0)
+				else if (targetInQuestion->type == OBJ_STRUCTURE)
 				{
-					// structure with weapons - go for this
-					psTarget = targetInQuestion;
-				}
-				else if ((isHumanPlayer(psDroid->player) && (psStruct->pStructureType->type != REF_WALL && psStruct->pStructureType->type != REF_WALLCORNER))
-					|| !isHumanPlayer(psDroid->player))
-				{
-					psTarget = targetInQuestion;
-				}
-			}
-			else if (targetInQuestion->type == OBJ_FEATURE
-			         && psDroid->lastFrustratedTime > 0
-			         && gameTime - psDroid->lastFrustratedTime < FRUSTRATED_TIME
-			         && ((FEATURE *)targetInQuestion)->psStats->damageable
-			         && psDroid->player != scavengerPlayer())  // hack to avoid scavs blowing up their nice feature walls
-			{
-				psTarget = targetInQuestion;
-				objTrace(psDroid->id, "considering shooting at %s in frustration", objInfo(targetInQuestion));
-			}
+					STRUCTURE *psStruct = (STRUCTURE *)targetInQuestion;
 
-			/* Check if our weapon is most effective against this object */
-			if (psTarget != nullptr && psTarget == targetInQuestion		//was assigned?
-				&& psTarget != bestTarget) // avoid duplicate checks
-			{
-				int newMod = targetAttackWeightIfGreaterThan(bestMod, psTarget, (BASE_OBJECT *)psDroid, weapon_slot);
-
-				/* Remember this one if it's our best target so far */
-				if (newMod >= 0 && (newMod > bestMod || bestTarget == nullptr))
+					if (electronic)
+					{
+						/* don't want to target structures with resistance of zero if using electronic warfare */
+						if (validStructResistance((STRUCTURE *)targetInQuestion))
+						{
+							psTarget = targetInQuestion;
+						}
+					}
+					else if (psStruct->asWeaps[0].nStat > 0)
+					{
+						// structure with weapons - go for this
+						psTarget = targetInQuestion;
+					}
+					else if ((isHumanPlayer(psDroid->player) && (psStruct->pStructureType->type != REF_WALL && psStruct->pStructureType->type != REF_WALLCORNER))
+						|| !isHumanPlayer(psDroid->player))
+					{
+						psTarget = targetInQuestion;
+					}
+				}
+				else if (targetInQuestion->type == OBJ_FEATURE
+				         && psDroid->lastFrustratedTime > 0
+				         && gameTime - psDroid->lastFrustratedTime < FRUSTRATED_TIME
+				         && ((FEATURE *)targetInQuestion)->psStats->damageable
+				         && psDroid->player != scavengerPlayer())  // hack to avoid scavs blowing up their nice feature walls
 				{
-					bestMod = newMod;
-					tmpOrigin = ORIGIN_ALLY;
-					bestTarget = psTarget;
+					psTarget = targetInQuestion;
+					objTrace(psDroid->id, "considering shooting at %s in frustration", objInfo(targetInQuestion));
+				}
+
+				/* Check if our weapon is most effective against this object */
+				if (psTarget != nullptr && psTarget == targetInQuestion		//was assigned?
+					&& psTarget != bestTarget) // avoid duplicate checks
+				{
+					int newMod = targetAttackWeightIfGreaterThan(bestMod, psTarget, (BASE_OBJECT *)psDroid, weapon_slot);
+
+					/* Remember this one if it's our best target so far */
+					if (newMod >= 0 && (newMod > bestMod || bestTarget == nullptr))
+					{
+						bestMod = newMod;
+						tmpOrigin = ORIGIN_ALLY;
+						bestTarget = psTarget;
+					}
 				}
 			}
 		}
 	}
+#if defined(DEBUG)
+	ASSERT(!noCandidates || (bestTarget == unscannedTarget && bestMod == unscannedMod && tmpOrigin == unscannedOrigin),
+	       "aiBestNearestTarget: skipped a scan that finds a target for droid %u", psDroid->id);
+#endif
 
 	if (bestTarget)
 	{

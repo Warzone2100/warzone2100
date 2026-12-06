@@ -79,6 +79,7 @@
 #include "research.h"
 #include "combat.h"
 #include "template.h"
+#include "mapgrid.h"
 #include "qtscript.h"
 #include "campaigninfo.h"
 #include "perfcounters.h"
@@ -3840,6 +3841,7 @@ DROID *giftSingleDroid(DROID *psD, UDWORD to, bool electronic, Vector2i pos)
 	if (droidRemove(psD, gameWorld.objects.droids))
 	{
 		psD->player	= to;
+		gridNoteOwnerChange(psD);  // still in the grid, now under its new owner
 
 		addDroid(psD, gameWorld.objects.droids);
 		adjustDroidCount(psD, 1);
