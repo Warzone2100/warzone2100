@@ -84,6 +84,8 @@
 #include "campaigninfo.h"
 #include "perfcounters.h"
 
+#include <algorithm>
+
 #define DEFAULT_RECOIL_TIME	(GAME_TICKS_PER_SEC/4)
 #define	DROID_DAMAGE_SPREAD	(16 - rand()%32)
 #define	DROID_REPAIR_SPREAD	(20 - rand()%40)
@@ -877,13 +879,17 @@ bool droidRemove(DROID *psDroid, PerPlayerDroidLists& pList)
 	return true;
 }
 
-void _syncDebugDroid(const char *function, DROID const *psDroid, char ch)
+/// The values a droid's sync debug entry carries, ch first. See syncDebugDroidFormat.
+static constexpr size_t DROID_SYNC_VALUES = 35;
+static const char *const syncDebugDroidFormat = "%c droid%d = p%d;pos(%d,%d,%d),rot(%d,%d,%d),order%d(%d,%d)^%d,action%d,secondaryOrder%X,body%d,sMove(status%d,speed%d,moveDir%d,path%d/%d,src(%d,%d),target(%d,%d),destination(%d,%d),bump(%d,%d,%d,%d,(%d,%d),%d)),exp%u";
+
+static void syncDebugDroidValues(DROID const *psDroid, char ch, int (&list)[DROID_SYNC_VALUES])
 {
 	if (psDroid->type != OBJ_DROID) {
 		ASSERT(false, "%c Broken psDroid->type %u!", ch, psDroid->type);
 		syncDebug("Broken psDroid->type %u!", psDroid->type);
 	}
-	int list[] =
+	int values[] =
 	{
 		ch,
 
@@ -903,7 +909,15 @@ void _syncDebugDroid(const char *function, DROID const *psDroid, char ch)
 		psDroid->sMove.bumpDir, (int)psDroid->sMove.bumpTime, (int)psDroid->sMove.lastBump, (int)psDroid->sMove.pauseTime, psDroid->sMove.bumpPos.x, psDroid->sMove.bumpPos.y, (int)psDroid->sMove.shuffleStart,
 		(int)psDroid->experience,
 	};
-	_syncDebugIntList(function, "%c droid%d = p%d;pos(%d,%d,%d),rot(%d,%d,%d),order%d(%d,%d)^%d,action%d,secondaryOrder%X,body%d,sMove(status%d,speed%d,moveDir%d,path%d/%d,src(%d,%d),target(%d,%d),destination(%d,%d),bump(%d,%d,%d,%d,(%d,%d),%d)),exp%u", list, ARRAY_SIZE(list));
+	static_assert(ARRAY_SIZE(values) == DROID_SYNC_VALUES, "DROID_SYNC_VALUES is out of step with the entry's values");
+	std::copy(std::begin(values), std::end(values), std::begin(list));
+}
+
+void _syncDebugDroid(const char *function, DROID const *psDroid, char ch)
+{
+	int list[DROID_SYNC_VALUES];
+	syncDebugDroidValues(psDroid, ch, list);
+	_syncDebugIntList(function, syncDebugDroidFormat, list, DROID_SYNC_VALUES);
 }
 
 /* The main update routine for all droids */
@@ -928,7 +942,9 @@ void droidUpdate(DROID *psDroid)
 	}
 #endif
 
-	syncDebugDroid(psDroid, '<');
+	int syncBefore[DROID_SYNC_VALUES];
+	syncDebugDroidValues(psDroid, '<', syncBefore);
+	_syncDebugIntList(__FUNCTION__, syncDebugDroidFormat, syncBefore, DROID_SYNC_VALUES);
 
 	if (psDroid->flags.test(OBJECT_FLAG_DIRTY))
 	{
@@ -984,7 +1000,14 @@ void droidUpdate(DROID *psDroid)
 	// update the action of the droid
 	actionUpdateDroid(psDroid);
 
-	syncDebugDroid(psDroid, 'M');
+	// The mid-update entry only when the ai, order or action update changed something the entry carries.
+	// Its absence says the move update below made whatever difference the '>' entry shows.
+	int syncMid[DROID_SYNC_VALUES];
+	syncDebugDroidValues(psDroid, 'M', syncMid);
+	if (!std::equal(syncMid + 1, syncMid + DROID_SYNC_VALUES, syncBefore + 1))
+	{
+		_syncDebugIntList(__FUNCTION__, syncDebugDroidFormat, syncMid, DROID_SYNC_VALUES);
+	}
 
 	// update the move system
 	moveUpdateDroid(psDroid);
