@@ -235,6 +235,26 @@ static std::vector<std::shared_ptr<PathBlockingMap>> fpathBlockingMaps;
 /// Game time for all blocking maps in fpathBlockingMaps.
 static uint32_t fpathCurrentGameTime;
 
+/// A blocking map built in an earlier tick, with a copy of everything its build read (the map size, the scroll
+/// limits, the owner's aux map layer and the block map layer). Main thread only (as fpathSetBlockingMap()).
+struct PathBlockingMapSource
+{
+	PROPULSION_TYPE propulsion;
+	int owner;
+	FPATH_MOVETYPE moveType;
+	bool withDanger;
+	int32_t width, height;
+	WorldScrollLimits scroll;
+	std::vector<uint8_t> aux;    ///< auxMap[owner] the map was built from
+	std::vector<uint8_t> block;  ///< blockMap[blockSlot] the map was built from
+	std::vector<uint8_t> map;
+	std::vector<uint8_t> dangerMap;
+	uint32_t checksumMap, checksumDangerMap;
+};
+/// Least recently used first.
+static std::vector<std::unique_ptr<PathBlockingMapSource>> fpathBlockingMapSources;
+static const size_t MAX_BLOCKING_MAP_SOURCES = 32;
+
 // Convert a direction into an offset
 // dir 0 => x = 0, y = -1
 static const Vector2i aDirOffset[] =
@@ -252,6 +272,7 @@ static const Vector2i aDirOffset[] =
 void fpathHardTableReset()
 {
 	fpathBlockingMaps.clear();
+	fpathBlockingMapSources.clear();
 }
 
 /** Get the nearest entry in the open list
@@ -1157,6 +1178,74 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 	return retval;
 }
 
+/// Builds the blocking map (and, if withDanger, the danger map) of `type` from gameWorld.map, with their checksums.
+static void fpathBuildBlockingMap(const PathBlockingType &type, bool withDanger, std::vector<uint8_t> &map, std::vector<uint8_t> &dangerMap,
+                                  uint32_t &checksumMap, uint32_t &checksumDangerMap)
+{
+	WZ_PERF_COUNT(C_blockingMapsBuilt, 1);
+	const int width = gameWorld.map.width;
+	const int height = gameWorld.map.height;
+	map.resize(static_cast<size_t>(width) * static_cast<size_t>(height));
+	// The checksum visits the tiles in row-major order with one running factor, over both maps.
+	uint32_t factor = 0;
+	checksumMap = 0;
+	checksumDangerMap = 0;
+	for (int y = 0; y < height; ++y)
+	{
+		uint8_t *row = map.data() + static_cast<size_t>(y) * static_cast<size_t>(width);
+		fpathBaseBlockingRow(gameWorld.map, y, type.propulsion, type.owner, type.moveType, row);
+		for (int x = 0; x < width; ++x)
+		{
+			factor = 3 * factor + 1;
+			checksumMap ^= row[x] * factor;
+		}
+	}
+	dangerMap.clear();
+	if (withDanger)
+	{
+		dangerMap.resize(static_cast<size_t>(width) * static_cast<size_t>(height));
+		// auxTile(x, y, owner) row by row. For an owner outside its table auxTile() answers AUXBITS_ALL,
+		// threat bit included.
+		const bool ownerValid = type.owner >= 0 && type.owner < MAX_PLAYERS + AUX_MAX;
+		ASSERT(ownerValid, "invalid player: %d", type.owner);
+		for (int y = 0; y < height; ++y)
+		{
+			uint8_t *row = dangerMap.data() + static_cast<size_t>(y) * static_cast<size_t>(width);
+			if (!ownerValid)
+			{
+				std::fill_n(row, width, 1);
+			}
+			else
+			{
+				const uint8_t *aux = gameWorld.map.auxMap[type.owner].get() + static_cast<size_t>(y) * static_cast<size_t>(width);
+				for (int x = 0; x < width; ++x)
+				{
+					row[x] = (aux[x] & AUXBITS_THREAT) != 0;
+				}
+			}
+			for (int x = 0; x < width; ++x)
+			{
+				factor = 3 * factor + 1;
+				checksumDangerMap ^= row[x] * factor;
+			}
+		}
+	}
+#if defined(DEBUG)
+	// The row fill must answer as the per-tile test does.
+	for (int y = 0; y < height; ++y)
+	{
+		for (int x = 0; x < width; ++x)
+		{
+			const size_t idx = static_cast<size_t>(x) + static_cast<size_t>(y) * static_cast<size_t>(width);
+			ASSERT(map[idx] == static_cast<uint8_t>(fpathBaseBlockingTile(gameWorld.map, x, y, type.propulsion, type.owner, type.moveType)),
+			       "blocking row disagrees with the tile test at (%d,%d) for propulsion %d owner %d moveType %d", x, y, (int)type.propulsion, type.owner, (int)type.moveType);
+			ASSERT(dangerMap.empty() || dangerMap[idx] == static_cast<uint8_t>((auxTile(gameWorld.map, x, y, type.owner) & AUXBITS_THREAT) != 0),
+			       "danger row disagrees with auxTile at (%d,%d) for owner %d", x, y, type.owner);
+		}
+	}
+#endif
+}
+
 void fpathSetBlockingMap(PATHJOB *psJob)
 {
 	WZ_PERF_SCOPE(T_fpathSetBlockingMap);
@@ -1181,72 +1270,75 @@ void fpathSetBlockingMap(PATHJOB *psJob)
 	if (i == fpathBlockingMaps.end())
 	{
 		// Didn't find the map, so i does not point to a map.
-		WZ_PERF_COUNT(C_blockingMapsBuilt, 1);
 		auto blockMap = std::make_shared<PathBlockingMap>();
 		fpathBlockingMaps.push_back(blockMap);
 
 		// blockMap now points to an empty map with no data. Fill the map.
 		blockMap->type = type;
-		const int width = gameWorld.map.width;
-		const int height = gameWorld.map.height;
 		std::vector<uint8_t> &map = blockMap->map;
-		map.resize(static_cast<size_t>(width) * static_cast<size_t>(height));
-		// The checksum visits the tiles in row-major order with one running factor, over both maps.
-		uint32_t checksumMap = 0, checksumDangerMap = 0, factor = 0;
-		for (int y = 0; y < height; ++y)
+		uint32_t checksumMap = 0, checksumDangerMap = 0;
+
+		const size_t cells = static_cast<size_t>(gameWorld.map.width) * static_cast<size_t>(gameWorld.map.height);
+		const bool withDanger = !isHumanPlayer(type.owner) && type.moveType == FMT_MOVE;
+		const int auxLayer = type.owner;
+		const int blockSlot = MAX(0, type.owner - MAX_PLAYERS);  // as fpathBaseBlockingTile() reads it
+		const bool canCache = auxLayer >= 0 && auxLayer < MAX_PLAYERS + AUX_MAX && gameWorld.map.auxMap[auxLayer] && gameWorld.map.blockMap[blockSlot];
+		const uint8_t *auxNow = canCache ? gameWorld.map.auxMap[auxLayer].get() : nullptr;
+		const uint8_t *blockNow = canCache ? gameWorld.map.blockMap[blockSlot].get() : nullptr;
+		const WorldScrollLimits &scrollNow = gameWorld.map.scroll;
+
+		// A map of an earlier tick, for the same type, built from the same map data?
+		auto source = fpathBlockingMapSources.end();
+		if (canCache)
 		{
-			uint8_t *row = map.data() + static_cast<size_t>(y) * static_cast<size_t>(width);
-			fpathBaseBlockingRow(gameWorld.map, y, type.propulsion, type.owner, type.moveType, row);
-			for (int x = 0; x < width; ++x)
-			{
-				factor = 3 * factor + 1;
-				checksumMap ^= row[x] * factor;
-			}
+			source = std::find_if(fpathBlockingMapSources.begin(), fpathBlockingMapSources.end(), [&](const std::unique_ptr<PathBlockingMapSource> &src) {
+				return src->propulsion == type.propulsion && src->owner == type.owner && src->moveType == type.moveType && src->withDanger == withDanger
+				       && src->width == gameWorld.map.width && src->height == gameWorld.map.height
+				       && src->scroll.minX == scrollNow.minX && src->scroll.minY == scrollNow.minY && src->scroll.maxX == scrollNow.maxX && src->scroll.maxY == scrollNow.maxY
+				       && src->aux.size() == cells && src->block.size() == cells
+				       && memcmp(src->aux.data(), auxNow, cells) == 0 && memcmp(src->block.data(), blockNow, cells) == 0;
+			});
 		}
-		if (!isHumanPlayer(type.owner) && type.moveType == FMT_MOVE)
+		if (source != fpathBlockingMapSources.end())
 		{
-			std::vector<uint8_t> &dangerMap = blockMap->dangerMap;
-			dangerMap.resize(static_cast<size_t>(width) * static_cast<size_t>(height));
-			// auxTile(x, y, owner) row by row. For an owner outside its table auxTile() answers AUXBITS_ALL,
-			// threat bit included.
-			const bool ownerValid = type.owner >= 0 && type.owner < MAX_PLAYERS + AUX_MAX;
-			ASSERT(ownerValid, "invalid player: %d", type.owner);
-			for (int y = 0; y < height; ++y)
+			map = (*source)->map;
+			blockMap->dangerMap = (*source)->dangerMap;
+			checksumMap = (*source)->checksumMap;
+			checksumDangerMap = (*source)->checksumDangerMap;
+			std::rotate(source, source + 1, fpathBlockingMapSources.end());  // now the most recently used
+		}
+		else
+		{
+			fpathBuildBlockingMap(type, withDanger, map, blockMap->dangerMap, checksumMap, checksumDangerMap);
+			if (canCache)
 			{
-				uint8_t *row = dangerMap.data() + static_cast<size_t>(y) * static_cast<size_t>(width);
-				if (!ownerValid)
+				// Remember it, replacing the least recently used source when there are too many.
+				std::unique_ptr<PathBlockingMapSource> src;
+				if (fpathBlockingMapSources.size() >= MAX_BLOCKING_MAP_SOURCES)
 				{
-					std::fill_n(row, width, 1);
+					src = std::move(fpathBlockingMapSources.front());
+					fpathBlockingMapSources.erase(fpathBlockingMapSources.begin());
 				}
 				else
 				{
-					const uint8_t *aux = gameWorld.map.auxMap[type.owner].get() + static_cast<size_t>(y) * static_cast<size_t>(width);
-					for (int x = 0; x < width; ++x)
-					{
-						row[x] = (aux[x] & AUXBITS_THREAT) != 0;
-					}
+					src = std::make_unique<PathBlockingMapSource>();
 				}
-				for (int x = 0; x < width; ++x)
-				{
-					factor = 3 * factor + 1;
-					checksumDangerMap ^= row[x] * factor;
-				}
+				src->propulsion = type.propulsion;
+				src->owner = type.owner;
+				src->moveType = type.moveType;
+				src->withDanger = withDanger;
+				src->width = gameWorld.map.width;
+				src->height = gameWorld.map.height;
+				src->scroll = scrollNow;
+				src->aux.assign(auxNow, auxNow + cells);
+				src->block.assign(blockNow, blockNow + cells);
+				src->map = map;
+				src->dangerMap = blockMap->dangerMap;
+				src->checksumMap = checksumMap;
+				src->checksumDangerMap = checksumDangerMap;
+				fpathBlockingMapSources.push_back(std::move(src));
 			}
 		}
-#if defined(DEBUG)
-		// The row fill must answer as the per-tile test does.
-		for (int y = 0; y < height; ++y)
-		{
-			for (int x = 0; x < width; ++x)
-			{
-				const size_t idx = static_cast<size_t>(x) + static_cast<size_t>(y) * static_cast<size_t>(width);
-				ASSERT(map[idx] == static_cast<uint8_t>(fpathBaseBlockingTile(gameWorld.map, x, y, type.propulsion, type.owner, type.moveType)),
-				       "blocking row disagrees with the tile test at (%d,%d) for propulsion %d owner %d moveType %d", x, y, (int)type.propulsion, type.owner, (int)type.moveType);
-				ASSERT(blockMap->dangerMap.empty() || blockMap->dangerMap[idx] == static_cast<uint8_t>((auxTile(gameWorld.map, x, y, type.owner) & AUXBITS_THREAT) != 0),
-				       "danger row disagrees with auxTile at (%d,%d) for owner %d", x, y, type.owner);
-			}
-		}
-#endif
 		syncDebug("blockingMap(%d,%d,%d,%d) = %08X %08X", gameTime, psJob->propulsion, psJob->owner, psJob->moveType, checksumMap, checksumDangerMap);
 
 		psJob->blockingMap = blockMap;
