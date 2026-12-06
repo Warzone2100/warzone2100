@@ -711,8 +711,8 @@ bool routeEntersMouth(const DROID *psDroid, const Corridor &c, int dir)
 // coverLoOut and coverHiOut report how far along the corridor the droid's route
 // reaches, filled from the scan this already runs, so a caller wanting it does
 // not have to call routeDir again. Only written when a corridor was found.
-Query classifyDroid(const GameWorld &world, const CorridorFlowState &flow, const DROID *psDroid,
-                    int *coverLoOut = nullptr, int *coverHiOut = nullptr)
+Query classifyDroidUncached(const GameWorld &world, const CorridorFlowState &flow, const DROID *psDroid,
+                            int *coverLoOut = nullptr, int *coverHiOut = nullptr)
 {
 	// A droid going nowhere creates no flow, imposes no lanes and joins no
 	// queue, however close to a corridor it sits. Neither does one fighting on
@@ -744,6 +744,62 @@ Query classifyDroid(const GameWorld &world, const CorridorFlowState &flow, const
 			return Query();
 		}
 	}
+	return q;
+}
+
+/// classifyDroidUncached(), memoized on the droid. The key holds everything it reads: the droid's position,
+/// target, route (routeGeneration changes with every route replacement) and route index, whether it is moving
+/// and whether it fights on the move, the flow state and the corridor map (a change to either is followed by a
+/// g_queryStamp bump), and the pathfinding features. A hit returns what a fresh call would, cover outputs included.
+Query classifyDroid(const GameWorld &world, const CorridorFlowState &flow, const DROID *psDroid,
+                    int *coverLoOut = nullptr, int *coverHiOut = nullptr)
+{
+	MOVE_CONTROL::ClassifyMemo &memo = const_cast<DROID *>(psDroid)->sMove.classifyMemo;
+	const uint8_t flags = static_cast<uint8_t>((psDroid->sMove.Status == MOVEINACTIVE ? 1 : 0)
+	                                           | (psDroid->action == DACTION_MOVEFIRE ? 2 : 0)
+	                                           | (psDroid->sMove.asPath.empty() ? 4 : 0));
+	const uint32_t backend = static_cast<uint32_t>(game.pathfindingBackend);
+	if (!(memo.stamp == g_queryStamp && memo.gameTime == gameTime && memo.flow == &flow && memo.backend == backend
+	      && memo.routeGeneration == psDroid->sMove.routeGeneration && memo.pos == psDroid->pos.xy()
+	      && memo.target == psDroid->sMove.target && memo.pathIndex == psDroid->sMove.pathIndex && memo.flags == flags))
+	{
+		// Covers that stay at this value were not written (a written cover is a centerline index, never negative).
+		int coverLo = INT_MIN;
+		int coverHi = INT_MIN;
+		const Query q = classifyDroidUncached(world, flow, psDroid, &coverLo, &coverHi);
+		memo.stamp = g_queryStamp;
+		memo.gameTime = gameTime;
+		memo.flow = &flow;
+		memo.backend = backend;
+		memo.routeGeneration = psDroid->sMove.routeGeneration;
+		memo.pos = psDroid->pos.xy();
+		memo.target = psDroid->sMove.target;
+		memo.pathIndex = psDroid->sMove.pathIndex;
+		memo.flags = flags;
+		memo.relation = static_cast<int8_t>(q.relation);
+		memo.dir = static_cast<int8_t>(q.dir);
+		memo.corridorId = q.corridorId;
+		memo.nearest = static_cast<uint32_t>(q.nearest);
+		memo.axis = q.axis;
+		memo.coverLoSet = coverLo != INT_MIN;
+		memo.coverHiSet = coverHi != INT_MIN;
+		memo.coverLo = coverLo;
+		memo.coverHi = coverHi;
+	}
+	if (coverLoOut != nullptr && memo.coverLoSet)
+	{
+		*coverLoOut = memo.coverLo;
+	}
+	if (coverHiOut != nullptr && memo.coverHiSet)
+	{
+		*coverHiOut = memo.coverHi;
+	}
+	Query q;
+	q.relation = static_cast<Relation>(memo.relation);
+	q.dir = memo.dir;
+	q.corridorId = memo.corridorId;
+	q.nearest = memo.nearest;
+	q.axis = memo.axis;
 	return q;
 }
 
