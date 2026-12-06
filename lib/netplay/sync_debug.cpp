@@ -29,7 +29,6 @@
 #include "lib/framework/debug.h"
 #include "lib/framework/physfs_ext.h"
 #include "lib/gamelib/gtime.h"
-#include "lib/netplay/byteorder_funcs_wrapper.h"
 #include "nettypes.h"
 #include "netplay.h"
 
@@ -39,6 +38,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <string>
 #include <vector>
@@ -54,6 +54,19 @@ struct SyncDebugEntry
 {
 	char const* function;
 };
+
+/// v in network (big-endian) byte order, as wz_htonl() returns it.
+static inline uint32_t toNetworkOrder(uint32_t v)
+{
+	if constexpr (std::endian::native == std::endian::big)
+	{
+		return v;
+	}
+	else
+	{
+		return (v >> 24) | ((v >> 8) & 0x0000FF00u) | ((v << 8) & 0x00FF0000u) | (v << 24);
+	}
+}
 
 struct SyncDebugString : public SyncDebugEntry
 {
@@ -79,7 +92,7 @@ struct SyncDebugValueChange : public SyncDebugEntry
 		variableName = vn;
 		newValue = nv;
 		id = i;
-		uint32_t valueBytes = wz_htonl(newValue);
+		uint32_t valueBytes = toNetworkOrder(newValue);
 		crc = wz::crc_update(crc, function, strlen(function) + 1);
 		crc = wz::crc_update(crc, variableName, strlen(variableName) + 1);
 		crc = wz::crc_update(crc, &valueBytes, 4);
@@ -104,11 +117,11 @@ struct SyncDebugIntList : public SyncDebugEntry
 	{
 		function = f;
 		string = s;
-		uint32_t valueBytes[40];
+		alignas(8) uint32_t valueBytes[40];  // crc_update() reads eight bytes at a time from an 8-aligned address
 		numInts = std::min(num, ARRAY_SIZE(valueBytes));
 		for (unsigned n = 0; n < numInts; ++n)
 		{
-			valueBytes[n] = wz_htonl(ints[n]);
+			valueBytes[n] = toNetworkOrder(ints[n]);
 		}
 		crc = wz::crc_update(crc, valueBytes, 4 * numInts);
 	}
@@ -197,30 +210,26 @@ struct SyncDebugLog
 	void string(char const* f, char const* s)
 	{
 		size_t offset = chars.size();
-		chars.resize(chars.size() + strlen(s) + 1);
-		char* buf = &chars[offset];
-		strcpy(buf, s);
+		chars.insert(chars.end(), s, s + strlen(s) + 1);
 
-		strings.resize(strings.size() + 1);
-		strings.back().set(crc, f, buf);
+		strings.emplace_back();
+		strings.back().set(crc, f, chars.data() + offset);
 
 		log.push_back('s');
 	}
 	void valueChange(char const* f, char const* vn, int nv, int i)
 	{
-		valueChanges.resize(valueChanges.size() + 1);
+		valueChanges.emplace_back();
 		valueChanges.back().set(crc, f, vn, nv, i);
 		log.push_back('v');
 	}
 	void intList(char const* f, char const* s, int* begin, size_t num)
 	{
 		size_t offset = ints.size();
-		ints.resize(ints.size() + num);
-		int* buf = &ints[offset];
-		std::copy(begin, begin + num, buf);
+		ints.insert(ints.end(), begin, begin + num);
 
-		intLists.resize(intLists.size() + 1);
-		intLists.back().set(crc, f, s, buf, num);
+		intLists.emplace_back();
+		intLists.back().set(crc, f, s, ints.data() + offset, num);
 		log.push_back('i');
 	}
 	int snprint(char* buf, size_t bufSize)
