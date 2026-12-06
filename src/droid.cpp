@@ -45,6 +45,7 @@
 #include "visibility.h"
 #include "map.h"
 #include "droid.h"
+#include "wrappers.h"  // headlessGameMode
 #include "hci.h"
 #include "power.h"
 #include "effects.h"
@@ -1073,7 +1074,11 @@ void droidUpdate(DROID *psDroid)
 		return;
 	}
 
-	calcDroidIllumination(psDroid);
+	// DROID::illumination is read only by the renderer.
+	if (!headlessGameMode())
+	{
+		calcDroidIllumination(psDroid);
+	}
 
 	// Check the resistance level of the droid
 	if ((psDroid->id + gameTime) / 833 != (psDroid->id + gameTime - deltaGameTime) / 833)
