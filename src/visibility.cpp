@@ -819,6 +819,23 @@ static void processVisibilityVision(BASE_OBJECT *psViewer)
 // Fade in/out of view. Must be called after calculation of which objects are seen.
 static void processVisibilityLevel(BASE_OBJECT *psObj, bool& addedMessage)
 {
+	// Return early when no level would change: the owner's is full already, and for every other player a droid is
+	// seen exactly as before, or anything else (which never fades) no more than before.
+	{
+		bool unchanged = psObj->player >= MAX_PLAYERS || psObj->visible[psObj->player] == UBYTE_MAX;
+		const bool isDroid = psObj->type == OBJ_DROID;
+		for (unsigned player = 0; player < MAX_PLAYERS; player++)
+		{
+			const bool keeps = isDroid ? psObj->seenThisTick[player] == psObj->visible[player]
+			                           : psObj->seenThisTick[player] <= psObj->visible[player];
+			unchanged &= keeps || player == psObj->player;
+		}
+		if (unchanged)
+		{
+			return;
+		}
+	}
+
 	// update the visibility levels
 	for (unsigned player = 0; player < MAX_PLAYERS; player++)
 	{
