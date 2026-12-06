@@ -353,9 +353,19 @@ constexpr int32_t FLOW_DEST_EXEMPT = 840; // no flow pricing within ~6 tiles of 
 constexpr int32_t MASS_COST_CAP = 1120;   // parity with the flow cap, at most eight steps from one tile's crowd
 constexpr int32_t MASS_START_EXEMPT = 420; // no mass pricing within ~3 tiles of the search's start
 
-static inline void fpathNewNode(PathfindContext &context, PathCoord dest, PathCoord pos, unsigned prevDist, PathCoord prevPos)
+/// fpathNewNode()'s report of a tile off the map, kept out of line so fpathNewNode() stays small enough to inline.
+static WZ_DECL_NOINLINE void fpathNewNodeOffMap(PathCoord pos)
 {
-	ASSERT_OR_RETURN(, (unsigned)pos.x < (unsigned)gameWorld.map.width && (unsigned)pos.y < (unsigned)gameWorld.map.height, "X (%d) or Y (%d) coordinate for path finding node is out of range!", pos.x, pos.y);
+	ASSERT(false, "X (%d) or Y (%d) coordinate for path finding node is out of range!", pos.x, pos.y);
+}
+
+WZ_DECL_ALWAYS_INLINE static inline void fpathNewNode(PathfindContext &context, PathCoord dest, PathCoord pos, unsigned prevDist, PathCoord prevPos)
+{
+	if (!((unsigned)pos.x < (unsigned)gameWorld.map.width && (unsigned)pos.y < (unsigned)gameWorld.map.height))
+	{
+		fpathNewNodeOffMap(pos);
+		return;
+	}
 
 	// Drop an explored tile before pricing it. Everything below until the node is added only computes into locals.
 	const size_t exploredIdx = static_cast<size_t>(pos.x) + static_cast<size_t>(pos.y) * gameWorld.map.width;
