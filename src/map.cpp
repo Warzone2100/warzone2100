@@ -1235,6 +1235,8 @@ LoadingTask<> mapLoadFromWzMapData(ResourceLoadingController& controller, std::s
 
 	mapState.width = width;
 	mapState.height = height;
+	mapState.burningTiles.clear();
+	mapState.burningTilesValid = false;
 
 	// load the ground types
 	if (!mapLoadGroundTypes(preview))
@@ -2292,6 +2294,10 @@ void tileSetFire(WorldMapState& mapState, int32_t x, int32_t y, uint32_t duratio
 	}
 
 	// Burn, tile, burn!
+	if (mapState.burningTilesValid && (tile->tileInfoBits & BITS_ON_FIRE) == 0)
+	{
+		mapState.burningTiles.push_back(static_cast<uint32_t>(posX + posY * mapState.width));
+	}
 	tile->tileInfoBits |= BITS_ON_FIRE;
 	tile->fireEndTime = fireEndTime;
 
@@ -2523,21 +2529,67 @@ void mapInit(GameWorld& world)
 void mapUpdate(GameWorld& world)
 {
 	const uint16_t currentTime = gameTime / GAME_TICKS_PER_UPDATE;
-	int posX, posY;
+	WorldMapState &mapState = world.map;
+	std::vector<uint32_t> &burning = mapState.burningTiles;
 
-	for (posY = 0; posY < world.map.height; ++posY)
-		for (posX = 0; posX < world.map.width; ++posX)
+	if (!mapState.burningTilesValid)
+	{
+		// Full scan, which also (re)builds the list of burning tiles.
+		burning.clear();
+		for (int posY = 0; posY < mapState.height; ++posY)
+			for (int posX = 0; posX < mapState.width; ++posX)
+			{
+				MAPTILE *const tile = mapTile(mapState, posX, posY);
+
+				if ((tile->tileInfoBits & BITS_ON_FIRE) != 0)
+				{
+					if (tile->fireEndTime == currentTime)
+					{
+						// Extinguish, tile, extinguish!
+						tile->tileInfoBits &= ~BITS_ON_FIRE;
+
+						syncDebug("Extinguished tile{%d, %d}", posX, posY);
+					}
+					else
+					{
+						burning.push_back(static_cast<uint32_t>(posX + posY * mapState.width));
+					}
+				}
+			}
+		mapState.burningTilesValid = true;
+	}
+	else if (!burning.empty())
+	{
+		// Visit the burning tiles in the full scan's row-major order (the extinguish order shows in the sync log),
+		// and drop the tiles that no longer burn.
+		std::sort(burning.begin(), burning.end());
+		burning.erase(std::unique(burning.begin(), burning.end()), burning.end());
+		const uint32_t numTiles = static_cast<uint32_t>(mapState.width) * static_cast<uint32_t>(mapState.height);
+		size_t kept = 0;
+		for (size_t i = 0; i < burning.size(); ++i)
 		{
-			MAPTILE *const tile = mapTile(world.map, posX, posY);
-
-			if ((tile->tileInfoBits & BITS_ON_FIRE) != 0 && tile->fireEndTime == currentTime)
+			const uint32_t index = burning[i];
+			if (index >= numTiles)
+			{
+				continue;
+			}
+			MAPTILE *const tile = &mapState.tiles[index];
+			if ((tile->tileInfoBits & BITS_ON_FIRE) == 0)
+			{
+				continue;
+			}
+			if (tile->fireEndTime == currentTime)
 			{
 				// Extinguish, tile, extinguish!
 				tile->tileInfoBits &= ~BITS_ON_FIRE;
 
-				syncDebug("Extinguished tile{%d, %d}", posX, posY);
+				syncDebug("Extinguished tile{%d, %d}", (int)(index % (uint32_t)mapState.width), (int)(index / (uint32_t)mapState.width));
+				continue;
 			}
+			burning[kept++] = index;
 		}
+		burning.resize(kept);
+	}
 
 	if (gameTime > lastDangerUpdate + GAME_TICKS_FOR_DANGER && game.type == LEVEL_TYPE::SKIRMISH)
 	{

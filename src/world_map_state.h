@@ -97,4 +97,10 @@ struct WorldMapState
 	/// Tile height changes since the last visFlushCoverageChanges(), as tile rectangles (first = min, second = max,
 	/// inclusive): the objects whose tile coverage they may change are recomputed at the end of the tick.
 	std::vector<std::pair<Vector2i, Vector2i>> heightChanges;
+	/// Tiles (x + y * width) that may be burning, for mapUpdate().
+	/// While burningTilesValid, every tile with BITS_ON_FIRE is listed (entries may be stale, or repeated, until the
+	/// next mapUpdate() compacts the list). Code that sets fire bits other than through tileSetFire() (ex. a GameState
+	/// load) clears burningTilesValid, and the next mapUpdate() rebuilds the list with a full scan.
+	std::vector<uint32_t> burningTiles;
+	bool burningTilesValid = false;
 };

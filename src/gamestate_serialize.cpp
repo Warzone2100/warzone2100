@@ -3912,6 +3912,8 @@ static void readMapDynamic(GameWorld &world, const nlohmann::ordered_json &j)
 		world.map.tiles[i].tileInfoBits &= ~BITS_ON_FIRE;
 		world.map.tiles[i].fireEndTime = 0;
 	}
+	world.map.burningTiles.clear();
+	world.map.burningTilesValid = false;  // mapUpdate() rebuilds the list
 	for (const nlohmann::ordered_json &f : j.at("fire"))
 	{
 		const size_t i = f.at("i").get<uint32_t>();
@@ -4956,6 +4958,8 @@ static void readMapTerrain(WorldMapState &map, const nlohmann::ordered_json &j, 
 		map.width = w;
 		map.height = h;
 	}
+	map.burningTiles.clear();
+	map.burningTilesValid = false;  // mapUpdate() rebuilds the list
 	for (size_t i = 0; i < n; ++i)
 	{
 		const uint16_t texture = readU16le(&tex[i * 2]);
