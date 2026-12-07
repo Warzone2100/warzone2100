@@ -101,6 +101,7 @@ struct MultiplayOptionsLocked
 	bool difficulty;
 	bool ai;
 	bool position;
+	bool aiposition;
 	bool bases;
 	bool spectators;
 	bool name;
@@ -116,6 +117,7 @@ struct MultiplayOptionsLocked
 			&& difficulty == other.difficulty
 			&& ai == other.ai
 			&& position == other.position
+			&& aiposition == other.aiposition
 			&& bases == other.bases
 			&& spectators == other.spectators
 			&& name == other.name
