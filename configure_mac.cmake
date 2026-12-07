@@ -10,8 +10,8 @@ cmake_minimum_required(VERSION 3.16...3.31)
 
 ########################################################
 
-# WZ minimum supported macOS deployment target (< 10.15 is untested, and may require earlier vcpkg baseline)
-set(MIN_SUPPORTED_MACOSX_DEPLOYMENT_TARGET "10.15")
+# WZ minimum supported macOS deployment target (< 11.0 is untested, and may require earlier vcpkg baseline)
+set(MIN_SUPPORTED_MACOSX_DEPLOYMENT_TARGET "11.0")
 
 # Vulkan SDK
 set(VULKAN_SDK_VERSION "1.4.357.0")
