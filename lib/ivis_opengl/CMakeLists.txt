@@ -299,31 +299,3 @@ else()
 	add_dependencies(ivis-opengl libjpeg-turbo-ext) # Ensure libjpeg-turbo builds first
 	target_link_libraries(ivis-opengl PRIVATE $<IF:$<TARGET_EXISTS:libjpeg-turbo::turbojpeg>,libjpeg-turbo::turbojpeg,libjpeg-turbo::turbojpeg-static>)
 endif()
-
-if (CMAKE_CXX_STANDARD GREATER_EQUAL 20)
-	# Workaround for Apple requiring min macOS version 13.3 when C++20 is used.
-	# Temporarily require C++17 for ivis-opengl for all platforms, for the sake
-	# of uniformity.
-	set(cpp17_source_files
-		"3rdparty/vkh_renderpasscompat.cpp"
-		"3rdparty/vkh_info.cpp"
-		"gfx_api_vk.cpp"
-		"gfx_api.cpp"
-		"render_graph/compile.cpp"
-		"render_graph/layout_subresource.cpp"
-		"render_graph/layout_timeline.cpp"
-		"render_graph/read_scope.cpp"
-		"vk/frame_layout_tracker.cpp"
-		"vk/layout_key_builder.cpp"
-		"vk/layout_sync.cpp"
-		"vk/layout_translation.cpp"
-		"vk/pass_layout_key.cpp"
-		"vk/pre_pass_barrier_emitter.cpp"
-		"vk/render_pass_layout_cache.cpp"
-		"vk/screen_frame_coordinator.cpp"
-		"vk/screenshot_readback.cpp"
-		"vk/swapchain_presentation_state.cpp"
-		"vk/wsi_platform_policy.cpp"
-		"vk/transfer_recorder.cpp")
-	set_source_files_properties(${cpp17_source_files} PROPERTIES COMPILE_FLAGS "-std=c++17")
-endif()
