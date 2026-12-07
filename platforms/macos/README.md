@@ -4,12 +4,12 @@
 
 > For convenience, you will probably want either [Homebrew](https://brew.sh) or [Macports](https://www.macports.org/install.php) installed for setting up certain prerequisites. If you don't have either yet, **Homebrew** is recommended.
 
-1. **macOS 15+**
-    - While building may work on prior versions of macOS, CI only tests on macOS 15+.
+1. **macOS 26+**
+    - While building may work on prior versions of macOS that can run Xcode 26 (macOS 15.6+ for Xcode 26.0 - 26.3), CI only tests on macOS 26+.
 
-2. **Xcode 16+** (tested w/: Xcode 16.x)
-    - If you do not have Xcode 16.4+ you can get it for free at the [Mac App Store](https://itunes.apple.com/us/app/xcode/id497799835?mt=12) or [Apple's website](http://developer.apple.com/technology/xcode.html).
-    - Earlier versions of Xcode may work, but are not tested by CI.
+2. **Xcode 26+** (tested w/: Xcode 26.x)
+    - If you do not have Xcode 26+ you can get it for free at the [Mac App Store](https://itunes.apple.com/us/app/xcode/id497799835?mt=12) or [Apple's website](http://developer.apple.com/technology/xcode.html).
+    - Xcode 16.x has caveats: its libc++ makes the Vulkan C++ headers use `std::format` in C++20 mode, which requires a minimum deployment target of macOS 13.3+.
 
 3. **CMake 3.31+** (required to generate the Xcode project)
     - If you do not have CMake 3.31+, you can [download the latest stable version for free at CMake.org](https://cmake.org/download/#latest).
