@@ -1303,7 +1303,7 @@
 		"height": 1,
 		"hitpoints": 350,
 		"id": "Emplacement-Rail2",
-		"name": "Railgun Emplacement",
+		"name": "Rail Gun Emplacement",
 		"resistance": 150,
 		"sensorID": "DefaultSensor1Mk1",
 		"strength": "MEDIUM",
