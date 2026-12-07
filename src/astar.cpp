@@ -628,23 +628,11 @@ public:
 		using pointer = value_type*;
 		using reference = value_type&;
 
-		Iterator(PathfindContextList& list, size_t idx) : m_list(list), m_idx(idx)
+		Iterator(PathfindContextList& list, size_t idx) : m_list(&list), m_idx(idx)
 		{}
 
-		Iterator(const Iterator& other)
-		: m_list(other.m_list)
-		, m_idx(other.m_idx)
-		{}
-
-		Iterator& operator=(const Iterator& other)
-		{
-			m_list = other.m_list;
-			m_idx = other.m_idx;
-			return *this;
-		}
-
-		reference operator*() const { return m_list.contexts[m_list.orderedIndexes[m_idx]]; }
-		pointer operator->() const { return &m_list.contexts[m_list.orderedIndexes[m_idx]]; }
+		reference operator*() const { return m_list->contexts[m_list->orderedIndexes[m_idx]]; }
+		pointer operator->() const { return &m_list->contexts[m_list->orderedIndexes[m_idx]]; }
 
 		Iterator& operator++() { ++m_idx; return *this; }
 		Iterator operator++(int) { Iterator tmp = *this; ++(*this); return tmp; }
@@ -652,13 +640,13 @@ public:
 		Iterator& operator--() { --m_idx; return *this; }
 		Iterator operator--(int) { Iterator tmp = *this; --(*this); return tmp; }
 
-		Iterator operator+(difference_type n) const { return Iterator(m_list, m_idx + n); }
-		Iterator operator-(difference_type n) const { return Iterator(m_list, m_idx - n); }
+		Iterator operator+(difference_type n) const { return Iterator(*m_list, m_idx + n); }
+		Iterator operator-(difference_type n) const { return Iterator(*m_list, m_idx - n); }
 		difference_type operator-(const Iterator& other) const { return m_idx - other.m_idx; }
 		Iterator& operator+=(difference_type n) { m_idx += n; return *this; }
 		Iterator& operator-=(difference_type n) { m_idx -= n; return *this; }
 
-		reference operator[](difference_type n) const { return m_list.contexts[m_list.orderedIndexes[n]]; }
+		reference operator[](difference_type n) const { return m_list->contexts[m_list->orderedIndexes[m_idx + n]]; }
 
 		bool operator== (const Iterator& other) const { return m_idx == other.m_idx; }
 		bool operator!= (const Iterator& other) const { return m_idx != other.m_idx; }
@@ -670,7 +658,7 @@ public:
 	private:
 		friend class PathfindContextList;
 
-		PathfindContextList& m_list;
+		PathfindContextList *m_list;
 		size_t m_idx;
 	};
 
