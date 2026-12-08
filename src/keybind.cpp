@@ -1198,7 +1198,7 @@ void kf_ShowMappings()
 			debug(LOG_INFO, "Failed to open Controls options form?");
 			return;
 		}
-		showInGameOptionsScreen(psWScreen, optionsBrowser, []() {
+		showInGameOptionsScreen(psWScreen, optionsBrowser, _("Options"), []() {
 			// the setting for group menu display may have been modified
 			intShowGroupSelectionMenu();
 		});

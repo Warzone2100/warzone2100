@@ -329,7 +329,7 @@ void intReopenMenuWithoutUnPausing()
 
 static bool startIGOptionsMenu()
 {
-	showInGameOptionsScreen(psWScreen, createOptionsBrowser(true), []() {
+	showInGameOptionsScreen(psWScreen, createOptionsBrowser(true), _("Options"), []() {
 		// the setting for group menu display may have been modified
 		intShowGroupSelectionMenu();
 
