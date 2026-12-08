@@ -35,14 +35,15 @@
  *    is continued until the new source is reached.  If the new source is  not reached,
  *    the droid is  on a  different island than the previous droid,  and pathfinding is
  *    restarted from the first step.
- *  Up to 30 pathfinding maps from A* are cached, in a LRU list. The PathNode heap con-
- *  tains the  priority-heap-sorted  nodes which are to be explored.  The path back  is
- *  stored in pages of PathExploredTile entries (see PathSearchBuffers).
+ *  Each path worker caches pathfinding maps from A* in a LRU list, within kPathContextBudget.
+ *  The PathNode heap contains the priority-heap-sorted nodes which are to be explored. The
+ *  path back is stored in pages of PathExploredTile entries (see PathSearchBuffers).
  */
 
 #ifndef WZ_TESTING
 #include "lib/framework/frame.h"
 #include "lib/gamelib/gtime.h"
+#include "lib/framework/hash_combine.h"
 
 #include "astar.h"
 #include "map.h"
@@ -50,6 +51,8 @@
 
 #include <list>
 #include <vector>
+#include <unordered_map>
+#include <unordered_set>
 #include <algorithm>
 #include <memory>
 #include <iterator>
@@ -189,6 +192,22 @@ public:
 		tickPeak = 0;
 	}
 
+	/// Counts open-list memory of the searches using the pool.
+	void addOpenListBytes(size_t bytes)
+	{
+		openListBytes += bytes;
+	}
+	void removeOpenListBytes(size_t bytes)
+	{
+		openListBytes -= bytes;
+	}
+
+	/// Memory of the pages taken and not yet handed back, and of the open lists of the searches using the pool.
+	size_t bytesInUse() const
+	{
+		return pagesInUse * sizeof(Page) + openListBytes;
+	}
+
 private:
 	static constexpr size_t kPagesPerChunk = 256;
 	static constexpr uint32_t kTrimDelay = 10 * GAME_TICKS_PER_SEC;
@@ -215,6 +234,7 @@ private:
 	std::vector<std::unique_ptr<Page[]>> chunks;
 	std::vector<Page *> freePages;
 	size_t pagesInUse = 0;
+	size_t openListBytes = 0;
 	size_t tickPeak = 0;                ///< Most pages in use at once since the last endTick().
 	bool quiet = false;                 ///< Whether the ticks since quietSince all used under half the pages held.
 	uint32_t quietSince = 0;
@@ -247,6 +267,7 @@ public:
 			usedBlocks = std::move(other.usedBlocks);
 			pool = other.pool;
 			blocksWide = other.blocksWide;
+			other.pool = nullptr;
 			other.nodes.clear();
 			other.pageOf.clear();
 			other.usedBlocks.clear();
@@ -264,19 +285,38 @@ public:
 		nodes.clear();
 		releasePages();
 		pool = &searchPool;
+		pool->addOpenListBytes(nodes.capacity() * sizeof(PathNode));
 		blocksWide = (width + kPageSize - 1) >> kPageShift;
 		pageOf.resize(static_cast<size_t>(blocksWide) * static_cast<size_t>((height + kPageSize - 1) >> kPageShift), nullptr);
 	}
 
-	/// Hands the current search's pages back to the pool.
+	/// Hands the current search's pages back to the pool, and stops counting its open list there.
 	void releasePages()
 	{
+		if (pool == nullptr)
+		{
+			return;
+		}
 		for (uint32_t block : usedBlocks)
 		{
 			pool->give(pageOf[block]);
 			pageOf[block] = nullptr;
 		}
 		usedBlocks.clear();
+		pool->removeOpenListBytes(nodes.capacity() * sizeof(PathNode));
+		pool = nullptr;
+	}
+
+	/// Adds `node` to the open list.
+	WZ_DECL_ALWAYS_INLINE void pushNode(const PathNode &node)
+	{
+		const size_t capacity = nodes.capacity();
+		nodes.push_back(node);
+		std::push_heap(nodes.begin(), nodes.end());
+		if (nodes.capacity() != capacity)
+		{
+			pool->addOpenListBytes((nodes.capacity() - capacity) * sizeof(PathNode));
+		}
 	}
 
 	/// The entry of tile (x, y) if the current search wrote it, else null.
@@ -654,8 +694,7 @@ WZ_DECL_ALWAYS_INLINE static inline void fpathNewNode(PathfindContext &context, 
 	context.buffers.explore(pos.x, pos.y) = PathExploredTile{static_cast<int8_t>(delta.x), static_cast<int8_t>(delta.y), false, node.dist};
 
 	// Add the node to the node heap.
-	context.buffers.nodes.push_back(node);                       // Add the new node to nodes.
-	std::push_heap(context.buffers.nodes.begin(), context.buffers.nodes.end());  // Move the new node to the right place in the heap.
+	context.buffers.pushNode(node);
 }
 
 /// Recalculates estimates to new tileF tile.
@@ -818,10 +857,13 @@ public:
 	PathfindContextList(const PathfindContextList &) = delete;
 	PathfindContextList &operator=(const PathfindContextList &) = delete;
 
-	/// Adds a fresh context at the back, with search buffers kept from a retired context when any are.
+	/// Adds a fresh context at the back, with search buffers kept from a dropped context when any are.
 	Iterator emplace();
 
 	void moveToFront(Iterator it); // invalidates any iterators
+
+	/// Drops one context, keeping its search buffers for reuse if there is room. Invalidates any iterators.
+	void remove(Iterator it);
 
 	Iterator begin() { return Iterator(*this, 0); }
 	Iterator end() { return Iterator(*this, orderedIndexes.size()); }
@@ -829,32 +871,50 @@ public:
 	/// Drops every context, keeping up to MAX_SPARE_BUFFERS of their search buffers for the next emplace(), and ends the pool's tick.
 	void retire(uint32_t newGameTime);
 
-	bool empty() const { return contexts.empty(); }
+	bool empty() const { return orderedIndexes.empty(); }
 	PathfindContext& front() { return contexts[orderedIndexes.front()]; }
+	PathfindContext& back() { return contexts[orderedIndexes.back()]; }
 
-	size_t size() const { return contexts.size(); }
+	size_t size() const { return orderedIndexes.size(); }
 
 	PathPagePool &pool() { return pagePool; }
 
+	/// Memory held by the contexts' searches.
+	size_t bytesInUse() const;
+
 private:
-	/// Search buffers kept past a retire(). More contexts than this in one tick allocate their own.
+	/// Search buffers kept from dropped contexts. More contexts than this in one tick allocate their own.
 	static constexpr size_t MAX_SPARE_BUFFERS = 16;
+
+	/// Hands back the pages of the context in `slot`, and keeps its search buffers if there is room.
+	void recycle(size_t slot);
 
 	PathPagePool pagePool;              ///< Declared before the contexts, so it outlives the buffers holding its pages.
 	std::vector<PathfindContext> contexts;
-	std::vector<size_t> orderedIndexes;
+	std::vector<size_t> orderedIndexes; ///< Entries of contexts in use, most recently used first.
+	std::vector<size_t> freeSlots;      ///< Entries of contexts not in use.
 	std::vector<PathSearchBuffers> spareBuffers;
 };
 
 PathfindContextList::Iterator PathfindContextList::emplace()
 {
-	contexts.emplace_back();
+	size_t slot;
+	if (!freeSlots.empty())
+	{
+		slot = freeSlots.back();
+		freeSlots.pop_back();
+	}
+	else
+	{
+		slot = contexts.size();
+		contexts.emplace_back();
+	}
 	if (!spareBuffers.empty())
 	{
-		contexts.back().buffers = std::move(spareBuffers.back());
+		contexts[slot].buffers = std::move(spareBuffers.back());
 		spareBuffers.pop_back();
 	}
-	orderedIndexes.push_back(contexts.size() - 1);
+	orderedIndexes.push_back(slot);
 	return Iterator(*this, orderedIndexes.size() - 1);
 }
 
@@ -864,20 +924,79 @@ void PathfindContextList::moveToFront(Iterator it)
 	std::rotate(orderedIndexes.begin(), oIt, oIt + 1);
 }
 
-void PathfindContextList::retire(uint32_t newGameTime)
+void PathfindContextList::remove(Iterator it)
 {
-	for (PathfindContext &ctx : contexts)
+	const size_t slot = orderedIndexes[it.m_idx];
+	orderedIndexes.erase(orderedIndexes.begin() + it.m_idx);
+	recycle(slot);
+	freeSlots.push_back(slot);
+}
+
+void PathfindContextList::recycle(size_t slot)
+{
+	PathfindContext &ctx = contexts[slot];
+	ctx.buffers.releasePages();
+	if (spareBuffers.size() < MAX_SPARE_BUFFERS)
 	{
-		if (spareBuffers.size() >= MAX_SPARE_BUFFERS)
-		{
-			break;
-		}
-		ctx.buffers.releasePages();
 		spareBuffers.push_back(std::move(ctx.buffers));
 	}
-	contexts.clear();  // The rest hand their pages back as they are destroyed.
+	ctx = PathfindContext();
+}
+
+void PathfindContextList::retire(uint32_t newGameTime)
+{
+	for (size_t slot : orderedIndexes)
+	{
+		recycle(slot);
+	}
+	contexts.clear();
 	orderedIndexes.clear();
+	freeSlots.clear();
 	pagePool.endTick(newGameTime);
+}
+
+size_t PathfindContextList::bytesInUse() const
+{
+	// Every context in use has a page table for the whole map, besides its pages.
+	const size_t blocksWide = (gameWorld.map.width + PathPagePool::kPageSize - 1) >> PathPagePool::kPageShift;
+	const size_t blocksHigh = (gameWorld.map.height + PathPagePool::kPageSize - 1) >> PathPagePool::kPageShift;
+	return pagePool.bytesInUse() + orderedIndexes.size() * blocksWide * blocksHigh * sizeof(PathPagePool::Page *);
+}
+
+/// The fields PathfindContext::matches() compares, besides the game time. Jobs with equal keys share contexts.
+struct PathContextKey
+{
+	const PathBlockingMap *blockingMap;
+	const DynamicCostOverlay *overlay;
+	uint32_t groupKey;
+	PathCoord tile;
+	PathNonblockingArea dstIgnore;
+
+	bool operator==(const PathContextKey &z) const
+	{
+		return blockingMap == z.blockingMap && overlay == z.overlay && groupKey == z.groupKey && tile == z.tile && dstIgnore == z.dstIgnore;
+	}
+};
+
+struct PathContextKeyHash
+{
+	size_t operator()(const PathContextKey &k) const
+	{
+		size_t h = 0;
+		hash_combine(h, k.blockingMap, k.overlay, k.groupKey, k.tile.x, k.tile.y, k.dstIgnore.x1, k.dstIgnore.y1, k.dstIgnore.x2, k.dstIgnore.y2);
+		return h;
+	}
+};
+
+/// The key of the contexts `job` searches, as fpathAStarSearch() derives it.
+static PathContextKey fpathContextKey(const PATHJOB &job)
+{
+	return {job.blockingMap.get(), job.overlay.get(), job.groupKey, PathCoord(map_coord(job.destX), map_coord(job.destY)), PathNonblockingArea(job.dstStructure)};
+}
+
+static PathContextKey fpathContextKey(const PathfindContext &context)
+{
+	return {context.blockingMap.get(), context.overlay.get(), context.groupKey, context.tileS, context.dstIgnore};
 }
 
 class FPathExecuteContextImpl : public FPathExecuteContext
@@ -891,7 +1010,16 @@ public:
 	PathfindContextList fpathContexts;
 	/// Used to avoid extra allocations in fpathAStarRoute
 	std::vector<Vector2i> pathBuffer;
+
+	/// This tick's jobs by key, in the order they ran.
+	std::unordered_map<PathContextKey, std::vector<PATHJOB>, PathContextKeyHash> jobsByKey;
+	/// Keys that lost their contexts to kPathContextBudget this tick.
+	std::unordered_set<PathContextKey, PathContextKeyHash> droppedKeys;
+	uint32_t jobsByKeyGameTime = 0;
 };
+
+/// Memory a worker's contexts may hold before the least recently used are dropped.
+static constexpr size_t kPathContextBudget = size_t(64) << 20;
 
 FPathExecuteContext::~FPathExecuteContext()
 { }
@@ -904,6 +1032,12 @@ void FPathExecuteContextImpl::resetForNewGameTimeIfNeeded(const PATHJOB& job)
 	if (!fpathContexts.empty() && job.blockingMap->type.gameTime != fpathContexts.front().myGameTime)
 	{
 		fpathContexts.retire(job.blockingMap->type.gameTime);
+	}
+	if (job.blockingMap->type.gameTime != jobsByKeyGameTime)
+	{
+		jobsByKey.clear();
+		droppedKeys.clear();
+		jobsByKeyGameTime = job.blockingMap->type.gameTime;
 	}
 }
 
@@ -1223,15 +1357,11 @@ static void fpathKeepRightOffset(const PATHJOB *psJob, MOVE_CONTROL *psMove)
 // ---- end route bend shaping ----
 
 
-ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE_CONTROL *psMove, PATHJOB *psJob)
+static ASR_RETVAL fpathAStarSearch(FPathExecuteContextImpl *ctxImpl, MOVE_CONTROL *psMove, const PATHJOB *psJob)
 {
-	WZ_PERF_SCOPE(T_fpathAStarRoute);
 	ASR_RETVAL      retval = ASR_OK;
 
 	bool            mustReverse = true;
-
-	auto ctxImpl = std::static_pointer_cast<FPathExecuteContextImpl>(ctx);
-	ctxImpl->resetForNewGameTimeIfNeeded(*psJob);
 
 	auto& fpathContexts = ctxImpl->fpathContexts;
 	const PathCoord tileOrig(map_coord(psJob->origX), map_coord(psJob->origY));
@@ -1280,7 +1410,7 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 		WZ_PERF_COUNT(C_pathContextsAllocated, 1);
 		contextIterator = fpathContexts.emplace();
 
-		// Init a new context, overwriting the oldest one if we are caching too many.
+		// Init a new context.
 		// We will be searching from orig to dest, since we don't know where the nearest reachable tile to dest is.
 		fpathInitContext(fpathContexts.pool(), *contextIterator, *psJob, tileOrig, tileOrig, tileDest, dstIgnore);
 		endCoord = fpathAStarExplore(*contextIterator, tileDest);
@@ -1381,6 +1511,60 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 	}
 
 	psMove->destination = psMove->asPath[path.size() - 1];
+
+	return retval;
+}
+
+ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE_CONTROL *psMove, PATHJOB *psJob)
+{
+	WZ_PERF_SCOPE(T_fpathAStarRoute);
+
+	auto ctxImpl = std::static_pointer_cast<FPathExecuteContextImpl>(ctx);
+	ctxImpl->resetForNewGameTimeIfNeeded(*psJob);
+	auto &fpathContexts = ctxImpl->fpathContexts;
+
+	const PathContextKey key = fpathContextKey(*psJob);
+	std::vector<PATHJOB> &keyJobs = ctxImpl->jobsByKey[key];
+	if (ctxImpl->droppedKeys.erase(key) != 0)
+	{
+		// Rebuild the key's contexts by running its jobs so far this tick again.
+		// NOTE: This is exact only while a job reads and changes no context of another key.
+		for (size_t i = fpathContexts.size(); i > 0; --i)
+		{
+			if (fpathContextKey(fpathContexts.begin()[i - 1]) == key)
+			{
+				fpathContexts.remove(fpathContexts.begin() + (i - 1));
+			}
+		}
+		MOVE_CONTROL discarded;
+		for (const PATHJOB &earlier : keyJobs)
+		{
+			fpathAStarSearch(ctxImpl.get(), &discarded, &earlier);
+		}
+	}
+	keyJobs.push_back(*psJob);
+
+	const ASR_RETVAL retval = fpathAStarSearch(ctxImpl.get(), psMove, psJob);
+
+	// While over budget, drop the least recently used context together with the rest of its key.
+	// Keep the one this job used however large.
+	while (fpathContexts.size() > 1 && fpathContexts.bytesInUse() > kPathContextBudget)
+	{
+		const PathContextKey dropped = fpathContextKey(fpathContexts.back());
+		if (!fpathContexts.back().reusable)
+		{
+			fpathContexts.remove(fpathContexts.end() - 1);  // No later job continues it, so there's nothing to rebuild.
+			continue;
+		}
+		ctxImpl->droppedKeys.insert(dropped);
+		for (size_t i = fpathContexts.size(); i > 1; --i)
+		{
+			if (fpathContexts.begin()[i - 1].reusable && fpathContextKey(fpathContexts.begin()[i - 1]) == dropped)
+			{
+				fpathContexts.remove(fpathContexts.begin() + (i - 1));
+			}
+		}
+	}
 
 	if (retval == ASR_OK || (retval == ASR_NEAREST && psJob->acceptNearest))
 	{
