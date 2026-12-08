@@ -376,7 +376,7 @@ struct PathNonblockingArea
 // Data structures used for pathfinding, can contain cached results.
 struct PathfindContext
 {
-	PathfindContext() : myGameTime(0), blockingMap(nullptr) {}
+	PathfindContext() : myGameTime(0), reusable(false), blockingMap(nullptr) {}
 	bool isBlocked(int x, int y) const
 	{
 		if (dstIgnore.isNonblocking(x, y))
@@ -395,7 +395,7 @@ struct PathfindContext
 		// Must check myGameTime == blockingMap_->type.gameTime, otherwise blockingMap could be a deleted pointer which coincidentally compares equal to the valid pointer blockingMap_.
 		// The overlay pointer is part of the key too, so a context built for one cohort's traffic is never reused for another's.
 		// So is the group, whose flow the search leaves out.
-		return myGameTime == blockingMap_->type.gameTime && blockingMap == blockingMap_ && overlay == overlay_ && groupKey == groupKey_ && tileS == tileS_ && dstIgnore == dstIgnore_;
+		return reusable && myGameTime == blockingMap_->type.gameTime && blockingMap == blockingMap_ && overlay == overlay_ && groupKey == groupKey_ && tileS == tileS_ && dstIgnore == dstIgnore_;
 	}
 	void assign(PathPagePool &pool, const std::shared_ptr<const PathBlockingMap> &blockingMap_, const std::shared_ptr<const DynamicCostOverlay> &overlay_, const std::shared_ptr<const GroupFlowMap> &groupFlow_, uint32_t groupKey_, PathCoord tileS_, PathNonblockingArea dstIgnore_)
 	{
@@ -406,11 +406,13 @@ struct PathfindContext
 		tileS = tileS_;
 		dstIgnore = dstIgnore_;
 		myGameTime = blockingMap->type.gameTime;
+		reusable = false;
 		buffers.beginSearch(pool, gameWorld.map.width, gameWorld.map.height);
 	}
 
 	PathCoord       tileS;                // Start tile for pathfinding. (May be either source or target tile.)
 	uint32_t        myGameTime;
+	bool            reusable;             // Whether later jobs to tileS may continue the search.
 
 	PathCoord       nearestCoord;         // Nearest reachable tile to destination.
 
@@ -1363,6 +1365,7 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 		{
 			// Next time, search starting from nearest reachable tile to the destination.
 			fpathInitContext(fpathContexts.pool(), context, *psJob, tileDest, context.nearestCoord, tileOrig, dstIgnore);
+			context.reusable = true;
 		}
 	}
 	else
