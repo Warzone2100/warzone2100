@@ -333,7 +333,13 @@ void cdAudio_SetGameMode(MusicGameMode mode)
 
 void cdAudio_NextTrack()
 {
-	cdAudio_OpenTrack(cdAudio_GetNextTrack());
+	auto nextTrack = cdAudio_GetNextTrack();
+	if (!nextTrack)
+	{
+		// (no track is on in the game's mode)
+		return;
+	}
+	cdAudio_OpenTrack(nextTrack);
 }
 
 void cdAudio_Stop()
