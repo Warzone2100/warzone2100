@@ -319,6 +319,10 @@ enum class MenuIcon : uint8_t
 	File,
 	UserFilled,
 	ShieldCheck,
+	Pause,
+	SkipForward,
+	Music,
+	Equalizer,
 	Count
 };
 
