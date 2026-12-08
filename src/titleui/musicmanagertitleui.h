@@ -30,6 +30,8 @@
 using nonstd::optional;
 using nonstd::nullopt;
 
+class MenuScreenFrame;
+
 class WzMusicManagerTitleUI : public WzTitleUI
 {
 public:
@@ -41,8 +43,12 @@ public:
 	void screenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight) override;
 
 	std::shared_ptr<WzTitleUI> getParentTitleUI();
+	const std::shared_ptr<MenuScreenFrame>& getFrame() const { return frame; }
+	const std::shared_ptr<WIDGET>& getMusicManagerForm() const { return musicManagerForm; }
 
 private:
+	std::shared_ptr<W_SCREEN> screen;
 	std::shared_ptr<WzTitleUI> parent;
+	std::shared_ptr<MenuScreenFrame> frame;
 	std::shared_ptr<WIDGET> musicManagerForm;
 };

@@ -25,16 +25,15 @@
 #include "musicmanagertitleui.h"
 
 #include "../frontend.h"
-#include "../multiint.h"
-#include "../hci.h"
-#include "../frend.h"
-#include "../intdisplay.h"
+#include "lib/widget/form.h"
+#include "menu/menuframe.h"
 
 #include "../musicmanager.h"
 
 WzMusicManagerTitleUI::WzMusicManagerTitleUI(std::shared_ptr<WzTitleUI> parent)
 	: parent(parent)
 {
+	screen = W_SCREEN::make();
 }
 
 WzMusicManagerTitleUI::~WzMusicManagerTitleUI()
@@ -44,35 +43,25 @@ WzMusicManagerTitleUI::~WzMusicManagerTitleUI()
 
 void WzMusicManagerTitleUI::screenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight)
 {
-}
-
-static void addOptionsBaseForm()
-{
-	WIDGET *parent = widgGetFromID(psWScreen, FRONTEND_BACKDROP);
-
-	auto botForm = std::make_shared<IntFormAnimated>();
-	parent->attach(botForm);
-	botForm->id = FRONTEND_BOTFORM;
-
-	botForm->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		psWidget->setGeometry(FRONTEND_BOTFORM_WIDEX, FRONTEND_TOPFORM_WIDEY, 590, 460);
-	}));
+	screen->screenSizeDidChange(oldWidth, oldHeight, newWidth, newHeight);
 }
 
 void WzMusicManagerTitleUI::start()
 {
-	addBackdrop();
-	addOptionsBaseForm();
+	if (musicManagerForm)
+	{
+		screenSizeDidChange(screenWidth, screenHeight, screenWidth, screenHeight);
+		return;
+	}
 
-	WIDGET *psBotForm = widgGetFromID(psWScreen, FRONTEND_BOTFORM);
-	ASSERT(psBotForm != nullptr, "Unable to find FRONTEND_BOTFORM?");
-
-	addSideText(FRONTEND_SIDETEXT, FRONTEND_SIDEX, FRONTEND_TOPFORM_WIDEY, _("MUSIC MANAGER"));
+	addBackdrop(screen);
 
 	auto weakSelf = std::weak_ptr<WzMusicManagerTitleUI>(std::dynamic_pointer_cast<WzMusicManagerTitleUI>(shared_from_this()));
 
-	auto psQuitButton = addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_QUIT, 10, 10, 30, 29, _("Return To Previous Screen"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
-	psQuitButton->addOnClickHandler([weakSelf](W_BUTTON& button) {
+	frame = MenuScreenFrame::make(_("Music Manager"), MenuPanelWidth::Wide);
+	frame->setBreadcrumb({_("Options"), _("Audio")});
+	frame->setPreferredPanelWidth(900);
+	frame->setOnBack([weakSelf]() {
 		widgScheduleTask([weakSelf]() {
 			auto strongSelf = weakSelf.lock();
 			ASSERT_OR_RETURN(, strongSelf != nullptr, "No parent");
@@ -81,15 +70,8 @@ void WzMusicManagerTitleUI::start()
 	});
 
 	musicManagerForm = makeMusicManagerForm(false);
-	psBotForm->attach(musicManagerForm);
-	musicManagerForm->setCalcLayout([](WIDGET *psWidget){
-		auto psParent = psWidget->parent();
-		ASSERT_OR_RETURN(, psParent != nullptr, "No parent?");
-		int w = psParent->width();
-		int h = psParent->height();
-		int y0 = 49;
-		psWidget->setGeometry(0, y0, w, h - y0 - 1);
-	});
+	frame->setContent(musicManagerForm);
+	screen->psForm->attach(frame);
 }
 
 std::shared_ptr<WzTitleUI> WzMusicManagerTitleUI::getParentTitleUI()
@@ -99,17 +81,11 @@ std::shared_ptr<WzTitleUI> WzMusicManagerTitleUI::getParentTitleUI()
 
 TITLECODE WzMusicManagerTitleUI::run()
 {
-	widgRunScreen(psWScreen);
-
-	if (CancelPressed())
-	{
-		changeTitleUI(parent);
-	}
-
+	widgRunScreen(screen);
 	return TITLECODE_CONTINUE;
 }
 
 void WzMusicManagerTitleUI::render()
 {
-	widgDisplayScreen(psWScreen); // show the widgets currently running
+	widgDisplayScreen(screen); // show the widgets currently running
 }
