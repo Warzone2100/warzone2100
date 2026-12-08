@@ -89,6 +89,8 @@ void cdAudio_Pause();
 void cdAudio_Resume();
 
 std::shared_ptr<const WZ_TRACK> cdAudio_GetCurrentTrack();
+/// Whether the current track is paused (cdAudio_Pause)
+bool cdAudio_IsPaused();
 void cdAudio_RegisterForEvents(std::shared_ptr<CDAudioEventSink> musicEventSink);
 
 #endif // __INCLUDED_LIB_SOUND_CDAUDIO_H__

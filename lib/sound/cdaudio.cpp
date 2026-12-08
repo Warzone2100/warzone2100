@@ -42,6 +42,7 @@ static bool		music_initialized = false;
 static bool		stopping = true;
 static bool		is_opening_new_track = false;
 static bool		queued_play_track_while_loading = false;
+static bool		music_paused = false;
 static AUDIO_STREAM *cdStream = nullptr;
 
 const char MENU_MUSIC[] = "music/menu.opus";
@@ -147,6 +148,7 @@ static void cdAudio_Stop_Internal(bool suppressEvent = false)
 		sound_StopStream(cdStream);
 		cdStream = nullptr;
 		currentTrack = nullptr;
+		music_paused = false;
 		sound_Update();
 		if (!suppressEvent)
 		{
@@ -237,6 +239,7 @@ static void cdAudio_TrackFinished(const std::shared_ptr<const WZ_TRACK> &track)
 	// This pointer is now officially invalidated; so set it to NULL
 	cdStream = nullptr;
 	currentTrack = nullptr;
+	music_paused = false;
 
 	if (is_opening_new_track)
 	{
@@ -343,6 +346,7 @@ void cdAudio_Pause()
 	if (cdStream)
 	{
 		sound_PauseStream(cdStream);
+		music_paused = true;
 		NOTIFY_MUSIC_EVENT_TRACK(musicPaused, currentTrack);
 	}
 }
@@ -352,6 +356,7 @@ void cdAudio_Resume()
 	if (cdStream)
 	{
 		sound_ResumeStream(cdStream);
+		music_paused = false;
 		NOTIFY_MUSIC_EVENT_TRACK(musicResumed, currentTrack);
 	}
 }
@@ -376,6 +381,11 @@ void sound_SetMusicVolume(float volume)
 std::shared_ptr<const WZ_TRACK> cdAudio_GetCurrentTrack()
 {
 	return currentTrack;
+}
+
+bool cdAudio_IsPaused()
+{
+	return music_paused;
 }
 
 void cdAudio_RegisterForEvents(std::shared_ptr<CDAudioEventSink> musicEventSink)
