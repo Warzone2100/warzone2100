@@ -37,11 +37,12 @@
  *    restarted from the first step.
  *  Up to 30 pathfinding maps from A* are cached, in a LRU list. The PathNode heap con-
  *  tains the  priority-heap-sorted  nodes which are to be explored.  The path back  is
- *  stored in the PathExploredTile 2D array of tiles.
+ *  stored in pages of PathExploredTile entries (see PathSearchBuffers).
  */
 
 #ifndef WZ_TESTING
 #include "lib/framework/frame.h"
+#include "lib/gamelib/gtime.h"
 
 #include "astar.h"
 #include "map.h"
@@ -112,64 +113,217 @@ struct PathNode
 };
 struct PathExploredTile
 {
-	PathExploredTile() : iteration(0xFFFF), dx(0), dy(0), dist(0), visited(false) {}
-
-	uint16_t iteration;
 	int8_t   dx, dy;                // Offset from previous point in the route.
-	unsigned dist;                  // Shortest known distance to tile.
 	bool     visited;
+	unsigned dist;                  // Shortest known distance to tile.
 };
-// The explored map is reused across searches (PathSearchBuffers), so an entry is only meaningful when its
-// iteration equals the map's. Any new field must be written by fpathNewNode before it is read.
+// An entry is only meaningful once the current search has written it (see PathSearchBuffers).
 static_assert(std::is_trivially_copyable<PathExploredTile>::value, "PathExploredTile is plain data");
-static_assert(sizeof(PathExploredTile) == 12, "PathExploredTile changed size: the memory figures in the comments assume 12 bytes a tile");
 
-/// The explored-tile map and open list of one search, kept per worker thread across ticks. Each map entry
-/// carries the generation that wrote it and is reachable only through explored() and explore(), which compare
-/// it with the current one, so an entry left by an earlier search is never read. The open list is cleared when
-/// a search begins. Nothing else carries over.
+/// Pages of explored tiles for one worker's searches. A page never moves while the pool exists, and is reused once
+/// handed back. Pages that a stretch of quieter ticks didn't need are freed (see endTick()).
+class PathPagePool
+{
+public:
+	static constexpr int kPageShift = 3;
+	static constexpr int kPageSize = 1 << kPageShift;
+
+	struct Page
+	{
+		uint64_t written;               ///< Bit per tile, set once the current search writes the tile.
+		PathExploredTile tiles[kPageSize * kPageSize];
+	};
+
+	PathPagePool() = default;
+	PathPagePool(const PathPagePool &) = delete;
+	PathPagePool &operator=(const PathPagePool &) = delete;
+
+	/// A page with no tile written.
+	Page *take()
+	{
+		if (freePages.empty())
+		{
+			chunks.emplace_back(new Page[kPagesPerChunk]);
+			for (size_t i = kPagesPerChunk; i > 0; --i)
+			{
+				freePages.push_back(&chunks.back()[i - 1]);
+			}
+		}
+		Page *page = freePages.back();
+		freePages.pop_back();
+		page->written = 0;
+		tickPeak = std::max(tickPeak, ++pagesInUse);
+		return page;
+	}
+
+	void give(Page *page)
+	{
+		freePages.push_back(page);
+		--pagesInUse;
+	}
+
+	/// Ends a tick. Every page must have been handed back.
+	/// Once no tick has used half the pages held for kTrimDelay of game time, frees those that the quieter ticks didn't need.
+	void endTick(uint32_t newGameTime)
+	{
+		ASSERT(pagesInUse == 0, "%zu path pages still in use", pagesInUse);
+		if (tickPeak * 2 >= chunks.size() * kPagesPerChunk)
+		{
+			quiet = false;
+		}
+		else if (!quiet)
+		{
+			quiet = true;
+			quietSince = newGameTime;
+			quietPeak = tickPeak;
+		}
+		else
+		{
+			quietPeak = std::max(quietPeak, tickPeak);
+			if (newGameTime - quietSince >= kTrimDelay)
+			{
+				keepPages(quietPeak);
+				quiet = false;
+			}
+		}
+		tickPeak = 0;
+	}
+
+private:
+	static constexpr size_t kPagesPerChunk = 256;
+	static constexpr uint32_t kTrimDelay = 10 * GAME_TICKS_PER_SEC;
+
+	/// Frees the chunks not needed for `pages` pages. Every page must have been handed back.
+	void keepPages(size_t pages)
+	{
+		const size_t keepChunks = (pages + kPagesPerChunk - 1) / kPagesPerChunk;
+		if (keepChunks >= chunks.size())
+		{
+			return;
+		}
+		chunks.resize(keepChunks);
+		freePages.clear();
+		for (const std::unique_ptr<Page[]> &chunk : chunks)
+		{
+			for (size_t i = kPagesPerChunk; i > 0; --i)
+			{
+				freePages.push_back(&chunk[i - 1]);
+			}
+		}
+	}
+
+	std::vector<std::unique_ptr<Page[]>> chunks;
+	std::vector<Page *> freePages;
+	size_t pagesInUse = 0;
+	size_t tickPeak = 0;                ///< Most pages in use at once since the last endTick().
+	bool quiet = false;                 ///< Whether the ticks since quietSince all used under half the pages held.
+	uint32_t quietSince = 0;
+	size_t quietPeak = 0;               ///< Most pages in use at once since quietSince.
+};
+
+/// The explored tiles and open list of one search, kept per worker thread across ticks. Tiles are stored in pages
+/// of kPageSize x kPageSize, taken from the worker's PathPagePool as the search first reaches each page and handed
+/// back when the next search begins or the buffers are dropped. Tiles are reachable only through explored() and
+/// explore(), which check the page's written bits, so an entry left by an earlier search is never read.
 class PathSearchBuffers
 {
 public:
 	std::vector<PathNode> nodes;        ///< Edge of the explored region. Cleared by beginSearch().
 
-	/// Starts a search over `cells` tiles with no tile explored and an empty open list.
-	void beginSearch(size_t cells)
+	PathSearchBuffers() = default;
+	PathSearchBuffers(const PathSearchBuffers &) = delete;
+	PathSearchBuffers &operator=(const PathSearchBuffers &) = delete;
+	PathSearchBuffers(PathSearchBuffers &&other) noexcept
+	{
+		*this = std::move(other);
+	}
+	PathSearchBuffers &operator=(PathSearchBuffers &&other) noexcept
+	{
+		if (this != &other)
+		{
+			releasePages();
+			nodes = std::move(other.nodes);
+			pageOf = std::move(other.pageOf);
+			usedBlocks = std::move(other.usedBlocks);
+			pool = other.pool;
+			blocksWide = other.blocksWide;
+			other.nodes.clear();
+			other.pageOf.clear();
+			other.usedBlocks.clear();
+		}
+		return *this;
+	}
+	~PathSearchBuffers()
+	{
+		releasePages();
+	}
+
+	/// Starts a search over a `width` x `height` map with no tile explored and an empty open list.
+	void beginSearch(PathPagePool &searchPool, int width, int height)
 	{
 		nodes.clear();
+		releasePages();
+		pool = &searchPool;
+		blocksWide = (width + kPageSize - 1) >> kPageShift;
+		pageOf.resize(static_cast<size_t>(blocksWide) * static_cast<size_t>((height + kPageSize - 1) >> kPageShift), nullptr);
+	}
 
-		// Make the iteration not match any value of iteration in map. The entries of a cleared or grown map
-		// carry 0xFFFF, which iteration never reaches.
-		if (++iteration == 0xFFFF)
+	/// Hands the current search's pages back to the pool.
+	void releasePages()
+	{
+		for (uint32_t block : usedBlocks)
 		{
-			map.clear();  // There are no values of iteration guaranteed not to exist in map, so clear the map.
-			iteration = 0;
+			pool->give(pageOf[block]);
+			pageOf[block] = nullptr;
 		}
-		map.resize(cells);  // Allocate space for map, if needed.
-#if defined(DEBUG)
-		ASSERT(std::none_of(map.begin(), map.end(), [this](const PathExploredTile &tile) { return tile.iteration == iteration; }),
-		       "explored map holds entries of the generation a new search is about to use");
-#endif
+		usedBlocks.clear();
 	}
 
-	/// The entry of tile `idx` if the current search wrote it, else null.
-	PathExploredTile *explored(size_t idx)
+	/// The entry of tile (x, y) if the current search wrote it, else null.
+	PathExploredTile *explored(int x, int y)
 	{
-		PathExploredTile &entry = map[idx];
-		return entry.iteration == iteration ? &entry : nullptr;
+		Page *page = pageOf[blockOf(x, y)];
+		if (page == nullptr)
+		{
+			return nullptr;
+		}
+		const unsigned bit = bitOf(x, y);
+		return (page->written >> bit) & 1 ? &page->tiles[bit] : nullptr;
 	}
 
-	/// The entry of tile `idx`, stamped as the current search's, for it to write.
-	PathExploredTile &explore(size_t idx)
+	/// The entry of tile (x, y), marked as the current search's, for it to write.
+	PathExploredTile &explore(int x, int y)
 	{
-		PathExploredTile &entry = map[idx];
-		entry.iteration = iteration;
-		return entry;
+		const size_t block = blockOf(x, y);
+		Page *&page = pageOf[block];
+		if (page == nullptr)
+		{
+			page = pool->take();
+			usedBlocks.push_back(static_cast<uint32_t>(block));
+		}
+		const unsigned bit = bitOf(x, y);
+		page->written |= uint64_t(1) << bit;
+		return page->tiles[bit];
 	}
 
 private:
-	std::vector<PathExploredTile> map;  ///< Map, with paths leading back to the search's start tile.
-	uint16_t iteration = 0;             ///< The generation the current search's entries carry.
+	using Page = PathPagePool::Page;
+	static constexpr int kPageShift = PathPagePool::kPageShift;
+	static constexpr int kPageSize = PathPagePool::kPageSize;
+
+	size_t blockOf(int x, int y) const
+	{
+		return static_cast<size_t>(x >> kPageShift) + static_cast<size_t>(y >> kPageShift) * static_cast<size_t>(blocksWide);
+	}
+	static unsigned bitOf(int x, int y)
+	{
+		return static_cast<unsigned>(((y & (kPageSize - 1)) << kPageShift) | (x & (kPageSize - 1)));
+	}
+
+	std::vector<Page *> pageOf;         ///< Page of each kPageSize x kPageSize block of the map, or null.
+	std::vector<uint32_t> usedBlocks;   ///< Blocks the current search has a page for.
+	PathPagePool *pool = nullptr;
+	int blocksWide = 0;
 };
 
 struct PathBlockingType
@@ -243,7 +397,7 @@ struct PathfindContext
 		// So is the group, whose flow the search leaves out.
 		return myGameTime == blockingMap_->type.gameTime && blockingMap == blockingMap_ && overlay == overlay_ && groupKey == groupKey_ && tileS == tileS_ && dstIgnore == dstIgnore_;
 	}
-	void assign(const std::shared_ptr<const PathBlockingMap> &blockingMap_, const std::shared_ptr<const DynamicCostOverlay> &overlay_, const std::shared_ptr<const GroupFlowMap> &groupFlow_, uint32_t groupKey_, PathCoord tileS_, PathNonblockingArea dstIgnore_)
+	void assign(PathPagePool &pool, const std::shared_ptr<const PathBlockingMap> &blockingMap_, const std::shared_ptr<const DynamicCostOverlay> &overlay_, const std::shared_ptr<const GroupFlowMap> &groupFlow_, uint32_t groupKey_, PathCoord tileS_, PathNonblockingArea dstIgnore_)
 	{
 		blockingMap = blockingMap_;
 		overlay = overlay_;
@@ -252,7 +406,7 @@ struct PathfindContext
 		tileS = tileS_;
 		dstIgnore = dstIgnore_;
 		myGameTime = blockingMap->type.gameTime;
-		buffers.beginSearch(static_cast<size_t>(gameWorld.map.width) * static_cast<size_t>(gameWorld.map.height));
+		buffers.beginSearch(pool, gameWorld.map.width, gameWorld.map.height);
 	}
 
 	PathCoord       tileS;                // Start tile for pathfinding. (May be either source or target tile.)
@@ -368,8 +522,7 @@ WZ_DECL_ALWAYS_INLINE static inline void fpathNewNode(PathfindContext &context, 
 	}
 
 	// Drop an explored tile before pricing it. Everything below until the node is added only computes into locals.
-	const size_t exploredIdx = static_cast<size_t>(pos.x) + static_cast<size_t>(pos.y) * gameWorld.map.width;
-	const PathExploredTile *const expl = context.buffers.explored(exploredIdx);
+	const PathExploredTile *const expl = context.buffers.explored(pos.x, pos.y);
 	if (expl != nullptr && expl->visited)
 	{
 		return;  // Already visited this tile. Do nothing.
@@ -496,11 +649,7 @@ WZ_DECL_ALWAYS_INLINE static inline void fpathNewNode(PathfindContext &context, 
 	node.est = node.dist + fpathGoodEstimate(pos, dest);
 
 	// Remember where we have been, and remember the way back.
-	PathExploredTile &entry = context.buffers.explore(exploredIdx);
-	entry.dx = delta.x;
-	entry.dy = delta.y;
-	entry.dist = node.dist;
-	entry.visited = false;
+	context.buffers.explore(pos.x, pos.y) = PathExploredTile{static_cast<int8_t>(delta.x), static_cast<int8_t>(delta.y), false, node.dist};
 
 	// Add the node to the node heap.
 	context.buffers.nodes.push_back(node);                       // Add the new node to nodes.
@@ -531,7 +680,7 @@ static PathCoord fpathAStarExplore(PathfindContext &context, PathCoord tileF)
 	{
 		PathNode node = fpathTakeNode(context.buffers.nodes);
 		// A node on the open list was written by this search, so its entry is never null (the null arm is defensive).
-		PathExploredTile *tile = context.buffers.explored(static_cast<size_t>(node.p.x) + static_cast<size_t>(node.p.y) * gameWorld.map.width);
+		PathExploredTile *tile = context.buffers.explored(node.p.x, node.p.y);
 		if (tile == nullptr || tile->visited)
 		{
 			continue;  // Already been here.
@@ -608,9 +757,9 @@ static PathCoord fpathAStarExplore(PathfindContext &context, PathCoord tileF)
 	return nearestCoord;
 }
 
-static void fpathInitContext(PathfindContext &context, const PATHJOB &job, PathCoord tileS, PathCoord tileRealS, PathCoord tileF, PathNonblockingArea dstIgnore)
+static void fpathInitContext(PathPagePool &pool, PathfindContext &context, const PATHJOB &job, PathCoord tileS, PathCoord tileRealS, PathCoord tileF, PathNonblockingArea dstIgnore)
 {
-	context.assign(job.blockingMap, job.overlay, job.groupFlow, job.groupKey, tileS, dstIgnore);
+	context.assign(pool, job.blockingMap, job.overlay, job.groupFlow, job.groupKey, tileS, dstIgnore);
 
 	// Add the start point to the open list
 	fpathNewNode(context, tileF, tileRealS, 0, tileRealS);
@@ -663,6 +812,9 @@ public:
 	};
 
 public:
+	PathfindContextList() = default;
+	PathfindContextList(const PathfindContextList &) = delete;
+	PathfindContextList &operator=(const PathfindContextList &) = delete;
 
 	/// Adds a fresh context at the back, with search buffers kept from a retired context when any are.
 	Iterator emplace();
@@ -672,18 +824,21 @@ public:
 	Iterator begin() { return Iterator(*this, 0); }
 	Iterator end() { return Iterator(*this, orderedIndexes.size()); }
 
-	/// Drops every context, keeping up to MAX_SPARE_BUFFERS of their search buffers for the next emplace().
-	void retire();
+	/// Drops every context, keeping up to MAX_SPARE_BUFFERS of their search buffers for the next emplace(), and ends the pool's tick.
+	void retire(uint32_t newGameTime);
 
 	bool empty() const { return contexts.empty(); }
 	PathfindContext& front() { return contexts[orderedIndexes.front()]; }
 
 	size_t size() const { return contexts.size(); }
 
+	PathPagePool &pool() { return pagePool; }
+
 private:
 	/// Search buffers kept past a retire(). More contexts than this in one tick allocate their own.
 	static constexpr size_t MAX_SPARE_BUFFERS = 16;
 
+	PathPagePool pagePool;              ///< Declared before the contexts, so it outlives the buffers holding its pages.
 	std::vector<PathfindContext> contexts;
 	std::vector<size_t> orderedIndexes;
 	std::vector<PathSearchBuffers> spareBuffers;
@@ -707,7 +862,7 @@ void PathfindContextList::moveToFront(Iterator it)
 	std::rotate(orderedIndexes.begin(), oIt, oIt + 1);
 }
 
-void PathfindContextList::retire()
+void PathfindContextList::retire(uint32_t newGameTime)
 {
 	for (PathfindContext &ctx : contexts)
 	{
@@ -715,10 +870,12 @@ void PathfindContextList::retire()
 		{
 			break;
 		}
+		ctx.buffers.releasePages();
 		spareBuffers.push_back(std::move(ctx.buffers));
 	}
-	contexts.clear();
+	contexts.clear();  // The rest hand their pages back as they are destroyed.
 	orderedIndexes.clear();
+	pagePool.endTick(newGameTime);
 }
 
 class FPathExecuteContextImpl : public FPathExecuteContext
@@ -744,7 +901,7 @@ void FPathExecuteContextImpl::resetForNewGameTimeIfNeeded(const PATHJOB& job)
 {
 	if (!fpathContexts.empty() && job.blockingMap->type.gameTime != fpathContexts.front().myGameTime)
 	{
-		fpathContexts.retire();
+		fpathContexts.retire(job.blockingMap->type.gameTime);
 	}
 }
 
@@ -1092,7 +1249,7 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 
 		// We have tried going to tileDest before.
 
-		const PathExploredTile *origin = contextIterator->buffers.explored(static_cast<size_t>(tileOrig.x) + static_cast<size_t>(tileOrig.y) * gameWorld.map.width);
+		const PathExploredTile *origin = contextIterator->buffers.explored(tileOrig.x, tileOrig.y);
 		if (origin != nullptr && origin->visited)
 		{
 			// Already know the path from orig to dest.
@@ -1123,7 +1280,7 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 
 		// Init a new context, overwriting the oldest one if we are caching too many.
 		// We will be searching from orig to dest, since we don't know where the nearest reachable tile to dest is.
-		fpathInitContext(*contextIterator, *psJob, tileOrig, tileOrig, tileDest, dstIgnore);
+		fpathInitContext(fpathContexts.pool(), *contextIterator, *psJob, tileOrig, tileOrig, tileDest, dstIgnore);
 		endCoord = fpathAStarExplore(*contextIterator, tileDest);
 		contextIterator->nearestCoord = endCoord;
 	}
@@ -1148,7 +1305,7 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 
 		path.push_back(p);
 
-		const PathExploredTile *tile = context.buffers.explored(static_cast<size_t>(map_coord(p.x)) + static_cast<size_t>(map_coord(p.y)) * gameWorld.map.width);
+		const PathExploredTile *tile = context.buffers.explored(map_coord(p.x), map_coord(p.y));
 		// The interpolated walk can step into a tile this search never wrote. Read it as a zero step (which the rest
 		// of this loop still adjusts away from blocking tiles), whatever an earlier search left in the entry.
 		const Vector2i step = tile != nullptr ? Vector2i(tile->dx, tile->dy) : Vector2i(0, 0);
@@ -1205,7 +1362,7 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 		if (!context.isBlocked(tileOrig.x, tileOrig.y))  // If blocked, searching from tileDest to tileOrig wouldn't find the tileOrig tile.
 		{
 			// Next time, search starting from nearest reachable tile to the destination.
-			fpathInitContext(context, *psJob, tileDest, context.nearestCoord, tileOrig, dstIgnore);
+			fpathInitContext(fpathContexts.pool(), context, *psJob, tileDest, context.nearestCoord, tileOrig, dstIgnore);
 		}
 	}
 	else
