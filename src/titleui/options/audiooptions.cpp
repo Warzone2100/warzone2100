@@ -52,7 +52,7 @@ static void doOpenMusicManager(const std::shared_ptr<W_SCREEN>& currentScreen)
 	{
 	case GS_NORMAL:
 	{
-		showInGameOptionsScreen(currentScreen, makeMusicManagerForm(true), []() {
+		showInGameOptionsScreen(currentScreen, makeMusicManagerForm(true), _("Music Manager"), []() {
 			// no-op on close function
 		});
 		break;

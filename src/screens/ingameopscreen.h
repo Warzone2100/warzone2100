@@ -26,4 +26,5 @@
 
 #include <functional>
 
-void showInGameOptionsScreen(const std::shared_ptr<W_SCREEN>& onTopOfScreen, const std::shared_ptr<WIDGET>& displayForm, const std::function<void ()>& onCloseFunc);
+/// `title` shows in the window's title bar (the Classic skin's has none)
+void showInGameOptionsScreen(const std::shared_ptr<W_SCREEN>& onTopOfScreen, const std::shared_ptr<WIDGET>& displayForm, const WzString& title, const std::function<void ()>& onCloseFunc);
