@@ -99,6 +99,7 @@ const char *const ICON_NAMES[] = {
 	"moon", "swap", "shield", "user-x", "cpu", "chat-off", "copy", "sprout", "user", "lock-open", "pin", "upload", "file",
 	"user-filled",
 	"shield-check",
+	"pause", "skip-forward", "music", "equalizer",
 };
 static_assert(sizeof(ICON_NAMES) / sizeof(ICON_NAMES[0]) == static_cast<size_t>(MenuIcon::Count), "One file name for each icon");
 
