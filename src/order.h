@@ -95,8 +95,9 @@ void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, const ClickModifi
 /** \brief Sends an order with an object target to all selected droids. The modifiers choose which order it is
  * (ex. the special order key's alternative). */
 void orderSelectedObj(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &modifiers);
-/** \brief As orderSelectedObj(), but modifiers.add queues the order. */
-void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &modifiers);
+/** \brief As orderSelectedObj(), but modifiers.add queues the order.
+ * \return The first order a selected droid took, or DORDER_NONE when none took one. */
+DROID_ORDER orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &modifiers);
 
 /** \brief Adds an order to a droids order list. */
 void orderDroidAdd(DROID *psDroid, DROID_ORDER_DATA *psOrder);

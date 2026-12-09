@@ -3021,9 +3021,16 @@ static void orderPlayOrderObjAudio(UDWORD player, BASE_OBJECT *psObj)
  * If add is true, the orders are queued.
  * @todo this function runs through all the player's droids, but only uses the selected ones. Consider an efficiency improvement in here.
  */
-void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &modifiers)
+DROID_ORDER orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &modifiers)
 {
-	ASSERT_PLAYER_OR_RETURN(, player);
+	ASSERT_PLAYER_OR_RETURN(DORDER_NONE, player);
+	DROID_ORDER taken = DORDER_NONE;
+	auto took = [&taken](DROID_ORDER type) {
+		if (taken == DORDER_NONE)
+		{
+			taken = type;
+		}
+	};
 
 	// note that an order list graphic needs to be displayed
 	bOrderEffectDisplayed = false;
@@ -3047,11 +3054,13 @@ void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers
 #if defined(WZ_CC_GNU) && !defined(WZ_CC_INTEL) && !defined(WZ_CC_CLANG) && (7 <= __GNUC__)
 # pragma GCC diagnostic pop
 #endif
+					took(DORDER_BUILD);
 				}
 				else
 				{
 					// Help watch the structure being built.
 					orderDroidLocAdd(psCurr, DORDER_MOVE, psObj->pos.x, psObj->pos.y, modifiers.add);
+					took(DORDER_MOVE);
 				}
 				continue;
 			}
@@ -3063,10 +3072,12 @@ void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers
 				// if not just do it straight off
 				orderDroidObj(psCurr, order.type, order.psObj, ModeQueue);
 			}
+			took(order.type);
 		}
 	}
 
 	orderPlayOrderObjAudio(player, psObj);
+	return taken;
 }
 
 
