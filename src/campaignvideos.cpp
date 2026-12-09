@@ -226,7 +226,7 @@ static void installDownloadedPackage()
 		return;
 	}
 	debug(LOG_INFO, "Campaign videos: installed %s", installPath.c_str());
-	closeMissingVideosNotification();
+	notifyAboutInstalledVideos();
 	notifyObservers();
 }
 

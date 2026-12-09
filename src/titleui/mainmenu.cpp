@@ -56,6 +56,8 @@
 #include "../version.h"
 #include "../wrappers.h"
 #include "../screens/aboutscreen.h"
+#include "../campaignvideos.h"
+#include "campaignvideosscreen.h"
 
 #if defined(__EMSCRIPTEN__)
 # include "../emscripten_helpers.h"
@@ -325,12 +327,14 @@ struct MainMenuData
 	size_t challenges = 0;
 	size_t challengesWon = 0;
 	bool hasVideos = false;
+	bool canGetVideos = false; ///< the videos are missing, and the game can download them
 };
 
 MainMenuData loadData()
 {
 	MainMenuData data;
 	data.hasVideos = seq_hasVideos();
+	data.canGetVideos = !data.hasVideos && campaignVideoDownloadsAvailable();
 	if (findLastSave())
 	{
 		if (auto newest = findNewestSavedGame())
@@ -940,9 +944,12 @@ public:
 		});
 		return form;
 	}
+	~MainMenuForm() override;
 
 	/// (Re)builds the parts for the current data and settings, keeping the highlight where it was
 	void build();
+	/// The Get videos button's label for the download's progress: whether its width changed
+	bool updateVideosButton();
 
 	void run(W_CONTEXT *psContext) override;
 	void display(int xOffset, int yOffset) override;
@@ -987,6 +994,9 @@ private:
 	std::vector<std::shared_ptr<MainMenuButton>> headerButtons; ///< compact: Options and Quit beside the logo
 	std::shared_ptr<MainMenuContinueCard> continueCard;
 	std::vector<std::shared_ptr<MainMenuButton>> stripButtons;   ///< Options, Intro (left), Quit (right)
+	std::shared_ptr<MainMenuButton> videosButton;                ///< Get videos in place of Intro, with the download's progress
+	size_t videosObserver = 0;
+	bool videosChanged = false;                                  ///< the download or the installed videos changed
 	std::vector<std::shared_ptr<MainMenuLink>> links;
 	std::shared_ptr<MainMenuInfoCard> info;
 	std::shared_ptr<MainMenuLegalLine> legal;
@@ -1061,6 +1071,7 @@ void MainMenuForm::build()
 	sections.clear();
 	headerButtons.clear();
 	stripButtons.clear();
+	videosButton.reset();
 	links.clear();
 	continueCard.reset();
 	setLit(-1, false);
@@ -1076,7 +1087,21 @@ void MainMenuForm::build()
 
 	const WzString optionsHint = WzString::fromUtf8(_("Graphics, sound, controls and gameplay"));
 	const WzString quitHint = WzString::fromUtf8(_("Close Warzone 2100"));
-	const WzString introHint = data.hasVideos ? WzString::fromUtf8(_("Watch the opening video again")) : WzString::fromUtf8(_("Videos are missing, download them from http://wz2100.net"));
+	if (videosObserver == 0)
+	{
+		auto weakSelf = std::weak_ptr<MainMenuForm>(std::static_pointer_cast<MainMenuForm>(shared_from_this()));
+		videosObserver = addCampaignVideosObserver([weakSelf]() {
+			if (auto self = weakSelf.lock())
+			{
+				self->videosChanged = true;
+			}
+		});
+	}
+	videosChanged = false;
+	const WzString introHint = data.hasVideos ? WzString::fromUtf8(_("Watch the opening video again"))
+		: data.canGetVideos ? WzString::fromUtf8(astringf(_("Download the campaign videos (%s)"), campaignVideoSizesText().c_str()))
+		: WzString::fromUtf8(_("Videos are missing, download them from http://wz2100.net"));
+	const std::function<void ()> introAction = data.canGetVideos ? std::function<void ()>(frontendOpenCampaignVideos) : std::function<void ()>(frontendPlayIntro);
 	if (compact)
 	{
 		headerButtons.push_back(addButton("button:options", WzString::fromUtf8(_("Options")), MenuIcon::Options, optionsHint, []() { frontendOpenOptions(); }, true));
@@ -1145,8 +1170,9 @@ void MainMenuForm::build()
 	addRow("row:tutorial", WzString::fromUtf8(_("Tutorial")), MenuIcon::Tutorial, WzString::fromUtf8(_("Learn to build, research and fight")), []() { frontendOpenTutorial(); });
 	if (compact)
 	{
-		auto intro = addRow("row:intro", WzString::fromUtf8(_("View intro")), MenuIcon::Intro, introHint, []() { frontendPlayIntro(); });
-		intro->setDisabled(!data.hasVideos);
+		auto intro = data.canGetVideos ? addRow("row:videos", WzString::fromUtf8(_("Get videos")), MenuIcon::Download, introHint, introAction)
+			: addRow("row:intro", WzString::fromUtf8(_("View intro")), MenuIcon::Intro, introHint, introAction);
+		intro->setDisabled(!data.hasVideos && !data.canGetVideos);
 		if (!data.hasVideos)
 		{
 			intro->setTip(introHint.toUtf8());
@@ -1172,8 +1198,14 @@ void MainMenuForm::build()
 	if (!compact)
 	{
 		stripButtons.push_back(addButton("button:options", WzString::fromUtf8(_("Options")), MenuIcon::Options, optionsHint, []() { frontendOpenOptions(); }));
-		auto intro = addButton("button:intro", WzString::fromUtf8(_("Intro")), MenuIcon::Intro, introHint, []() { frontendPlayIntro(); });
-		intro->setDisabled(!data.hasVideos);
+		auto intro = data.canGetVideos ? addButton("button:videos", WzString::fromUtf8(_("Get videos")), MenuIcon::Download, introHint, introAction)
+			: addButton("button:intro", WzString::fromUtf8(_("Intro")), MenuIcon::Intro, introHint, introAction);
+		intro->setDisabled(!data.hasVideos && !data.canGetVideos);
+		if (data.canGetVideos)
+		{
+			videosButton = intro;
+			updateVideosButton();
+		}
 		if (!data.hasVideos)
 		{
 			intro->setTip(introHint.toUtf8());
@@ -1652,11 +1684,31 @@ void MainMenuForm::publishHints()
 	menuScene_SetLayoutHints(hints);
 }
 
+MainMenuForm::~MainMenuForm()
+{
+	removeCampaignVideosObserver(videosObserver);
+}
+
+bool MainMenuForm::updateVideosButton()
+{
+	const WzDownloadStatus status = campaignVideosDownloadStatus();
+	WzString label = WzString::fromUtf8(_("Get videos"));
+	if (status.state != WzDownloadState::None && status.bytesTotal > 0)
+	{
+		const unsigned pct = (status.state == WzDownloadState::Verifying) ? 100 : static_cast<unsigned>(std::min<uint64_t>(100, status.bytesDone * 100 / status.bytesTotal));
+		// TRANSLATORS: the Get videos button while the campaign videos download, ex. "Videos 41%"
+		label = WzString::fromUtf8(astringf(_("Videos %u%%"), pct));
+	}
+	const int width = videosButton->idealWidth();
+	videosButton->setLabel(label);
+	return videosButton->idealWidth() != width;
+}
+
 void MainMenuForm::run(W_CONTEXT *)
 {
 	MenuSkin &skin = currentMenuSkin();
 	const MenuLayout &layout = MenuLayout::current();
-	if (layout.size() != builtSize || currentSettings.subtitles != builtSubtitles || wzGetCurrentDisplayScale() != builtDisplayScale)
+	if (layout.size() != builtSize || currentSettings.subtitles != builtSubtitles || wzGetCurrentDisplayScale() != builtDisplayScale || videosChanged)
 	{
 		// Different parts (the compact layout's, or the rows' second lines, or text for another display scale), made
 		// after the widgets have run, as widgets can't be added or removed while they run
@@ -1681,6 +1733,10 @@ void MainMenuForm::run(W_CONTEXT *)
 	{
 		updateCheckedAt = wzGetTicks();
 		info->refreshUpdate();
+	}
+	if (videosButton && updateVideosButton())
+	{
+		layOut();
 	}
 	handleInput();
 	updateDividers();

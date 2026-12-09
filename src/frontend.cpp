@@ -81,6 +81,8 @@
 #include "titleui/campaign/campaignscreen.h"
 #include "titleui/campaign/challengebrowser.h"
 #include "titleui/campaign/tutorialscreen.h"
+#include "titleui/campaignvideosscreen.h"
+#include "campaignvideos.h"
 #include "titleui/multiplayerhub.h"
 #include "titleui/optionstitleui.h"
 #include "titleui/library/librarytitleui.h"
@@ -180,17 +182,32 @@ const char * VIDEO_TAG = "videoMissing";
 
 void notifyAboutMissingVideos()
 {
-	if (!hasNotificationsWithTag(VIDEO_TAG))
+	// (not while they download)
+	if (!hasNotificationsWithTag(VIDEO_TAG) && campaignVideosDownloadStatus().state == WzDownloadState::None)
 	{
 		WZ_Notification notification;
 		notification.duration = 0;
-		notification.contentTitle = _("Campaign videos are missing");
-		notification.contentText = _("See our FAQ on how to install videos");
 		notification.tag = VIDEO_TAG;
 		notification.largeIcon = WZ_Notification_Image("images/notifications/exclamation_triangle.png");
-		notification.action = WZ_Notification_Action("Open wz2100.net", [](const WZ_Notification&) {
-			frontendOpenWebsite();
-		});
+		if (campaignVideoDownloadsAvailable())
+		{
+			notification.contentTitle = _("Campaign videos aren't installed");
+			notification.contentText = astringf(_("The campaign's briefings and cutscenes are a separate download, %s."), campaignVideoSizesText().c_str());
+			notification.action = WZ_Notification_Action(_("Install videos"), [](const WZ_Notification&) {
+				if (GetGameMode() == GS_TITLE_SCREEN)
+				{
+					frontendOpenCampaignVideos();
+				}
+			});
+		}
+		else
+		{
+			notification.contentTitle = _("Campaign videos are missing");
+			notification.contentText = _("See our FAQ on how to install videos");
+			notification.action = WZ_Notification_Action("Open wz2100.net", [](const WZ_Notification&) {
+				frontendOpenWebsite();
+			});
+		}
 		notification.displayOptions = WZ_Notification_Display_Options::makeIgnorable("campaignVideoNotification", 2);
 
 		addNotification(notification, WZ_Notification_Trigger(GAME_TICKS_PER_SEC));
@@ -200,6 +217,25 @@ void notifyAboutMissingVideos()
 void closeMissingVideosNotification()
 {
 	cancelOrDismissNotificationsWithTag(VIDEO_TAG);
+}
+
+void notifyAboutInstalledVideos()
+{
+	closeMissingVideosNotification();
+	WZ_Notification notification;
+	notification.duration = GAME_TICKS_PER_SEC * 8;
+	notification.contentTitle = _("Campaign videos installed");
+	notification.contentText = _("They'll play in the campaign from now on.");
+	if (GetGameMode() == GS_TITLE_SCREEN)
+	{
+		notification.action = WZ_Notification_Action(_("Watch intro"), [](const WZ_Notification&) {
+			if (GetGameMode() == GS_TITLE_SCREEN)
+			{
+				frontendPlayIntro();
+			}
+		});
+	}
+	addNotification(notification, WZ_Notification_Trigger::Immediate());
 }
 
 void runContinue()
@@ -228,6 +264,11 @@ void frontendOpenChallenges()
 void frontendOpenTutorial()
 {
 	changeTitleUI(std::make_shared<WzTutorialTitleUI>(wzTitleUICurrent));
+}
+
+void frontendOpenCampaignVideos()
+{
+	changeTitleUI(std::make_shared<WzCampaignVideosTitleUI>(wzTitleUICurrent));
 }
 
 void frontendOpenSkirmish()

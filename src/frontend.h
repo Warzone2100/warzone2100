@@ -69,6 +69,7 @@ void frontendOpenMultiplayer();			///< the Multiplayer screen (the games to join
 void frontendHostMultiplayerGame();		///< the lobby of a new game to host
 void frontendOpenOptions();				///< the options
 void frontendPlayIntro();				///< the intro video (when the videos are installed: seq_hasVideos())
+void frontendOpenCampaignVideos();		///< the Campaign videos screen (to download them)
 void frontendStartTutorial();
 void frontendStartFastPlay();
 void frontendContinueLastSave();		///< loads the newest save (after findLastSave() found one)
@@ -78,6 +79,8 @@ void frontendQuit();
 void frontendIsShuttingDown();
 
 void notifyAboutMissingVideos();
+/// That the campaign videos the game downloaded are installed
+void notifyAboutInstalledVideos();
 
 std::shared_ptr<IMAGEFILE> getFlagsImages();
 
