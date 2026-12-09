@@ -1101,14 +1101,23 @@ static std::shared_ptr<WIDGET> widgetUnderPoint(const std::shared_ptr<W_SCREEN> 
 	return target;
 }
 
-bool widgPointerHitTest(const std::shared_ptr<W_SCREEN> &psScreen, int x, int y)
+std::shared_ptr<WIDGET> widgPointerTarget(const std::shared_ptr<W_SCREEN> &psScreen, int x, int y)
 {
-	const std::shared_ptr<WIDGET> target = widgetUnderPoint(psScreen, x, y);
+	std::shared_ptr<WIDGET> target = widgetUnderPoint(psScreen, x, y);
 	if (!target || !target->visible() || target->transparentToMouse())
 	{
-		return false;
+		return nullptr;
 	}
-	return psScreen == nullptr || target != psScreen->psForm;
+	if (psScreen != nullptr && target == psScreen->psForm)
+	{
+		return nullptr;
+	}
+	return target;
+}
+
+bool widgPointerHitTest(const std::shared_ptr<W_SCREEN> &psScreen, int x, int y)
+{
+	return widgPointerTarget(psScreen, x, y) != nullptr;
 }
 
 /* Return the user data for a widget */
