@@ -51,6 +51,7 @@
 # include <sys/stat.h>
 # include <fcntl.h>
 # include <unistd.h>
+# include <sys/statvfs.h>
 # include <stdio.h> // renameat2(), renamex_np()
 #endif
 
@@ -302,6 +303,25 @@ static bool copyFileContents(const std::string& from, const std::string& to)
 }
 #endif
 
+static optional<uint64_t> nativeFreeSpace(const std::string& dirPath)
+{
+#if defined(WZ_OS_WIN)
+	ULARGE_INTEGER available;
+	if (!GetDiskFreeSpaceExW(toWide(dirPath).c_str(), &available, nullptr, nullptr))
+	{
+		return nullopt;
+	}
+	return static_cast<uint64_t>(available.QuadPart);
+#else
+	struct statvfs st;
+	if (statvfs(dirPath.c_str(), &st) != 0)
+	{
+		return nullopt;
+	}
+	return static_cast<uint64_t>(st.f_bavail) * static_cast<uint64_t>(st.f_frsize);
+#endif
+}
+
 #if !defined(WZ_OS_WIN)
 // rename() that fails with EEXIST if `to` exists, checking and renaming in one step.
 // Fails with ENOSYS, EINVAL or ENOTSUP where the system or the file system can't.
@@ -478,6 +498,11 @@ bool NativeWriteDir::makeDir(const std::string& path) const
 {
 	auto native = nativePath(path);
 	return native.has_value() && nativeMakeDir(native.value());
+}
+
+optional<uint64_t> NativeWriteDir::freeSpace() const
+{
+	return nativeFreeSpace(root);
 }
 
 bool NativeWriteDir::moveFile(const std::string& from, const std::string& to) const

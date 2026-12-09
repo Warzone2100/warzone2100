@@ -80,6 +80,7 @@ struct WzDownloadStatus
 	uint64_t bytesTotal = 0;
 	WzDownloadFailure failure = WzDownloadFailure::None;
 	std::string failureDetails;
+	uint64_t bytesPerSecond = 0;                     ///< while Downloading: the recent transfer rate (0 until known)
 	unsigned retryAttempt = 0;                       ///< while Retrying: the attempt it makes next (1 to maxRetries)
 	std::chrono::steady_clock::time_point retryAt;   ///< while Retrying: when it tries again
 };
@@ -114,6 +115,9 @@ public:
 
 	// The capabilities of the backend new downloads use
 	WzDownloadBackend::Capabilities capabilities() const;
+
+	// The space left on the volume downloads are kept on (until installed), if it can be told
+	optional<uint64_t> freeSpace() const;
 
 	// Starts (or continues, keeping the bytes already downloaded) downloading a file.
 	// Returns false if it's already in progress, or the request is invalid.
@@ -157,6 +161,8 @@ private:
 		bool restartedAfterVerificationFailure = false;
 		unsigned retries = 0;            ///< retries since the download last made progress
 		uint64_t bytesAtAttemptStart = 0;
+		std::chrono::steady_clock::time_point rateSampleTime;  ///< when bytesDone was last sampled for the rate
+		uint64_t rateSampleBytes = 0;
 		WzDownloadStatus status;
 		uint64_t verifyGeneration = 0;
 	};
@@ -169,6 +175,7 @@ private:
 	// Whether an installed file is still there, at the size it was verified at
 	bool isIntact(const InstalledFile& file) const;
 	bool startTransfer(Download& download);
+	void updateRate(Download& download);
 	void scheduleRetry(Download& download, const std::string& details);
 	// Continues the download from the next of its URLs (keeping the bytes downloaded so far)
 	void startNextURL(Download& download, const std::string& details);
