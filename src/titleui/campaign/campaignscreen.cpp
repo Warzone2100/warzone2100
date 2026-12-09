@@ -35,6 +35,7 @@
 
 #include "../menu/menuframe.h"
 #include "../menu/menulist.h"
+#include "../campaignvideosscreen.h"
 #include "../../difficulty.h"
 #include "../../frontend.h"
 #include "../../seqdisp.h"
@@ -1916,6 +1917,11 @@ void CampaignScreen::showDetail(const std::shared_ptr<CampaignEntry> &entry)
 	header->initialize();
 	parts.push_back(header);
 	parts.push_back(std::make_shared<CampaignInfoBar>(*entry));
+	// The videos the Original Campaign's briefings need, if they're missing
+	if (!entry->mod.has_value() && campaignVideosStripWanted())
+	{
+		parts.push_back(makeCampaignVideosStrip());
+	}
 
 	std::vector<std::shared_ptr<CampaignOptionRow>> options;
 	auto addChoice = [&options](const WzString &label, const std::vector<WzString> &labels, size_t selected) {
