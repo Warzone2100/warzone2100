@@ -134,6 +134,27 @@ static const char *qualityDescription(CampaignVideoQuality quality)
 	return "";
 }
 
+std::string campaignVideoSizesText()
+{
+	const auto &packages = campaignVideoPackages();
+	if (packages.size() == 1)
+	{
+		return formatDownloadSize(packages.front().size);
+	}
+	if (packages.size() >= 2)
+	{
+		std::vector<uint64_t> sizes;
+		for (const auto &package : packages)
+		{
+			sizes.push_back(package.size);
+		}
+		std::sort(sizes.begin(), sizes.end());
+		// TRANSLATORS: the sizes of the campaign videos' downloads, ex. "167 MB or 520 MB"
+		return astringf(_("%s or %s"), formatDownloadSize(sizes.front()).c_str(), formatDownloadSize(sizes.back()).c_str());
+	}
+	return std::string();
+}
+
 static std::string qualityTitle(CampaignVideoQuality quality)
 {
 	return astringf(_("%s quality"), campaignVideoQualityName(quality));
@@ -1566,4 +1587,289 @@ void showCampaignVideosScreen(const std::shared_ptr<W_SCREEN> &currentScreen)
 		default:
 			break;
 	}
+}
+
+// MARK: - The Options card
+
+/// The videos in Options (Interface, at the top of Video Playback): their state, a button for what's next, and the
+/// download's progress
+class CampaignVideosOptionsCard : public WIDGET
+{
+public:
+	static std::shared_ptr<CampaignVideosOptionsCard> make();
+
+	int32_t idealWidth() override;
+	int32_t idealHeight() override;
+
+protected:
+	void run(W_CONTEXT *psContext) override;
+	void display(int xOffset, int yOffset) override;
+	void geometryChanged() override { layOut(); }
+
+private:
+	void refresh();
+	void layOut();
+	int pad() const { return design(14.f); }
+	int iconBox() const { return design(44.f); }
+	int barSpace() const { return design(10.f) + design(6.f); }
+	int contentHeight();
+
+	MenuText name{MenuFont::RowValue};
+	MenuText status{MenuFont::Small};
+	std::shared_ptr<MenuButton> pauseButton;
+	std::shared_ptr<MenuButton> actionButton;
+	nonstd::optional<float> barFraction;
+	bool installed = false;
+	bool paused = false;
+};
+
+std::shared_ptr<CampaignVideosOptionsCard> CampaignVideosOptionsCard::make()
+{
+	auto card = std::make_shared<CampaignVideosOptionsCard>();
+	card->name.setText(_("Campaign videos"));
+	std::weak_ptr<CampaignVideosOptionsCard> weakCard = card;
+	card->pauseButton = MenuButton::make(WzString(), MenuButtonKind::Secondary, MenuIcon::Pause);
+	card->pauseButton->setTip(_("Pause"));
+	card->pauseButton->setOnClick([](MenuControl &) {
+		pauseCampaignVideosDownload();
+	});
+	card->attach(card->pauseButton);
+	card->actionButton = MenuButton::make(WzString());
+	card->actionButton->setOnClick([weakCard](MenuControl &) {
+		auto strongCard = weakCard.lock();
+		if (!strongCard)
+		{
+			return;
+		}
+		if (strongCard->paused)
+		{
+			resumeCampaignVideosDownload();
+			return;
+		}
+		auto screen = strongCard->screenPointer.lock();
+		widgScheduleTask([screen]() {
+			showCampaignVideosScreen(screen);
+		});
+	});
+	card->attach(card->actionButton);
+	card->refresh();
+	return card;
+}
+
+void CampaignVideosOptionsCard::refresh()
+{
+	const WzDownloadStatus download = campaignVideosDownloadStatus();
+	const CampaignVideosSource source = campaignVideosSource();
+	const bool available = campaignVideoDownloadsAvailable();
+	const std::string done = formatDownloadSize(download.bytesDone);
+	const std::string total = formatDownloadSize(download.bytesTotal);
+	std::string text;
+	WzString action;
+	MenuButtonKind kind = MenuButtonKind::Secondary;
+	installed = false;
+	paused = false;
+	barFraction = nonstd::nullopt;
+	switch (download.state)
+	{
+		case WzDownloadState::Downloading:
+		{
+			const auto quality = campaignVideosDownloadQuality();
+			text = quality.has_value() ? astringf(_("Downloading %s"), qualityTitle(quality.value()).c_str()) : std::string(_("Downloading"));
+			text += " \xC2\xB7 " + astringf(_("%s of %s"), done.c_str(), total.c_str());
+			const std::string left = timeLeftText(download.bytesTotal - std::min(download.bytesTotal, download.bytesDone), download.bytesPerSecond);
+			if (!left.empty())
+			{
+				text += " \xC2\xB7 " + left;
+			}
+			action = _("Details");
+			break;
+		}
+		case WzDownloadState::WaitingForNetwork:
+			text = (download.heldOnMeteredNetwork) ? _("Waiting for an unmetered network") : _("Waiting for a network connection");
+			action = _("Details");
+			break;
+		case WzDownloadState::Retrying:
+			text = astringf(_("Connection lost at %s \xC2\xB7 retrying"), done.c_str());
+			action = _("Details");
+			break;
+		case WzDownloadState::Paused:
+			text = astringf(_("Paused at %s of %s"), done.c_str(), total.c_str());
+			action = _("Resume");
+			paused = true;
+			break;
+		case WzDownloadState::Verifying:
+			text = _("Checking the download\xE2\x80\xA6");
+			action = _("Details");
+			break;
+		case WzDownloadState::Failed:
+			text = _("The download failed");
+			action = _("Details");
+			break;
+		case WzDownloadState::None:
+		case WzDownloadState::Installed:
+			if (source == CampaignVideosSource::Downloaded)
+			{
+				installed = true;
+				const auto quality = campaignVideosInstalledQuality();
+				const auto package = quality.has_value() ? campaignVideoPackage(quality.value()) : nonstd::nullopt;
+				text = _("Installed");
+				if (quality.has_value())
+				{
+					text += " \xC2\xB7 " + qualityTitle(quality.value());
+				}
+				if (package.has_value())
+				{
+					text += " \xC2\xB7 " + formatDownloadSize(package->size);
+				}
+				action = _("Manage");
+			}
+			else if (source == CampaignVideosSource::Other)
+			{
+				installed = true;
+#if defined(__EMSCRIPTEN__)
+				text = _("Streamed while you play");
+				installed = false;
+#else
+				text = _("Installed with the game");
+#endif
+			}
+			else if (available)
+			{
+				const std::string sizes = campaignVideoSizesText();
+				text = _("Not installed");
+				if (!sizes.empty())
+				{
+					text += " \xC2\xB7 " + sizes;
+				}
+				action = _("Get videos");
+				kind = MenuButtonKind::Primary;
+			}
+			else
+			{
+				text = _("Not installed");
+			}
+			break;
+	}
+	switch (download.state)
+	{
+		case WzDownloadState::Downloading:
+		case WzDownloadState::WaitingForNetwork:
+		case WzDownloadState::Retrying:
+		case WzDownloadState::Paused:
+		case WzDownloadState::Verifying:
+			barFraction = static_cast<float>((download.state == WzDownloadState::Verifying) ? 100 : percentOf(download)) / 100.f;
+			break;
+		default:
+			break;
+	}
+	status.setText(fromUtf8(text));
+	const bool layoutChanged = actionButton->visible() != !action.isEmpty() || pauseButton->visible() != (download.state == WzDownloadState::Downloading) || actionButton->getKind() != kind;
+	actionButton->show(!action.isEmpty());
+	actionButton->setKind(kind);
+	if (!action.isEmpty())
+	{
+		const int before = actionButton->idealWidth();
+		actionButton->setLabel(action);
+		if (before != actionButton->idealWidth())
+		{
+			layOut();
+		}
+	}
+	pauseButton->show(download.state == WzDownloadState::Downloading);
+	if (layoutChanged)
+	{
+		layOut();
+	}
+}
+
+int CampaignVideosOptionsCard::contentHeight()
+{
+	MenuSkin &skin = currentMenuSkin();
+	const int textH = name.lineSize(skin) + design(2.f) + status.lineSize(skin);
+	return std::max({iconBox(), textH, actionButton->idealHeight()});
+}
+
+int32_t CampaignVideosOptionsCard::idealWidth()
+{
+	return design(560.f);
+}
+
+int32_t CampaignVideosOptionsCard::idealHeight()
+{
+	// (the room for the progress bar is kept in every state: the options list doesn't resize its cards)
+	return 2 * pad() + contentHeight() + barSpace();
+}
+
+void CampaignVideosOptionsCard::layOut()
+{
+	const int contentTop = (barFraction.has_value()) ? pad() : (height() - contentHeight()) / 2;
+	const int h = actionButton->idealHeight();
+	const int y = contentTop + (contentHeight() - h) / 2;
+	int right = width() - design(16.f);
+	if (actionButton->visible())
+	{
+		const int w = actionButton->idealWidth();
+		actionButton->setGeometry(right - w, y, w, h);
+		right -= w + currentMenuSkin().metrics().gap;
+	}
+	if (pauseButton->visible())
+	{
+		pauseButton->setGeometry(right - h, y, h, h);
+	}
+}
+
+void CampaignVideosOptionsCard::run(W_CONTEXT *)
+{
+	const bool hadBar = barFraction.has_value();
+	refresh();
+	if (hadBar != barFraction.has_value())
+	{
+		layOut();
+	}
+}
+
+void CampaignVideosOptionsCard::display(int xOffset, int yOffset)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuColors &c = skin.colors();
+	const WzRect rect = widgetRect(*this, xOffset, yOffset);
+	drawToneCard(skin, rect, barFraction.has_value() ? nonstd::optional<MenuTone>(MenuTone::Accent) : nonstd::nullopt);
+	const int contentTop = rect.y() + ((barFraction.has_value()) ? pad() : (rect.height() - contentHeight()) / 2);
+	const int side = iconBox();
+	const WzRect iconRect(rect.x() + design(16.f), contentTop + (contentHeight() - side) / 2, side, side);
+	skin.drawCard(iconRect, c.well, c.panelBorder);
+	const int glyph = design(22.f);
+	skin.drawIcon(MenuIcon::Intro, WzRect(iconRect.x() + (side - glyph) / 2, iconRect.y() + (side - glyph) / 2, glyph, glyph), c.accentText);
+
+	const int textX = iconRect.right() + design(14.f);
+	int right = rect.right() - design(16.f);
+	for (const auto &button : {pauseButton, actionButton})
+	{
+		if (button->visible())
+		{
+			right = std::min(right, rect.x() + button->x() - design(12.f));
+		}
+	}
+	const int nameH = name.lineSize(skin);
+	const int statusH = status.lineSize(skin);
+	const int top = contentTop + (contentHeight() - (nameH + design(2.f) + statusH)) / 2;
+	name.drawLeft(skin, WzRect(textX, top, std::max(0, right - textX), nameH), c.text);
+	status.drawLeft(skin, WzRect(textX, top + nameH + design(2.f), std::max(0, right - textX), statusH), installed ? c.good : c.text2);
+
+	if (barFraction.has_value())
+	{
+		const int barH = design(6.f);
+		const WzRect bar(textX, contentTop + contentHeight() + design(10.f), std::max(0, rect.right() - design(16.f) - textX), barH);
+		fillRoundedBox(bar, c.well);
+		const int filled = static_cast<int>(std::lround(barFraction.value() * static_cast<float>(bar.width())));
+		if (filled > 0)
+		{
+			fillRoundedBox(WzRect(bar.x(), bar.y(), std::max(filled, barH), barH), paused ? c.text2 : c.accent);
+		}
+	}
+}
+
+std::shared_ptr<WIDGET> makeCampaignVideosOptionsCard()
+{
+	return CampaignVideosOptionsCard::make();
 }

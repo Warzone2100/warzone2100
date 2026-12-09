@@ -52,6 +52,12 @@ void showCampaignVideosScreen(const std::shared_ptr<W_SCREEN> &currentScreen);
 /// The screen's content. `ingame`: for the in-game Options window
 std::shared_ptr<WIDGET> makeCampaignVideosForm(bool ingame);
 
+/// The card at the top of Options' Video Playback section: the videos' state, and a button to the screen
+std::shared_ptr<WIDGET> makeCampaignVideosOptionsCard();
+
+/// The packages' sizes, ex. "167 MB or 520 MB"
+std::string campaignVideoSizesText();
+
 class WzCampaignVideosTitleUI : public WzPlayTitleUI
 {
 public:

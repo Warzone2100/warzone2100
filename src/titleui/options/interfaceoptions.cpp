@@ -40,6 +40,7 @@
 #include "../../main.h"
 #include "hudoptions.h"
 #include "menuoptions.h"
+#include "../campaignvideosscreen.h"
 
 // MARK: -
 
@@ -365,6 +366,7 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 	}
 
 	result->addSection(OptionsSection(N_("Video Playback"), ""), true);
+	result->addCard(makeCampaignVideosOptionsCard());
 	{
 		auto optionInfo = OptionInfo("interface.video.videoSize", N_("Video Size"), "");
 		auto valueChanger = OptionsPicker<FMV_MODE>::make(OptionsPickerWidget::Style::Segments,
