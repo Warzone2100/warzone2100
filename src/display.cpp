@@ -2260,6 +2260,27 @@ void dealWithDroidSelect(DROID *psDroid, bool bDragBox, const ClickModifiers &mo
 	}
 }
 
+/// Orders the selection onto an object, and marks the object when a selected droid took the order
+static void orderSelectedOnto(BASE_OBJECT *psObj, const ClickModifiers &modifiers)
+{
+	switch (orderSelectedObjAdd(selectedPlayer, psObj, modifiers))
+	{
+	case DORDER_NONE:
+		break;
+	case DORDER_GUARD:  // These get the sensor target's marker elsewhere
+	case DORDER_FIRESUPPORT:
+	case DORDER_COMMANDERSUPPORT:
+		break;
+	case DORDER_ATTACK:
+	case DORDER_ATTACKTARGET:
+		assignOrderTarget(psObj, OrderTargetMarker::Attack);
+		break;
+	default:
+		assignOrderTarget(psObj, OrderTargetMarker::Work);
+		break;
+	}
+}
+
 static void FeedbackOrderGiven()
 {
 	static UDWORD LastFrame = 0;
@@ -2344,7 +2365,7 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i 
 			        getDroidActionName(psDroid->action), droidSensorRange(psDroid), objJammerPower(psDroid), UNDEG(psDroid->rot.pitch));
 			FeedbackOrderGiven();
 		}
-		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psDroid, modifiers);
+		orderSelectedOnto(psDroid, modifiers);
 
 		//lasSat structure can select a target - in multiPlayer only
 		if (bMultiPlayer && bLasSatStruct)
@@ -2367,7 +2388,7 @@ static void dealWithLMBDroid(DROID *psDroid, SELECTION_TYPE selection, Vector2i 
 	else if (modifiers.special && ownDroid)
 	{
 		// try to attack your own unit
-		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psDroid, modifiers);
+		orderSelectedOnto(psDroid, modifiers);
 		FeedbackOrderGiven();
 	}
 	else if (psDroid->isTransporter())
@@ -2507,7 +2528,7 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 			console(_("(Enemy!) %s, ref: %d, ID: %d Hitpoints: %d/%d"), getID(psStructure->pStructureType), psStructure->pStructureType->ref,
 			        psStructure->id, psStructure->body, psStructure->pStructureType->upgrade[psStructure->player].hitpoints);
 		}
-		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psStructure, modifiers);
+		orderSelectedOnto(psStructure, modifiers);
 		//lasSat structure can select a target - in multiPlayer only
 		if (bMultiPlayer && bLasSatStruct)
 		{
@@ -2582,7 +2603,7 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 		jsDebugSelected(psStructure);
 	}
 	bSensorAssigned = false;
-	orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psStructure, modifiers);
+	orderSelectedOnto(psStructure, modifiers);
 	FeedbackOrderGiven();
 	if (bSensorAssigned)
 	{
@@ -2613,7 +2634,7 @@ static void dealWithLMBFeature(FEATURE *psFeature, const ClickModifiers &modifie
 	//go on to check for
 	if (psFeature->psStats->damageable)
 	{
-		orderSelectedObjAdd(selectedPlayer, (BASE_OBJECT *)psFeature, modifiers);
+		orderSelectedOnto(psFeature, modifiers);
 		//lasSat structure can select a target - in multiPlayer only
 		if (bMultiPlayer && bLasSatStruct)
 		{

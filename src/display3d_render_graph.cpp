@@ -296,6 +296,7 @@ static void recordTargettingEffects(const gfx_api::RenderPassContext&)
 	}
 	display3d_processSensorTarget();
 	display3d_processDestinationTarget();
+	display3d_processOrderTarget();
 }
 
 void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
