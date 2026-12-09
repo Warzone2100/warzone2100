@@ -125,6 +125,7 @@
 #include "urlhelpers.h"
 #include "urlrequest.h"
 #include "downloads/downloads.h"
+#include "campaignvideos.h"
 #include <time.h>
 #include <LaunchInfo.h>
 #include <sodium.h>
@@ -1496,6 +1497,7 @@ void mainLoop()
 #endif
 	frameUpdate(); // General housekeeping
 	downloadsUpdate();
+	campaignVideosUpdate();
 
 	ScreenFrameScope frameScope;
 	pie_ScreenFrameRenderBegin();
@@ -2347,6 +2349,7 @@ int realmain(int argc, char *argv[])
 
 	// Downloads of optional content (ex. campaign videos): continues any that were in progress
 	downloadsInitialize();
+	campaignVideosInitialize();
 
 	// Now we check the mods to see if they exist or not (specified on the command line)
 	// FIX ME: I know this is a bit hackish, but better than nothing for now?

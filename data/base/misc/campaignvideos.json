@@ -1,0 +1,22 @@
+{
+	"packages": [
+		{
+			"quality": "enhanced",
+			"urls": [
+				"https://github.com/Warzone2100/wz-sequences/releases/download/v5/enhanced-quality-sequences.wz",
+				"https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos-v5/enhanced-quality/sequences.wz"
+			],
+			"sha256": "31e15b2713265919e8b9d5a408880d37d7b080da7d23a6074ceb74d57e5234ed",
+			"size": 520466146
+		},
+		{
+			"quality": "compact",
+			"urls": [
+				"https://github.com/Warzone2100/wz-sequences/releases/download/v5/low-quality-sequences.wz",
+				"https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos-v5/low-quality/sequences.wz"
+			],
+			"sha256": "358bbde9ee92de49b3fb9737c5bf1f4c3a229d6fe184ed83858b985c8c391256",
+			"size": 166816674
+		}
+	]
+}

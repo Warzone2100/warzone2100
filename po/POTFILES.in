@@ -432,6 +432,7 @@ src/aud.cpp
 src/baseobject.cpp
 src/bucket3d.cpp
 src/campaigninfo.cpp
+src/campaignvideos.cpp
 src/challenge.cpp
 src/chat.cpp
 src/cheat.cpp
