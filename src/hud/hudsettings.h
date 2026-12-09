@@ -82,6 +82,15 @@ enum class HudReticuleChoice : uint8_t
 	Compact = 2,
 };
 
+/// The marker on an object the selection was ordered onto (ex. an attack's target). Auto shows it for orders
+/// given by touch, which has no cursor to show what a tap will order
+enum class HudOrderTargetMarkers : uint8_t
+{
+	Auto = 0,
+	On = 1,
+	Off = 2,
+};
+
 enum class HudTooltips : uint8_t
 {
 	Simple = 0,
@@ -140,6 +149,7 @@ struct HudSettings
 	bool largerTouchTargets = false;
 #endif
 	bool showModulesInTutorial = false;
+	HudOrderTargetMarkers orderTargetMarkers = HudOrderTargetMarkers::Auto;
 
 	bool operator==(const HudSettings &other) const;
 	bool operator!=(const HudSettings &other) const { return !(*this == other); }

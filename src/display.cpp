@@ -95,6 +95,7 @@
 #include "main.h"
 #include "game_world.h"
 #include "cameratrace.h"
+#include "hud/hudsettings.h"
 
 InputManager gInputManager;
 KeyFunctionConfiguration gKeyFuncConfig;
@@ -2260,10 +2261,30 @@ void dealWithDroidSelect(DROID *psDroid, bool bDragBox, const ClickModifiers &mo
 	}
 }
 
+/// Whether the Order Target Markers option shows the marker for the order being given
+static bool orderTargetMarkersShown()
+{
+	switch (hudSettings().orderTargetMarkers)
+	{
+	case HudOrderTargetMarkers::Auto:
+		return inputLastPointerInputWasTouch();
+	case HudOrderTargetMarkers::On:
+		return true;
+	case HudOrderTargetMarkers::Off:
+		break;
+	}
+	return false;
+}
+
 /// Orders the selection onto an object, and marks the object when a selected droid took the order
 static void orderSelectedOnto(BASE_OBJECT *psObj, const ClickModifiers &modifiers)
 {
-	switch (orderSelectedObjAdd(selectedPlayer, psObj, modifiers))
+	const DROID_ORDER order = orderSelectedObjAdd(selectedPlayer, psObj, modifiers);
+	if (!orderTargetMarkersShown())
+	{
+		return;
+	}
+	switch (order)
 	{
 	case DORDER_NONE:
 		break;
