@@ -591,6 +591,7 @@ src/titleui/campaign.cpp
 src/titleui/campaign/campaignscreen.cpp
 src/titleui/campaign/challengebrowser.cpp
 src/titleui/campaign/tutorialscreen.cpp
+src/titleui/campaignvideosscreen.cpp
 src/titleui/gamebrowsermodel.cpp
 src/titleui/ingamemenu.cpp
 src/titleui/joindialogs.cpp
