@@ -760,6 +760,7 @@ Files: data/base/menuscene/*
        src/terrain_surface.*
        src/terrain_surface_math.h
        src/titleui/campaign/*
+       src/titleui/campaignvideosscreen.*
        src/titleui/gamebrowsermodel.*
        src/titleui/ingamemenu.*
        src/titleui/joindialogs.*
