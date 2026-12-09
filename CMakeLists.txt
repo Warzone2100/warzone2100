@@ -1027,6 +1027,14 @@ if(WZ_BUILD_LOBBY_RULES_TEST)
 	target_link_libraries(multilobbyrules_test PRIVATE framework)
 endif()
 
+# The download manager's state, retries and installing (src/downloads/downloadmanager.cpp), with a backend the test drives
+option(WZ_BUILD_DOWNLOADMANAGER_TEST "Build the download manager unit test (tests/downloadmanager_test.cpp)" OFF)
+if(WZ_BUILD_DOWNLOADMANAGER_TEST)
+	add_executable(downloadmanager_test "${PROJECT_SOURCE_DIR}/tests/downloadmanager_test.cpp" "${PROJECT_SOURCE_DIR}/src/downloads/downloadmanager.cpp" "${PROJECT_SOURCE_DIR}/src/downloads/nativefiles.cpp")
+	target_include_directories(downloadmanager_test PRIVATE "${PROJECT_SOURCE_DIR}")
+	target_link_libraries(downloadmanager_test PRIVATE framework nlohmann_json optional-lite)
+endif()
+
 option(WZ_BUILD_IDENTITY_TEST "Build the hybrid identity test (tests/identity_test.cpp)" OFF)
 if(WZ_BUILD_IDENTITY_TEST)
 	add_executable(identity_test "${PROJECT_SOURCE_DIR}/tests/identity_test.cpp")

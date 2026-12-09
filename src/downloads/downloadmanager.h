@@ -141,6 +141,8 @@ public:
 
 	// Starts the retries that are due, and held downloads once the network is no longer metered (main loop)
 	void update();
+	// The same, as if it were `now` (for tests)
+	void update(std::chrono::steady_clock::time_point now);
 
 	// The current status, with up-to-date progress (cheap enough to call every frame)
 	WzDownloadStatus status(const std::string& id);
