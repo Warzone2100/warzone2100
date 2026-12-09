@@ -58,6 +58,12 @@ std::shared_ptr<WIDGET> makeCampaignVideosOptionsCard();
 /// The packages' sizes, ex. "167 MB or 520 MB"
 std::string campaignVideoSizesText();
 
+/// Whether the Campaign screen shows the strip for the Original Campaign (the videos are missing, and the game can
+/// download them)
+bool campaignVideosStripWanted();
+/// The strip: that the videos are missing (or downloading), with a button to the Campaign videos screen
+std::shared_ptr<WIDGET> makeCampaignVideosStrip();
+
 class WzCampaignVideosTitleUI : public WzPlayTitleUI
 {
 public:

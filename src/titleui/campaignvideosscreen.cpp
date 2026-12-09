@@ -91,7 +91,8 @@ static void fillRoundedBox(const WzRect &rect, PIELIGHT colour)
 	pie_DrawRoundedBox(static_cast<float>(rect.x()), static_cast<float>(rect.y()), static_cast<float>(rect.right()), static_cast<float>(rect.bottom()), style);
 }
 
-static std::string timeLeftText(uint64_t bytesLeft, uint64_t bytesPerSecond)
+/// ex. "about 2 min left" (`sentence`: "About 2 min left.")
+static std::string timeLeftText(uint64_t bytesLeft, uint64_t bytesPerSecond, bool sentence = false)
 {
 	if (bytesPerSecond == 0 || bytesLeft == 0)
 	{
@@ -101,10 +102,12 @@ static std::string timeLeftText(uint64_t bytesLeft, uint64_t bytesPerSecond)
 	if (seconds > 90)
 	{
 		const unsigned minutes = static_cast<unsigned>((seconds + 30) / 60);
-		return astringf(ngettext("about %u min left", "about %u min left", minutes), minutes);
+		return (sentence) ? astringf(ngettext("About %u min left.", "About %u min left.", minutes), minutes)
+			: astringf(ngettext("about %u min left", "about %u min left", minutes), minutes);
 	}
 	const unsigned shown = static_cast<unsigned>(std::max<uint64_t>(seconds, 1));
-	return astringf(ngettext("about %u s left", "about %u s left", shown), shown);
+	return (sentence) ? astringf(ngettext("About %u s left.", "About %u s left.", shown), shown)
+		: astringf(ngettext("about %u s left", "about %u s left", shown), shown);
 }
 
 static unsigned percentOf(const WzDownloadStatus &status)
@@ -1872,4 +1875,152 @@ void CampaignVideosOptionsCard::display(int xOffset, int yOffset)
 std::shared_ptr<WIDGET> makeCampaignVideosOptionsCard()
 {
 	return CampaignVideosOptionsCard::make();
+}
+
+// MARK: - The Campaign screen's strip
+
+/// On the Campaign screen, for the Original Campaign: that the videos are missing (or downloading), and a button to
+/// the Campaign videos screen
+class CampaignVideosStrip : public WIDGET
+{
+public:
+	static std::shared_ptr<CampaignVideosStrip> make();
+
+	int32_t idealWidth() override { return design(400.f); }
+	int32_t idealHeight() override;
+
+protected:
+	void run(W_CONTEXT *psContext) override;
+	void display(int xOffset, int yOffset) override;
+	void geometryChanged() override { layOut(); }
+
+private:
+	void refresh();
+	void layOut();
+	int margin() const { return design(12.f); }
+	WzRect cardRect() const { return WzRect(margin(), margin(), std::max(0, width() - 2 * margin()), std::max(0, height() - 2 * margin())); }
+
+	MenuText title{MenuFont::BodyBold};
+	MenuText line{MenuFont::Small};
+	std::shared_ptr<MenuButton> button;
+	bool installed = false;
+};
+
+std::shared_ptr<CampaignVideosStrip> CampaignVideosStrip::make()
+{
+	auto strip = std::make_shared<CampaignVideosStrip>();
+	strip->button = MenuButton::make(WzString());
+	strip->button->setOnClick([](MenuControl &) {
+		widgScheduleTask([]() {
+			frontendOpenCampaignVideos();
+		});
+	});
+	strip->attach(strip->button);
+	strip->refresh();
+	strip->setGeometry(0, 0, strip->idealWidth(), strip->idealHeight());
+	return strip;
+}
+
+void CampaignVideosStrip::refresh()
+{
+	const WzDownloadStatus status = campaignVideosDownloadStatus();
+	const unsigned pct = (status.state == WzDownloadState::Verifying) ? 100 : percentOf(status);
+	WzString action = _("Details");
+	MenuButtonKind kind = MenuButtonKind::Secondary;
+	installed = false;
+	switch (status.state)
+	{
+		case WzDownloadState::None:
+		case WzDownloadState::Installed:
+			if (campaignVideosSource() != CampaignVideosSource::None)
+			{
+				installed = true;
+				title.setText(_("Campaign videos installed"));
+				line.setText(_("They'll play in the campaign from now on."));
+				action = WzString();
+			}
+			else
+			{
+				title.setText(_("Campaign videos aren't installed"));
+				line.setText(_("The briefings and cutscenes are a separate download."));
+				action = _("Get videos");
+				kind = MenuButtonKind::Primary;
+			}
+			break;
+		case WzDownloadState::Failed:
+			title.setText(_("The campaign videos' download failed"));
+			line.setText(_("Retry it in Details."));
+			break;
+		default:
+		{
+			const char *what = (status.state == WzDownloadState::Paused) ? _("Campaign videos paused \xC2\xB7 %u%%")
+				: (status.state == WzDownloadState::Verifying) ? _("Checking the campaign videos")
+				: _("Downloading campaign videos \xC2\xB7 %u%%");
+			title.setText(fromUtf8(astringf(what, pct)));
+			const std::string left = (status.state == WzDownloadState::Downloading) ? timeLeftText(status.bytesTotal - std::min(status.bytesTotal, status.bytesDone), status.bytesPerSecond, true) : std::string();
+			line.setText(fromUtf8(left.empty() ? std::string(_("Start whenever you like.")) : left + " " + _("Start whenever you like.")));
+			break;
+		}
+	}
+	const bool changed = button->visible() == action.isEmpty() || button->getKind() != kind;
+	button->show(!action.isEmpty());
+	button->setKind(kind);
+	const int before = button->idealWidth();
+	button->setLabel(action);
+	if (changed || before != button->idealWidth())
+	{
+		layOut();
+	}
+}
+
+int32_t CampaignVideosStrip::idealHeight()
+{
+	MenuSkin &skin = currentMenuSkin();
+	const int textH = title.lineSize(skin) + design(2.f) + line.lineSize(skin);
+	return 2 * margin() + 2 * design(10.f) + std::max({textH, design(34.f), button->idealHeight()});
+}
+
+void CampaignVideosStrip::layOut()
+{
+	const WzRect card = cardRect();
+	const int h = button->idealHeight();
+	const int w = button->idealWidth();
+	button->setGeometry(card.right() - design(12.f) - w, card.y() + (card.height() - h) / 2, w, h);
+}
+
+void CampaignVideosStrip::run(W_CONTEXT *)
+{
+	refresh();
+}
+
+void CampaignVideosStrip::display(int xOffset, int yOffset)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuColors &c = skin.colors();
+	const WzRect local = cardRect();
+	const WzRect rect(xOffset + x() + local.x(), yOffset + y() + local.y(), local.width(), local.height());
+	drawToneCard(skin, rect, installed ? MenuTone::Good : MenuTone::Accent);
+	const int side = design(34.f);
+	const WzRect iconRect(rect.x() + design(12.f), rect.y() + (rect.height() - side) / 2, side, side);
+	skin.drawCard(iconRect, c.well, c.panelBorder);
+	const int glyph = design(18.f);
+	skin.drawIcon(installed ? MenuIcon::Check : MenuIcon::Intro, WzRect(iconRect.x() + (side - glyph) / 2, iconRect.y() + (side - glyph) / 2, glyph, glyph), installed ? c.good : c.accentText);
+
+	const int textX = iconRect.right() + design(12.f);
+	const int right = button->visible() ? xOffset + x() + button->x() - design(12.f) : rect.right() - design(12.f);
+	const int titleH = title.lineSize(skin);
+	const int lineH = line.lineSize(skin);
+	const int top = rect.y() + (rect.height() - (titleH + design(2.f) + lineH)) / 2;
+	title.drawLeft(skin, WzRect(textX, top, std::max(0, right - textX), titleH), c.text);
+	line.drawLeft(skin, WzRect(textX, top + titleH + design(2.f), std::max(0, right - textX), lineH), c.text2);
+}
+
+bool campaignVideosStripWanted()
+{
+	return campaignVideoDownloadsAvailable() && campaignVideosSource() == CampaignVideosSource::None;
+}
+
+std::shared_ptr<WIDGET> makeCampaignVideosStrip()
+{
+	return CampaignVideosStrip::make();
 }
