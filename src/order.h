@@ -99,6 +99,9 @@ void orderSelectedObj(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &m
  * \return The first order a selected droid took, or DORDER_NONE when none took one. */
 DROID_ORDER orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, const ClickModifiers &modifiers);
 
+/** \brief Whether a player can build the next module of a structure. */
+bool moduleAvailableToPlayer(const STRUCTURE *psStruct, unsigned player);
+
 /** \brief Adds an order to a droids order list. */
 void orderDroidAdd(DROID *psDroid, DROID_ORDER_DATA *psOrder);
 
