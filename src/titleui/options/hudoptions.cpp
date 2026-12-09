@@ -190,6 +190,28 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 		form->addOption(optionInfo, valueChanger, true);
 	}
 	{
+		auto optionInfo = OptionInfo("interface.hud.orderTargetMarkers", N_("Order Target Markers"), N_("Briefly marks the object your units were ordered onto: the targeting reticle for an attack, brackets for anything else."));
+		auto valueChanger = OptionsDropdown<HudOrderTargetMarkers>::make(
+			[]() {
+				OptionChoices<HudOrderTargetMarkers> result;
+				result.choices = {
+					{ _("Auto"), _("For orders given by touch, which has no cursor to show what a tap will order."), HudOrderTargetMarkers::Auto },
+					{ _("On"), _("For every order onto an object."), HudOrderTargetMarkers::On },
+					{ _("Off"), "", HudOrderTargetMarkers::Off },
+				};
+				result.setCurrentIdxForValue(hudSettings().orderTargetMarkers);
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				HudSettings settings = hudSettings();
+				settings.orderTargetMarkers = newValue;
+				hudSetSettings(settings);
+				return true;
+			}, true
+		);
+		form->addOption(optionInfo, valueChanger, true);
+	}
+	{
 		auto optionInfo = OptionInfo("interface.hud.longPressDelay", N_("Touch Long-Press"), N_("On a touchscreen: how long to hold for a long-press, in the 3D view and, with the Modern skin, on a button for its details and other actions. A shorter press is a tap."));
 		auto valueChanger = OptionsDropdown<uint32_t>::make(
 			[]() {

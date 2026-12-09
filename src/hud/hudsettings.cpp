@@ -73,7 +73,8 @@ bool HudSettings::operator==(const HudSettings &other) const
 {
 	return sameLook(*this, other) && accent == other.accent && panelTint == other.panelTint && reduceMotion == other.reduceMotion && rememberFilters == other.rememberFilters && toasts == other.toasts
 		&& objectivesPopUp == other.objectivesPopUp && tooltipDelay == other.tooltipDelay && longPressDelay == other.longPressDelay && layout == other.layout && reticule == other.reticule
-		&& largerTouchTargets == other.largerTouchTargets && showModulesInTutorial == other.showModulesInTutorial;
+		&& largerTouchTargets == other.largerTouchTargets && showModulesInTutorial == other.showModulesInTutorial
+		&& orderTargetMarkers == other.orderTargetMarkers;
 }
 
 const HudSettings &hudSettings()
@@ -291,6 +292,9 @@ void hudLoadSettings(const std::function<nonstd::optional<int> (const std::strin
 	settings.reticule = reticule >= 0 && reticule <= static_cast<int>(HudReticuleChoice::Compact) ? static_cast<HudReticuleChoice>(reticule) : HudReticuleChoice::Auto;
 	settings.largerTouchTargets = get("hudLargerTouchTargets", HudSettings().largerTouchTargets ? 1 : 0) != 0;
 	settings.showModulesInTutorial = get("hudModulesInTutorial", 0) != 0;
+	const int orderTargetMarkers = get("hudOrderTargetMarkers", static_cast<int>(HudOrderTargetMarkers::Auto));
+	settings.orderTargetMarkers = orderTargetMarkers >= 0 && orderTargetMarkers <= static_cast<int>(HudOrderTargetMarkers::Off)
+		? static_cast<HudOrderTargetMarkers>(orderTargetMarkers) : HudOrderTargetMarkers::Auto;
 	hudSetSettings(settings);
 	spectatorStripTwoLines = get("hudSpectatorStripLines", 2) != 1;
 }
@@ -316,5 +320,6 @@ void hudSaveSettings(const std::function<void (const std::string &key, int value
 	setInteger("hudReticule", static_cast<int>(currentSettings.reticule));
 	setInteger("hudLargerTouchTargets", currentSettings.largerTouchTargets ? 1 : 0);
 	setInteger("hudModulesInTutorial", currentSettings.showModulesInTutorial ? 1 : 0);
+	setInteger("hudOrderTargetMarkers", static_cast<int>(currentSettings.orderTargetMarkers));
 	setInteger("hudSpectatorStripLines", spectatorStripTwoLines ? 2 : 1);
 }
