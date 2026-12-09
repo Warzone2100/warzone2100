@@ -1,5 +1,37 @@
 // NOTE: Library symbols are only included automatically when referenced directly
 // (ex. addRunDependency, not Module["addRunDependency"])
+/* Keep IDBFS from closing its IndexedDB connections out from under in-flight syncs */
+// IDBFS.quit() runs as an EXIT_RUNTIME atexit hook (in exitRuntime(), before Module.onExit), and closes the
+// IndexedDB connections that IDBFS caches. Any FS.syncfs() still in flight at that point then throws from
+// IDBFS.reconcile() ("The database connection is closing"), so defer closing until all in-flight syncs finish.
+function wzDeferIDBFSQuitUntilSyncsFinish() {
+	let syncsInFlight = 0;
+	let quitPending = false;
+	const idbfsSyncfs = IDBFS.syncfs;
+	const idbfsQuit = IDBFS.quit;
+	IDBFS.syncfs = (mount, populate, callback) => {
+		syncsInFlight++;
+		idbfsSyncfs(mount, populate, (err) => {
+			syncsInFlight--;
+			try {
+				callback(err);
+			} finally {
+				if (quitPending && syncsInFlight === 0) {
+					quitPending = false;
+					idbfsQuit();
+				}
+			}
+		});
+	};
+	IDBFS.quit = () => {
+		if (syncsInFlight > 0) {
+			quitPending = true;
+			return;
+		}
+		idbfsQuit();
+	};
+}
+
 /* Setup persistent config dir */
 function wzSetupPersistentConfigDir() {
 
@@ -16,6 +48,8 @@ function wzSetupPersistentConfigDir() {
 
 	// Create a directory in IDBFS to store the config dir
 	FS.mkdir(configDirPath);
+
+	wzDeferIDBFSQuitUntilSyncsFinish();
 
 	// Mount IDBFS as the file system
 	FS.mount(IDBFS, {}, configDirPath);

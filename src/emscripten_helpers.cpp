@@ -115,7 +115,9 @@ void WZ_EmscriptenSyncPersistFSChanges(bool isUserInitiatedSave)
 			if (typeof wz_js_display_saving_indicator === "function") {
 				wz_js_display_saving_indicator(false);
 			}
-			Module.resumeMainLoop();
+			if (!ABORT) { // the runtime may have exited while the sync was in flight (the main loop is gone by then)
+				Module.resumeMainLoop();
+			}
 			runtimeKeepalivePop();
 		};
 		try {
