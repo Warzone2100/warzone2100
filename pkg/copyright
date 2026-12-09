@@ -634,6 +634,7 @@ Files: data/base/menuscene/*
        src/bloom_pass.*
        src/buildprovenance/*
        src/cameratrace.*
+       src/campaignvideos.*
        src/console_history.*
        src/contact_shadows.*
        src/corridor_gate.*
