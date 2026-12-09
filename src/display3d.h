@@ -113,6 +113,15 @@ extern bool selectAttempt;
 
 extern SDWORD scrollSpeed;
 void assignSensorTarget(BASE_OBJECT *psObj);
+/// How the order target marker looks: the targeting reticle locking on for an attack, or brackets closing in on
+/// the object for any other order
+enum class OrderTargetMarker
+{
+	Attack,
+	Work,
+};
+/// Briefly marks an object the selection was ordered onto
+void assignOrderTarget(BASE_OBJECT *psObj, OrderTargetMarker marker);
 /// Shows the destination marker at a screen position
 void assignDestTarget(Vector2i screen);
 UDWORD getWaterTileNum();

@@ -40,6 +40,7 @@ void display3d_drawSmaaWeights(gfx_api::abstract_texture* edgesTexture);
 void display3d_drawSmaaBlend(gfx_api::abstract_texture* colorTexture, gfx_api::abstract_texture* weightsTexture);
 void display3d_processSensorTarget();
 void display3d_processDestinationTarget();
+void display3d_processOrderTarget();
 /// Fullscreen triangle VBO used by `display3d_drawFullscreenTriangle` (null before init3DView).
 gfx_api::buffer* display3d_getScreenTriangleVBO();
 /// Bind PSO + constants + textures and draw the shared fullscreen triangle.

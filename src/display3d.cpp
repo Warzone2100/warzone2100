@@ -107,6 +107,7 @@
 #include "cameratrace.h"
 #include "hud/hudconnection.h"
 #include "hud/hudranks.h"
+#include "hud/hudsettings.h"
 #include "hud/hudskin.h"
 #include "hud/hudstatusline.h"
 #include "hud/hudworldbars.h"
@@ -137,6 +138,7 @@ static void	drawStructureSelections();
 static void displayBlueprints(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
 static void	processSensorTarget();
 static void	processDestinationTarget();
+static void	processOrderTarget();
 static bool	eitherSelected(DROID *psDroid);
 static void	structureEffects();
 static void	addConstructionLine(DROID *psDroid, STRUCTURE *psStructure, const glm::mat4 &viewMatrix);
@@ -360,6 +362,12 @@ static bool	bSensorTargetting = false;
 static bool	bDestTargetting = false;
 static BASE_OBJECT *psSensorObj = nullptr;
 static UDWORD	destTargetX, destTargetY;
+static BASE_OBJECT *psOrderTargetObj = nullptr;
+static OrderTargetMarker orderTargetMarker = OrderTargetMarker::Work;
+static UDWORD	lastOrderTargetAssignation = 0;
+// The order target's model bounds on screen (x0, y0, x1, y1), for a structure or feature, and the frame they're from
+static glm::ivec4 orderTargetBox(0, 0, 0, 0);
+static UDWORD	orderTargetBoxFrame = 0;
 
 struct Blueprint
 {
@@ -445,6 +453,9 @@ static std::vector<Blueprint> blueprints;
 
 #define	TARGET_TO_SENSOR_TIME	((4*(GAME_TICKS_PER_SEC))/5)
 #define	DEST_TARGET_TIME	(GAME_TICKS_PER_SEC/4)
+#define	ATTACK_MARKER_TIME	700
+#define	WORK_MARKER_TIME	500
+#define	WORK_MARKER_CLOSE_TIME	250
 
 /// The distance the selection box will pulse
 static const float BOX_PULSE_SIZE = 30;
@@ -722,6 +733,22 @@ static void setScreenDispWithPerspective(SCREEN_DISP_DATA *sDisplay, const glm::
 	pie_RotateProjectWithPerspective(&zero, perspectiveViewModelMatrix, &s);
 	sDisplay->screenX = s.x;
 	sDisplay->screenY = s.y;
+
+	if (psOrderTargetObj != nullptr && sDisplay == &psOrderTargetObj->sDisplay && sDisplay->imd != nullptr)
+	{
+		// The corners of the model's bounds, for the order target marker to fit
+		const Vector3i lo = sDisplay->imd->min;
+		const Vector3i hi = sDisplay->imd->max;
+		glm::ivec4 box(INT_MAX, INT_MAX, INT_MIN, INT_MIN);
+		for (int i = 0; i < 8; ++i)
+		{
+			const Vector3i corner((i & 1) ? hi.x : lo.x, (i & 2) ? hi.y : lo.y, (i & 4) ? hi.z : lo.z);
+			pie_RotateProjectWithPerspective(&corner, perspectiveViewModelMatrix, &s);
+			box = glm::ivec4(std::min(box.x, s.x), std::min(box.y, s.y), std::max(box.z, s.x), std::max(box.w, s.y));
+		}
+		orderTargetBox = box;
+		orderTargetBoxFrame = currentGameFrame;
+	}
 }
 
 void setSkyBox(const char *page, float mywind, float myscale)
@@ -4291,6 +4318,7 @@ void display3dVisitUiObjectRefs(const UiObjectRefVisitor &visit)
 	{
 		bSensorTargetting = false;
 	}
+	visitUiObjectRef(psOrderTargetObj, visit);
 }
 
 /// Set everything up for when the player assigns the sensor target
@@ -4299,6 +4327,14 @@ void assignSensorTarget(BASE_OBJECT *psObj)
 	bSensorTargetting = true;
 	lastTargetAssignation = realTime;
 	psSensorObj = psObj;
+}
+
+void assignOrderTarget(BASE_OBJECT *psObj, OrderTargetMarker marker)
+{
+	psOrderTargetObj = psObj;
+	orderTargetMarker = marker;
+	lastOrderTargetAssignation = realTime;
+	orderTargetBoxFrame = 0;
 }
 
 /// Set everything up for when the player selects the destination
@@ -4376,6 +4412,76 @@ static void processDestinationTarget()
 		{
 			bDestTargetting = false;
 		}
+	}
+}
+
+/// Draw the order target marker: the targeting reticle locking on to an attack's target, or brackets closing in on
+/// the object for any other order
+static void processOrderTarget()
+{
+	if (psOrderTargetObj == nullptr)
+	{
+		return;
+	}
+	const UDWORD elapsed = realTime - lastOrderTargetAssignation;
+	if (elapsed >= (orderTargetMarker == OrderTargetMarker::Attack ? ATTACK_MARKER_TIME : WORK_MARKER_TIME))
+	{
+		psOrderTargetObj = nullptr;
+		return;
+	}
+	if (psOrderTargetObj->died || psOrderTargetObj->sDisplay.frameNumber != currentGameFrame)
+	{
+		return;
+	}
+	glm::ivec4 box;
+	if (psOrderTargetObj->type == OBJ_DROID)
+	{
+		const int x = static_cast<int>(psOrderTargetObj->sDisplay.screenX);
+		const int y = static_cast<int>(psOrderTargetObj->sDisplay.screenY);
+		const int r = static_cast<int>(psOrderTargetObj->sDisplay.screenR);
+		box = glm::ivec4(x - r, y - r, x + r, y + r);
+	}
+	else if (orderTargetBoxFrame == currentGameFrame)
+	{
+		box = orderTargetBox;
+	}
+	else
+	{
+		return;
+	}
+	const bool still = hudReduceMotion();
+
+	if (orderTargetMarker == OrderTargetMarker::Attack)
+	{
+		// The frames of the targeting reticle every 100 ms: three locking on, then two alternating
+		const UDWORD step = elapsed / 100;
+		const int image = still ? IMAGE_TARGET4 : (step < 3 ? IMAGE_TARGET1 + static_cast<int>(step) : ((step & 1) ? IMAGE_TARGET4 : IMAGE_TARGET5));
+		iV_DrawImage(IntImages, image, (box.x + box.z) / 2, (box.y + box.w) / 2);
+		return;
+	}
+
+	// White brackets on a dark outline, closing in from beyond the object to just outside it
+	const float closing = still ? 0.f : 1.f - std::min(1.f, static_cast<float>(elapsed) / WORK_MARKER_CLOSE_TIME);
+	const int span = std::max(box.z - box.x, box.w - box.y);
+	const int offset = 3 + static_cast<int>(closing * static_cast<float>(std::max(span / 2, 12)));
+	const int x0 = box.x - offset;
+	const int y0 = box.y - offset;
+	const int x1 = box.z + offset;
+	const int y1 = box.w + offset;
+	const int arm = std::max(4, std::min(span / 4, 12));
+	const glm::ivec4 arms[] = {
+		glm::ivec4(x0, y0, x0 + arm, y0 + 2), glm::ivec4(x0, y0, x0 + 2, y0 + arm),
+		glm::ivec4(x1 - arm, y0, x1, y0 + 2), glm::ivec4(x1 - 2, y0, x1, y0 + arm),
+		glm::ivec4(x0, y1 - 2, x0 + arm, y1), glm::ivec4(x0, y1 - arm, x0 + 2, y1),
+		glm::ivec4(x1 - arm, y1 - 2, x1, y1), glm::ivec4(x1 - 2, y1 - arm, x1, y1),
+	};
+	for (const glm::ivec4 &a : arms)
+	{
+		pie_BoxFill(a.x - 1, a.y - 1, a.z + 1, a.w + 1, WZCOL_BLACK);
+	}
+	for (const glm::ivec4 &a : arms)
+	{
+		pie_BoxFill(a.x, a.y, a.z, a.w, WZCOL_WHITE);
 	}
 }
 
@@ -4961,6 +5067,11 @@ void display3d_processSensorTarget()
 void display3d_processDestinationTarget()
 {
 	processDestinationTarget();
+}
+
+void display3d_processOrderTarget()
+{
+	processOrderTarget();
 }
 
 void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
