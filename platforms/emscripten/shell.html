@@ -1808,8 +1808,8 @@
           if (text) console.log('[post-exception status] ' + text);
         };
       }
-      if (!LaunchedModule || !LaunchedModule.hasOwnProperty('calledRun') || !LaunchedModule.calledRun
-          || !LaunchedModule.hasOwnProperty('wzEncounteredPostRun') || !LaunchedModule.wzEncounteredPostRun) {
+      // NOTE: Emscripten 7 no longer sets Module.calledRun, so rely on the postRun flag
+      if (!LaunchedModule || !LaunchedModule.hasOwnProperty('wzEncounteredPostRun') || !LaunchedModule.wzEncounteredPostRun) {
         wz_display_loading_error(event);
       }
       else {
