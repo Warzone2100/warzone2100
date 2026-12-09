@@ -228,6 +228,11 @@ void WzDownloadManager::shutdown()
 		wzThreadJoin(thread);
 	}
 	verifyThreads.clear();
+	stopVerifying = false;
+
+	// (so it can be initialized again)
+	downloads.clear();
+	installed.clear();
 }
 
 WzDownloadBackend* WzDownloadManager::backendNamed(const std::string& name) const
@@ -525,11 +530,15 @@ void WzDownloadManager::startNextURL(Download& download, const std::string& deta
 
 void WzDownloadManager::update()
 {
+	update(std::chrono::steady_clock::now());
+}
+
+void WzDownloadManager::update(std::chrono::steady_clock::time_point now)
+{
 	if (!isInitialized)
 	{
 		return;
 	}
-	const auto now = std::chrono::steady_clock::now();
 	std::vector<std::string> due;
 	for (const auto& it : downloads)
 	{

@@ -796,6 +796,7 @@ Files: data/base/menuscene/*
        src/wzphysfszipioprovider.*
        src/wzpropertyproviders.*
        tests/console_test.cpp
+       tests/downloadmanager_test.cpp
        tests/framepacer_test.cpp
        tests/hud/compact.py
        tests/hud/compact.sh
