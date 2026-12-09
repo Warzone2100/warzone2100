@@ -41,6 +41,7 @@
 #include "downloadbackend.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -55,6 +56,8 @@ enum class WzDownloadState
 	None,              // not downloading (and not installed by the manager)
 	Downloading,
 	WaitingForNetwork, // the backend waits for a (suitable) network
+	Retrying,          // the connection broke: tries again at retryAt
+	Paused,            // stopped by the player, keeping the bytes downloaded so far
 	Verifying,
 	Installed,         // verified and installed at the request's destinationPath
 	Failed
@@ -77,6 +80,8 @@ struct WzDownloadStatus
 	uint64_t bytesTotal = 0;
 	WzDownloadFailure failure = WzDownloadFailure::None;
 	std::string failureDetails;
+	unsigned retryAttempt = 0;                       ///< while Retrying: the attempt it makes next (1 to maxRetries)
+	std::chrono::steady_clock::time_point retryAt;   ///< while Retrying: when it tries again
 };
 
 class WzDownloadManager
@@ -84,6 +89,10 @@ class WzDownloadManager
 public:
 	typedef std::function<void (const std::string& id, const WzDownloadStatus& status)> Observer;
 	typedef size_t ObserverHandle;
+
+	// How often a broken connection is retried (after a growing delay) before the download fails.
+	// (An attempt that got nothing moves on to the next URL instead, while there is one.)
+	static constexpr unsigned maxRetries = 5;
 
 	struct InstalledFile
 	{
@@ -114,6 +123,13 @@ public:
 	// Stops a download and deletes what was downloaded so far
 	void cancel(const std::string& id);
 
+	// Stops a download, keeping what was downloaded so far, until resume() (also across restarts)
+	bool pause(const std::string& id);
+	bool resume(const std::string& id);
+
+	// Starts the retries that are due (main loop)
+	void update();
+
 	// The current status, with up-to-date progress (cheap enough to call every frame)
 	WzDownloadStatus status(const std::string& id);
 
@@ -139,6 +155,8 @@ private:
 		std::string transferId;
 		size_t urlIndex = 0;
 		bool restartedAfterVerificationFailure = false;
+		unsigned retries = 0;            ///< retries since the download last made progress
+		uint64_t bytesAtAttemptStart = 0;
 		WzDownloadStatus status;
 		uint64_t verifyGeneration = 0;
 	};
@@ -151,6 +169,9 @@ private:
 	// Whether an installed file is still there, at the size it was verified at
 	bool isIntact(const InstalledFile& file) const;
 	bool startTransfer(Download& download);
+	void scheduleRetry(Download& download, const std::string& details);
+	// Continues the download from the next of its URLs (keeping the bytes downloaded so far)
+	void startNextURL(Download& download, const std::string& details);
 	void handleTransferStatus(WzDownloadBackend* backend, const std::string& transferId, const WzDownloadTransferStatus& status);
 	void verify(const std::string& id, const std::string& filePath);
 	void handleVerified(const std::string& id, uint64_t generation, const std::string& filePath, bool matches, const std::string& details);

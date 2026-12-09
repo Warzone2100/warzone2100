@@ -60,6 +60,8 @@ const char* to_string(WzDownloadState state)
 		case WzDownloadState::None: return "none";
 		case WzDownloadState::Downloading: return "downloading";
 		case WzDownloadState::WaitingForNetwork: return "waiting for network";
+		case WzDownloadState::Retrying: return "retrying";
+		case WzDownloadState::Paused: return "paused";
 		case WzDownloadState::Verifying: return "verifying";
 		case WzDownloadState::Installed: return "installed";
 		case WzDownloadState::Failed: return "failed";
@@ -179,9 +181,9 @@ void WzDownloadManager::initialize(std::vector<std::unique_ptr<WzDownloadBackend
 	for (const auto& id : ids)
 	{
 		auto& download = downloads[id];
-		if (download.status.state == WzDownloadState::Failed)
+		if (download.status.state == WzDownloadState::Failed || download.status.state == WzDownloadState::Paused)
 		{
-			continue; // retried by the user (start())
+			continue; // retried (start()) or resumed (resume()) by the player
 		}
 		WzDownloadBackend* backend = backendNamed(download.backendName);
 		if (backend && !download.transferId.empty() && backend->reattachTransfer(download.transferId, download.request, files.value(), partialPathFor(download.request)))
@@ -335,9 +337,11 @@ bool WzDownloadManager::startTransfer(Download& download)
 	}
 	download.backendName = backend->name();
 	download.transferId = transferId.value();
+	download.bytesAtAttemptStart = download.status.bytesDone;
 	download.status.state = WzDownloadState::Downloading;
 	download.status.failure = WzDownloadFailure::None;
 	download.status.failureDetails.clear();
+	download.status.retryAttempt = 0;
 	return true;
 }
 
@@ -358,6 +362,124 @@ void WzDownloadManager::cancel(const std::string& id)
 	debug(LOG_WZ, "Downloads: cancelled %s", id.c_str());
 	saveState();
 	notify(id, status(id));
+}
+
+bool WzDownloadManager::pause(const std::string& id)
+{
+	auto it = downloads.find(id);
+	if (it == downloads.end())
+	{
+		return false;
+	}
+	Download& download = it->second;
+	switch (download.status.state)
+	{
+		case WzDownloadState::Downloading:
+		case WzDownloadState::WaitingForNetwork:
+		case WzDownloadState::Retrying:
+			break;
+		default:
+			return false;
+	}
+	WzDownloadBackend* backend = backendNamed(download.backendName);
+	if (backend && !download.transferId.empty())
+	{
+		download.status.bytesDone = status(id).bytesDone;
+		backend->cancelTransfer(download.transferId);
+	}
+	download.transferId.clear();
+	download.status.state = WzDownloadState::Paused;
+	debug(LOG_WZ, "Downloads: paused %s", id.c_str());
+	saveState();
+	notify(id, download.status);
+	return true;
+}
+
+bool WzDownloadManager::resume(const std::string& id)
+{
+	auto it = downloads.find(id);
+	if (it == downloads.end() || it->second.status.state != WzDownloadState::Paused)
+	{
+		return false;
+	}
+	Download& download = it->second;
+	download.retries = 0;
+	download.status.bytesDone = files->fileSize(partialPathFor(download.request)).value_or(0);
+	debug(LOG_WZ, "Downloads: resuming %s", id.c_str());
+	if (!startTransfer(download))
+	{
+		fail(download, WzDownloadFailure::Backend, "No download backend could continue it");
+		return true;
+	}
+	saveState();
+	notify(id, download.status);
+	return true;
+}
+
+void WzDownloadManager::scheduleRetry(Download& download, const std::string& details)
+{
+	if (download.status.bytesDone > download.bytesAtAttemptStart)
+	{
+		download.retries = 0;
+	}
+	download.retries++;
+	if (download.retries > maxRetries)
+	{
+		fail(download, WzDownloadFailure::Network, details);
+		return;
+	}
+	const auto delay = std::min(std::chrono::seconds(5) * (1 << (download.retries - 1)), std::chrono::seconds(60));
+	download.status.state = WzDownloadState::Retrying;
+	download.status.retryAttempt = download.retries;
+	download.status.retryAt = std::chrono::steady_clock::now() + delay;
+	download.status.failure = WzDownloadFailure::Network;
+	download.status.failureDetails = details;
+	debug(LOG_WZ, "Downloads: %s: retry %u of %u in %lld s: %s", download.request.id.c_str(), download.retries, maxRetries, static_cast<long long>(delay.count()), details.c_str());
+	notify(download.request.id, download.status);
+}
+
+void WzDownloadManager::startNextURL(Download& download, const std::string& details)
+{
+	debug(LOG_WZ, "Downloads: %s: leaving %s: %s", download.request.id.c_str(), download.request.urls[download.urlIndex].c_str(), details.c_str());
+	download.urlIndex++;
+	download.retries = 0;
+	download.status.bytesDone = files->fileSize(partialPathFor(download.request)).value_or(0);
+	if (!startTransfer(download))
+	{
+		fail(download, WzDownloadFailure::Backend, "No download backend could continue it");
+		return;
+	}
+	saveState();
+	notify(download.request.id, download.status);
+}
+
+void WzDownloadManager::update()
+{
+	if (!isInitialized)
+	{
+		return;
+	}
+	const auto now = std::chrono::steady_clock::now();
+	std::vector<std::string> due;
+	for (const auto& it : downloads)
+	{
+		if (it.second.status.state == WzDownloadState::Retrying && it.second.status.retryAt <= now)
+		{
+			due.push_back(it.first);
+		}
+	}
+	for (const auto& id : due)
+	{
+		Download& download = downloads[id];
+		download.status.bytesDone = files->fileSize(partialPathFor(download.request)).value_or(0);
+		if (!startTransfer(download))
+		{
+			fail(download, WzDownloadFailure::Backend, "No download backend could continue it");
+			continue;
+		}
+		saveState();
+		notify(id, download.status);
+	}
 }
 
 WzDownloadStatus WzDownloadManager::status(const std::string& id)
@@ -480,15 +602,10 @@ void WzDownloadManager::handleTransferStatus(WzDownloadBackend* backend, const s
 			switch (transferStatus.failure)
 			{
 				case WzDownloadTransferStatus::Failure::Server:
-					debug(LOG_WZ, "Downloads: %s: %s failed: %s", id.c_str(), download.request.urls[download.urlIndex].c_str(), transferStatus.failureDetails.c_str());
 					if (download.urlIndex + 1 < download.request.urls.size())
 					{
-						download.urlIndex++;
-						if (startTransfer(download))
-						{
-							saveState();
-							break;
-						}
+						startNextURL(download, transferStatus.failureDetails);
+						break;
 					}
 					fail(download, WzDownloadFailure::Server, transferStatus.failureDetails);
 					break;
@@ -497,7 +614,15 @@ void WzDownloadManager::handleTransferStatus(WzDownloadBackend* backend, const s
 					break;
 				case WzDownloadTransferStatus::Failure::Network:
 				case WzDownloadTransferStatus::Failure::None:
-					fail(download, WzDownloadFailure::Network, transferStatus.failureDetails);
+					// (the backend may not have reported its last progress)
+					download.status.bytesDone = std::max(download.status.bytesDone, std::min(files->fileSize(partialPathFor(download.request)).value_or(0), download.request.size));
+					if (download.status.bytesDone <= download.bytesAtAttemptStart && download.urlIndex + 1 < download.request.urls.size())
+					{
+						// Nothing came from this URL: the next one may be reachable
+						startNextURL(download, transferStatus.failureDetails);
+						break;
+					}
+					scheduleRetry(download, transferStatus.failureDetails);
 					break;
 			}
 			break;
@@ -592,6 +717,7 @@ void WzDownloadManager::handleVerified(const std::string& id, uint64_t generatio
 		{
 			download.restartedAfterVerificationFailure = true;
 			download.urlIndex = (download.urlIndex + 1) % download.request.urls.size();
+			download.retries = 0;
 			download.status.bytesDone = 0;
 			if (startTransfer(download))
 			{
@@ -700,6 +826,10 @@ void WzDownloadManager::loadState()
 				download.status.state = WzDownloadState::Failed;
 				download.status.failure = WzDownloadFailure::Network;
 			}
+			else if (entry.value("paused", false))
+			{
+				download.status.state = WzDownloadState::Paused;
+			}
 			downloads[download.request.id] = download;
 		}
 		for (const auto& entry : installedJson.items())
@@ -746,6 +876,7 @@ void WzDownloadManager::saveState()
 		entry["transferId"] = download.transferId;
 		entry["urlIndex"] = download.urlIndex;
 		entry["failed"] = (download.status.state == WzDownloadState::Failed);
+		entry["paused"] = (download.status.state == WzDownloadState::Paused);
 		downloadsJson.push_back(entry);
 	}
 	json["downloads"] = downloadsJson;

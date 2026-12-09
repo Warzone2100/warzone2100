@@ -1495,6 +1495,7 @@ void mainLoop()
 	updateFrameClock();
 #endif
 	frameUpdate(); // General housekeeping
+	downloadsUpdate();
 
 	ScreenFrameScope frameScope;
 	pie_ScreenFrameRenderBegin();
