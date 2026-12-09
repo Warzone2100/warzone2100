@@ -123,7 +123,7 @@ int scrollDirUpDown = 0;
 # define DEFAULT_EDGE_SCROLL_OUTSIDE_WINDOW true
 #endif
 
-static bool	buildingDamaged(STRUCTURE *psStructure);
+static bool	buildingDamaged(const STRUCTURE *psStructure);
 static bool	repairDroidSelected(const WorldObjectState& objState, UDWORD player);
 static bool vtolDroidSelected(const WorldObjectState& objState, UDWORD player);
 static bool	anyDroidSelected(const WorldObjectState& objState, UDWORD player);
@@ -1868,6 +1868,23 @@ static bool drawnOnScreen(const BASE_OBJECT *psObj)
 	return psObj->visibleForLocalDisplay() && DrawnInLastFrame(psObj->sDisplay.frameNumber);
 }
 
+/// Whether construction droids have work on an object: an allied structure to finish, repair or add a module
+/// to, or an oil resource
+static bool constructorWorkOn(const BASE_OBJECT *psObj)
+{
+	if (psObj->type == OBJ_FEATURE)
+	{
+		return static_cast<const FEATURE *>(psObj)->psStats->subType == FEAT_OIL_RESOURCE;
+	}
+	if (psObj->type != OBJ_STRUCTURE || psObj->player >= MAX_PLAYERS || !aiCheckAlliances(selectedPlayer, psObj->player))
+	{
+		return false;
+	}
+	const STRUCTURE *psStruct = static_cast<const STRUCTURE *>(psObj);
+	return psStruct->status == SS_BEING_BUILT || buildingDamaged(psStruct)
+		|| (nextModuleToBuild(psStruct, -1) > 0 && moduleAvailableToPlayer(psStruct, selectedPlayer));
+}
+
 BASE_OBJECT *worldTouchTargetAt(const WorldPoint &at, int radius)
 {
 	if (BASE_OBJECT *exact = objectAt(at))
@@ -1879,18 +1896,21 @@ BASE_OBJECT *worldTouchTargetAt(const WorldPoint &at, int radius)
 		return nullptr;
 	}
 	// With nothing selected, a near miss picks one of the player's own objects. With armed units selected, it
-	// picks an enemy. Otherwise a near miss is a tap on the ground.
+	// picks an enemy, and with construction droids, something they can work on. Otherwise a near miss is a tap on
+	// the ground.
 	bool anySelected = false;
 	bool selectionArmed = false;
+	bool selectionBuilds = false;
 	for (const DROID *psDroid : gameWorld.objects.droids[selectedPlayer])
 	{
 		if (psDroid->selected)
 		{
 			anySelected = true;
 			selectionArmed = selectionArmed || psDroid->numWeaps > 0;
+			selectionBuilds = selectionBuilds || psDroid->isConstructionDroid();
 		}
 	}
-	if (anySelected && !selectionArmed)
+	if (anySelected && !selectionArmed && !selectionBuilds)
 	{
 		return nullptr;
 	}
@@ -1920,6 +1940,16 @@ BASE_OBJECT *worldTouchTargetAt(const WorldPoint &at, int radius)
 			bestDistance = distance;
 		}
 	};
+	// Structures and features count by the ground distance to their footprint
+	auto considerFootprint = [&](BASE_OBJECT *psObj) {
+		const StructureBounds bounds = getStructureBounds(psObj);
+		const Vector2i topLeft = world_coord(bounds.map);
+		const Vector2i bottomRight = world_coord(bounds.map + bounds.size);
+		const Vector2i g = *at.ground();
+		const float dx = static_cast<float>(std::max({topLeft.x - g.x, 0, g.x - bottomRight.x}));
+		const float dy = static_cast<float>(std::max({topLeft.y - g.y, 0, g.y - bottomRight.y}));
+		consider(psObj, std::hypot(dx, dy) / *worldPerPixel);
+	};
 	auto wanted = [&](const BASE_OBJECT *psObj) {
 		if (!drawnOnScreen(psObj))
 		{
@@ -1929,7 +1959,11 @@ BASE_OBJECT *worldTouchTargetAt(const WorldPoint &at, int radius)
 		{
 			return psObj->player == selectedPlayer;
 		}
-		return psObj->player < MAX_PLAYERS && !aiCheckAlliances(selectedPlayer, psObj->player);
+		if (selectionArmed)
+		{
+			return psObj->player < MAX_PLAYERS && !aiCheckAlliances(selectedPlayer, psObj->player);
+		}
+		return constructorWorkOn(psObj);
 	};
 	for (int i = 0; i < MAX_PLAYERS; i++)
 	{
@@ -1950,13 +1984,17 @@ BASE_OBJECT *worldTouchTargetAt(const WorldPoint &at, int radius)
 		{
 			if (wanted(psStruct))
 			{
-				const StructureBounds bounds = getStructureBounds(psStruct);
-				const Vector2i topLeft = world_coord(bounds.map);
-				const Vector2i bottomRight = world_coord(bounds.map + bounds.size);
-				const Vector2i g = *at.ground();
-				const float dx = static_cast<float>(std::max({topLeft.x - g.x, 0, g.x - bottomRight.x}));
-				const float dy = static_cast<float>(std::max({topLeft.y - g.y, 0, g.y - bottomRight.y}));
-				consider(psStruct, std::hypot(dx, dy) / *worldPerPixel);
+				considerFootprint(psStruct);
+			}
+		}
+	}
+	if (selectionBuilds && !selectionArmed && worldPerPixel.has_value())
+	{
+		for (FEATURE *psFeature : gameWorld.objects.features[0])
+		{
+			if (wanted(psFeature))
+			{
+				considerFootprint(psFeature);
 			}
 		}
 	}
@@ -3410,7 +3448,7 @@ static SELECTION_TYPE	establishSelection(UDWORD _selectedPlayer)
 }
 
 /* Just returns true if the building's present body points aren't 100 percent */
-static bool	buildingDamaged(STRUCTURE *psStructure)
+static bool	buildingDamaged(const STRUCTURE *psStructure)
 {
 	return psStructure->body < psStructure->structureBody();
 }

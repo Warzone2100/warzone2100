@@ -1423,7 +1423,7 @@ static void orderPlayFireSupportAudio(BASE_OBJECT *psObj)
 }
 
 
-static bool moduleAvailableToPlayer(const STRUCTURE *psStruct, unsigned player)
+bool moduleAvailableToPlayer(const STRUCTURE *psStruct, unsigned player)
 {
 	const STRUCTURE_STATS *psModule = getModuleStat(psStruct);
 	if (psModule == nullptr || player >= MAX_PLAYERS)
