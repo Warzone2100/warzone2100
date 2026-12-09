@@ -32,6 +32,7 @@
 #pragma once
 
 #include "nativefiles.h"
+#include "networkcost.h"
 
 #include <cstdint>
 #include <functional>
@@ -105,6 +106,9 @@ public:
 	virtual const char* name() const = 0; // stable: stored with in-progress downloads
 	virtual Capabilities capabilities() const = 0;
 	virtual bool available() const { return true; }
+
+	// Whether the network the backend downloads over is metered, where it can tell
+	virtual WzNetworkCost networkCost() const { return WzNetworkCost::Unknown; }
 
 	// Starts fetching `url` into partialFile in `files` (continuing the partial file, if it can).
 	// Returns a transfer id, which the manager stores to find the transfer again after a restart,

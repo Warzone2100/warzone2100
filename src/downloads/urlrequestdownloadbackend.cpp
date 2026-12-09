@@ -56,6 +56,11 @@ WzDownloadBackend::Capabilities WzURLRequestDownloadBackend::capabilities() cons
 	return Capabilities(); // runs only while the game runs, can't tell networks apart, and has no system UI
 }
 
+WzNetworkCost WzURLRequestDownloadBackend::networkCost() const
+{
+	return wzCurrentNetworkCost();
+}
+
 optional<std::string> WzURLRequestDownloadBackend::startTransfer(const WzDownloadRequest& request, const std::string& url, const wzdownloads::NativeWriteDir& files, const std::string& partialFile)
 {
 	// (urlRequest writes the file itself)

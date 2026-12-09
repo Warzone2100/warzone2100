@@ -43,6 +43,7 @@ public:
 
 	const char* name() const override { return "urlrequest"; }
 	Capabilities capabilities() const override;
+	WzNetworkCost networkCost() const override;
 
 	optional<std::string> startTransfer(const WzDownloadRequest& request, const std::string& url, const wzdownloads::NativeWriteDir& files, const std::string& partialFile) override;
 	bool reattachTransfer(const std::string& transferId, const WzDownloadRequest& request, const wzdownloads::NativeWriteDir& files, const std::string& partialFile) override;

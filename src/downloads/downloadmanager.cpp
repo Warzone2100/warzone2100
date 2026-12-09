@@ -193,12 +193,21 @@ void WzDownloadManager::initialize(std::vector<std::unique_ptr<WzDownloadBackend
 			continue;
 		}
 		// The backend no longer has it: start it again, keeping the bytes already downloaded
+		if (networkCost() == WzNetworkCost::Metered)
+		{
+			debug(LOG_WZ, "Downloads: %s waits (metered network)", id.c_str());
+			download.transferId.clear();
+			download.status.state = WzDownloadState::WaitingForNetwork;
+			download.status.heldOnMeteredNetwork = true;
+			continue;
+		}
 		debug(LOG_WZ, "Downloads: continuing %s", id.c_str());
 		if (!startTransfer(download))
 		{
 			fail(download, WzDownloadFailure::Backend, "No download backend could continue it");
 		}
 	}
+	networkCheckedAt = std::chrono::steady_clock::now();
 	saveState();
 }
 
@@ -249,6 +258,12 @@ WzDownloadBackend::Capabilities WzDownloadManager::capabilities() const
 {
 	WzDownloadBackend* backend = preferredBackend();
 	return (backend) ? backend->capabilities() : WzDownloadBackend::Capabilities();
+}
+
+WzNetworkCost WzDownloadManager::networkCost() const
+{
+	WzDownloadBackend* backend = preferredBackend();
+	return (backend) ? backend->networkCost() : WzNetworkCost::Unknown;
 }
 
 optional<uint64_t> WzDownloadManager::freeSpace() const
@@ -359,6 +374,7 @@ bool WzDownloadManager::startTransfer(Download& download)
 	download.status.failure = WzDownloadFailure::None;
 	download.status.failureDetails.clear();
 	download.status.retryAttempt = 0;
+	download.status.heldOnMeteredNetwork = false;
 	return true;
 }
 
@@ -406,6 +422,7 @@ bool WzDownloadManager::pause(const std::string& id)
 	}
 	download.transferId.clear();
 	download.status.state = WzDownloadState::Paused;
+	download.status.heldOnMeteredNetwork = false;
 	debug(LOG_WZ, "Downloads: paused %s", id.c_str());
 	saveState();
 	notify(id, download.status);
@@ -423,6 +440,25 @@ bool WzDownloadManager::resume(const std::string& id)
 	download.retries = 0;
 	download.status.bytesDone = files->fileSize(partialPathFor(download.request)).value_or(0);
 	debug(LOG_WZ, "Downloads: resuming %s", id.c_str());
+	if (!startTransfer(download))
+	{
+		fail(download, WzDownloadFailure::Backend, "No download backend could continue it");
+		return true;
+	}
+	saveState();
+	notify(id, download.status);
+	return true;
+}
+
+bool WzDownloadManager::startOnMeteredNetwork(const std::string& id)
+{
+	auto it = downloads.find(id);
+	if (it == downloads.end() || !it->second.status.heldOnMeteredNetwork)
+	{
+		return false;
+	}
+	Download& download = it->second;
+	debug(LOG_WZ, "Downloads: continuing %s on a metered network", id.c_str());
 	if (!startTransfer(download))
 	{
 		fail(download, WzDownloadFailure::Backend, "No download backend could continue it");
@@ -514,6 +550,40 @@ void WzDownloadManager::update()
 		saveState();
 		notify(id, download.status);
 	}
+
+	if (now - networkCheckedAt >= std::chrono::seconds(30))
+	{
+		networkCheckedAt = now;
+		startHeldDownloads();
+	}
+}
+
+void WzDownloadManager::startHeldDownloads()
+{
+	std::vector<std::string> held;
+	for (const auto& it : downloads)
+	{
+		if (it.second.status.heldOnMeteredNetwork)
+		{
+			held.push_back(it.first);
+		}
+	}
+	if (held.empty() || networkCost() == WzNetworkCost::Metered)
+	{
+		return;
+	}
+	for (const auto& id : held)
+	{
+		Download& download = downloads[id];
+		debug(LOG_WZ, "Downloads: continuing %s (the network is no longer metered)", id.c_str());
+		if (!startTransfer(download))
+		{
+			fail(download, WzDownloadFailure::Backend, "No download backend could continue it");
+			continue;
+		}
+		saveState();
+		notify(id, download.status);
+	}
 }
 
 WzDownloadStatus WzDownloadManager::status(const std::string& id)
@@ -522,7 +592,7 @@ WzDownloadStatus WzDownloadManager::status(const std::string& id)
 	if (it != downloads.end())
 	{
 		auto& download = it->second;
-		if (download.status.state == WzDownloadState::Downloading || download.status.state == WzDownloadState::WaitingForNetwork)
+		if ((download.status.state == WzDownloadState::Downloading || download.status.state == WzDownloadState::WaitingForNetwork) && !download.transferId.empty())
 		{
 			WzDownloadBackend* backend = backendNamed(download.backendName);
 			if (backend)

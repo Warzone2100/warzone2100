@@ -83,6 +83,7 @@ struct WzDownloadStatus
 	uint64_t bytesPerSecond = 0;                     ///< while Downloading: the recent transfer rate (0 until known)
 	unsigned retryAttempt = 0;                       ///< while Retrying: the attempt it makes next (1 to maxRetries)
 	std::chrono::steady_clock::time_point retryAt;   ///< while Retrying: when it tries again
+	bool heldOnMeteredNetwork = false;               ///< while WaitingForNetwork: held by the manager, not the backend
 };
 
 class WzDownloadManager
@@ -131,7 +132,14 @@ public:
 	bool pause(const std::string& id);
 	bool resume(const std::string& id);
 
-	// Starts the retries that are due (main loop)
+	// A download continued at startup waits while the network is metered (heldOnMeteredNetwork),
+	// until the network changes or this is called
+	bool startOnMeteredNetwork(const std::string& id);
+
+	// Whether the network new downloads use is metered, where the backend can tell
+	WzNetworkCost networkCost() const;
+
+	// Starts the retries that are due, and held downloads once the network is no longer metered (main loop)
 	void update();
 
 	// The current status, with up-to-date progress (cheap enough to call every frame)
@@ -179,6 +187,7 @@ private:
 	void scheduleRetry(Download& download, const std::string& details);
 	// Continues the download from the next of its URLs (keeping the bytes downloaded so far)
 	void startNextURL(Download& download, const std::string& details);
+	void startHeldDownloads();
 	void handleTransferStatus(WzDownloadBackend* backend, const std::string& transferId, const WzDownloadTransferStatus& status);
 	void verify(const std::string& id, const std::string& filePath);
 	void handleVerified(const std::string& id, uint64_t generation, const std::string& filePath, bool matches, const std::string& details);
@@ -196,6 +205,7 @@ private:
 	std::map<ObserverHandle, Observer> observers;
 	ObserverHandle nextObserverHandle = 1;
 	uint64_t nextVerifyGeneration = 1;
+	std::chrono::steady_clock::time_point networkCheckedAt;  ///< when held downloads last checked the network
 	std::vector<WZ_THREAD*> verifyThreads;  ///< joined at shutdown
 	std::atomic<bool> stopVerifying{false};
 };
