@@ -142,6 +142,14 @@ std::shared_ptr<WIDGET> describedAt(std::shared_ptr<WIDGET> widget)
 	return nullptr;
 }
 
+/// The element at a point (global coordinates) that has a popover to peek at, beneath the popover's own overlay
+std::shared_ptr<WIDGET> peekableAt(int x, int y)
+{
+	auto described = describedAt(widgPointerTarget(psWScreen, x, y));
+	auto source = sourceOf(described.get());
+	return source != nullptr && source->hasHudDetail() ? described : nullptr;
+}
+
 void ensureOverlay()
 {
 	if (overlayScreen != nullptr)
@@ -449,13 +457,42 @@ void updatePeek()
 	}
 	if (peek == Peek::Held)
 	{
+		// The popover follows the finger across elements, and hides once the finger has been off them for
+		// LEAVE_GRACE_MS
+		auto over = peekableAt(mouseX(), mouseY());
+		if (over != nullptr && over != current)
+		{
+			auto source = sourceOf(over.get());
+			if (!attachContents(over, *source, source->makeHudDetailPeek()))
+			{
+				hudDetailClose();
+				return;
+			}
+		}
+		if (over != nullptr)
+		{
+			leftAt = 0;
+			contents->show();
+		}
+		else if (leftAt == 0)
+		{
+			leftAt = realTime;
+		}
+		else if (realTime - leftAt >= LEAVE_GRACE_MS)
+		{
+			contents->hide();
+		}
 		if (!mouseDown(MOUSE_LMB) || mouseReleased(MOUSE_LMB))
 		{
-			pin();
-		}
-		else if (!current->screenGeometry().contains(mouseX(), mouseY()))
-		{
-			hudDetailClose();
+			leftAt = 0;
+			if (over != nullptr)
+			{
+				pin();
+			}
+			else
+			{
+				hudDetailClose();
+			}
 		}
 		return;
 	}
@@ -577,6 +614,7 @@ void hudDetailUpdate()
 	{
 		hudDetailClose();
 		peek = Peek::Held;
+		leftAt = 0;
 		auto source = sourceOf(requested.get());
 		if (source == nullptr || !attachContents(requested, *source, peekRequestedContents))
 		{
