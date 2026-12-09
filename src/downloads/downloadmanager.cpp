@@ -664,6 +664,25 @@ bool WzDownloadManager::removeInstalledFile(const std::string& id)
 	return true;
 }
 
+bool WzDownloadManager::moveInstalledFile(const std::string& id, const std::string& newPath)
+{
+	auto it = installed.find(id);
+	if (it == installed.end())
+	{
+		return false;
+	}
+	if (!files->moveFile(it->second.path, newPath))
+	{
+		debug(LOG_ERROR, "Downloads: couldn't move %s to %s", it->second.path.c_str(), newPath.c_str());
+		return false;
+	}
+	debug(LOG_WZ, "Downloads: moved %s to %s", id.c_str(), newPath.c_str());
+	it->second.path = newPath;
+	saveState();
+	notify(id, status(id));
+	return true;
+}
+
 void WzDownloadManager::handleTransferStatus(WzDownloadBackend* backend, const std::string& transferId, const WzDownloadTransferStatus& transferStatus)
 {
 	if (!isInitialized)

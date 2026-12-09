@@ -155,6 +155,9 @@ public:
 	optional<InstalledFile> installedFile(const std::string& id) const;
 	// Deletes a file the manager installed (the caller must have stopped using it, ex. unmounted it)
 	bool removeInstalledFile(const std::string& id);
+	// Moves a file the manager installed (the caller must have stopped using it).
+	// Fails if newPath (in the write directory) exists.
+	bool moveInstalledFile(const std::string& id, const std::string& newPath);
 
 	ObserverHandle addObserver(const Observer& observer);
 	void removeObserver(ObserverHandle handle);
