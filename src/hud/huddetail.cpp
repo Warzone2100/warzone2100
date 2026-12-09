@@ -75,6 +75,11 @@ enum class Peek
 Peek peek = Peek::None;
 std::weak_ptr<WIDGET> peekRequested;
 std::shared_ptr<WIDGET> peekRequestedContents;
+// The touch press that closed a pinned popover. Held on an element for the long-press delay, it opens that
+// element's popover.
+bool pressedThrough = false;
+Vector2i pressedThroughStart(0, 0);
+uint32_t pressedThroughAt = 0;
 
 constexpr int ACTION_HEIGHT = 26;
 constexpr int ACTION_HEIGHT_LARGER_TARGETS = 36;
@@ -410,14 +415,20 @@ void closeLater()
 	widgScheduleTask([]() { hudDetailClose(); });
 }
 
-/// The finger lifted: the popover stays, and takes input (a press anywhere else only closes it)
+/// The finger lifted: the popover stays, and takes input. A press anywhere else closes it without reaching what
+/// is beneath (see updatePressedThrough).
 void pin()
 {
 	peek = Peek::Pinned;
 	contents->setTransparentToMouse(false);
 	overlayRoot->setTransparentToMouse(false);
 	overlayRoot->setCustomHitTest(nullptr);
-	overlayRoot->onClickedFunc = closeLater;
+	overlayRoot->onClickedFunc = []() {
+		pressedThrough = inputLastPointerInputWasTouch();
+		pressedThroughStart = Vector2i(mouseX(), mouseY());
+		pressedThroughAt = realTime;
+		closeLater();
+	};
 	overlayRoot->onCancelPressed = []() {
 		inputLoseFocus();
 		closeLater();
@@ -445,6 +456,42 @@ bool requestPeek(WIDGET &widget)
 	peekRequested = described;
 	peekRequestedContents = made;
 	return true;
+}
+
+/// Opens a long-press's popover, which follows the finger until it lifts
+void openHeld(const std::shared_ptr<WIDGET> &widget, std::shared_ptr<WIDGET> made)
+{
+	hudDetailClose();
+	peek = Peek::Held;
+	leftAt = 0;
+	auto source = sourceOf(widget.get());
+	if (source == nullptr || !attachContents(widget, *source, std::move(made)))
+	{
+		hudDetailClose();
+	}
+	dismissedUntilMoved = false;
+}
+
+/// Once the pinned popover is closed, opens the popover of the element the press that closed it started on, if the
+/// press stays down on that element for the long-press delay
+void updatePressedThrough()
+{
+	if (!pressedThrough || peek != Peek::None)
+	{
+		return;
+	}
+	auto on = peekableAt(pressedThroughStart.x, pressedThroughStart.y);
+	if (on == nullptr || !mouseDown(MOUSE_LMB) || mouseReleased(MOUSE_LMB) || peekableAt(mouseX(), mouseY()) != on)
+	{
+		pressedThrough = false;
+		return;
+	}
+	if (realTime - pressedThroughAt < hudSettings().longPressDelay)
+	{
+		return;
+	}
+	pressedThrough = false;
+	openHeld(on, sourceOf(on.get())->makeHudDetailPeek());
 }
 
 void updatePeek()
@@ -608,22 +655,17 @@ void hudDetailUpdate()
 		restingOn.reset();
 		peekRequested.reset();
 		peekRequestedContents.reset();
+		pressedThrough = false;
 		return;
 	}
 	if (auto requested = peekRequested.lock())
 	{
-		hudDetailClose();
-		peek = Peek::Held;
-		leftAt = 0;
-		auto source = sourceOf(requested.get());
-		if (source == nullptr || !attachContents(requested, *source, peekRequestedContents))
-		{
-			hudDetailClose();
-		}
-		dismissedUntilMoved = false;
+		pressedThrough = false;
+		openHeld(requested, std::move(peekRequestedContents));
 	}
 	peekRequested.reset();
 	peekRequestedContents.reset();
+	updatePressedThrough();
 	if (peek != Peek::None)
 	{
 		updatePeek();
