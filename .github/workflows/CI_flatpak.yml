@@ -125,6 +125,16 @@ jobs:
         echo "WZ_DISTRIBUTOR=${WZ_DISTRIBUTOR}"
         echo "WZ_DISTRIBUTOR=${WZ_DISTRIBUTOR}" >> $GITHUB_ENV
 
+        # A project build (which enables Sentry) for master branch pushes (development builds), workflow runs (draft tag release builds), and release publish events (the builds published to Flathub)
+        WZ_PROJECT_BUILD="OFF"
+        if [[ "${GITHUB_REPOSITORY}" == "Warzone2100/warzone2100" ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF}" == "refs/heads/master" ]] || [[ "${GITHUB_EVENT_NAME}" =~ ^(workflow_run|release)$ ]]; then
+            WZ_PROJECT_BUILD="ON"
+          fi
+        fi
+        echo "WZ_PROJECT_BUILD=${WZ_PROJECT_BUILD}"
+        echo "WZ_PROJECT_BUILD=${WZ_PROJECT_BUILD}" >> $GITHUB_ENV
+
         WZ_FLATPAK_BRANCH="${WZ_BUILD_DESC_PREFIX}"
         if [ "$WZ_BUILD_DESC_IS_TAG" == "true" ]; then
           SOURCE_TAG="${WZ_GITHUB_REF#refs/tags/}"
@@ -235,7 +245,6 @@ jobs:
         WZ_FLATPAK_MANIFEST_PATH: src/.ci/flatpak/net.wz2100.wz2100.yaml
         WZ_FLATPAK_LOCAL_REPO_NAME: repo
         WZ_FLATPAK_BRANCH: ${{ steps.settings.outputs.WZ_FLATPAK_BRANCH }}
-        SENTRY_IO_DSN: '${{ secrets.CRASHREPORTING_SENTRY_IO_DSN }}'
         DISCORD_RPC_APPID: '${{ secrets.DISCORD_RPC_APPID }}'
       run: |
         dbus-run-session -- bash src/.ci/flatpak/build.sh

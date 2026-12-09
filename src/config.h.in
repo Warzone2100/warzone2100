@@ -104,6 +104,9 @@
 /* Name of distributor compiling this package */
 #cmakedefine PACKAGE_DISTRIBUTOR "@PACKAGE_DISTRIBUTOR@"
 
+/* Define for a build made and published by the Warzone 2100 Project */
+#cmakedefine WZ_PROJECT_BUILD
+
 /* Define to the full name of this package. */
 #cmakedefine PACKAGE_NAME "@PACKAGE_NAME@"
 
