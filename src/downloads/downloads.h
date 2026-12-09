@@ -38,6 +38,9 @@ void downloadsInitialize();
 // Call at shutdown, before urlRequestShutdown
 void downloadsShutdown();
 
+// Call once a frame (it starts the retries that are due)
+void downloadsUpdate();
+
 // The native directory downloaded content is installed in (with a trailing separator).
 // It's a data search path, so ex. a "sequences.wz" there is mounted like one in the configuration directory.
 std::string downloadsContentDir();

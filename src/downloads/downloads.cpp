@@ -66,3 +66,8 @@ void downloadsShutdown()
 {
 	WzDownloadManager::instance().shutdown();
 }
+
+void downloadsUpdate()
+{
+	WzDownloadManager::instance().update();
+}
