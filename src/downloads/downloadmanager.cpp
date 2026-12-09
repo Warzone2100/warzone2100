@@ -251,6 +251,11 @@ WzDownloadBackend::Capabilities WzDownloadManager::capabilities() const
 	return (backend) ? backend->capabilities() : WzDownloadBackend::Capabilities();
 }
 
+optional<uint64_t> WzDownloadManager::freeSpace() const
+{
+	return (files.has_value()) ? files->freeSpace() : nullopt;
+}
+
 std::string WzDownloadManager::partialPathFor(const WzDownloadRequest& request) const
 {
 	return WZ_DOWNLOADS_WORKING_DIR "/" + request.id + ".part";
@@ -312,6 +317,15 @@ bool WzDownloadManager::start(const WzDownloadRequest& originalRequest)
 		return true;
 	}
 
+	// Some room is left over for the state file and the game's own writes
+	const uint64_t needed = request.size - std::min(request.size, stored.status.bytesDone) + (16 * 1024 * 1024);
+	const auto available = freeSpace();
+	if (available.has_value() && available.value() < needed)
+	{
+		fail(stored, WzDownloadFailure::Storage, "Not enough free space: " + std::to_string(needed) + " bytes needed, " + std::to_string(available.value()) + " available");
+		return true;
+	}
+
 	debug(LOG_WZ, "Downloads: starting %s (%" PRIu64 " bytes, %" PRIu64 " already downloaded)", request.id.c_str(), request.size, stored.status.bytesDone);
 	if (!startTransfer(stored))
 	{
@@ -338,6 +352,9 @@ bool WzDownloadManager::startTransfer(Download& download)
 	download.backendName = backend->name();
 	download.transferId = transferId.value();
 	download.bytesAtAttemptStart = download.status.bytesDone;
+	download.rateSampleTime = std::chrono::steady_clock::now();
+	download.rateSampleBytes = download.status.bytesDone;
+	download.status.bytesPerSecond = 0;
 	download.status.state = WzDownloadState::Downloading;
 	download.status.failure = WzDownloadFailure::None;
 	download.status.failureDetails.clear();
@@ -414,6 +431,23 @@ bool WzDownloadManager::resume(const std::string& id)
 	saveState();
 	notify(id, download.status);
 	return true;
+}
+
+void WzDownloadManager::updateRate(Download& download)
+{
+	const auto now = std::chrono::steady_clock::now();
+	const auto elapsed = std::chrono::duration<double>(now - download.rateSampleTime).count();
+	if (elapsed < 1.0)
+	{
+		return;
+	}
+	const uint64_t bytes = download.status.bytesDone - std::min(download.status.bytesDone, download.rateSampleBytes);
+	const double sample = static_cast<double>(bytes) / elapsed;
+	// Smoothed, so the time left doesn't jump around with each sample
+	const double smoothed = (download.status.bytesPerSecond == 0) ? sample : (0.7 * static_cast<double>(download.status.bytesPerSecond)) + (0.3 * sample);
+	download.status.bytesPerSecond = static_cast<uint64_t>(smoothed);
+	download.rateSampleTime = now;
+	download.rateSampleBytes = download.status.bytesDone;
 }
 
 void WzDownloadManager::scheduleRetry(Download& download, const std::string& details)
@@ -497,6 +531,7 @@ WzDownloadStatus WzDownloadManager::status(const std::string& id)
 				if (transferStatus.has_value())
 				{
 					download.status.bytesDone = std::min(transferStatus->bytesDone, download.request.size);
+					updateRate(download);
 					if (transferStatus->state == WzDownloadTransferStatus::State::WaitingForNetwork)
 					{
 						download.status.state = WzDownloadState::WaitingForNetwork;

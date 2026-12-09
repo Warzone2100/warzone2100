@@ -66,6 +66,7 @@ public:
 	bool fileExists(const std::string& path) const;
 	bool removeFile(const std::string& path) const; // true if it's gone (or wasn't there)
 	bool makeDir(const std::string& path) const;    // true if the directory exists afterwards (needs the parent)
+	optional<uint64_t> freeSpace() const;           // bytes available to this user on the write directory's volume
 
 	// Moves a file, also across file systems (copying it, then removing the source).
 	// Never replaces `to`: the check and the move are one step where the system and the file system support it.
