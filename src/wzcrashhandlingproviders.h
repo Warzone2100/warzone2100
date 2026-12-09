@@ -31,7 +31,16 @@
 #include <nlohmann/json_fwd.hpp>
 
 bool useCrashHandlingProvider(int argc, const char * const *argv, bool& out_debugCrashHandler);
-bool initCrashHandlingProvider(const std::string& platformPrefDir, const std::string& defaultLogFilePath, bool debugCrashHandler);
+/// Whether crash reports need consent, which crashHandlingProviderSetReportUploads gives or revokes
+enum class CrashReportConsent
+{
+	/// They're always sent, as they happen
+	NotRequired,
+	/// They wait on this device until consent is given (CrashReportUploads::AskAfterCrash), and the SDK keeps the consent between runs
+	Required,
+};
+
+bool initCrashHandlingProvider(const std::string& platformPrefDir, const std::string& defaultLogFilePath, bool debugCrashHandler, CrashReportConsent consent = CrashReportConsent::NotRequired);
 bool shutdownCrashHandlingProvider();
 
 bool crashHandlingProviderSetTag(const std::string& key, const std::string& value);
@@ -40,5 +49,29 @@ bool crashHandlingProviderSetContext(const std::string& key, const nlohmann::jso
 bool crashHandlingProviderCaptureException(const char* type, const char* value, const std::string& description, bool captureStackTrace, bool handled = true, const nlohmann::json *additionalData = nullptr);
 
 bool crashHandlingProviderTestCrash();
+
+/// When crash reports are sent, with CrashReportConsent::Required
+enum class CrashReportUploads
+{
+	/// As they happen (consent given). Sessions run only in this mode.
+	Automatic,
+	/// They stay on this device until the player, asked after the crash, sends them from then on (Automatic)
+	/// or discards them (consent revoked)
+	AskAfterCrash,
+};
+
+/// Gives or revokes consent, which the crash-handling provider keeps for the start of the next run. Does nothing
+/// with CrashReportConsent::NotRequired.
+void crashHandlingProviderSetReportUploads(CrashReportUploads uploads);
+CrashReportUploads crashHandlingProviderGetReportUploads();
+
+/// The number of crash reports from the previous run that are waiting to be sent
+size_t crashHandlingProviderPendingCrashReports();
+/// Deletes the crash reports that are waiting
+void crashHandlingProviderDiscardPendingCrashReports();
+
+/// Deletes the install ID, which only sessions carry. No session starts again until the next launch, which
+/// creates a new one.
+void crashHandlingProviderForgetInstallation();
 
 #endif //_WZ_CRASHHANDLING_PROVIDERS_H_

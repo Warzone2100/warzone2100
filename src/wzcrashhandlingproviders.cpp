@@ -41,8 +41,15 @@
 #include "activity.h"
 #include "modding.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <string_view>
 #include <thread>
+
+#include <nonstd/optional.hpp>
+using nonstd::optional;
+using nonstd::nullopt;
 
 /* Crash-handling providers */
 
@@ -53,25 +60,71 @@
 #if defined(WZ_CRASHHANDLING_PROVIDER_SENTRY)
 # include <sentry.h>
 # include <wz-sentry-config.h>
-# if !defined(WZ_CRASHHANDLING_PROVIDER_SENTRY_DSN)
-#  define WZ_CRASHHANDLING_PROVIDER_SENTRY_DSN ""
-# endif
 # if !defined(WZ_CRASHPAD_EXECUTABLE_NAME)
 #  error Missing WZ_CRASHPAD_EXECUTABLE_NAME
 # endif
 static bool enabledSentryProvider = false;
 # define WZ_SENTRY_MAX_BREADCRUMBS 60
+// Envelopes (ex. crash reports) kept in the database's cache, which drops the oldest first
+# define WZ_SENTRY_MAX_CACHED_ITEMS 10
+static std::string crashDbParentDir; // where .crash-db is
+static bool consentRequired = false;
+static size_t crashesLastRun = 0;
+static size_t pendingCrashReports = 0;
+static bool sessionRunning = false;
+static bool sessionsHeldUntilRestart = false;
 #endif
+
+static CrashReportUploads reportUploads = CrashReportUploads::Automatic;
 
 const size_t tagKeyMaxLength = 32;
 const size_t tagValueMaxLength = 200;
 
 #if defined(WZ_CRASHHANDLING_PROVIDER_SENTRY)
-static bool initCrashHandlingProvider_Sentry(const std::string& platformPrefDir_Input, const std::string& defaultLogFilePath, bool debugCrashHandler)
+#if defined(WZ_CRASHHANDLING_PROVIDER_SENTRY_PROJECT_DSN)
+namespace project_dsn {
+
+static constexpr char scr_key = 0x4E;
+
+template <std::size_t N>
+constexpr std::array<char, N> scr_transform(const std::array<char, N>& input)
+{
+	std::array<char, N> out{};
+	for (std::size_t i = 0; i < N; ++i) out[i] = input[i] ^ scr_key;
+	return out;
+}
+
+static constexpr std::array<char, 76> encoded = {
+	0x26, 0x3a, 0x3a, 0x3e, 0x3d, 0x74, 0x61, 0x61, 0x2d, 0x78, 0x7c, 0x2b, 0x7d, 0x28, 0x2b, 0x76,
+	0x2c, 0x2d, 0x76, 0x7e, 0x7a, 0x7c, 0x7f, 0x78, 0x7d, 0x2f, 0x2d, 0x2d, 0x77, 0x28, 0x7a, 0x77,
+	0x7c, 0x2c, 0x77, 0x7a, 0x77, 0x7e, 0x28, 0x7d, 0x0e, 0x21, 0x7d, 0x78, 0x76, 0x78, 0x77, 0x78,
+	0x60, 0x27, 0x20, 0x29, 0x2b, 0x3d, 0x3a, 0x60, 0x3b, 0x3d, 0x60, 0x3d, 0x2b, 0x20, 0x3a, 0x3c,
+	0x37, 0x60, 0x27, 0x21, 0x61, 0x7b, 0x7f, 0x79, 0x7a, 0x76, 0x7c, 0x7e
+};
+
+static constexpr auto decoded = scr_transform(encoded);
+
+} // namespace project_dsn
+
+// NOTE:
+// To try to limit basic scraper bots just grabbing a plaintext DSN from the source, the project's DSN is encoded with a simple constexpr transform function.
+#endif
+
+static std::string_view sentryDsn()
+{
+#if defined(WZ_CRASHHANDLING_PROVIDER_SENTRY_PROJECT_DSN)
+	return { project_dsn::decoded.data(), project_dsn::decoded.size() };
+#else
+	return {};
+#endif
+}
+
+static bool initCrashHandlingProvider_Sentry(const std::string& platformPrefDir_Input, const std::string& defaultLogFilePath, bool debugCrashHandler, CrashReportConsent consent)
 {
 	ASSERT_OR_RETURN(false, !platformPrefDir_Input.empty(), "platformPrefDir must not be empty");
 	ASSERT_OR_RETURN(false, !defaultLogFilePath.empty(), "defaultLogFilePath must not be empty");
-	if (strlen(WZ_CRASHHANDLING_PROVIDER_SENTRY_DSN) == 0)
+	const std::string_view dsn = sentryDsn();
+	if (dsn.empty())
 	{
 		debug(LOG_INFO, "Insufficient configuration to enable - skipping");
 		return false;
@@ -83,7 +136,7 @@ static bool initCrashHandlingProvider_Sentry(const std::string& platformPrefDir_
 	}
 	auto releaseString = version_getBuildIdentifierReleaseString();
 	auto environmentString = version_getBuildIdentifierReleaseEnvironment();
-	sentry_options_set_dsn(options, WZ_CRASHHANDLING_PROVIDER_SENTRY_DSN);
+	sentry_options_set_dsn_n(options, dsn.data(), dsn.size());
 	sentry_options_set_release(options, releaseString.c_str());
 	sentry_options_set_environment(options, environmentString.c_str());
 #ifdef DEBUG
@@ -100,6 +153,7 @@ static bool initCrashHandlingProvider_Sentry(const std::string& platformPrefDir_
 	{
 		platformPrefDir += PHYSFS_getDirSeparator();
 	}
+	crashDbParentDir = platformPrefDir;
 	std::string crashDbPath = platformPrefDir + ".crash-db";
 #if defined(WZ_OS_WIN)
 	// On Windows: Convert UTF-8 path to UTF-16 and call sentry_options_set_database_pathw
@@ -153,13 +207,58 @@ static bool initCrashHandlingProvider_Sentry(const std::string& platformPrefDir_
 	{
 		sentry_options_set_max_breadcrumbs(options, WZ_SENTRY_MAX_BREADCRUMBS);
 	}
+	consentRequired = (consent == CrashReportConsent::Required);
+	if (consentRequired)
+	{
+		// Crash reports wait in the database until consent is given (AskAfterCrash). The SDK keeps the consent
+		// between runs, and sends what waited once it's given.
+		sentry_options_set_require_user_consent(options, 1);
+		sentry_options_set_cache_keep(options, SENTRY_CACHE_KEEP_OFFLINE);
+		sentry_options_set_http_retry(options, 1);
+		sentry_options_set_cache_max_items(options, WZ_SENTRY_MAX_CACHED_ITEMS);
+		sentry_options_set_on_crashed_last_run(options, [](const sentry_envelope_t *, void *) { ++crashesLastRun; }, nullptr);
+		// Sessions run only while crash reports are sent automatically, so they don't wait in the cache with them
+		sentry_options_set_auto_session_tracking(options, 0);
+	}
+
 	int result = sentry_init(options);
-	return result == 0;
+	if (result != 0)
+	{
+		return false;
+	}
+
+	if (!consentRequired)
+	{
+		// sentry_init started the session
+		sessionRunning = true;
+	}
+	// The consent the SDK kept is the mode until the caller sets one. Without any, crash reports wait.
+	else if (sentry_user_consent_get() == SENTRY_USER_CONSENT_GIVEN)
+	{
+		reportUploads = CrashReportUploads::Automatic;
+		sentry_start_session();
+		sessionRunning = true;
+	}
+	else
+	{
+		reportUploads = CrashReportUploads::AskAfterCrash;
+		// Some backends (ex. breakpad) put a crash captured without consent straight in the cache, where
+		// only the previous run having crashed shows it
+		pendingCrashReports = std::max<size_t>(crashesLastRun, (sentry_get_crashed_last_run() == 1) ? 1 : 0);
+		if (pendingCrashReports > 0)
+		{
+			debug(LOG_INFO, "Crash reports from the previous run waiting to be sent: %zu", pendingCrashReports);
+		}
+	}
+
+	return true;
 }
 
 static bool shutdownCrashHandlingProvider_Sentry()
 {
+	// Also ends the session
 	sentry_close();
+	sessionRunning = false;
 	return true;
 }
 
@@ -409,14 +508,14 @@ public:
 
 #endif // defined(WZ_CRASHHANDLING_PROVIDER_SENTRY)
 
-bool initCrashHandlingProvider(const std::string& platformPrefDir, const std::string& defaultLogFilePath, bool debugCrashHandler)
+bool initCrashHandlingProvider(const std::string& platformPrefDir, const std::string& defaultLogFilePath, bool debugCrashHandler, CrashReportConsent consent)
 {
 #if !defined(WZ_CRASHHANDLING_PROVIDER)
 	return false;
 #elif defined(WZ_CRASHHANDLING_PROVIDER_SENTRY)
 	// Sentry crash-handling provider
 	ASSERT_OR_RETURN(true, !enabledSentryProvider, "Called more than once");
-	enabledSentryProvider = initCrashHandlingProvider_Sentry(platformPrefDir, defaultLogFilePath, debugCrashHandler);
+	enabledSentryProvider = initCrashHandlingProvider_Sentry(platformPrefDir, defaultLogFilePath, debugCrashHandler, consent);
 	if (enabledSentryProvider)
 	{
 		ActivityManager::instance().addActivitySink(std::make_shared<SentryCrashHandlerActivitySink>());
@@ -574,5 +673,132 @@ bool crashHandlingProviderTestCrash()
 #else
 	// No available method for this crash handling provider?
 	return false;
+#endif
+}
+
+#if defined(WZ_CRASHHANDLING_PROVIDER_SENTRY)
+// The crash database, as a path in PhysFS's write directory (if it's there).
+static optional<std::string> crashDbInWriteDir()
+{
+	const char *writeDir = PHYSFS_getWriteDir();
+	if (writeDir == nullptr)
+	{
+		return nullopt;
+	}
+	std::string dir = writeDir;
+	if (!strEndsWith(dir, PHYSFS_getDirSeparator()))
+	{
+		dir += PHYSFS_getDirSeparator();
+	}
+	if (dir != crashDbParentDir)
+	{
+		debug(LOG_INFO, "The crash database isn't in the configuration directory, so it can't be cleared");
+		return nullopt;
+	}
+	return std::string(".crash-db");
+}
+
+// Deletes the files in a directory of PhysFS's write directory (not its subdirectories)
+static void deleteFilesIn(const std::string& dir)
+{
+	WZ_PHYSFS_enumerateFiles(dir.c_str(), [&dir](const char *file) -> bool {
+		const std::string path = dir + "/" + file;
+		PHYSFS_Stat stat;
+		if (PHYSFS_stat(path.c_str(), &stat) != 0 && stat.filetype == PHYSFS_FILETYPE_REGULAR)
+		{
+			PHYSFS_delete(path.c_str());
+		}
+		return true;
+	});
+}
+#endif
+
+void crashHandlingProviderSetReportUploads(CrashReportUploads uploads)
+{
+#if defined(WZ_CRASHHANDLING_PROVIDER_SENTRY)
+	if (!enabledSentryProvider || !consentRequired)
+	{
+		return;
+	}
+	reportUploads = uploads;
+	switch (uploads)
+	{
+		case CrashReportUploads::Automatic:
+			// Consent also sends the crash reports that were waiting
+			pendingCrashReports = 0;
+			sentry_user_consent_give();
+			if (!sessionRunning && !sessionsHeldUntilRestart)
+			{
+				sentry_start_session();
+				sessionRunning = true;
+			}
+			break;
+		case CrashReportUploads::AskAfterCrash:
+			if (sessionRunning)
+			{
+				// Sent while consent is still given
+				sentry_end_session();
+				sessionRunning = false;
+			}
+			sentry_user_consent_revoke();
+			break;
+	}
+#else
+	(void)uploads;
+#endif
+}
+
+CrashReportUploads crashHandlingProviderGetReportUploads()
+{
+	return reportUploads;
+}
+
+size_t crashHandlingProviderPendingCrashReports()
+{
+#if defined(WZ_CRASHHANDLING_PROVIDER_SENTRY)
+	return enabledSentryProvider ? pendingCrashReports : 0;
+#else
+	return 0;
+#endif
+}
+
+void crashHandlingProviderDiscardPendingCrashReports()
+{
+#if defined(WZ_CRASHHANDLING_PROVIDER_SENTRY)
+	if (!enabledSentryProvider || pendingCrashReports == 0)
+	{
+		return;
+	}
+	pendingCrashReports = 0;
+	if (reportUploads == CrashReportUploads::Automatic)
+	{
+		return;
+	}
+	// Where the SDK keeps envelopes without consent. Crashpad keeps its own database, which isn't cleared.
+	if (const auto crashDb = crashDbInWriteDir())
+	{
+		deleteFilesIn(crashDb.value() + "/cache");
+	}
+#endif
+}
+
+void crashHandlingProviderForgetInstallation()
+{
+#if defined(WZ_CRASHHANDLING_PROVIDER_SENTRY)
+	if (!enabledSentryProvider)
+	{
+		return;
+	}
+	if (sessionRunning)
+	{
+		sentry_end_session();
+		sessionRunning = false;
+	}
+	// The SDK keeps the ID it read at init, so a session started before the next launch would still carry it
+	sessionsHeldUntilRestart = true;
+	if (const auto crashDb = crashDbInWriteDir())
+	{
+		PHYSFS_delete((crashDb.value() + "/installation_id").c_str());
+	}
 #endif
 }

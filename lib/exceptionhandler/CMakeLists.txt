@@ -33,7 +33,7 @@ target_link_libraries(exception-handler PRIVATE framework launchinfo)
 # WZ Sentry.io crash handling provider support
 # To build, define CMAKE variables:
 #  - WZ_BUILD_SENTRY (to build with sentry support)
-#  - SENTRY_IO_DSN (to supply the DSN configuration URL)
+#  - WZ_PROJECT_BUILD with WZ_DISTRIBUTOR "wz2100.net" (to use the project's DSN)
 
 if(DEFINED WZ_BUILD_SENTRY AND WZ_BUILD_SENTRY)
 	include(FetchSentryNative) # uses FetchContent, so requires CMake 3.11+
@@ -43,10 +43,11 @@ if(DEFINED WZ_BUILD_SENTRY AND WZ_BUILD_SENTRY)
 	target_compile_definitions(exception-handler INTERFACE WZ_CRASHHANDLING_PROVIDER_SENTRY)
 	target_compile_definitions(exception-handler INTERFACE SENTRY_BUILD_STATIC=1)
 	file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/wz-sentry-config")
-	if(DEFINED SENTRY_IO_DSN)
-		set(WZ_CRASHHANDLING_PROVIDER_SENTRY_DSN "${SENTRY_IO_DSN}")
-	else()
-		unset(WZ_CRASHHANDLING_PROVIDER_SENTRY_DSN)
+	if(WZ_PROJECT_BUILD AND WZ_DISTRIBUTOR STREQUAL "wz2100.net")
+		# The DSN is in wzcrashhandlingproviders.cpp
+		set(WZ_CRASHHANDLING_PROVIDER_SENTRY_PROJECT_DSN ON)
+	elseif(WZ_PROJECT_BUILD)
+		message(WARNING "WZ_PROJECT_BUILD uses the project's Sentry DSN only with WZ_DISTRIBUTOR \"wz2100.net\", not \"${WZ_DISTRIBUTOR}\"")
 	endif()
 	set(WZ_CRASHPAD_HANDLER_OUTPUT_NAME "crashpad_handler")
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

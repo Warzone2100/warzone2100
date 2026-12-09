@@ -72,6 +72,7 @@ FetchContent_Declare(
 set(SENTRY_BUILD_SHARED_LIBS OFF CACHE BOOL "Sentry build shared libs" FORCE)
 set(SENTRY_EXPORT_SYMBOLS OFF CACHE BOOL "Export symbols" FORCE)
 set(SENTRY_BUILD_RUNTIMESTATIC OFF CACHE BOOL "Build sentry-native with static runtime" FORCE)
+set(SENTRY_SCREENSHOT "none" CACHE STRING "The screenshot implementation that sentry uses (WZ attaches no screenshots)" FORCE)
 if(MINGW)
 	SET(CRASHPAD_WER_ENABLED TRUE)
 endif()

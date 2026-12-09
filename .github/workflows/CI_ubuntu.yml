@@ -144,16 +144,17 @@ jobs:
       - name: CMake Configure
         working-directory: '${{ github.workspace }}/build'
         env:
-          SENTRY_IO_DSN: '${{ secrets.CRASHREPORTING_SENTRY_IO_DSN }}'
           SENTRY_BACKEND: crashpad
           DISCORD_RPC_APPID: '${{ secrets.DISCORD_RPC_APPID }}'
         run: |
           ADDITIONAL_CMAKE_PARAMS=""
-          # Always build Sentry anyway, even if we don't pass the configuration to actually enable it
+          # Always build Sentry anyway, even if it isn't enabled (as a project build)
           WZ_BUILD_SENTRY_VALUE="ON"
-          if [[ ! -z "${SENTRY_IO_DSN}" ]]; then
-            # Pass the configuration to enable it
-            ADDITIONAL_CMAKE_PARAMS="-DSENTRY_IO_DSN:STRING=${SENTRY_IO_DSN}"
+          # Fully enable (as a project build) for master branch pushes (development builds) and workflow runs (draft tag release builds)
+          if [[ "${GITHUB_REPOSITORY}" == "Warzone2100/warzone2100" ]]; then
+            if { [[ "${GITHUB_EVENT_NAME}" == "push" ]] && [[ "${GITHUB_REF}" == "refs/heads/master" ]]; } || [[ "${GITHUB_EVENT_NAME}" == "workflow_run" ]]; then
+              ADDITIONAL_CMAKE_PARAMS="-DWZ_PROJECT_BUILD:BOOL=ON"
+            fi
           fi
 
           echo "::add-matcher::${GITHUB_WORKSPACE}/src/.ci/githubactions/pattern_matchers/cmake.json"
