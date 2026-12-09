@@ -85,6 +85,8 @@
 #include <map>
 #include <limits>
 #include <cmath>
+#include <algorithm>
+#include <vector>
 
 #if !defined(__clang__) && defined(__GNUC__) && __GNUC__ >= 8
 #pragma GCC diagnostic push
@@ -99,6 +101,7 @@ MSVC_PRAGMA(warning( disable : 4191 )) // disable "warning C4191: 'type cast': u
 #include "quickjs.h"
 #include "quickjs-debugger.h"
 #include "quickjs-limitedcontext.h"
+#include "quickjs-objectlayout.h"
 #include "quickjs-serialization.h"
 MSVC_PRAGMA(warning( pop ))
 #if defined(__clang__) && defined(__clang_major__) && __clang_major__ >= 19
@@ -454,6 +457,7 @@ static const char* serializableBuiltinKindConstructorName(JSBuiltinObjectKind ki
 
 class quickjs_scripting_instance;
 static void QuickJS_FreeLiteralAtoms(JSContext *ctx);
+static void QuickJS_FreeObjectLayouts(JSContext *ctx);
 static std::map<JSContext*, quickjs_scripting_instance *> engineToInstanceMap;
 
 static void QJSRuntimeFree_LeakHandler_Error(const char* msg)
@@ -520,6 +524,7 @@ public:
 	virtual ~quickjs_scripting_instance()
 	{
 		engineToInstanceMap.erase(ctx);
+		QuickJS_FreeObjectLayouts(ctx);
 		QuickJS_FreeLiteralAtoms(ctx);
 
 		debug(LOG_INFO, "Destroying [%d]:%s/%s", player(), scriptPath().c_str(), scriptName().c_str());
@@ -1576,6 +1581,206 @@ static int QuickJS_DefinePropertyValueLiteral(JSContext *ctx, JSValueConst this_
 #define QuickJS_DefinePropertyValue(ctx, this_obj, prop, val, flags) \
 	QuickJS_DefinePropertyValueLiteral(ctx, this_obj, "" prop, val, flags)
 
+/// The JSObjectLayout for each list of property names and flags a ScriptObjectBuilder has built, per context.
+/// Main thread only.
+struct ScriptObjectLayoutEntry
+{
+	std::vector<const char *> names;   // string literals, compared by address
+	std::vector<int> flags;
+	JSObjectLayout *layout = nullptr;  // nullptr if it could not be created
+};
+static std::unordered_map<JSContext *, std::vector<ScriptObjectLayoutEntry>> objectLayoutCache;
+static JSContext *objectLayoutCacheLastCtx = nullptr;
+static std::vector<ScriptObjectLayoutEntry> *objectLayoutCacheLast = nullptr;  // (references to elements survive a rehash)
+
+/// The layout for this list of properties, created on first use (nullptr if it can't be created).
+static JSObjectLayout *QuickJS_GetObjectLayout(JSContext *ctx, const char *const *names, const int *flags, int count)
+{
+	if (ctx != objectLayoutCacheLastCtx)
+	{
+		objectLayoutCacheLast = &objectLayoutCache[ctx];
+		objectLayoutCacheLastCtx = ctx;
+	}
+	for (const auto &entry : *objectLayoutCacheLast)
+	{
+		if (entry.names.size() == static_cast<size_t>(count)
+		    && std::equal(names, names + count, entry.names.begin())
+		    && std::equal(flags, flags + count, entry.flags.begin()))
+		{
+			return entry.layout;
+		}
+	}
+
+	ScriptObjectLayoutEntry entry;
+	entry.names.assign(names, names + count);
+	entry.flags.assign(flags, flags + count);
+	std::vector<JSAtom> atoms;
+	atoms.reserve(static_cast<size_t>(count));
+	for (int i = 0; i < count; ++i)
+	{
+		atoms.push_back(QuickJS_LiteralAtom(ctx, names[i]));  // (JS_NewObjectLayout rejects JS_ATOM_NULL)
+	}
+	entry.layout = JS_NewObjectLayout(ctx, atoms.data(), entry.flags.data(), count);
+	if (entry.layout == nullptr)
+	{
+		debug(LOG_ERROR, "Failed to create a script object layout (%d properties, the first is \"%s\"): %s",
+		      count, (count > 0) ? names[0] : "", QuickJS_DumpError(ctx).c_str());
+	}
+	objectLayoutCacheLast->push_back(std::move(entry));
+	return objectLayoutCacheLast->back().layout;
+}
+
+/// Frees the cached object layouts of a context, before the context goes.
+static void QuickJS_FreeObjectLayouts(JSContext *ctx)
+{
+	auto it = objectLayoutCache.find(ctx);
+	if (it != objectLayoutCache.end())
+	{
+		for (const auto &entry : it->second)
+		{
+			JS_FreeObjectLayout(ctx, entry.layout);
+		}
+		objectLayoutCache.erase(it);
+	}
+	if (objectLayoutCacheLastCtx == ctx)
+	{
+		objectLayoutCacheLastCtx = nullptr;
+		objectLayoutCacheLast = nullptr;
+	}
+}
+
+/// Collects the properties of a script object (names, flags and values, in order) and creates the object from the JSObjectLayout for that list.
+/// The object is the same as one built by QuickJS_DefinePropertyValue() calls in the same order.
+class ScriptObjectBuilder
+{
+public:
+	static constexpr int MaxProperties = 48;
+
+	explicit ScriptObjectBuilder(JSContext *ctx)
+		: ctx(ctx)
+	{ }
+	~ScriptObjectBuilder()
+	{
+		for (int i = 0; i < count; ++i)
+		{
+			JS_FreeValue(ctx, values[i]);
+		}
+		JS_FreeValue(ctx, fallbackObj);
+	}
+	ScriptObjectBuilder(const ScriptObjectBuilder &) = delete;
+	ScriptObjectBuilder &operator=(const ScriptObjectBuilder &) = delete;
+
+	JSContext *context() const { return ctx; }
+
+	/// The function behind QuickJS_AddProperty(). Takes ownership of val.
+	void addLiteral(const char *literal, JSValue val, int propFlags)
+	{
+		if (usingFallback)
+		{
+			defineOnFallback(literal, val, propFlags);
+			return;
+		}
+		if (count == MaxProperties)
+		{
+			startFallback();
+			defineOnFallback(literal, val, propFlags);
+			return;
+		}
+		names[count] = literal;
+		flags[count] = propFlags;
+		values[count] = val;
+		++count;
+	}
+
+	/// Creates the object, leaving the builder empty.
+	JSValue build()
+	{
+		if (!usingFallback)
+		{
+			JSObjectLayout *layout = QuickJS_GetObjectLayout(ctx, names, flags, count);
+			if (layout != nullptr)
+			{
+				int numValues = count;
+				count = 0; // (JS_NewObjectFromLayout takes ownership of the values, even if it fails)
+				return JS_NewObjectFromLayout(ctx, layout, numValues, values);
+			}
+			startFallback();
+		}
+		JSValue result = fallbackObj;
+		fallbackObj = JS_UNINITIALIZED;
+		usingFallback = false;
+		return result;
+	}
+
+private:
+	/// Defines the properties one by one on an ordinary object instead
+	/// (past MaxProperties, or if there is no layout).
+	void startFallback()
+	{
+		usingFallback = true;
+		fallbackObj = JS_NewObject(ctx);
+		for (int i = 0; i < count; ++i)
+		{
+			defineOnFallback(names[i], values[i], flags[i]);
+		}
+		count = 0;
+	}
+
+	void defineOnFallback(const char *literal, JSValue val, int propFlags)
+	{
+		JSAtom prop_name = QuickJS_LiteralAtom(ctx, literal);
+		if (prop_name == JS_ATOM_NULL)
+		{
+			JS_FreeValue(ctx, val);
+			ASSERT_OR_RETURN(, false, "Failed to create atom: %s", literal);
+		}
+		JS_DefinePropertyValue(ctx, fallbackObj, prop_name, val, propFlags);
+	}
+
+	JSContext *ctx;
+	bool usingFallback = false;
+	JSValue fallbackObj = JS_UNINITIALIZED;
+	int count = 0;
+	// only the first count elements of each are set
+	const char *names[MaxProperties];
+	int flags[MaxProperties];
+	JSValue values[MaxProperties];
+};
+
+/// Adds a property to a ScriptObjectBuilder. The name must be a string literal (as for QuickJS_DefinePropertyValue).
+#define QuickJS_AddProperty(builder, prop, val, flags) \
+	(builder).addLiteral("" prop, val, flags)
+
+/// The properties every game object has (see convObj).
+static void addBaseObjectProperties(ScriptObjectBuilder &value, const BASE_OBJECT *psObj)
+{
+	JSContext *ctx = value.context();
+	QuickJS_AddProperty(value, "id", JS_NewUint32(ctx, psObj->id), 0);
+	QuickJS_AddProperty(value, "x", JS_NewInt32(ctx, map_coord(psObj->pos.x)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "y", JS_NewInt32(ctx, map_coord(psObj->pos.y)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "z", JS_NewInt32(ctx, map_coord(psObj->pos.z)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "player", JS_NewUint32(ctx, psObj->player), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "armour", JS_NewInt32(ctx, objArmour(psObj, WC_KINETIC)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "thermal", JS_NewInt32(ctx, objArmour(psObj, WC_HEAT)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "type", JS_NewInt32(ctx, psObj->type), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "selected", JS_NewUint32(ctx, psObj->selected), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "name", JS_NewString(ctx, objInfo(psObj)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "born", JS_NewUint32(ctx, psObj->born), JS_PROP_ENUMERABLE);
+	scripting_engine::GROUPMAP *psMap = scripting_engine::instance().getGroupMap(engineToInstanceMap.at(ctx));
+	bool hasGroup = false;
+	int group = 0;
+	if (psMap != nullptr)
+	{
+		const auto groupIt = psMap->map().find(psObj);
+		if (groupIt != psMap->map().end())
+		{
+			hasGroup = true;
+			group = groupIt->second;
+		}
+	}
+	QuickJS_AddProperty(value, "group", hasGroup ? JS_NewInt32(ctx, group) : JS_NULL, JS_PROP_ENUMERABLE);
+}
+
 //;; ## Research
 //;;
 //;; Describes a research item. The following properties are defined:
@@ -1657,18 +1862,19 @@ JSValue convStructure(const STRUCTURE *psStruct, JSContext *ctx)
 			range = MAX(proj_GetLongRange(*psWeap, psStruct->player), range);
 		}
 	}
-	JSValue value = convObj(psStruct, ctx);
-	QuickJS_DefinePropertyValue(ctx, value, "isCB", JS_NewBool(ctx, structCBSensor(psStruct)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "isSensor", JS_NewBool(ctx, structStandardSensor(psStruct)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "canHitAir", JS_NewBool(ctx, aa), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "canHitGround", JS_NewBool(ctx, ga), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "hasIndirect", JS_NewBool(ctx, indirect), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "isRadarDetector", JS_NewBool(ctx, objRadarDetector(psStruct)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "range", JS_NewInt32(ctx, range), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "status", JS_NewInt32(ctx, (int)psStruct->status), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "health", JS_NewInt32(ctx, 100 * psStruct->body / MAX(1, psStruct->structureBody())), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "cost", JS_NewInt32(ctx, psStruct->pStructureType->powerToBuild), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "direction", JS_NewInt32(ctx, static_cast<int32_t>(UNDEG(psStruct->rot.direction))), JS_PROP_ENUMERABLE);
+	ScriptObjectBuilder value(ctx);
+	addBaseObjectProperties(value, psStruct);
+	QuickJS_AddProperty(value, "isCB", JS_NewBool(ctx, structCBSensor(psStruct)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "isSensor", JS_NewBool(ctx, structStandardSensor(psStruct)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "canHitAir", JS_NewBool(ctx, aa), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "canHitGround", JS_NewBool(ctx, ga), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "hasIndirect", JS_NewBool(ctx, indirect), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "isRadarDetector", JS_NewBool(ctx, objRadarDetector(psStruct)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "range", JS_NewInt32(ctx, range), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "status", JS_NewInt32(ctx, (int)psStruct->status), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "health", JS_NewInt32(ctx, 100 * psStruct->body / MAX(1, psStruct->structureBody())), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "cost", JS_NewInt32(ctx, psStruct->pStructureType->powerToBuild), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "direction", JS_NewInt32(ctx, static_cast<int32_t>(UNDEG(psStruct->rot.direction))), JS_PROP_ENUMERABLE);
 	int stattype = 0;
 	switch (psStruct->pStructureType->type) // don't bleed our source insanities into the scripting world
 	{
@@ -1685,31 +1891,25 @@ JSValue convStructure(const STRUCTURE *psStruct, JSContext *ctx)
 		stattype = (int)psStruct->pStructureType->type;
 		break;
 	}
-	QuickJS_DefinePropertyValue(ctx, value, "stattype", JS_NewInt32(ctx, stattype), JS_PROP_ENUMERABLE);
-	if (psStruct->pStructureType->type == REF_FACTORY || psStruct->pStructureType->type == REF_CYBORG_FACTORY
+	QuickJS_AddProperty(value, "stattype", JS_NewInt32(ctx, stattype), JS_PROP_ENUMERABLE);
+	const bool hasModules = psStruct->pStructureType->type == REF_FACTORY || psStruct->pStructureType->type == REF_CYBORG_FACTORY
 	    || psStruct->pStructureType->type == REF_VTOL_FACTORY
 	    || psStruct->pStructureType->type == REF_RESEARCH
-	    || psStruct->pStructureType->type == REF_POWER_GEN)
-	{
-		QuickJS_DefinePropertyValue(ctx, value, "modules", JS_NewUint32(ctx, psStruct->capacity), JS_PROP_ENUMERABLE);
-	}
-	else
-	{
-		QuickJS_DefinePropertyValue(ctx, value, "modules", JS_NULL, JS_PROP_ENUMERABLE);
-	}
+	    || psStruct->pStructureType->type == REF_POWER_GEN;
+	QuickJS_AddProperty(value, "modules", hasModules ? JS_NewUint32(ctx, psStruct->capacity) : JS_NULL, JS_PROP_ENUMERABLE);
 	JSValue weaponlist = JS_NewArray(ctx);
 	for (int j = 0; j < psStruct->numWeaps; j++)
 	{
-		JSValue weapon = JS_NewObject(ctx);
+		ScriptObjectBuilder weapon(ctx);
 		const WEAPON_STATS *psStats = psStruct->getWeaponStats(j);
-		QuickJS_DefinePropertyValue(ctx, weapon, "fullname", JS_NewString(ctx, psStats->name.toUtf8().c_str()), JS_PROP_ENUMERABLE);
-		QuickJS_DefinePropertyValue(ctx, weapon, "name", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE); // will be changed to contain full name
-		QuickJS_DefinePropertyValue(ctx, weapon, "id", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
-		QuickJS_DefinePropertyValue(ctx, weapon, "lastFired", JS_NewUint32(ctx, psStruct->asWeaps[j].lastFired), JS_PROP_ENUMERABLE);
-		JS_DefinePropertyValueUint32(ctx, weaponlist, j, weapon, JS_PROP_ENUMERABLE);
+		QuickJS_AddProperty(weapon, "fullname", JS_NewString(ctx, psStats->name.toUtf8().c_str()), JS_PROP_ENUMERABLE);
+		QuickJS_AddProperty(weapon, "name", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE); // will be changed to contain full name
+		QuickJS_AddProperty(weapon, "id", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
+		QuickJS_AddProperty(weapon, "lastFired", JS_NewUint32(ctx, psStruct->asWeaps[j].lastFired), JS_PROP_ENUMERABLE);
+		JS_DefinePropertyValueUint32(ctx, weaponlist, j, weapon.build(), JS_PROP_ENUMERABLE);
 	}
-	QuickJS_DefinePropertyValue(ctx, value, "weapons", weaponlist, JS_PROP_ENUMERABLE);
-	return value;
+	QuickJS_AddProperty(value, "weapons", weaponlist, JS_PROP_ENUMERABLE);
+	return value.build();
 }
 
 //;; ## Feature
@@ -1723,12 +1923,13 @@ JSValue convStructure(const STRUCTURE *psStruct, JSContext *ctx)
 //;;
 JSValue convFeature(const FEATURE *psFeature, JSContext *ctx)
 {
-	JSValue value = convObj(psFeature, ctx);
+	ScriptObjectBuilder value(ctx);
+	addBaseObjectProperties(value, psFeature);
 	const FEATURE_STATS *psStats = psFeature->psStats;
-	QuickJS_DefinePropertyValue(ctx, value, "health", JS_NewUint32(ctx, 100 * psStats->body / MAX(1, psFeature->body)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "damageable", JS_NewBool(ctx, psStats->damageable), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "stattype", JS_NewInt32(ctx, psStats->subType), JS_PROP_ENUMERABLE);
-	return value;
+	QuickJS_AddProperty(value, "health", JS_NewUint32(ctx, 100 * psStats->body / MAX(1, psFeature->body)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "damageable", JS_NewBool(ctx, psStats->damageable), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "stattype", JS_NewInt32(ctx, psStats->subType), JS_PROP_ENUMERABLE);
+	return value.build();
 }
 
 //;; ## Droid
@@ -1815,19 +2016,13 @@ JSValue convDroid(const DROID *psDroid, JSContext *ctx)
 		}
 	}
 	DROID_TYPE type = psDroid->droidType;
-	JSValue value = convObj(psDroid, ctx);
-	QuickJS_DefinePropertyValue(ctx, value, "action", JS_NewInt32(ctx, (int)psDroid->action), JS_PROP_ENUMERABLE);
-	if (range >= 0)
-	{
-		QuickJS_DefinePropertyValue(ctx, value, "range", JS_NewInt32(ctx, range), JS_PROP_ENUMERABLE);
-	}
-	else
-	{
-		QuickJS_DefinePropertyValue(ctx, value, "range", JS_NULL, JS_PROP_ENUMERABLE);
-	}
-	QuickJS_DefinePropertyValue(ctx, value, "order", JS_NewInt32(ctx, (int)psDroid->order.type), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "cost", JS_NewUint32(ctx, calcDroidPower(psDroid)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "hasIndirect", JS_NewBool(ctx, indirect), JS_PROP_ENUMERABLE);
+	ScriptObjectBuilder value(ctx);
+	addBaseObjectProperties(value, psDroid);
+	QuickJS_AddProperty(value, "action", JS_NewInt32(ctx, (int)psDroid->action), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "range", (range >= 0) ? JS_NewInt32(ctx, range) : JS_NULL, JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "order", JS_NewInt32(ctx, (int)psDroid->order.type), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "cost", JS_NewUint32(ctx, calcDroidPower(psDroid)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "hasIndirect", JS_NewBool(ctx, indirect), JS_PROP_ENUMERABLE);
 	switch (psDroid->droidType) // hide some engine craziness
 	{
 	case DROID_CYBORG_CONSTRUCT:
@@ -1841,44 +2036,44 @@ JSValue convDroid(const DROID *psDroid, JSContext *ctx)
 	default:
 		break;
 	}
-	QuickJS_DefinePropertyValue(ctx, value, "bodySize", JS_NewInt32(ctx, psBodyStats->size), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "bodySize", JS_NewInt32(ctx, psBodyStats->size), JS_PROP_ENUMERABLE);
 	if (psDroid->isTransporter())
 	{
-		QuickJS_DefinePropertyValue(ctx, value, "cargoCapacity", JS_NewInt32(ctx, TRANSPORTER_CAPACITY), JS_PROP_ENUMERABLE);
-		QuickJS_DefinePropertyValue(ctx, value, "cargoLeft", JS_NewInt32(ctx, calcRemainingCapacity(psDroid)), JS_PROP_ENUMERABLE);
-		QuickJS_DefinePropertyValue(ctx, value, "cargoCount", JS_NewUint32(ctx, psDroid->psGroup != nullptr? psDroid->psGroup->getNumMembers() : 0), JS_PROP_ENUMERABLE);
+		QuickJS_AddProperty(value, "cargoCapacity", JS_NewInt32(ctx, TRANSPORTER_CAPACITY), JS_PROP_ENUMERABLE);
+		QuickJS_AddProperty(value, "cargoLeft", JS_NewInt32(ctx, calcRemainingCapacity(psDroid)), JS_PROP_ENUMERABLE);
+		QuickJS_AddProperty(value, "cargoCount", JS_NewUint32(ctx, psDroid->psGroup != nullptr? psDroid->psGroup->getNumMembers() : 0), JS_PROP_ENUMERABLE);
 	}
-	QuickJS_DefinePropertyValue(ctx, value, "isRadarDetector", JS_NewBool(ctx, objRadarDetector(psDroid)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "isCB", JS_NewBool(ctx, cbSensorDroid(psDroid)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "isSensor", JS_NewBool(ctx, standardSensorDroid(psDroid)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "canHitAir", JS_NewBool(ctx, aa), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "canHitGround", JS_NewBool(ctx, ga), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "isVTOL", JS_NewBool(ctx, psDroid->isVtol()), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "isFlying", JS_NewBool(ctx, psDroid->isFlying()), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "droidType", JS_NewInt32(ctx, (int)type), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "experience", JS_NewFloat64(ctx, (double)psDroid->experience / 65536.0), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "health", JS_NewFloat64(ctx, 100.0 / (double)psDroid->originalBody * (double)psDroid->body), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "isRadarDetector", JS_NewBool(ctx, objRadarDetector(psDroid)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "isCB", JS_NewBool(ctx, cbSensorDroid(psDroid)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "isSensor", JS_NewBool(ctx, standardSensorDroid(psDroid)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "canHitAir", JS_NewBool(ctx, aa), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "canHitGround", JS_NewBool(ctx, ga), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "isVTOL", JS_NewBool(ctx, psDroid->isVtol()), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "isFlying", JS_NewBool(ctx, psDroid->isFlying()), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "droidType", JS_NewInt32(ctx, (int)type), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "experience", JS_NewFloat64(ctx, (double)psDroid->experience / 65536.0), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "health", JS_NewFloat64(ctx, 100.0 / (double)psDroid->originalBody * (double)psDroid->body), JS_PROP_ENUMERABLE);
 
-	QuickJS_DefinePropertyValue(ctx, value, "body", JS_NewString(ctx, psDroid->getBodyStats()->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "propulsion", JS_NewString(ctx, psDroid->getPropulsionStats()->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "armed", JS_NewFloat64(ctx, 0.0), JS_PROP_ENUMERABLE); // deprecated!
+	QuickJS_AddProperty(value, "body", JS_NewString(ctx, psDroid->getBodyStats()->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "propulsion", JS_NewString(ctx, psDroid->getPropulsionStats()->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "armed", JS_NewFloat64(ctx, 0.0), JS_PROP_ENUMERABLE); // deprecated!
 
 	JSValue weaponlist = JS_NewArray(ctx);
 	for (int j = 0; j < psDroid->numWeaps; j++)
 	{
 		int armed = droidReloadBar(psDroid, &psDroid->asWeaps[j], j);
-		JSValue weapon = JS_NewObject(ctx);
+		ScriptObjectBuilder weapon(ctx);
 		const WEAPON_STATS *psStats = psDroid->getWeaponStats(j);
-		QuickJS_DefinePropertyValue(ctx, weapon, "fullname", JS_NewString(ctx, psStats->name.toUtf8().c_str()), JS_PROP_ENUMERABLE);
-		QuickJS_DefinePropertyValue(ctx, weapon, "name", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE); // will be changed to contain full name
-		QuickJS_DefinePropertyValue(ctx, weapon, "id", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
-		QuickJS_DefinePropertyValue(ctx, weapon, "lastFired", JS_NewUint32(ctx, psDroid->asWeaps[j].lastFired), JS_PROP_ENUMERABLE);
-		QuickJS_DefinePropertyValue(ctx, weapon, "armed", JS_NewInt32(ctx, armed), JS_PROP_ENUMERABLE);
-		JS_DefinePropertyValueUint32(ctx, weaponlist, j, weapon, JS_PROP_ENUMERABLE);
+		QuickJS_AddProperty(weapon, "fullname", JS_NewString(ctx, psStats->name.toUtf8().c_str()), JS_PROP_ENUMERABLE);
+		QuickJS_AddProperty(weapon, "name", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE); // will be changed to contain full name
+		QuickJS_AddProperty(weapon, "id", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
+		QuickJS_AddProperty(weapon, "lastFired", JS_NewUint32(ctx, psDroid->asWeaps[j].lastFired), JS_PROP_ENUMERABLE);
+		QuickJS_AddProperty(weapon, "armed", JS_NewInt32(ctx, armed), JS_PROP_ENUMERABLE);
+		JS_DefinePropertyValueUint32(ctx, weaponlist, j, weapon.build(), JS_PROP_ENUMERABLE);
 	}
-	QuickJS_DefinePropertyValue(ctx, value, "weapons", weaponlist, JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "cargoSize", JS_NewInt32(ctx, transporterSpaceRequired(psDroid)), JS_PROP_ENUMERABLE);
-	return value;
+	QuickJS_AddProperty(value, "weapons", weaponlist, JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "cargoSize", JS_NewInt32(ctx, transporterSpaceRequired(psDroid)), JS_PROP_ENUMERABLE);
+	return value.build();
 }
 
 //;; ## Base Object
@@ -1903,40 +2098,10 @@ JSValue convDroid(const DROID *psDroid, JSContext *ctx)
 //;;
 JSValue convObj(const BASE_OBJECT *psObj, JSContext *ctx)
 {
-	JSValue value = JS_NewObject(ctx);
-	ASSERT_OR_RETURN(value, psObj, "No object for conversion");
-	QuickJS_DefinePropertyValue(ctx, value, "id", JS_NewUint32(ctx, psObj->id), 0);
-	QuickJS_DefinePropertyValue(ctx, value, "x", JS_NewInt32(ctx, map_coord(psObj->pos.x)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "y", JS_NewInt32(ctx, map_coord(psObj->pos.y)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "z", JS_NewInt32(ctx, map_coord(psObj->pos.z)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "player", JS_NewUint32(ctx, psObj->player), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "armour", JS_NewInt32(ctx, objArmour(psObj, WC_KINETIC)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "thermal", JS_NewInt32(ctx, objArmour(psObj, WC_HEAT)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "type", JS_NewInt32(ctx, psObj->type), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "selected", JS_NewUint32(ctx, psObj->selected), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "name", JS_NewString(ctx, objInfo(psObj)), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "born", JS_NewUint32(ctx, psObj->born), JS_PROP_ENUMERABLE);
-	scripting_engine::GROUPMAP *psMap = scripting_engine::instance().getGroupMap(engineToInstanceMap.at(ctx));
-	bool hasGroup = false;
-	int group = 0;
-	if (psMap != nullptr)
-	{
-		const auto groupIt = psMap->map().find(psObj);
-		if (groupIt != psMap->map().end())
-		{
-			hasGroup = true;
-			group = groupIt->second;
-		}
-	}
-	if (hasGroup)
-	{
-		QuickJS_DefinePropertyValue(ctx, value, "group", JS_NewInt32(ctx, group), JS_PROP_ENUMERABLE);
-	}
-	else
-	{
-		QuickJS_DefinePropertyValue(ctx, value, "group", JS_NULL, JS_PROP_ENUMERABLE);
-	}
-	return value;
+	ASSERT_OR_RETURN(JS_NewObject(ctx), psObj, "No object for conversion");
+	ScriptObjectBuilder value(ctx);
+	addBaseObjectProperties(value, psObj);
+	return value.build();
 }
 
 //;; ## Template
