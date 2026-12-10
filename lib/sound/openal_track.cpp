@@ -26,6 +26,7 @@
 #include "lib/framework/math_ext.h"
 #include "lib/framework/frameresource.h"
 #include "lib/framework/object_list_iteration.h"
+#include "lib/framework/wzapp.h"
 #include "lib/exceptionhandler/dumpinfo.h"
 
 #include <AL/al.h>
@@ -89,6 +90,20 @@ typedef ALCboolean (*LPALCRESETDEVICESOFT)(ALCdevice *device, const ALCint *attr
 static LPALCGETSTRINGISOFT alcGetStringiSOFT = nullptr;
 static LPALCRESETDEVICESOFT alcResetDeviceSOFT = nullptr;
 #endif
+// The HRTF setting last asked for (ALC_HRTF_SOFT), to keep when the device is reopened. -1 if none.
+static ALCint hrtfSettingAsked = -1;
+
+// Reopening the device when its output is gone (ex. headphones unplugged, or a USB headset removed), which otherwise
+// leaves the game silent: ALC_EXT_disconnect reports it, and ALC_SOFT_reopen_device (OpenAL Soft 1.22+) moves the device
+// to the current default output, keeping its contexts and sources
+#if !defined(ALC_CONNECTED)
+# define ALC_CONNECTED 0x313
+#endif
+typedef ALCboolean (*WZ_LPALCREOPENDEVICESOFT)(ALCdevice *device, const ALCchar *deviceName, const ALCint *attribs);
+static WZ_LPALCREOPENDEVICESOFT alcReopenDeviceSOFT_func = nullptr;
+static bool deviceReportsDisconnect = false;
+static bool deviceDisconnected = false;
+static uint32_t lastDeviceCheckTicks = 0;
 
 ALCint HRTFModeToALCint(HRTFMode mode)
 {
@@ -173,6 +188,15 @@ bool sound_InitLibrary(HRTFMode hrtf)
 	alcGetStringiSOFT = (LPALCGETSTRINGISOFT)alcGetProcAddress(device, "alcGetStringiSOFT");
 	alcResetDeviceSOFT = (LPALCRESETDEVICESOFT)alcGetProcAddress(device, "alcResetDeviceSOFT");
 #endif
+	hrtfSettingAsked = -1;
+	deviceReportsDisconnect = alcIsExtensionPresent(device, "ALC_EXT_disconnect") == ALC_TRUE;
+	alcReopenDeviceSOFT_func = nullptr;
+	if (alcIsExtensionPresent(device, "ALC_SOFT_reopen_device") == ALC_TRUE)
+	{
+		alcReopenDeviceSOFT_func = (WZ_LPALCREOPENDEVICESOFT)alcGetProcAddress(device, "alcReopenDeviceSOFT");
+	}
+	deviceDisconnected = false;
+	lastDeviceCheckTicks = wzGetTicks();
 
 
 	// Print current device name and add it to dump info
@@ -349,6 +373,7 @@ bool sound_SetHRTFMode(HRTFMode mode)
 				debug(LOG_ERROR, "Failed to reset device: %s\n", alcGetString(device, alcGetError(device)));
 				return false;
 			}
+			hrtfSettingAsked = hrtfSetting;
 			return true;
 		}
 		else
@@ -427,6 +452,45 @@ unsigned int sound_GetActiveSamplesCount()
 	return static_cast<unsigned int>(active_samples.size());
 }
 
+// Reopens the device on the current default output once its output is gone (checked every second)
+static void sound_ReopenDeviceIfDisconnected()
+{
+	if (!deviceReportsDisconnect || wzGetTicks() - lastDeviceCheckTicks < 1000)
+	{
+		return;
+	}
+	lastDeviceCheckTicks = wzGetTicks();
+
+	ALCint connected = ALC_TRUE;
+	alcGetIntegerv(device, ALC_CONNECTED, 1, &connected);
+	if (connected == ALC_TRUE)
+	{
+		return;
+	}
+	if (!deviceDisconnected)
+	{
+		deviceDisconnected = true;
+		debug(LOG_INFO, "The audio device was disconnected%s", (alcReopenDeviceSOFT_func) ? "" : " (and OpenAL can't reopen it)");
+	}
+	if (alcReopenDeviceSOFT_func == nullptr)
+	{
+		return;
+	}
+	// (Tried again every second, until an output is available)
+#if defined(ALC_SOFT_HRTF)
+	const ALCint hrtfAttrs[] = { ALC_HRTF_SOFT, hrtfSettingAsked, 0 };
+	const ALCint *attrs = (hrtfSettingAsked != -1) ? hrtfAttrs : nullptr;
+#else
+	const ALCint *attrs = nullptr;
+#endif
+	if (alcReopenDeviceSOFT_func(device, nullptr, attrs))
+	{
+		deviceDisconnected = false;
+		debug(LOG_INFO, "Reopened the audio device: %s", alcGetString(device, ALC_DEVICE_SPECIFIER));
+	}
+	alcGetError(device); // (clear it: a failed reopen is retried)
+}
+
 /* gets called in audio.cpp: audio_update(), which gets called in renderLoop() */
 void sound_Update()
 {
@@ -435,6 +499,8 @@ void sound_Update()
 	{
 		return;
 	}
+
+	sound_ReopenDeviceIfDisconnected();
 
 	// Update all streaming audio
 	sound_UpdateStreams();
