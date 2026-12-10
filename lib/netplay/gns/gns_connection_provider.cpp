@@ -351,6 +351,28 @@ void GNSConnectionProvider::disposeConnection(IClientConnection* conn)
 	disposeConnectionImpl(gnsConn->connectionHandle());
 }
 
+void GNSConnectionProvider::detachConnection(IClientConnection* conn)
+{
+	auto* gnsConn = dynamic_cast<GNSClientConnection*>(conn);
+	ASSERT_OR_RETURN(, gnsConn != nullptr, "Expected GNSClientConnection instance");
+
+	if (auto* pollGroup = gnsConn->getPollGroup())
+	{
+		pollGroup->remove(gnsConn);
+	}
+	if (!gnsConn->isValid())
+	{
+		return; // Already disposed of, and no longer in `activeClients_`
+	}
+	// NOTE: The GNS handle is left open for the pending writes. `~GNSClientConnection()` closes it.
+	std::unique_lock lock(activeClientsMtx_);
+	const auto it = activeClients_.find(gnsConn->connectionHandle());
+	if (it != activeClients_.end() && it->second == gnsConn)
+	{
+		activeClients_.erase(it);
+	}
+}
+
 void GNSConnectionProvider::disposeConnectionImpl(HSteamNetConnection hConn)
 {
 	if (hConn == k_HSteamNetConnection_Invalid)
@@ -359,6 +381,8 @@ void GNSConnectionProvider::disposeConnectionImpl(HSteamNetConnection hConn)
 	}
 	std::unique_lock lock(activeClientsMtx_);
 	const auto connIt = activeClients_.find(hConn);
+	// NOTE: Handles that aren't in `activeClients_` are left alone. They were either closed here already,
+	// or belong to a connection passed to `detachConnection()`, which closes its handle when it's destroyed.
 	if (connIt != activeClients_.end())
 	{
 		GNSClientConnection* conn = connIt->second;
@@ -383,9 +407,9 @@ void GNSConnectionProvider::disposeConnectionImpl(HSteamNetConnection hConn)
 			// This call renders the current connection object invalid!
 			conn->expireConnectionHandle();
 		}
+		// Close the internal GNS connection handle
+		networkInterface_->CloseConnection(hConn, 0, nullptr, true);
 	}
-	// Close the internal GNS connection handle
-	networkInterface_->CloseConnection(hConn, 0, nullptr, true);
 }
 
 } // namespace gns
