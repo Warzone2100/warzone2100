@@ -40,12 +40,12 @@ PortMappingImpl::~PortMappingImpl()
 
 void PortMappingImpl_MappingCallbackSuccess(PortMappingImpl::Type type, int mappingId, const std::string& externalHost, uint16_t externalPort)
 {
-	PortMappingManager::instance().resolve_success_fromimpl(type, mappingId, externalHost, externalPort);
+	PortMappingManager::instance().queue_result_fromimpl(type, mappingId, PortMappingDiscoveryStatus::SUCCESS, externalHost, externalPort);
 }
 
 void PortMappingImpl_MappingCallbackFailure(PortMappingImpl::Type type, int mappingId)
 {
-	PortMappingManager::instance().resolve_failure_fromimpl(type, mappingId, PortMappingDiscoveryStatus::FAILURE);
+	PortMappingManager::instance().queue_result_fromimpl(type, mappingId, PortMappingDiscoveryStatus::FAILURE, std::string(), 0);
 }
 
 // MARK: - PortMappingManager
@@ -85,7 +85,7 @@ bool PortMappingManager::PortMappingAsyncRequest::timed_out(TimePoint t) const
 	return t >= deadline;
 }
 
-void PortMappingManager::PortMappingAsyncRequest::set_port_mapping_in_progress(TimePoint deadline_, MappingId mappingId_, const std::shared_ptr<PortMappingImpl>& impl_)
+void PortMappingManager::PortMappingAsyncRequest::set_port_mapping_in_progress(TimePoint deadline_, MappingId mappingId_, const std::shared_ptr<PortMappingImpl>& impl_, uint64_t firstResultSeq_)
 {
 	ASSERT(s == PortMappingDiscoveryStatus::NOT_STARTED || s == PortMappingDiscoveryStatus::IN_PROGRESS, "Invalid state");
 	ASSERT(impl_ != nullptr, "Missing impl?");
@@ -93,6 +93,7 @@ void PortMappingManager::PortMappingAsyncRequest::set_port_mapping_in_progress(T
 	s = PortMappingDiscoveryStatus::IN_PROGRESS;
 	mappingId = mappingId_;
 	impl = impl_;
+	firstResultSeq = firstResultSeq_;
 }
 
 bool PortMappingManager::PortMappingAsyncRequest::destroy_mapping()
@@ -191,10 +192,13 @@ void PortMappingManager::shutdown()
 		successfulRequests_.clear();
 		monitoringThreadActive_ = false;
 	}
-	// Not under `mtx_`, which the implementations' threads take in `resolve_*_fromimpl()`.
 	for (auto& impl : implsToShutDown)
 	{
 		impl->shutdown();
+	}
+	{
+		const std::lock_guard<std::mutex> guard {resultsMtx_};
+		queuedResults_.clear();
 	}
 	isInit_ = false;
 }
@@ -227,6 +231,7 @@ PortMappingAsyncRequestHandle PortMappingManager::create_port_mapping(uint16_t p
 			return it->second;
 		}
 
+		const auto firstResultSeq = next_result_seq_internal();
 		auto mappingId = currentImpl_->create_port_mapping(port, protocol);
 		if (mappingId < 0)
 		{
@@ -236,7 +241,7 @@ PortMappingAsyncRequestHandle PortMappingManager::create_port_mapping(uint16_t p
 		h = std::make_shared<PortMappingAsyncRequest>();
 		h->sourcePort = port;
 		h->protocol = protocol;
-		h->set_port_mapping_in_progress(PortMappingAsyncRequest::ClockType::now() + std::chrono::seconds(currentImpl_->get_discovery_timeout_seconds()), mappingId, currentImpl_);
+		h->set_port_mapping_in_progress(PortMappingAsyncRequest::ClockType::now() + std::chrono::seconds(currentImpl_->get_discovery_timeout_seconds()), mappingId, currentImpl_, firstResultSeq);
 
 		activeDiscoveries_.emplace(ImplMappingId{h->impl->get_impl_type(), mappingId}, h);
 		// An active monitoring thread picks up the new request on its next iteration.
@@ -390,6 +395,7 @@ void PortMappingManager::thread_monitor_function()
 	{
 		{
 			const std::lock_guard<std::mutex> lock {mtx_};
+			apply_queued_results_internal();
 			// If all inflight requests have already finished, stop monitoring changes.
 			if (activeDiscoveries_.empty())
 			{
@@ -465,49 +471,65 @@ void PortMappingManager::thread_monitor_function()
 	}
 }
 
-// Set discovery status to `SUCCESS`.
-// The method saves the discovered IP address + port combination inside the
-// `PortMappingManager` instance so that subsequent `schedule_callback()`
-// invocations can use this data.
-//
-// The method shall only be called from the impl's discovery callback.
-void PortMappingManager::resolve_success_fromimpl(PortMappingImpl::Type type, int mappingId, std::string externalIp, uint16_t externalPort)
+void PortMappingManager::queue_result_fromimpl(PortMappingImpl::Type type, int mappingId, PortMappingDiscoveryStatus status, std::string externalIp, uint16_t externalPort)
 {
-	const std::lock_guard<std::mutex> guard {mtx_};
-	const auto req = active_request_for_id_internal(type, mappingId);
-	if (!req)
+	ASSERT(status == PortMappingDiscoveryStatus::SUCCESS || status == PortMappingDiscoveryStatus::FAILURE, "Unexpected status: %d", static_cast<int>(status));
+	const std::lock_guard<std::mutex> guard {resultsMtx_};
+	queuedResults_.push_back(ImplResult{nextResultSeq_++, type, mappingId, status, std::move(externalIp), externalPort});
+}
+
+// MARK: - BEGIN: Unsafe functions that must only be called if mtx_ lock is already held!
+
+// Returns the sequence number the next queued result will get.
+// Must be called right before asking an implementation to create a mapping.
+uint64_t PortMappingManager::next_result_seq_internal()
+{
+	const std::lock_guard<std::mutex> guard {resultsMtx_};
+	return nextResultSeq_;
+}
+
+void PortMappingManager::apply_queued_results_internal()
+{
+	std::vector<ImplResult> results;
 	{
-		debug(LOG_NET, "Mapping %d: no active request found in PortMappingManager, probably timed out\n", mappingId);
-		return;
+		const std::lock_guard<std::mutex> guard {resultsMtx_};
+		results.swap(queuedResults_);
 	}
-	if (!resolve_success_internal(req, externalIp, externalPort))
+	for (auto& result : results)
 	{
-		if (req->mappingId != WZ_PORT_MAPPING_ID_INVALID)
-		{
-			req->destroy_mapping();
-			req->mappingId = WZ_PORT_MAPPING_ID_INVALID;
-		}
+		apply_result_internal(result);
 	}
 }
 
-// Forcefully set discovery status to `status`.
-// The method shall only be called from impl's discovery callback in case the discovery
-// process has failed for any reason as reported directly by the impl.
-//
-// The `status` may only take `FAILURE` or `TIMEOUT` values.
-void PortMappingManager::resolve_failure_fromimpl(PortMappingImpl::Type type, int mappingId, PortMappingDiscoveryStatus failureStatus)
+void PortMappingManager::apply_result_internal(ImplResult& result)
 {
-	const std::lock_guard<std::mutex> guard {mtx_};
-	auto req = active_request_for_id_internal(type, mappingId);
+	const auto req = active_request_for_id_internal(result.implType, result.mappingId);
 	if (!req)
 	{
-		debug(LOG_NET, "Mapping %d: no active request found in PortMappingManager, probably timed out\n", mappingId);
+		debug(LOG_NET, "Mapping %d: no active request found in PortMappingManager, probably timed out\n", result.mappingId);
 		return;
 	}
-	if (resolve_failure_internal(req, failureStatus))
+	if (result.seq < req->firstResultSeq)
+	{
+		debug(LOG_NET, "Mapping %d: ignoring a result for an earlier mapping with the same ID\n", result.mappingId);
+		return;
+	}
+	if (result.status == PortMappingDiscoveryStatus::SUCCESS)
+	{
+		if (!resolve_success_internal(req, std::move(result.externalIp), result.externalPort))
+		{
+			if (req->mappingId != WZ_PORT_MAPPING_ID_INVALID)
+			{
+				req->destroy_mapping();
+				req->mappingId = WZ_PORT_MAPPING_ID_INVALID;
+			}
+		}
+		return;
+	}
+	if (resolve_failure_internal(req, result.status))
 	{
 		// update its key in the active list
-		auto it = activeDiscoveries_.find({type, mappingId});
+		auto it = activeDiscoveries_.find({result.implType, result.mappingId});
 		if (it != activeDiscoveries_.end())
 		{
 			activeDiscoveries_.erase(it);
@@ -515,8 +537,6 @@ void PortMappingManager::resolve_failure_fromimpl(PortMappingImpl::Type type, in
 		activeDiscoveries_.emplace(ImplMappingId{req->impl->get_impl_type(), req->mappingId}, req);
 	}
 }
-
-// MARK: - BEGIN: Unsafe functions that must only be called if mtx_ lock is already held!
 
 // Must only be called if lock is held!
 PortMappingManager::PortMappingAsyncRequestPtr PortMappingManager::active_request_for_id_internal(PortMappingImpl::Type type, PortMappingAsyncRequest::MappingId id) const
@@ -534,7 +554,7 @@ PortMappingManager::PortMappingAsyncRequestPtr PortMappingManager::active_reques
 // `PortMappingManager` instance so that subsequent `schedule_callback()`
 // invocations can use this data.
 //
-// The method shall only be called from resolve_success_fromimpl() (which is called by LibPlum's discovery callback).
+// The method shall only be called from apply_result_internal().
 bool PortMappingManager::resolve_success_internal(PortMappingAsyncRequestPtr req, std::string externalIp, uint16_t externalPort)
 {
 	if (req->s != PortMappingDiscoveryStatus::IN_PROGRESS)
@@ -560,8 +580,8 @@ bool PortMappingManager::resolve_success_internal(PortMappingAsyncRequestPtr req
 }
 
 // Forcefully set discovery status to `status`.
-// The method may either be called from resolve_failure_fromimpl() (i.e. from libPlum callbacks), or by
-// `PortMappingManager` itself (by the monitoring thread), if the discovery process reaches timeout.
+// The method is called by the monitoring thread, either from apply_result_internal()
+// for a failure reported by the implementation, or if the discovery process reaches timeout.
 //
 // The `status` may only take `FAILURE` or `TIMEOUT` values.
 bool PortMappingManager::resolve_failure_internal(PortMappingAsyncRequestPtr req, PortMappingDiscoveryStatus failureStatus)
@@ -581,11 +601,12 @@ bool PortMappingManager::resolve_failure_internal(PortMappingAsyncRequestPtr req
 	{
 		// Another implementation is available - fallback to it and try again
 		do {
+			const auto firstResultSeq = next_result_seq_internal();
 			auto newMappingId = currentImpl_->create_port_mapping(req->sourcePort, req->protocol);
 			if (newMappingId >= 0)
 			{
 				// new impl is attempting request
-				req->set_port_mapping_in_progress(PortMappingAsyncRequest::ClockType::now() + std::chrono::seconds(currentImpl_->get_discovery_timeout_seconds()), newMappingId, currentImpl_);
+				req->set_port_mapping_in_progress(PortMappingAsyncRequest::ClockType::now() + std::chrono::seconds(currentImpl_->get_discovery_timeout_seconds()), newMappingId, currentImpl_, firstResultSeq);
 				return true; // attempting with different implementation
 			}
 		} while (switchToNextWorkingImpl(nextImplType(currImplTypeIdx_)));

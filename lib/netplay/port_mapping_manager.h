@@ -169,7 +169,7 @@ private:
 		bool succeeded() const;
 		bool timed_out(TimePoint t) const;
 
-		void set_port_mapping_in_progress(TimePoint deadline, MappingId mappingId, const std::shared_ptr<PortMappingImpl>& impl);
+		void set_port_mapping_in_progress(TimePoint deadline, MappingId mappingId, const std::shared_ptr<PortMappingImpl>& impl, uint64_t firstResultSeq);
 		bool destroy_mapping();
 
 		// Use `TimePoint::max()` as a special sentinel value to indicate that the discovery isn't started yet.
@@ -183,28 +183,21 @@ private:
 		uint16_t sourcePort = 0;
 		PortMappingInternetProtocol protocol = PortMappingInternetProtocol::TCP_IPV4;
 		std::shared_ptr<PortMappingImpl> impl = nullptr;
+		// Queued results with a lower sequence number belong to an earlier mapping with the same ID.
+		uint64_t firstResultSeq = 0;
 	};
 	using PortMappingAsyncRequestPtr = std::shared_ptr<PortMappingAsyncRequest>;
 
 protected:
-	// Only intended to be called by plum callback handlers:
+	// Only intended to be called by the implementations' callback handlers:
 	friend void PortMappingImpl_MappingCallbackSuccess(PortMappingImpl::Type type, int mappingId, const std::string& externalHost, uint16_t externalPort);
 	friend void PortMappingImpl_MappingCallbackFailure(PortMappingImpl::Type type, int mappingId);
 
-	// Set discovery status to `SUCCESS`.
-	// The method saves the discovered IP address + port combination inside the
-	// `PortMappingManager` instance so that subsequent `schedule_callback()`
-	// invocations can use this data.
+	// Queue a result reported by an implementation. The monitoring thread applies it.
+	// `status` may only be `SUCCESS` or `FAILURE`.
 	//
-	// The method shall only be called from the LibPlum's discovery callback.
-	void resolve_success_fromimpl(PortMappingImpl::Type type, int mappingId, std::string externalIp, uint16_t externalPort);
-
-	// Forcefully set discovery status to `status`.
-	// The method shall only be called from LibPlum's discovery callback in case the discovery
-	// process has failed for any reason as reported directly by LibPlum.
-	//
-	// The `status` may only take `FAILURE` or `TIMEOUT` values.
-	void resolve_failure_fromimpl(PortMappingImpl::Type type, int mappingId, PortMappingDiscoveryStatus failureStatus);
+	// NOTE: Implementations may call this while holding their own locks, so it must not take `mtx_`.
+	void queue_result_fromimpl(PortMappingImpl::Type type, int mappingId, PortMappingDiscoveryStatus status, std::string externalIp, uint16_t externalPort);
 
 private:
 
@@ -219,6 +212,7 @@ private:
 	//    its execution (success/failure/timeout)
 	// 2. Schedule delayed callbacks to execute on the main thread once the
 	//    discovery process finishes by any means (success or failure/timeout).
+	// 3. Apply the results queued by `queue_result_fromimpl()`.
 	void thread_monitor_function();
 
 	using CallbacksPerRequest = std::unordered_map<PortMappingAsyncRequestPtr, PortMappingAsyncRequest::CallbackVector>;
@@ -228,6 +222,19 @@ private:
 	PortMappingAsyncRequestPtr active_request_for_id_internal(PortMappingImpl::Type type, int id) const;
 	static bool resolve_success_internal(PortMappingAsyncRequestPtr req, std::string externalIp, uint16_t externalPort);
 	bool resolve_failure_internal(PortMappingAsyncRequestPtr req, PortMappingDiscoveryStatus failureStatus);
+	uint64_t next_result_seq_internal();
+	void apply_queued_results_internal();
+
+	struct ImplResult
+	{
+		uint64_t seq;
+		PortMappingImpl::Type implType;
+		PortMappingAsyncRequest::MappingId mappingId;
+		PortMappingDiscoveryStatus status;
+		std::string externalIp;
+		uint16_t externalPort;
+	};
+	void apply_result_internal(ImplResult& result);
 
 	struct ImplMappingId
 	{
@@ -261,4 +268,10 @@ private:
 	std::atomic_bool stopRequested_{false};
 	// Whether the monitoring thread is still processing `activeDiscoveries_`. Guarded by `mtx_`.
 	bool monitoringThreadActive_ = false;
+
+	// NOTE: Must not be held while taking any other lock.
+	std::mutex resultsMtx_;
+	// Guarded by `resultsMtx_`.
+	std::vector<ImplResult> queuedResults_;
+	uint64_t nextResultSeq_ = 0;
 };
