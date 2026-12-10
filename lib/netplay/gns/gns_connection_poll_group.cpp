@@ -48,7 +48,19 @@ GNSConnectionPollGroup::GNSConnectionPollGroup(ISteamNetworkingSockets* networkI
 
 GNSConnectionPollGroup::~GNSConnectionPollGroup()
 {
-	ASSERT(networkInterface_->DestroyPollGroup(group_) == true, "Passed invalid group handle");
+	// Detach any remaining members from this poll group.
+	for (const auto& it : connections_)
+	{
+		if (it.second->getPollGroup() == this)
+		{
+			it.second->setPollGroup(nullptr);
+		}
+	}
+	connections_.clear();
+	readyConns_.clear();
+	// Also removes all connections from the poll group on the GNS side.
+	const bool destroyed = networkInterface_->DestroyPollGroup(group_);
+	ASSERT(destroyed, "Passed invalid group handle");
 }
 
 net::result<int> GNSConnectionPollGroup::checkConnectionsReadable(std::chrono::milliseconds timeout)
@@ -103,11 +115,27 @@ void GNSConnectionPollGroup::remove(IClientConnection* conn)
 	ASSERT_OR_RETURN(, gnsConn != nullptr, "Expected GNSClientConnection instance");
 	if (gnsConn->isValid())
 	{
-		ASSERT(networkInterface_->SetConnectionPollGroup(gnsConn->connectionHandle(), k_HSteamNetPollGroup_Invalid),
-			"Failed to remove connection %u from poll group %u", gnsConn->connectionHandle(), group_);
+		const bool removed = networkInterface_->SetConnectionPollGroup(gnsConn->connectionHandle(), k_HSteamNetPollGroup_Invalid);
+		ASSERT(removed, "Failed to remove connection %u from poll group %u", gnsConn->connectionHandle(), group_);
 		connections_.erase(gnsConn->connectionHandle());
 	}
-	gnsConn->setPollGroup(nullptr);
+	else
+	{
+		// The handle has already expired, so find the entry by pointer instead.
+		for (auto it = connections_.begin(); it != connections_.end(); ++it)
+		{
+			if (it->second == gnsConn)
+			{
+				readyConns_.erase(it->first);
+				connections_.erase(it);
+				break;
+			}
+		}
+	}
+	if (gnsConn->getPollGroup() == this)
+	{
+		gnsConn->setPollGroup(nullptr);
+	}
 }
 
 } // namespace gns
