@@ -252,7 +252,13 @@ void GNSConnectionProvider::ServerConnectionStateChanged(SteamNetConnectionStatu
 		break;
 	case k_ESteamNetworkingConnectionState_Connecting:
 	{
-		ASSERT(pInfo->m_info.m_hListenSocket == connProvider->activeListenSocket_.first, "Unexpected listen socket handle");
+		if (connProvider->activeListenSocket_.second == nullptr || pInfo->m_info.m_hListenSocket != connProvider->activeListenSocket_.first)
+		{
+			// NOTE: GNS still delivers callbacks that were queued before the listen socket was closed.
+			debug(LOG_NET, "ServerConnectionStateChanged: Connection %u for a listen socket that is gone", pInfo->m_hConn);
+			connProvider->networkInterface_->CloseConnection(pInfo->m_hConn, 0, nullptr, false);
+			break;
+		}
 		if (connProvider->networkInterface_->AcceptConnection(pInfo->m_hConn) != k_EResultOK)
 		{
 			debug(LOG_WARNING, "ServerConnectionStateChanged: Failed to accept connection %u", pInfo->m_hConn);
@@ -272,8 +278,16 @@ void GNSConnectionProvider::ServerConnectionStateChanged(SteamNetConnectionStatu
 	{
 		std::unique_lock lock(connProvider->activeClientsMtx_);
 
-		ASSERT(connProvider->activeClients_.count(pInfo->m_hConn) != 0, "Expected to be a connection that we are aware of");
-		ASSERT(pInfo->m_info.m_hListenSocket == connProvider->activeListenSocket_.first, "Unexpected listen socket handle");
+		if (connProvider->activeClients_.count(pInfo->m_hConn) == 0)
+		{
+			break; // Already disposed of
+		}
+		if (connProvider->activeListenSocket_.second == nullptr || pInfo->m_info.m_hListenSocket != connProvider->activeListenSocket_.first)
+		{
+			lock.unlock();
+			connProvider->disposeConnectionImpl(pInfo->m_hConn);
+			break;
+		}
 		connProvider->activeListenSocket_.second->addPendingAcceptedConnection(pInfo->m_hConn);
 		break;
 	}
@@ -335,6 +349,19 @@ void GNSConnectionProvider::processConnectionStateChanges()
 PortMappingInternetProtocolMask GNSConnectionProvider::portMappingProtocolTypes() const
 {
 	return static_cast<PortMappingInternetProtocolMask>(PortMappingInternetProtocol::UDP_IPV4) | static_cast<PortMappingInternetProtocolMask>(PortMappingInternetProtocol::UDP_IPV6);
+}
+
+void GNSConnectionProvider::listenSocketDestroyed(const GNSListenSocket* sock)
+{
+	if (activeListenSocket_.second == sock)
+	{
+		activeListenSocket_ = { k_HSteamListenSocket_Invalid, nullptr };
+	}
+}
+
+void GNSConnectionProvider::disposeUnacceptedConnection(HSteamNetConnection hConn)
+{
+	disposeConnectionImpl(hConn);
 }
 
 GNSClientConnection* GNSConnectionProvider::acceptPendingConnection(HSteamNetConnection hConn)

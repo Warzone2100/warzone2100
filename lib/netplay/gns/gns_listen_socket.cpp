@@ -43,7 +43,14 @@ GNSListenSocket::GNSListenSocket(WzConnectionProvider& connProvider, WzCompressi
 
 GNSListenSocket::~GNSListenSocket()
 {
-	ASSERT(networkInterface_->CloseListenSocket(sock_) == true, "Failed to close listen socket properly");
+	auto* gnsConnProvider = static_cast<GNSConnectionProvider*>(connProvider_);
+	gnsConnProvider->listenSocketDestroyed(this);
+	for (; !pendingAcceptedConnections_.empty(); pendingAcceptedConnections_.pop())
+	{
+		gnsConnProvider->disposeUnacceptedConnection(pendingAcceptedConnections_.front());
+	}
+	const bool closed = networkInterface_->CloseListenSocket(sock_);
+	ASSERT(closed, "Failed to close listen socket properly");
 }
 
 IListenSocket::IPVersionsMask GNSListenSocket::supportedIpVersions() const

@@ -89,6 +89,11 @@ public:
 	// Returns `nullptr` if the connection was disposed of (and its handle closed) while queued.
 	GNSClientConnection* acceptPendingConnection(HSteamNetConnection hConn);
 
+	// Called by `~GNSListenSocket()`.
+	void listenSocketDestroyed(const GNSListenSocket* sock);
+	// Close a connection that was never picked up by `accept()`, and drop its entry.
+	void disposeUnacceptedConnection(HSteamNetConnection hConn);
+
 private:
 
 	static void ServerConnectionStateChanged(SteamNetConnectionStatusChangedCallback_t* pInfo);
