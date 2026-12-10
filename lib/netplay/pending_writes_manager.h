@@ -115,13 +115,8 @@ public:
 		});
 	}
 
-	void clearPendingWrites(IClientConnection* conn)
-	{
-		executeUnderLock([this, conn]
-		{
-			pendingWrites_.erase(conn);
-		});
-	}
+	// Must not be used for connections handed over for deferred deletion by `safeDispose()`.
+	void clearPendingWrites(IClientConnection* conn);
 
 	/// <summary>
 	/// Safely (in a thread-safe manner) dispose of a connection, which may have a registered pending write attached:

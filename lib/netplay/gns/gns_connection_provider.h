@@ -83,6 +83,7 @@ public:
 	virtual PortMappingInternetProtocolMask portMappingProtocolTypes() const override;
 
 	virtual void disposeConnection(IClientConnection* conn) override;
+	virtual void detachConnection(IClientConnection* conn) override;
 
 	void registerAcceptedConnection(GNSClientConnection* conn);
 

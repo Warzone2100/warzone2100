@@ -119,4 +119,14 @@ public:
 	/// </summary>
 	/// <param name="conn">Connection object to dispose of.</param>
 	virtual void disposeConnection(IClientConnection* conn) = 0;
+
+	/// <summary>
+	/// Called right before a connection with pending writes is handed over to the `PendingWritesManager`
+	/// thread, which deletes it once the writes have drained.
+	///
+	/// Implementations must drop every reference they hold to `conn`,
+	/// but leave the underlying transport open so the pending writes can still be sent.
+	/// </summary>
+	/// <param name="conn">Connection object being handed over for deferred deletion.</param>
+	virtual void detachConnection(IClientConnection* /*conn*/) {}
 };
