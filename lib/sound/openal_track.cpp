@@ -39,6 +39,7 @@
 #include "lib/framework/physfs_ext.h"
 #include <string.h>
 #include <math.h>
+#include <atomic>
 #include <limits>
 #include <list>
 
@@ -104,6 +105,77 @@ static WZ_LPALCREOPENDEVICESOFT alcReopenDeviceSOFT_func = nullptr;
 static bool deviceReportsDisconnect = false;
 static bool deviceDisconnected = false;
 static uint32_t lastDeviceCheckTicks = 0;
+
+// Following a new default output (ex. a headset plugged in while the speakers still work): ALC_SOFT_system_events
+// (OpenAL Soft 1.24+) reports it, on a system thread. Only needed on Windows: WASAPI keeps a device on the output it
+// opened, while PulseAudio, PipeWire and CoreAudio move a default output's stream to the new default themselves.
+#if !defined(ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT)
+# define ALC_PLAYBACK_DEVICE_SOFT 0x19D4
+# define ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT 0x19D6
+# define ALC_EVENT_SUPPORTED_SOFT 0x19D9
+#endif
+typedef void (*WZ_ALCEVENTPROCTYPESOFT)(ALCenum eventType, ALCenum deviceType, ALCdevice *device, ALCsizei length, const ALCchar *message, void *userParam);
+typedef ALCenum (*WZ_LPALCEVENTISSUPPORTEDSOFT)(ALCenum eventType, ALCenum deviceType);
+typedef ALCboolean (*WZ_LPALCEVENTCONTROLSOFT)(ALCsizei count, const ALCenum *events, ALCboolean enable);
+typedef void (*WZ_LPALCEVENTCALLBACKSOFT)(WZ_ALCEVENTPROCTYPESOFT callback, void *userParam);
+static WZ_LPALCEVENTCONTROLSOFT alcEventControlSOFT_func = nullptr;
+static WZ_LPALCEVENTCALLBACKSOFT alcEventCallbackSOFT_func = nullptr;
+static const ALCenum defaultOutputChangedEvent = ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT;
+static std::atomic<bool> defaultOutputChanged(false);
+
+#if defined(_WIN32)
+static void sound_SystemEventCallback(ALCenum eventType, ALCenum deviceType, ALCdevice * /*device*/, ALCsizei /*length*/, const ALCchar * /*message*/, void * /*userParam*/)
+{
+	// (AL and ALC functions may not be called here)
+	if (eventType == ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT && deviceType == ALC_PLAYBACK_DEVICE_SOFT)
+	{
+		defaultOutputChanged = true;
+	}
+}
+#endif
+
+static void sound_FollowDefaultOutput(ALCdevice *dev)
+{
+	defaultOutputChanged = false;
+	alcEventControlSOFT_func = nullptr;
+	alcEventCallbackSOFT_func = nullptr;
+#if defined(_WIN32)
+	if (alcReopenDeviceSOFT_func == nullptr || alcIsExtensionPresent(dev, "ALC_SOFT_system_events") != ALC_TRUE)
+	{
+		return;
+	}
+	auto isSupported = (WZ_LPALCEVENTISSUPPORTEDSOFT)alcGetProcAddress(dev, "alcEventIsSupportedSOFT");
+	auto control = (WZ_LPALCEVENTCONTROLSOFT)alcGetProcAddress(dev, "alcEventControlSOFT");
+	auto callback = (WZ_LPALCEVENTCALLBACKSOFT)alcGetProcAddress(dev, "alcEventCallbackSOFT");
+	if (!isSupported || !control || !callback || isSupported(defaultOutputChangedEvent, ALC_PLAYBACK_DEVICE_SOFT) != ALC_EVENT_SUPPORTED_SOFT)
+	{
+		return;
+	}
+	callback(sound_SystemEventCallback, nullptr);
+	if (control(1, &defaultOutputChangedEvent, ALC_TRUE) != ALC_TRUE)
+	{
+		callback(nullptr, nullptr);
+		alcGetError(nullptr);
+		return;
+	}
+	alcEventControlSOFT_func = control;
+	alcEventCallbackSOFT_func = callback;
+	debug(LOG_SOUND, "Following the default audio output");
+#else
+	(void)dev;
+#endif
+}
+
+static void sound_StopFollowingDefaultOutput()
+{
+	if (alcEventControlSOFT_func && alcEventCallbackSOFT_func)
+	{
+		alcEventControlSOFT_func(1, &defaultOutputChangedEvent, ALC_FALSE);
+		alcEventCallbackSOFT_func(nullptr, nullptr);
+	}
+	alcEventControlSOFT_func = nullptr;
+	alcEventCallbackSOFT_func = nullptr;
+}
 
 ALCint HRTFModeToALCint(HRTFMode mode)
 {
@@ -197,6 +269,7 @@ bool sound_InitLibrary(HRTFMode hrtf)
 	}
 	deviceDisconnected = false;
 	lastDeviceCheckTicks = wzGetTicks();
+	sound_FollowDefaultOutput(device);
 
 
 	// Print current device name and add it to dump info
@@ -404,6 +477,8 @@ void sound_ShutdownLibrary(void)
 
 	alcGetError(device);	// clear error codes
 
+	sound_StopFollowingDefaultOutput();
+
 	/* On Linux since this caused some versions of OpenAL to hang on exit. - Per */
 	debug(LOG_SOUND, "make default context NULL");
 	alcMakeContextCurrent(nullptr);
@@ -452,25 +527,34 @@ unsigned int sound_GetActiveSamplesCount()
 	return static_cast<unsigned int>(active_samples.size());
 }
 
-// Reopens the device on the current default output once its output is gone (checked every second)
-static void sound_ReopenDeviceIfDisconnected()
+// Reopens the device on the current default output once its output is gone, or the default output changed (checked
+// every second)
+static void sound_ReopenDeviceIfNeeded()
 {
-	if (!deviceReportsDisconnect || wzGetTicks() - lastDeviceCheckTicks < 1000)
+	if ((!deviceReportsDisconnect && alcEventControlSOFT_func == nullptr) || wzGetTicks() - lastDeviceCheckTicks < 1000)
 	{
 		return;
 	}
 	lastDeviceCheckTicks = wzGetTicks();
 
+	const bool defaultChanged = defaultOutputChanged.exchange(false);
 	ALCint connected = ALC_TRUE;
-	alcGetIntegerv(device, ALC_CONNECTED, 1, &connected);
-	if (connected == ALC_TRUE)
+	if (deviceReportsDisconnect)
+	{
+		alcGetIntegerv(device, ALC_CONNECTED, 1, &connected);
+	}
+	if (connected == ALC_TRUE && !defaultChanged)
 	{
 		return;
 	}
-	if (!deviceDisconnected)
+	if (connected != ALC_TRUE && !deviceDisconnected)
 	{
 		deviceDisconnected = true;
 		debug(LOG_INFO, "The audio device was disconnected%s", (alcReopenDeviceSOFT_func) ? "" : " (and OpenAL can't reopen it)");
+	}
+	if (defaultChanged)
+	{
+		debug(LOG_INFO, "The default audio output changed");
 	}
 	if (alcReopenDeviceSOFT_func == nullptr)
 	{
@@ -500,7 +584,7 @@ void sound_Update()
 		return;
 	}
 
-	sound_ReopenDeviceIfDisconnected();
+	sound_ReopenDeviceIfNeeded();
 
 	// Update all streaming audio
 	sound_UpdateStreams();
