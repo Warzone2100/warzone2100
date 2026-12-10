@@ -779,6 +779,7 @@ bool NETloadReplay(std::string const &filename, ReplayOptionsHandler& optionsHan
 	if (!gotReplayEnded && replayFormatVer >= 2)
 	{
 		debug(LOG_POPUP, _("Unable to load replay: The replay file is incomplete or corrupted."));
+		NETreplayLoadStop();
 		bIsReplay = true;
 		NETshutdownReplay();
 		return false;

@@ -639,6 +639,7 @@ static size_t NET_fillBuffer(IClientConnection** pSocket, IConnectionPollGroup* 
 			NETlogEntry("Host connection was lost!", SYNC_FLAG, selectedPlayer);
 			//Game is pretty much over --should just end everything when HOST dies.
 			NETclientHandleHostDisconnected();
+			socket->close();
 			bsocket = nullptr;
 			ingame.localJoiningInProgress = false;
 			NETclose();
@@ -1730,7 +1731,7 @@ bool NETsend(NETQUEUE queue, NetMessage const& message)
 				}
 				uint8_t msgType = message.type();
 				ssize_t rawLen = rawData.size();
-				size_t compressedRawLen;
+				size_t compressedRawLen = 0;
 				const auto writeResult = sockets[player]->writeAll(rawData.data(), rawLen, &compressedRawLen);
 				const auto res = writeResult.value_or(SOCKET_ERROR);
 
@@ -1744,7 +1745,7 @@ bool NETsend(NETQUEUE queue, NetMessage const& message)
 				{
 					const auto writeErrMsg = writeResult.error().message();
 					// Write error, most likely client disconnect.
-					debug(LOG_ERROR, "Failed to send message (type: %" PRIu8 ", rawLen: %zu, compressedRawLen: %zu) to %" PRIu8 ": %s",
+					debug(LOG_ERROR, "Failed to send message (type: %" PRIu8 ", rawLen: %zd, compressedRawLen: %zu) to %" PRIu8 ": %s",
 						msgType, rawLen, compressedRawLen, player, writeErrMsg.c_str());
 					if (!isTmpQueue)
 					{
@@ -1762,7 +1763,7 @@ bool NETsend(NETQUEUE queue, NetMessage const& message)
 		{
 			const auto& rawData = message.rawData();
 			ssize_t rawLen = rawData.size();
-			size_t compressedRawLen;
+			size_t compressedRawLen = 0;
 			const auto writeResult = bsocket->writeAll(rawData.data(), rawLen, &compressedRawLen);
 			const auto res = writeResult.value_or(SOCKET_ERROR);
 
@@ -3855,6 +3856,42 @@ static void NETrejectTempSocketClient(unsigned int i, uint8_t rejectedReason, bo
 	sync_counter.cantjoin++;
 }
 
+static void NETrejectAllTempSocketClients(uint8_t rejectedReason)
+{
+	for (unsigned int i = 0; i < MAX_TMP_SOCKETS; ++i)
+	{
+		if (tmp_socket[i] == nullptr)
+		{
+			continue;
+		}
+		switch (tmp_connectState[i].connectState)
+		{
+			case TmpSocketInfo::TmpConnectState::PendingInitialConnect:
+			{
+				// The client is still waiting for the reply to its version handshake, which is a plain error code.
+				const uint32_t result = wz_htonl(rejectedReason);
+				const auto writeResult = tmp_socket[i]->writeAll(&result, sizeof(result), nullptr);
+				if (!writeResult.has_value())
+				{
+					debug(LOG_NET, "writeAll to tmpSocket[%u] failed with error?: %d", i, writeResult.error().value());
+				}
+				NETcloseTempSocket(i);
+				sync_counter.cantjoin++;
+				break;
+			}
+			case TmpSocketInfo::TmpConnectState::PendingJoinRequest:
+			case TmpSocketInfo::TmpConnectState::PendingLobbyJoinCheckResult:
+			case TmpSocketInfo::TmpConnectState::PendingAsyncApproval:
+			case TmpSocketInfo::TmpConnectState::ProcessJoin:
+				NETrejectTempSocketClient(i, rejectedReason, false);
+				break;
+			default:
+				NETcloseTempSocket(i);
+				break;
+		}
+	}
+}
+
 static void NETtempSocketBeginHandleJoinApproval(unsigned int i)
 {
 	auto currentConnectState = tmp_connectState[i].connectState;
@@ -5099,6 +5136,12 @@ bool NEThaltJoining(bool matchStarted)
 	{
 		lobbyHostingHandler->removeGameListing(matchStarted);
 		lobbyHostingHandler.reset();
+	}
+	if (matchStarted)
+	{
+		// Temp sockets are no longer processed once joining is halted, so turn away any client still joining.
+		// (NETclose() also halts joining, and closes the temp sockets itself.)
+		NETrejectAllTempSocketClients(ERROR_FULL);
 	}
 	return true;
 }
