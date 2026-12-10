@@ -1548,33 +1548,44 @@ int NETclose()
 
 	NETcloseKickedConnections(true);
 
+	// NOTE: Connections must be removed from their poll group and closed before the poll groups are deleted.
+	// (A closed connection may outlive close() while its pending writes drain.)
 	for (i = 0; i < MAX_CONNECTED_PLAYERS; i++)
 	{
 		if (connected_bsocket[i])
 		{
 			debug(LOG_NET, "Closing connected_bsocket[%u], %p", i, static_cast<void *>(connected_bsocket[i]));
+			if (server_socket_set)
+			{
+				server_socket_set->remove(connected_bsocket[i]);
+			}
 			connected_bsocket[i]->close();
 			connected_bsocket[i] = nullptr;
 		}
 		NET_DestroyPlayer(i, true);
 	}
 
+	for (i = 0; i < MAX_TMP_SOCKETS; i++)
+	{
+		if (tmp_socket[i])
+		{
+			debug(LOG_NET, "Closing tmp_socket[%d] %p", i, static_cast<void *>(tmp_socket[i]));
+			if (tmp_socket_set)
+			{
+				tmp_socket_set->remove(tmp_socket[i]);
+			}
+			tmp_socket[i]->close();
+			tmp_socket[i] = nullptr;
+		}
+		tmp_connectState[i].reset();
+	}
+	tmp_pendingIPs.clear();
+
 	if (tmp_socket_set)
 	{
 		debug(LOG_NET, "Freeing tmp_socket_set %p", static_cast<void *>(tmp_socket_set));
 		delete tmp_socket_set;
 		tmp_socket_set = nullptr;
-	}
-
-	for (i = 0; i < MAX_TMP_SOCKETS; i++)
-	{
-		if (tmp_socket[i])
-		{
-			// FIXME: need SocketSet_DelSocket() as well, socket_set or tmp_socket_set?
-			debug(LOG_NET, "Closing tmp_socket[%d] %p", i, static_cast<void *>(tmp_socket[i]));
-			tmp_socket[i]->close();
-			tmp_socket[i] = nullptr;
-		}
 	}
 
 	if (client_socket_set)
