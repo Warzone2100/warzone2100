@@ -59,18 +59,18 @@ ConnectionProviderType GNSListenSocket::type() const noexcept
 
 IClientConnection* GNSListenSocket::accept()
 {
-	if (pendingAcceptedConnections_.empty())
+	auto* gnsConnProvider = static_cast<GNSConnectionProvider*>(connProvider_);
+	while (!pendingAcceptedConnections_.empty())
 	{
-		return nullptr;
+		const auto clientConnHandle = pendingAcceptedConnections_.front();
+		pendingAcceptedConnections_.pop();
+		if (auto* res = gnsConnProvider->acceptPendingConnection(clientConnHandle))
+		{
+			return res;
+		}
+		debug(LOG_NET, "Skipping connection %u: disposed of before it was accepted", clientConnHandle);
 	}
-	const auto clientConnHandle = pendingAcceptedConnections_.front();
-	pendingAcceptedConnections_.pop();
-	auto res = new GNSClientConnection(*connProvider_, *compressionProvider_, *pwm_, networkInterface_, clientConnHandle);
-	// Make the connection provider to update its internal mapping, so that it knows `clientConnHandle`
-	// has been used to create a new client connection object (so it can properly dispose of it, if something
-	// bad happens).
-	static_cast<GNSConnectionProvider*>(connProvider_)->registerAcceptedConnection(res);
-	return res;
+	return nullptr;
 }
 
 void GNSListenSocket::addPendingAcceptedConnection(HSteamNetConnection conn)

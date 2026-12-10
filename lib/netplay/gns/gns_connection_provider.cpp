@@ -337,11 +337,19 @@ PortMappingInternetProtocolMask GNSConnectionProvider::portMappingProtocolTypes(
 	return static_cast<PortMappingInternetProtocolMask>(PortMappingInternetProtocol::UDP_IPV4) | static_cast<PortMappingInternetProtocolMask>(PortMappingInternetProtocol::UDP_IPV6);
 }
 
-void GNSConnectionProvider::registerAcceptedConnection(GNSClientConnection* conn)
+GNSClientConnection* GNSConnectionProvider::acceptPendingConnection(HSteamNetConnection hConn)
 {
-	ASSERT_OR_RETURN(, conn->isValid(), "Invalid GNS client connection handle");
+	ASSERT_OR_RETURN(nullptr, hConn != k_HSteamNetConnection_Invalid, "Invalid GNS connection handle");
 	std::unique_lock lock(activeClientsMtx_);
-	activeClients_[conn->connectionHandle()] = conn;
+	const auto it = activeClients_.find(hConn);
+	if (it == activeClients_.end())
+	{
+		return nullptr; // Disposed of while queued
+	}
+	ASSERT_OR_RETURN(nullptr, it->second == nullptr, "Connection %u already has a connection object", hConn);
+	auto conn = new GNSClientConnection(*this, WzCompressionProvider::Instance(), PendingWritesManagerMap::instance().get(type()), networkInterface_, hConn);
+	it->second = conn;
+	return conn;
 }
 
 void GNSConnectionProvider::disposeConnection(IClientConnection* conn)
