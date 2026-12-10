@@ -352,31 +352,22 @@ void PortMappingImpl_Miniupnpc::miniupnpc_background_thread(std::shared_ptr<Port
 				{
 					anyMappings = true;
 					auto result = upnp_add_redirect(mappingId, *discovery, mapInfo.port);
-					bool doCallbacks = false;
 					{
 						const std::lock_guard<std::mutex> guard {pInstance->mappings_mtx_};
+						// NOTE: Reported while holding `mappings_mtx_`,
+						// so no result is reported for a mapping once `destroy_port_mapping()` has returned.
 						if (pInstance->mappings_[i].state != WzMiniupnpc_State::Destroying)
 						{
 							if (result.success)
 							{
 								pInstance->mappings_[i].state = WzMiniupnpc_State::Success;
+								PortMappingImpl_MappingCallbackSuccess(PortMappingImpl::Type::Miniupnpc, mappingId, result.externalHost, result.externalPort);
 							}
 							else
 							{
 								pInstance->mappings_[i].state = WzMiniupnpc_State::Failure;
+								PortMappingImpl_MappingCallbackFailure(PortMappingImpl::Type::Miniupnpc, mappingId);
 							}
-							doCallbacks = true;
-						}
-					}
-					if (doCallbacks)
-					{
-						if (result.success)
-						{
-							PortMappingImpl_MappingCallbackSuccess(PortMappingImpl::Type::Miniupnpc, mappingId, result.externalHost, result.externalPort);
-						}
-						else
-						{
-							PortMappingImpl_MappingCallbackFailure(PortMappingImpl::Type::Miniupnpc, mappingId);
 						}
 					}
 					break;
