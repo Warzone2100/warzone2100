@@ -1813,7 +1813,9 @@ static void NETcloseTempSocket(unsigned int i)
 		wz_command_interface_output("WZEVENT: joinFailed: %s %s %s %s\n", joinerPublicKeyB64.c_str(), joinerNameB64.c_str(), (joinRequestInfo.playerType == NET_JOIN_SPECTATOR) ? "spec" : "play", "full");
 	}
 
-	std::string rIP = tmp_socket[i]->textAddress();
+	// The IP recorded at accept time is the key counted in tmp_pendingIPs.
+	// (textAddress() returns an empty string once a GNS connection's handle has expired.)
+	const std::string rIP = tmp_connectState[i].ip;
 	tmp_socket_set->remove(tmp_socket[i]);
 	tmp_socket[i]->close();
 	tmp_socket[i] = nullptr;
@@ -4806,6 +4808,12 @@ static void NETallowJoining()
 		{
 			debug(LOG_INFO, "Freeing temp socket %p due to initial connection timeout (IP: %s)", static_cast<void *>(tmp_socket[i]), tmp_connectState[i].ip.c_str());
 
+			// NOTE: NETflush() closes temp sockets that are no longer valid,
+			// which deletes tmp_socket[i] and resets tmp_connectState[i], so read them first.
+			const std::string rIP = tmp_connectState[i].ip;
+			const bool addSessionBan = tmp_connectState[i].connectState != TmpSocketInfo::TmpConnectState::PendingLobbyJoinCheckResult
+				&& tmp_connectState[i].connectState != TmpSocketInfo::TmpConnectState::PendingLobbyConnectCheckResponse;
+
 			uint8_t rejected = 0;
 			rejected = ERROR_WRONGDATA;
 			auto w = NETbeginEncode(NETnetTmpQueue(i), NET_REJECTED);
@@ -4819,14 +4827,12 @@ static void NETallowJoining()
 				NETpop(tmpQueue);
 			}
 
-			std::string rIP = tmp_socket[i]->textAddress();
-			if (tmp_connectState[i].connectState != TmpSocketInfo::TmpConnectState::PendingLobbyJoinCheckResult
-				&& tmp_connectState[i].connectState != TmpSocketInfo::TmpConnectState::PendingLobbyConnectCheckResponse)
+			if (addSessionBan)
 			{
 				NETaddSessionBanBadIP(rIP);
 			}
 
-			NETcloseTempSocket(i);
+			NETcloseTempSocket(i); // No-op if NETflush() already closed it
 			sync_counter.cantjoin++;
 		}
 	}
