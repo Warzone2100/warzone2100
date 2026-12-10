@@ -41,16 +41,29 @@ void PendingWritesManager::deinitialize()
 		// No-op in case of a repeated `deinitialize()` call
 		return;
 	}
+	// NOTE: The thread releases `mtx_` while polling `writableSet_`,
+	// so it must be stopped before any of its state is touched.
 	wzMutexLock(mtx_);
 	stopRequested_ = true;
-	pendingWrites_.clear();
-	writableSet_.reset();
 	wzMutexUnlock(mtx_);
 	wzSemaphorePost(sema_);  // Wake up the thread, so it can quit.
 	wzThreadJoin(thread_);
+	thread_ = nullptr;
+
+	// Connections handed over for deferred deletion by `safeDispose()` are owned by this manager.
+	// Any data still pending is dropped.
+	for (auto& pendingConnWrite : pendingWrites_)
+	{
+		if (pendingConnWrite.first->deleteLaterRequested())
+		{
+			delete pendingConnWrite.first;
+		}
+	}
+	pendingWrites_.clear();
+	writableSet_.reset();
+
 	wzMutexDestroy(mtx_);
 	wzSemaphoreDestroy(sema_);
-	thread_ = nullptr;
 	mtx_ = nullptr;
 	sema_ = nullptr;
 }
