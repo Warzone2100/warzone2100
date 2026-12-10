@@ -158,6 +158,11 @@ net::result<ssize_t> IClientConnection::readNoInt(void* buf, size_t max_size, si
 
 net::result<ssize_t> IClientConnection::writeAll(const void* buf, size_t size, size_t* rawByteCount)
 {
+	if (rawByteCount)
+	{
+		*rawByteCount = 0;
+	}
+
 	if (!isValid())
 	{
 		debug(LOG_ERROR, "IClientConnection::writeAll: Invalid socket (EBADF)");
@@ -168,11 +173,6 @@ net::result<ssize_t> IClientConnection::writeAll(const void* buf, size_t size, s
 	if (writeErr.has_value())
 	{
 		return tl::make_unexpected(writeErr.value());
-	}
-
-	if (rawByteCount)
-	{
-		*rawByteCount = 0;
 	}
 
 	if (size == 0)

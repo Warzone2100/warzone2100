@@ -411,6 +411,7 @@ Socket *socketAccept(Socket *sock)
 			if (!setSocketBlocking(newConn, false))
 			{
 				debug(LOG_NET, "Couldn't set socket (%p) blocking status (false).  Closing.", static_cast<void *>(conn));
+				conn->fd[SOCK_CONNECTION] = newConn; // Closed by socketCloseNow()
 				socketCloseNow(conn);
 				return nullptr;
 			}
