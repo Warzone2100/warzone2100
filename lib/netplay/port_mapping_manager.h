@@ -258,5 +258,7 @@ private:
 
 	std::thread monitoringThread_;
 	mutable std::mutex mtx_;
-	std::atomic_bool stopRequested_;
+	std::atomic_bool stopRequested_{false};
+	// Whether the monitoring thread is still processing `activeDiscoveries_`. Guarded by `mtx_`.
+	bool monitoringThreadActive_ = false;
 };

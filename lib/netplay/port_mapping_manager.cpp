@@ -175,28 +175,26 @@ void PortMappingManager::shutdown()
 		return;
 	}
 
-	if (currentImpl_)
-	{
-		currentImpl_->shutdown();
-	}
-	for (auto impl : loadedImpls_)
-	{
-		impl->shutdown();
-	}
-	loadedImpls_.clear();
-	currentImpl_ = nullptr;
-
-	{
-		const std::lock_guard<std::mutex> guard {mtx_};
-		activeDiscoveries_.clear();
-		successfulRequests_.clear();
-	}
-
-	// Request the monitoring thread to stop and wait for it to join.
+	// NOTE: Until it has exited, the monitoring thread may still switch to another implementation.
 	stopRequested_.store(true, std::memory_order_relaxed);
 	if (monitoringThread_.joinable())
 	{
 		monitoringThread_.join();
+	}
+
+	std::vector<std::shared_ptr<PortMappingImpl>> implsToShutDown;
+	{
+		const std::lock_guard<std::mutex> guard {mtx_};
+		implsToShutDown.swap(loadedImpls_); // `currentImpl_` is one of these
+		currentImpl_ = nullptr;
+		activeDiscoveries_.clear();
+		successfulRequests_.clear();
+		monitoringThreadActive_ = false;
+	}
+	// Not under `mtx_`, which the implementations' threads take in `resolve_*_fromimpl()`.
+	for (auto& impl : implsToShutDown)
+	{
+		impl->shutdown();
 	}
 	isInit_ = false;
 }
@@ -218,7 +216,7 @@ PortMappingAsyncRequestHandle PortMappingManager::create_port_mapping(uint16_t p
 		return nullptr;
 	}
 	PortMappingAsyncRequestPtr h = nullptr;
-	bool hasActiveDiscoveries = false;
+	bool startMonitoringThread = false;
 	{
 		const std::lock_guard<std::mutex> guard {mtx_};
 		// First, check if there's a request for a given <port, protocol> pair
@@ -240,13 +238,17 @@ PortMappingAsyncRequestHandle PortMappingManager::create_port_mapping(uint16_t p
 		h->protocol = protocol;
 		h->set_port_mapping_in_progress(PortMappingAsyncRequest::ClockType::now() + std::chrono::seconds(currentImpl_->get_discovery_timeout_seconds()), mappingId, currentImpl_);
 
-		hasActiveDiscoveries = !activeDiscoveries_.empty();
 		activeDiscoveries_.emplace(ImplMappingId{h->impl->get_impl_type(), mappingId}, h);
+		// An active monitoring thread picks up the new request on its next iteration.
+		if (!monitoringThreadActive_)
+		{
+			monitoringThreadActive_ = true;
+			startMonitoringThread = true;
+		}
 	}
-	if (!hasActiveDiscoveries)
+	if (startMonitoringThread)
 	{
-		// The monitoring thread should aready have finished processing.
-		// So, need to restart it.
+		// Any previous monitoring thread has already left its loop.
 		if (monitoringThread_.joinable())
 		{
 			monitoringThread_.join();
@@ -341,7 +343,11 @@ void PortMappingManager::scheduleCallbacksOnMainThread(CallbacksPerRequest cbReq
 	}
 	for (auto& cb : cbReqMap)
 	{
-		if (cb.first->succeeded() && !cb.second.empty())
+		if (cb.second.empty())
+		{
+			continue;
+		}
+		if (cb.first->succeeded())
 		{
 			wzAsyncExecOnMainThread([callbacks = cb.second, externalHost = cb.first->discoveredIPaddress, externalPort = cb.first->discoveredPort]()
 			{
@@ -351,7 +357,7 @@ void PortMappingManager::scheduleCallbacksOnMainThread(CallbacksPerRequest cbReq
 				}
 			});
 		}
-		else if (cb.first->failed() && !cb.second.empty()) // Failed for any reason or timed out
+		else if (cb.first->failed()) // Failed for any reason or timed out
 		{
 			wzAsyncExecOnMainThread([callbacks = cb.second, status = cb.first->s]()
 			{
@@ -379,6 +385,7 @@ void PortMappingManager::thread_monitor_function()
 
 	CallbacksPerRequest callbacksPerRequest;
 	std::vector<PortMappingAsyncRequestPtr> requestsSwitchingImpl;
+	bool exitedWhenIdle = false;
 	while (!stopRequested_.load(std::memory_order_relaxed))
 	{
 		{
@@ -386,6 +393,9 @@ void PortMappingManager::thread_monitor_function()
 			// If all inflight requests have already finished, stop monitoring changes.
 			if (activeDiscoveries_.empty())
 			{
+				// Cleared in the same critical section as the emptiness check (see `create_port_mapping()`).
+				monitoringThreadActive_ = false;
+				exitedWhenIdle = true;
 				break;
 			}
 			// Go through active discovery requests and collect callbacks to be scheduled
@@ -431,20 +441,27 @@ void PortMappingManager::thread_monitor_function()
 					++it;
 				}
 			}
+			// Move any requestsSwitchingImpl to the appropriate mapping entry in the activeDiscoveriesMap_
+			// NOTE: Must be done while holding `mtx_`.
+			for (const auto& req : requestsSwitchingImpl)
+			{
+				activeDiscoveries_.emplace(ImplMappingId{req->impl->get_impl_type(), req->mappingId}, req);
+			}
+			requestsSwitchingImpl.clear();
 			// Schedule execution of registered callbacks for all requests, which have already
 			// transitioned to some terminal (either success or failure) state.
 			scheduleCallbacksOnMainThread(std::move(callbacksPerRequest));
 		}
 		callbacksPerRequest.clear();
-		// Move any requestsSwitchingImpl to the appropriate mapping entry in the activeDiscoveriesMap_
-		for (const auto& req : requestsSwitchingImpl)
-		{
-			activeDiscoveries_.emplace(ImplMappingId{req->impl->get_impl_type(), req->mappingId}, req);
-		}
-		requestsSwitchingImpl.clear();
 
 		// Sleep for another 50ms and re-check the status for all active requests.
 		std::this_thread::sleep_for(50ms);
+	}
+	// After an idle exit the flag may already belong to a new monitoring thread.
+	if (!exitedWhenIdle)
+	{
+		const std::lock_guard<std::mutex> lock {mtx_};
+		monitoringThreadActive_ = false;
 	}
 }
 
