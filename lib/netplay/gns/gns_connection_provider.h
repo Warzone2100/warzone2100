@@ -85,7 +85,9 @@ public:
 	virtual void disposeConnection(IClientConnection* conn) override;
 	virtual void detachConnection(IClientConnection* conn) override;
 
-	void registerAcceptedConnection(GNSClientConnection* conn);
+	// Create the connection object for a connection queued by the listen socket for `accept()`.
+	// Returns `nullptr` if the connection was disposed of (and its handle closed) while queued.
+	GNSClientConnection* acceptPendingConnection(HSteamNetConnection hConn);
 
 private:
 
