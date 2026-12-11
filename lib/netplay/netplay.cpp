@@ -2470,6 +2470,9 @@ static void NETkickSenderOfInvalidMessage(NETQUEUE playerQueue, const char *mess
 	kickPlayer(playerQueue.index, "Invalid or corrupt message", ERROR_INVALID, true);
 }
 
+/// The names a host sends for slots without a certificate (ex. AI names, which can have any punctuation)
+static constexpr DisplayNameLimits HOST_SENT_NAME_LIMITS = {MAX_PLAYER_NAME_BYTES, MAX_PLAYER_NAME_BYTES, 3, false, false};
+
 ///////////////////////////////////////////////////////////////////////////
 // Check if a message is a system message
 static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
@@ -2970,6 +2973,11 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 				if (cert && !NetPlay.isHost && index != realSelectedPlayer)
 				{
 					sstrcpy(NetPlay.players[index].name, cert->profile.name.c_str());
+				}
+				else if (!NetPlay.isHost && index != realSelectedPlayer)
+				{
+					// (a slot without a certificate, ex. an AI's, shows the name the host sends)
+					sstrcpy(NetPlay.players[index].name, sanitizeDisplayName(NetPlay.players[index].name, HOST_SENT_NAME_LIMITS).c_str());
 				}
 
 				if (wasAllocated && NetPlay.players[index].allocated && strncmp(oldName.c_str(), NetPlay.players[index].name, sizeof(NetPlay.players[index].name)) != 0)
