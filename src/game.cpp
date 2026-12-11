@@ -5075,7 +5075,6 @@ static bool writeMainFile(const std::string &fileName, SDWORD saveType)
 		save.setValue("team", NetPlay.players[i].team);
 		save.setValue("ai", NetPlay.players[i].ai);
 		save.setValue("autoGame", NetPlay.players[i].autoGame);
-		save.setValue("ip", NetPlay.players[i].IPtextAddress);
 		save.setValue("name", getPlayerName(i));
 		save.setValue("nameAI", getAIName(i));
 		save.setValue("recentScore", getMultiPlayRecentScore(i));
