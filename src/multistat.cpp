@@ -65,6 +65,7 @@ static optional<std::chrono::steady_clock::time_point> revealDeadline;   ///< on
 // the local game log entry for the game being played, if any
 static int64_t knownGameId = 0;
 static bool knownGameSawEnd = false;
+static int64_t knownGameReplayId = 0;   ///< the logged game the replay being recorded is of
 
 
 PlayerStatsRank getPlayerStatsRank(const PLAYERSTATS &stats)
@@ -1118,4 +1119,19 @@ void knownGameShutdown()
 	knownPlayersEndGame(knownGameId, knownGameSawEnd, results);
 	knownGameId = 0;
 	knownGameSawEnd = false;
+}
+
+void knownGameReplayStarted()
+{
+	knownGameReplayId = knownGameId;
+}
+
+void knownGameReplaySaved(std::string const &replayPath)
+{
+	const int64_t gameId = knownGameReplayId;
+	knownGameReplayId = 0;
+	if (gameId && !replayPath.empty())
+	{
+		knownPlayersSetReplay(gameId, findHashOfFile(replayPath.c_str()));
+	}
 }

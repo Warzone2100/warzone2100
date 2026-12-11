@@ -35,6 +35,7 @@
 #ifndef __INCLUDED_SRC_KNOWNPLAYERS_H__
 #define __INCLUDED_SRC_KNOWNPLAYERS_H__
 
+#include "lib/framework/crc.h"
 #include "lib/framework/identity.h"
 
 #include <array>
@@ -120,6 +121,18 @@ void knownPlayersPlayerLeft(int64_t gameId, uint32_t slot);
 void knownPlayersSetIdentity(int64_t gameId, uint32_t slot, IdentityId const &identity, KnownPlayerVerifiedBy verifiedBy);
 /// Ends a game log entry. \p results maps slots to won (true) or lost (false), and is only used when \p sawEnd.
 void knownPlayersEndGame(int64_t gameId, bool sawEnd, std::vector<std::pair<uint32_t, bool>> const &results);
+/// Records the SHA-256 of the replay file this client recorded of a game.
+void knownPlayersSetReplay(int64_t gameId, Sha256 const &replayHash);
+
+struct KnownReplayPlayer
+{
+	uint32_t slot = 0;
+	optional<IdentityId> identity;   ///< none for AIs, unverified players and blind players never revealed
+	optional<bool> won;              ///< none when the result isn't known
+};
+/// The players logged for the game of the replay file with this SHA-256, in slot order.
+/// None when it isn't a replay this client recorded of a logged game.
+optional<std::vector<KnownReplayPlayer>> getKnownReplayPlayers(Sha256 const &replayHash);
 
 // ---- what the player card shows -------------------------------------------------------------------
 
