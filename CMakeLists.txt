@@ -1035,6 +1035,13 @@ if(WZ_BUILD_DOWNLOADMANAGER_TEST)
 	target_link_libraries(downloadmanager_test PRIVATE framework nlohmann_json optional-lite)
 endif()
 
+option(WZ_BUILD_DISPLAYNAME_TEST "Build the display name unit test (tests/displayname_test.cpp)" OFF)
+if(WZ_BUILD_DISPLAYNAME_TEST)
+	add_executable(displayname_test "${PROJECT_SOURCE_DIR}/tests/displayname_test.cpp")
+	target_include_directories(displayname_test PRIVATE "${PROJECT_SOURCE_DIR}")
+	target_link_libraries(displayname_test PRIVATE framework utf8proc)
+endif()
+
 option(WZ_BUILD_IDENTITY_TEST "Build the hybrid identity test (tests/identity_test.cpp)" OFF)
 if(WZ_BUILD_IDENTITY_TEST)
 	add_executable(identity_test "${PROJECT_SOURCE_DIR}/tests/identity_test.cpp")
