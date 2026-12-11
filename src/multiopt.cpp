@@ -64,6 +64,7 @@
 #include "multistat.h"
 #include "profiles.h"
 #include "lib/netplay/netsessions.h"
+#include "lib/framework/displayname.h"
 #include "multiint.h"
 #include "multilimit.h"
 #include "multigifts.h"
@@ -214,6 +215,9 @@ bool recvOptions(NETQUEUE queue)
 	}
 	game.maxPlayers = maxPlayers;
 	NETstring(r, game.name, 128);
+	// (the host may have it from its config file, so any punctuation or length can come)
+	static constexpr DisplayNameLimits receivedGameNameLimits = {sizeof(game.name) - 1, sizeof(game.name) - 1, 3, false, false};
+	sstrcpy(game.name, sanitizeDisplayName(game.name, receivedGameNameLimits).c_str());
 	NETuint32_t(r, game.power);
 	NETuint8_t(r, game.base);
 	NETuint8_t(r, game.alliance);
