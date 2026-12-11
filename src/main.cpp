@@ -972,6 +972,7 @@ bool startGameAfterLevelLoad()
 				auto replayFilename = NETreplaySaveStart((currentGameMode == ActivitySink::GameMode::MULTIPLAYER) ? "multiplay" : "skirmish", replayOptions, war_getMaxReplaysSaved(), (currentGameMode == ActivitySink::GameMode::MULTIPLAYER));
 				if (!replayFilename.empty()) {
 					wz_command_interface_output("WZEVENT: replaySaveStarted: %s\n", replayFilename.c_str());
+					knownGameReplayStarted();
 				}
 			}
 			break;
@@ -1190,7 +1191,10 @@ static void stopGameLoop(bool onWzShutdown)
 	clearInfoMessages(); // clear CONPRINTF messages before each new game/mission
 
 	WZGameReplayOptionsHandler replayOptions;
-	NETreplaySaveStop(replayOptions);
+	if (NETreplaySaveStop(replayOptions))
+	{
+		knownGameReplaySaved(NETreplaySaveFilename());
+	}
 	NETshutdownReplay();
 
 	if (gameLoopStatus != GAMECODE_NEWLEVEL)

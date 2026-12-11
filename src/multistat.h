@@ -170,5 +170,9 @@ void knownGameSeatConfirmed(uint32_t player);
 void knownGamePlayerLeft(uint32_t player);
 void knownGameOverShown();
 void knownGameShutdown();
+/// Notes that the replay being recorded is of the logged game.
+void knownGameReplayStarted();
+/// Records the finished replay's SHA-256 with the game it's of, which the Replays screen looks up.
+void knownGameReplaySaved(std::string const &replayPath);
 
 #endif // __INCLUDED_SRC_MULTISTATS_H__

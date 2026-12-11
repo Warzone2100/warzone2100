@@ -36,6 +36,7 @@
 #include "lib/netplay/netreplay.h"
 
 #include "../../gamestate_savegame.h"
+#include "../../knownplayers.h"
 #include "../../levels.h"
 #include "../../mapbrowserinstalled.h"
 #include "../../mapthumbnailworker.h"
@@ -282,11 +283,44 @@ static void readReplayDetails(const std::string &path, LibraryItemDetails &detai
 			}
 			LibraryPlayer entry;
 			entry.name = player.value("name", std::string());
+			entry.slot = slot;
 			entry.team = player.value("team", 0);
 			entry.colour = player.value("colour", 0);
 			entry.ai = ai;
 			entry.you = slot == selected;
 			details.players.push_back(std::move(entry));
+		}
+	}
+	if (options.value("netplay.bComms", false))
+	{
+		details.replayHash = findHashOfFile(path.c_str());
+	}
+}
+
+/// Fills in a replay's players from the game log, if it's a replay this client recorded
+static void fillInLoggedPlayers(LibraryItemDetails &details)
+{
+	if (details.replayHash.isZero())
+	{
+		return;
+	}
+	initKnownPlayers();
+	auto logged = getKnownReplayPlayers(details.replayHash);
+	if (!logged.has_value())
+	{
+		return;
+	}
+	details.logged = true;
+	for (auto &player : details.players)
+	{
+		for (const auto &row : logged.value())
+		{
+			if (row.slot == static_cast<uint32_t>(player.slot))
+			{
+				player.identity = row.identity.value_or(IdentityId());
+				player.won = row.won;
+				break;
+			}
 		}
 	}
 }
@@ -437,7 +471,9 @@ struct LibraryPreviews::Impl : public std::enable_shared_from_this<LibraryPrevie
 		else
 		{
 			queued.erase(result.path);
-			details[result.path] = std::move(result.details);
+			LibraryItemDetails &stored = details[result.path];
+			stored = std::move(result.details);
+			fillInLoggedPlayers(stored);
 		}
 		if (onChanged)
 		{

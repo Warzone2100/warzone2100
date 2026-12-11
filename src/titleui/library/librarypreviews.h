@@ -33,6 +33,9 @@
  * gamestate-info.json sidecar, else its save-info.json, and from a replay's settings) and its preview image (the
  * screenshot a save made from the menus names in its sidecar, else its map's thumbnail).
  *
+ * The players of a replay this client recorded of a multiplayer game are filled in from the game log in
+ * knownplayers2.db, found by the replay file's SHA-256.
+ *
  * Everything is read on a worker thread, only for the items a screen asks about (the rows in or near view, and the
  * selected one). Details are small and kept. Preview textures live in a small LRU cache,
  * and a row that scrolls back into view asks again.
@@ -41,6 +44,7 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/crc.h"
 #include "lib/framework/geometry.h"
+#include "lib/framework/identity.h"
 
 #include <functional>
 #include <memory>
@@ -65,10 +69,14 @@ struct LibraryItemRef
 struct LibraryPlayer
 {
 	std::string name;
+	int slot = 0;
 	int team = 0;
 	int colour = 0;
 	bool ai = false;
 	bool you = false;
+	// From the game log, for a replay this client recorded
+	IdentityId identity;      ///< empty when the log has none (ex. an AI, or a player whose identity wasn't checked)
+	optional<bool> won;       ///< none when the result isn't known
 };
 
 struct LibraryItemDetails
@@ -85,6 +93,8 @@ struct LibraryItemDetails
 	std::vector<std::string> balanceMods; ///< saves: the campaign balance mods' names
 	std::vector<std::string> mods;        ///< the other mods (file names)
 	std::vector<LibraryPlayer> players; ///< replays: the players, in slot order (no spectators)
+	Sha256 replayHash;          ///< multiplayer replays: the file's SHA-256 (zero if not read)
+	bool logged = false;        ///< replays: the players were filled in from the game log
 	std::string previewFile;    ///< saves: the screenshot's file name, in the save's folder (empty if none)
 	WzRect scrollArea;          ///< saves: the tiles the player could scroll over, which the map shows (empty: all)
 };

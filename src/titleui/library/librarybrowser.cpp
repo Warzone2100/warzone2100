@@ -40,6 +40,8 @@
 #include "../menu/menuframe.h"
 #include "../menu/menukeyhints.h"
 #include "../menu/menulist.h"
+#include "../../identitymarks.h"
+#include "../../knownplayers.h"
 #include "../../urlhelpers.h"
 #include "../../version.h"
 
@@ -199,6 +201,20 @@ static std::string matchup(const std::vector<LibraryPlayer> &players)
 	return result;
 }
 
+/// A replay's player's name, or your alias for them
+static std::string playerName(const LibraryPlayer &player)
+{
+	if (!player.identity.empty())
+	{
+		auto label = getIdentityLabel(player.identity);
+		if (label.has_value() && !label->alias.empty())
+		{
+			return label->alias;
+		}
+	}
+	return player.name;
+}
+
 /// "you, Nexus vs Bonecrusher, Cobra" for two sides, else empty
 static std::string sides(const std::vector<LibraryPlayer> &players)
 {
@@ -234,7 +250,7 @@ static std::string sides(const std::vector<LibraryPlayer> &players)
 			{
 				continue;
 			}
-			result += (first ? "" : ", ") + (player.you ? std::string(_("you")) : player.name);
+			result += (first ? "" : ", ") + (player.you ? std::string(_("you")) : playerName(player));
 			first = false;
 		}
 	}
@@ -479,6 +495,8 @@ private:
 		MenuText value{MenuFont::Small};
 		bool player = false;
 		PIELIGHT flag = {};
+		bool mark = false;     ///< draws the identity's mark, or the placeholder of an unchecked identity
+		IdentityId markId;
 	};
 	void addLine(const std::string &label, const std::string &value);
 	void layOut();
@@ -606,14 +624,21 @@ void LibraryDetail::refresh()
 			const char team = static_cast<char>('A' + std::min(std::max(player.team, 0), 25));
 			// TRANSLATORS: a player's team in a replay, ex. "Team A"
 			entry->label.setText(fromUtf8(astringf(_("Team %c"), team)));
-			std::string name = player.you ? std::string(_("You")) : player.name;
+			std::string name = player.you ? std::string(_("You")) : playerName(player);
 			if (player.ai)
 			{
 				joinInto(name, _("AI"));
 			}
+			if (player.won.has_value())
+			{
+				// TRANSLATORS: a player's result in a replay, after their name
+				joinInto(name, player.won.value() ? _("Won") : _("Lost"));
+			}
 			entry->value.setText(fromUtf8(name));
 			entry->player = true;
 			entry->flag = pal_GetTeamColour(player.colour);
+			entry->mark = details.logged && !player.ai;
+			entry->markId = player.identity;
 			lines.push_back(std::move(entry));
 		}
 		const std::string &version = item->replay.versionString.empty() ? details.version : item->replay.versionString;
@@ -713,11 +738,13 @@ void LibraryDetail::display(int xOffset, int yOffset)
 	const int lineH = lineHeight();
 	const int bottom = rect.y() + linesBottom;
 	int teamWidth = 0;
+	bool marks = false;
 	for (const auto &line : lines)
 	{
 		if (line->player)
 		{
 			teamWidth = std::max(teamWidth, line->label.naturalWidth(skin));
+			marks = marks || line->mark;
 		}
 	}
 	for (const auto &line : lines)
@@ -733,7 +760,15 @@ void LibraryDetail::display(int xOffset, int yOffset)
 			skin.drawIcon(MenuIcon::Flag, WzRect(x, y + (lineH - icon) / 2, icon, icon), line->flag);
 			const int labelX = x + icon + m.rowGap / 2;
 			line->label.drawLeft(skin, WzRect(labelX, y, teamWidth, lineH), skin.colors().label);
-			const int valueX = labelX + teamWidth + m.rowGap;
+			int valueX = labelX + teamWidth + m.rowGap;
+			if (marks)
+			{
+				if (line->mark)
+				{
+					drawIdentityMark(line->markId.empty() ? nullptr : &line->markId, valueX, y + (lineH - icon) / 2, icon);
+				}
+				valueX += icon + m.rowGap / 2;
+			}
 			line->value.drawLeft(skin, WzRect(valueX, y, std::max(0, x + w - valueX), lineH), skin.colors().text);
 		}
 		else
@@ -1165,7 +1200,8 @@ bool LibraryBrowser::matchesSearch(const LibraryItem &item) const
 		return true;
 	}
 	return std::any_of(details.players.begin(), details.players.end(), [this](const LibraryPlayer &player) {
-		return toLowerAscii(player.name).find(search) != std::string::npos;
+		return toLowerAscii(player.name).find(search) != std::string::npos
+			|| toLowerAscii(playerName(player)).find(search) != std::string::npos;
 	});
 }
 

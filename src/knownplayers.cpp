@@ -182,6 +182,11 @@ private:
 				db->exec("ALTER TABLE identity_options ADD COLUMN note_updated INTEGER");
 				db->exec("PRAGMA user_version = 2");
 				// fall-through
+			case 2:
+				db->exec("ALTER TABLE games ADD COLUMN replay_sha256 TEXT");
+				db->exec("CREATE INDEX idx_games_replay ON games (replay_sha256)");
+				db->exec("PRAGMA user_version = 3");
+				// fall-through
 			default:
 				break;
 		}
@@ -708,6 +713,63 @@ void knownPlayersEndGame(int64_t gameId, bool sawEnd, std::vector<std::pair<uint
 	}
 	catch (std::exception const &e) {
 		debug(LOG_ERROR, "Failed to record the end of a game: %s", e.what());
+	}
+}
+
+void knownPlayersSetReplay(int64_t gameId, Sha256 const &replayHash)
+{
+	if (!store || !gameId || replayHash.isZero())
+	{
+		return;
+	}
+	try {
+		SQLite::Statement update(store->database(), "UPDATE games SET replay_sha256 = ? WHERE id = ?");
+		update.bind(1, replayHash.toString());
+		update.bind(2, gameId);
+		update.exec();
+	}
+	catch (std::exception const &e) {
+		debug(LOG_ERROR, "Failed to record a game's replay: %s", e.what());
+	}
+}
+
+optional<std::vector<KnownReplayPlayer>> getKnownReplayPlayers(Sha256 const &replayHash)
+{
+	if (!store || replayHash.isZero())
+	{
+		return nullopt;
+	}
+	try {
+		SQLite::Database &db = store->database();
+		SQLite::Statement game(db, "SELECT id FROM games WHERE replay_sha256 = ? ORDER BY id DESC LIMIT 1");
+		game.bind(1, replayHash.toString());
+		if (!game.executeStep())
+		{
+			return nullopt;
+		}
+		SQLite::Statement q(db, "SELECT p.slot, i.pk, p.result FROM game_players p "
+			"LEFT JOIN identities i ON i.id = p.identity_id WHERE p.game_id = ? ORDER BY p.slot");
+		q.bind(1, game.getColumn(0).getInt64());
+		std::vector<KnownReplayPlayer> players;
+		while (q.executeStep())
+		{
+			KnownReplayPlayer p;
+			p.slot = static_cast<uint32_t>(q.getColumn(0).getInt64());
+			if (!q.getColumn(1).isNull())
+			{
+				p.identity = base64Decode(q.getColumn(1).getString());
+			}
+			if (!q.getColumn(2).isNull())
+			{
+				p.won = q.getColumn(2).getInt() == 1;
+			}
+			players.push_back(std::move(p));
+		}
+		return players;
+	}
+	catch (std::exception const &e) {
+		debug(LOG_ERROR, "Failed to read the game of a replay: %s", e.what());
+		return nullopt;
 	}
 }
 
