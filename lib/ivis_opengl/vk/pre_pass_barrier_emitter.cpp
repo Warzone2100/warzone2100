@@ -65,7 +65,8 @@ void PrePassBarrierEmitter::appendImageBarrier(std::vector<::vk::ImageMemoryBarr
 			.setSubresourceRange(::vk::ImageSubresourceRange(_root.getVkImageAspect(texture), mipLevel, 1, arrayLayer, 1))
 			.setSrcAccessMask(srcAccess)
 			.setDstAccessMask(dstAccess));
-	_tracker.set(gfx_api::layoutSubresourceKey(texture, arrayLayer, mipLevel), newLayout);
+	_tracker.setAfterBarrier(gfx_api::layoutSubresourceKey(texture, arrayLayer, mipLevel), newLayout,
+		dstStage, dstAccess);
 }
 
 void PrePassBarrierEmitter::emitBatch(const gfx_api::ExecutionBatch& batch,
@@ -133,13 +134,26 @@ void PrePassBarrierEmitter::emitBatch(const gfx_api::ExecutionBatch& batch,
 				&& barrierOp.producerScope == gfx_api::ReadProducerScope::InGraph
 				&& graphicsSampled)
 			{
+				// No barrier, so the read's stage still has to be visible to a later External user.
+				_tracker.noteUse(subresource, layoutConsumerSync(vkNewLayout).stage);
 				continue;
 			}
 
 			const gfx_api::CompileImageLayout recipeOldLayout = barrierOp.producerScope == gfx_api::ReadProducerScope::External
 				? fromVkImageLayout(vkOldLayout)
 				: barrierOp.oldLayout;
-			const BarrierRecipe recipe = getBarrierRecipe(recipeOldLayout, barrierOp.newLayout, barrierOp.srcUse, barrierOp.dstUse);
+			BarrierRecipe recipe = getBarrierRecipe(recipeOldLayout, barrierOp.newLayout, barrierOp.srcUse, barrierOp.dstUse);
+			// External old layouts come from a previous frame. The layout alone cannot name the stage that
+			// last touched the image (a compute read left in ShaderReadOnly would look like a fragment read).
+			if (barrierOp.producerScope == gfx_api::ReadProducerScope::External)
+			{
+				const TrackedImageState tracked = _tracker.state(subresource);
+				if (tracked.stages)
+				{
+					recipe.srcStage = tracked.stages;
+					recipe.srcAccess = tracked.writeAccess;
+				}
+			}
 			appendImageBarrier(_scratch, srcStage, dstStage,
 				barrierOp.texture, barrierOp.arrayLayer, barrierOp.mipLevel,
 				vkOldLayout, vkNewLayout,
