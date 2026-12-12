@@ -52,6 +52,7 @@ struct ArmedTouch
 	float y = 0.f;
 	uint32_t armedAt = 0;          // realTime
 	uint32_t untilLongPress = 0;   // ms
+	bool pen = false;
 };
 static nonstd::optional<ArmedTouch> armedTouch;
 
@@ -88,7 +89,7 @@ public:
 	void display(int, int) override
 	{
 		// (the touch bindings don't run while the game is paused, so they may not see the finger lift)
-		if (armedTouch.has_value() && inputTouchFingersDown(TouchRoute::World) == 0)
+		if (armedTouch.has_value() && (armedTouch->pen ? !inputPenTipPress().has_value() : inputTouchFingersDown(TouchRoute::World) == 0))
 		{
 			armedTouch.reset();
 		}
@@ -129,6 +130,12 @@ void touchFeedbackArmed(float x, float y, uint32_t armDelayMs, uint32_t longPres
 	touch.armedAt = realTime;
 	touch.untilLongPress = (longPressDelayMs > armDelayMs) ? longPressDelayMs - armDelayMs : 0;
 	armedTouch = touch;
+}
+
+void touchFeedbackPenArmed(float x, float y, uint32_t heldMs, uint32_t longPressDelayMs)
+{
+	touchFeedbackArmed(x, y, heldMs, longPressDelayMs);
+	armedTouch->pen = true;
 }
 
 void touchFeedbackEnded()

@@ -72,6 +72,10 @@ bool wzSDLOneTimeInitSubsystem(uint32_t subsystem_flag);
 void wzWarpMouseToLogicalPos(int logicalX, int logicalY);
 
 void inputNoteTouchPointerInput();
+void inputNotePenPointerInput();
+void inputNotePenEraserTouch();
+// Converts window coordinates to logical screen coordinates
+Vector2i inputLogicalPosFromWindow(float x, float y);
 
 // Simulates one finger going down (0), moving (1) or up (2) at the given logical screen coordinates, for tests
 void wzSimulateTouch(int phase, int logicalX, int logicalY);

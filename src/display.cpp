@@ -32,6 +32,7 @@
 #include "lib/framework/gamepad_input.h"
 #include "input/gamepadbindings.h"
 #include "input/touchbindings.h"
+#include "input/touchfeedback.h"
 #include "lib/framework/strres.h"
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/pietypes.h"
@@ -926,6 +927,60 @@ void worldDoubleAction(BASE_OBJECT *target)
 	dealWithLMBDClick(target);
 }
 
+// The player's own object under a still pen tip on the 3D view, if nothing else (ex. placing a building) uses the
+// press
+static BASE_OBJECT *penHoldTarget(const PenTipPress &press)
+{
+	if (press.travel > inputTouchGestureTunables().slop || selectedPlayer >= MAX_PLAYERS
+	    || buildState != BUILD3D_NONE || tryingToGetLocation() || dragBox3D.status == DRAG_DRAGGING
+	    || wallDrag.status != DRAG_INACTIVE || rotActive || panActive || bDisplayMultiJoiningStatus
+	    || (radarVisible() && CoordInRadar(mouseX(), mouseY())) || isMouseOverScreenOverlayChild(mouseX(), mouseY())
+	    || widgPointerHitTest(psWScreen, mouseX(), mouseY()))
+	{
+		return nullptr;
+	}
+	BASE_OBJECT *target = objectAt(WorldPoint::pointer());
+	if (target == nullptr || target->player != selectedPlayer || (target->type != OBJ_DROID && target->type != OBJ_STRUCTURE))
+	{
+		return nullptr;
+	}
+	return target;
+}
+
+// A pen tip held still on the player's own object acts as a right-click, for pens without a barrel button. The left
+// press is then cancelled.
+static void processPenHold()
+{
+	static bool armed = false;
+	const optional<PenTipPress> press = inputPenTipPress();
+	BASE_OBJECT *target = press.has_value() ? penHoldTarget(press.value()) : nullptr;
+	if (target == nullptr)
+	{
+		if (armed)
+		{
+			touchFeedbackEnded();
+			armed = false;
+		}
+		return;
+	}
+	const TouchGestureTunables &tunables = inputTouchGestureTunables();
+	if (press->heldMs >= tunables.longPressDelayMs)
+	{
+		touchFeedbackEnded();
+		armed = false;
+		inputPenCancelTipPress();
+		const WorldPoint at = WorldPoint::pointer();
+		OrderSourceScope orderScope(pointerOrderSource(at, false));
+		worldSecondaryAction(at, target, ClickModifiers::fromKeyboard(), bEffectiveRightClickOrders);
+		return;
+	}
+	if (!armed && press->heldMs >= tunables.armDelayMs)
+	{
+		touchFeedbackPenArmed(static_cast<float>(mouseX()), static_cast<float>(mouseY()), press->heldMs, tunables.longPressDelayMs);
+		armed = true;
+	}
+}
+
 //don't want to do any of these whilst in the Intelligence Screen
 void processMouseClickInput()
 {
@@ -960,6 +1015,13 @@ void processMouseClickInput()
 		// Fingers on the 3D view act through the touch bindings, and one that landed on the UI doesn't act on it
 		return;
 	}
+
+	if (inputPenEraserPressed() && !isMouseOverScreenOverlayChild(mouseX(), mouseY()))
+	{
+		worldDeselect();
+	}
+
+	processPenHold();
 
 	ignoreOrder = CheckFinishedFindPosition();
 
@@ -1514,6 +1576,11 @@ static inline bool shouldProcessEdgeScroll()
 	if (inputActiveSource() == InputSource::Touch)
 	{
 		// The pointer stays where the last touch ended
+		return false;
+	}
+	if (inputLastPointerInputWasPen())
+	{
+		// Pens hover near the edges on the way to the HUD, and leave the pointer behind when lifted away
 		return false;
 	}
 	return wzMouseInWindow() || (bEdgeScrollOutsideWindowBounds && wzWindowHasFocus());
