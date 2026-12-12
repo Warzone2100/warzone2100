@@ -63,6 +63,7 @@
 #include "cursors_sdl.h"
 #include "sdl_gamepad.h"
 #include "sdl_touch.h"
+#include "sdl_pen.h"
 #include <algorithm>
 #include <map>
 #include <locale.h>
@@ -239,6 +240,8 @@ void* GetTextEventsOwner = nullptr;
 /* On-screen keyboard support */
 static uint32_t physicalKeyPressCount = 0;
 static bool lastPointerInputWasTouch = false;
+static bool lastPointerInputWasPen = false;
+static bool penEraserTouched = false;
 static bool mouseTookOverPointer = false;	// since the last frame
 static bool systemScreenKeyboardSuppressed = false;
 
@@ -1382,6 +1385,33 @@ static void noteMousePointerInput()
 {
 	mouseTookOverPointer = mouseTookOverPointer || lastPointerInputWasTouch;
 	lastPointerInputWasTouch = false;
+	lastPointerInputWasPen = false;
+}
+
+void inputNotePenPointerInput()
+{
+	noteMousePointerInput();
+	lastPointerInputWasPen = true;
+}
+
+bool inputLastPointerInputWasPen()
+{
+	return lastPointerInputWasPen && !lastPointerInputWasTouch;
+}
+
+void inputNotePenEraserTouch()
+{
+	penEraserTouched = true;
+}
+
+bool inputPenEraserPressed()
+{
+	return penEraserTouched;
+}
+
+Vector2i inputLogicalPosFromWindow(float x, float y)
+{
+	return Vector2i(static_cast<int>(x / current_displayScaleFactor), static_cast<int>(y / current_displayScaleFactor));
 }
 
 bool inputMouseTookOverPointer()
@@ -1612,6 +1642,7 @@ MousePresses const &inputGetClicks()
 void inputNewFrame(void)
 {
 	mouseTookOverPointer = false;
+	penEraserTouched = false;
 
 	// handle the keyboard
 	for (unsigned int i = 0; i < KEY_MAXSCAN; i++)
@@ -3768,6 +3799,7 @@ bool wzMainScreenSetup(optional<video_backend> backend, int antialiasing, WINDOW
 	{
 		debug(LOG_WARNING, "Failed to set hint: SDL_HINT_TOUCH_MOUSE_EVENTS");
 	}
+	inputInitialisePen();
 
 	int minOnFocusLossSettingVal = war_getMinimizeOnFocusLoss();
 	if (minOnFocusLossSettingVal < -1 || minOnFocusLossSettingVal > 1)
@@ -4186,6 +4218,15 @@ void wzEventLoopOneFrame(void* arg)
 			break;
 		case SDL_EVENT_MOUSE_WHEEL:
 			inputHandleMouseWheelEvent(&event.wheel);
+			break;
+		case SDL_EVENT_PEN_PROXIMITY_IN:
+		case SDL_EVENT_PEN_PROXIMITY_OUT:
+		case SDL_EVENT_PEN_DOWN:
+		case SDL_EVENT_PEN_UP:
+		case SDL_EVENT_PEN_BUTTON_DOWN:
+		case SDL_EVENT_PEN_BUTTON_UP:
+		case SDL_EVENT_PEN_MOTION:
+			inputHandlePenEvent(event);
 			break;
 		case SDL_EVENT_TEXT_INPUT:	// SDL now handles text input differently
 			inputhandleText(&event.text);
