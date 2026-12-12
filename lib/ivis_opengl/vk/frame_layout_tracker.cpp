@@ -28,14 +28,26 @@
 
 #include "gfx_api_vk.h"
 #include "render_graph/layout_subresource.h"
+#include "vk/layout_sync.h"
 #include "vk/layout_translation.h"
 
 namespace gfx_api::vk
 {
 
+namespace
+{
+
+constexpr ::vk::AccessFlags kTrackedWriteAccessMask =
+	::vk::AccessFlagBits::eShaderWrite
+	| ::vk::AccessFlagBits::eColorAttachmentWrite
+	| ::vk::AccessFlagBits::eDepthStencilAttachmentWrite
+	| ::vk::AccessFlagBits::eTransferWrite;
+
+} // namespace
+
 void FrameLayoutTracker::reset()
 {
-	_layouts.clear();
+	_states.clear();
 	_swapchainTouchedThisFrame = false;
 }
 
@@ -56,10 +68,45 @@ void FrameLayoutTracker::set(gfx_api::abstract_texture* texture, ::vk::ImageLayo
 
 void FrameLayoutTracker::set(const gfx_api::LayoutSubresourceKey& subresource, ::vk::ImageLayout layout)
 {
-	if (subresource.texture != nullptr)
+	if (subresource.texture == nullptr)
 	{
-		_layouts[subresource] = layout;
+		return;
 	}
+	// Layout-derived scope. Exact for attachment writes (post-pass updates); conservative elsewhere.
+	const LayoutSync producer = layoutProducerSync(layout);
+	TrackedImageState tracked;
+	tracked.layout = layout;
+	tracked.stages = producer.stage;
+	tracked.writeAccess = producer.access & kTrackedWriteAccessMask;
+	_states[subresource] = tracked;
+}
+
+void FrameLayoutTracker::setAfterBarrier(const gfx_api::LayoutSubresourceKey& subresource, ::vk::ImageLayout layout,
+	::vk::PipelineStageFlags dstStages, ::vk::AccessFlags dstAccess)
+{
+	if (subresource.texture == nullptr)
+	{
+		return;
+	}
+	TrackedImageState tracked;
+	tracked.layout = layout;
+	tracked.stages = dstStages;
+	tracked.writeAccess = dstAccess & kTrackedWriteAccessMask;
+	_states[subresource] = tracked;
+}
+
+void FrameLayoutTracker::noteUse(const gfx_api::LayoutSubresourceKey& subresource, ::vk::PipelineStageFlags stages)
+{
+	if (subresource.texture == nullptr || !stages)
+	{
+		return;
+	}
+	const auto it = _states.find(subresource);
+	if (it == _states.end())
+	{
+		return;
+	}
+	it->second.stages |= stages;
 }
 
 void FrameLayoutTracker::erase(gfx_api::abstract_texture* texture)
@@ -71,7 +118,7 @@ void FrameLayoutTracker::erase(const gfx_api::LayoutSubresourceKey& subresource)
 {
 	if (subresource.texture != nullptr)
 	{
-		_layouts.erase(subresource);
+		_states.erase(subresource);
 	}
 }
 
@@ -81,11 +128,11 @@ void FrameLayoutTracker::eraseTexture(gfx_api::abstract_texture* texture)
 	{
 		return;
 	}
-	for (auto it = _layouts.begin(); it != _layouts.end();)
+	for (auto it = _states.begin(); it != _states.end();)
 	{
 		if (it->first.texture == texture)
 		{
-			it = _layouts.erase(it);
+			it = _states.erase(it);
 		}
 		else
 		{
@@ -101,16 +148,21 @@ void FrameLayoutTracker::eraseTexture(gfx_api::abstract_texture* texture)
 
 ::vk::ImageLayout FrameLayoutTracker::get(const gfx_api::LayoutSubresourceKey& subresource) const
 {
+	return state(subresource).layout;
+}
+
+TrackedImageState FrameLayoutTracker::state(const gfx_api::LayoutSubresourceKey& subresource) const
+{
 	if (subresource.texture == nullptr)
 	{
-		return ::vk::ImageLayout::eUndefined;
+		return {};
 	}
-	const auto it = _layouts.find(subresource);
-	if (it != _layouts.end())
+	const auto it = _states.find(subresource);
+	if (it != _states.end())
 	{
 		return it->second;
 	}
-	return ::vk::ImageLayout::eUndefined;
+	return {};
 }
 
 void FrameLayoutTracker::applyPostPassUpdates(const gfx_api::CompiledPass& pass)

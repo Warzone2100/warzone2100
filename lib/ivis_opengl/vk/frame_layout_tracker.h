@@ -40,12 +40,22 @@ struct VkRoot;
 namespace gfx_api::vk
 {
 
+/// Last layout plus the stages and write accesses since the last barrier on the subresource.
+/// `stages` empty means unknown: callers fall back to layout-derived sync.
+struct TrackedImageState
+{
+	::vk::ImageLayout layout = ::vk::ImageLayout::eUndefined;
+	::vk::PipelineStageFlags stages {};
+	/// Write access bits only. Reads need an execution dependency, not a memory one.
+	::vk::AccessFlags writeAccess {};
+};
+
 /// <summary>
 /// Runtime per-subresource layout map for the current frame.
 ///
 /// Separate from compile-time `LayoutStateMap` in `layout_timeline`. Consumed by
-/// `PrePassBarrierEmitter` (External read old layouts), post-pass updates from
-/// `CompiledPass` and the single swapchain present transition.
+/// `PrePassBarrierEmitter` (External read old layouts and the stages that last used them),
+/// post-pass updates from `CompiledPass` and the single swapchain present transition.
 /// </summary>
 class FrameLayoutTracker
 {
@@ -60,6 +70,12 @@ public:
 	bool swapchainTouchedThisFrame() const { return _swapchainTouchedThisFrame; }
 	void set(gfx_api::abstract_texture* texture, ::vk::ImageLayout layout);
 	void set(const gfx_api::LayoutSubresourceKey& subresource, ::vk::ImageLayout layout);
+	/// Records a barrier: layout becomes `layout`, and stages/access reset to the barrier's destination scope.
+	void setAfterBarrier(const gfx_api::LayoutSubresourceKey& subresource, ::vk::ImageLayout layout,
+		::vk::PipelineStageFlags dstStages, ::vk::AccessFlags dstAccess);
+	/// Adds a use that needed no barrier (same-layout read). Layout is unchanged.
+	/// No-op when the subresource is not already tracked.
+	void noteUse(const gfx_api::LayoutSubresourceKey& subresource, ::vk::PipelineStageFlags stages);
 	void erase(gfx_api::abstract_texture* texture);
 	void erase(const gfx_api::LayoutSubresourceKey& subresource);
 	/// Drops every tracked subresource of the texture (all layers and mips).
@@ -67,6 +83,8 @@ public:
 	/// Returns tracked layout for the subresource, or eUndefined when not in the map.
 	::vk::ImageLayout get(gfx_api::abstract_texture* texture) const;
 	::vk::ImageLayout get(const gfx_api::LayoutSubresourceKey& subresource) const;
+	/// Full tracked state, or a default (undefined layout, empty scope) when not in the map.
+	TrackedImageState state(const gfx_api::LayoutSubresourceKey& subresource) const;
 
 	/// Applies `CompiledPass::postPassLayoutUpdates` after a graph pass ends.
 	void applyPostPassUpdates(const gfx_api::CompiledPass& pass);
@@ -76,7 +94,7 @@ public:
 		gfx_api::abstract_texture* swapchainColor);
 
 private:
-	std::unordered_map<gfx_api::LayoutSubresourceKey, ::vk::ImageLayout, gfx_api::LayoutSubresourceKeyHash> _layouts;
+	std::unordered_map<gfx_api::LayoutSubresourceKey, TrackedImageState, gfx_api::LayoutSubresourceKeyHash> _states;
 	bool _swapchainTouchedThisFrame = false;
 };
 

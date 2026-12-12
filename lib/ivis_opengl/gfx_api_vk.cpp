@@ -7335,7 +7335,9 @@ void VkRoot::transitionImageLayout(vk::CommandBuffer cmdBuffer,
 		.setDstAccessMask(dstAccess);
 
 	cmdBuffer.pipelineBarrier(srcStage, dstStage, vk::DependencyFlags(), nullptr, nullptr, barrier, vkDynLoader);
-	setImageLayout(subresource, newLayout);
+	ASSERT(!uploadOwnedTextureLayout(subresource).has_value(),
+		"Upload-owned textures track their own layout and must not enter the frame layout tracker");
+	_frameLayoutTracker.setAfterBarrier(subresource, newLayout, dstStage, dstAccess);
 }
 
 void VkRoot::transitionImageLayout(vk::CommandBuffer cmdBuffer, gfx_api::abstract_texture* texture, vk::ImageLayout oldLayout,
