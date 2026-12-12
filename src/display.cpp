@@ -961,6 +961,11 @@ void processMouseClickInput()
 		return;
 	}
 
+	if (inputPenEraserPressed() && !isMouseOverScreenOverlayChild(mouseX(), mouseY()))
+	{
+		worldDeselect();
+	}
+
 	ignoreOrder = CheckFinishedFindPosition();
 
 	CheckStartWallDrag();
@@ -1514,6 +1519,11 @@ static inline bool shouldProcessEdgeScroll()
 	if (inputActiveSource() == InputSource::Touch)
 	{
 		// The pointer stays where the last touch ended
+		return false;
+	}
+	if (inputLastPointerInputWasPen())
+	{
+		// Pens hover near the edges on the way to the HUD, and leave the pointer behind when lifted away
 		return false;
 	}
 	return wzMouseInWindow() || (bEdgeScrollOutsideWindowBounds && wzWindowHasFocus());
