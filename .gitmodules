@@ -98,3 +98,6 @@
 [submodule "3rdparty/thorvg"]
 	path = 3rdparty/thorvg
 	url = https://github.com/thorvg/thorvg.git
+[submodule "3rdparty/fast_float"]
+	path = 3rdparty/fast_float
+	url = https://github.com/fastfloat/fast_float.git

@@ -34,16 +34,24 @@ using nonstd::nullopt;
 namespace gfx_api
 {
 	struct texture; // forward-declare
+	class TextureLoadEnvironment; // forward-declare
+	struct PreparedTexture; // forward-declare
 
 	void initBasisTranscoder();
 
 	// True while every basis transcode target this device would use has an sRGB counterpart
 	bool basisTranscodeSrgbComplete();
 
+	optional<gfx_api::pixel_format> getBestAvailableTranscodeFormatForBasis(const TextureLoadEnvironment& env, gfx_api::pixel_format_target target, gfx_api::texture_type textureType);
 	optional<gfx_api::pixel_format> getBestAvailableTranscodeFormatForBasis(gfx_api::pixel_format_target target, gfx_api::texture_type textureType);
 
 	std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis(const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target,  optional<gfx_api::pixel_format> desiredFormat = nullopt, uint32_t maxWidth = UINT32_MAX, uint32_t maxHeight = UINT32_MAX);
 
+	// The environment overloads are safe to call from a background thread
+	/// With placeholders, only the header is read: the levels are iV_PlaceholderImage of the sizes and format transcoding would give
+	std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis(const TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target,  optional<gfx_api::pixel_format> desiredFormat = nullopt, uint32_t maxWidth = UINT32_MAX, uint32_t maxHeight = UINT32_MAX, bool placeholders = false);
+
+	PreparedTexture prepareTextureFromFile_KTX2(const TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, int maxWidth = -1, int maxHeight = -1);
 	gfx_api::texture* loadImageTextureFromFile_KTX2(const std::string& filename, gfx_api::texture_type textureType, int maxWidth = -1, int maxHeight = -1);
-	std::unique_ptr<iV_Image> loadUncompressedImageFromFile_KTX2(const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, int maxWidth = -1, int maxHeight = -1);
+	std::unique_ptr<iV_Image> loadUncompressedImageFromFile_KTX2(const TextureLoadEnvironment& env, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, int maxWidth = -1, int maxHeight = -1);
 }

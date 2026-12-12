@@ -122,7 +122,9 @@ err:
 	return ret == 0;
 }
 
-bool iV_loadImage_PNG2(const char *fileName, iV_Image& image, bool forceRGBA8 /*= false*/, bool quietOnOpenFail /*= false*/)
+// Reads the PNG file's header and picks the same output format as decoding it would.
+// With pImage, it then decodes the image into it. With pInfo (and no pImage), it only reports the size and channels.
+static bool loadPNGFile(const char *fileName, iV_Image *pImage, PNGImageInfo *pInfo, bool forceRGBA8, bool quietOnOpenFail)
 {
 	spng_format fmt = SPNG_FMT_RGBA8;
 	int decode_flags = SPNG_DECODE_TRNS;
@@ -229,19 +231,28 @@ bool iV_loadImage_PNG2(const char *fileName, iV_Image& image, bool forceRGBA8 /*
 		goto err;
 	}
 
-	if (!image.allocate(ihdr.width, ihdr.height, channels))
+	if (pImage == nullptr)
+	{
+		// Only the header was asked for
+		pInfo->width = ihdr.width;
+		pInfo->height = ihdr.height;
+		pInfo->channels = channels;
+		goto err; // (ret is 0: success)
+	}
+
+	if (!pImage->allocate(ihdr.width, ihdr.height, channels))
 	{
 		ret = -1;
 		goto err;
 	}
-	if (image.data_size() != image_size)
+	if (pImage->data_size() != image_size)
 	{
 		ret = -1;
 		goto err;
 	}
 
 	/* Decode to 8-bit RGBA */
-	ret = spng_decode_image(ctx, image.bmp_w(), image.data_size(), fmt, decode_flags);
+	ret = spng_decode_image(ctx, pImage->bmp_w(), pImage->data_size(), fmt, decode_flags);
 	if (ret) goto err;
 
 err:
@@ -253,6 +264,16 @@ err:
 	}
 
 	return ret == 0;
+}
+
+bool iV_loadImage_PNG2(const char *fileName, iV_Image& image, bool forceRGBA8 /*= false*/, bool quietOnOpenFail /*= false*/)
+{
+	return loadPNGFile(fileName, &image, nullptr, forceRGBA8, quietOnOpenFail);
+}
+
+bool iV_loadImageInfo_PNG2(const char *fileName, PNGImageInfo& info, bool forceRGBA8 /*= false*/, bool quietOnOpenFail /*= false*/)
+{
+	return loadPNGFile(fileName, nullptr, &info, forceRGBA8, quietOnOpenFail);
 }
 
 struct MemoryBufferInputStream

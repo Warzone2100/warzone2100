@@ -284,6 +284,7 @@ lib/framework/lexer_input.cpp
 lib/framework/mac_wrapper.cpp
 lib/framework/memory_pool.cpp
 lib/framework/physfs_ext.cpp
+lib/framework/profiling.cpp
 lib/framework/resource_loading_controller.cpp
 lib/framework/stdio_ext.cpp
 lib/framework/stringsearch.cpp
@@ -567,7 +568,6 @@ src/oprint.cpp
 src/order.cpp
 src/pointtree.cpp
 src/power.cpp
-src/profiling.cpp
 src/projectile.cpp
 src/qtscript.cpp
 src/quickjs_backend.cpp

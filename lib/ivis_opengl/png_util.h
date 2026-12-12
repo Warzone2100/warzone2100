@@ -57,6 +57,16 @@ bool iV_loadImage_PNG(const char *fileName, iV_Image *image);
 
 bool iV_loadImage_PNG2(const char *fileName, iV_Image& image, bool forceRGBA8 = false, bool quietOnOpenFail = false);
 
+/// The size and channel count of the image iV_loadImage_PNG2() would give for this file (with the same
+/// arguments), from the file's header: without decoding the image.
+struct PNGImageInfo
+{
+	unsigned int width = 0;
+	unsigned int height = 0;
+	unsigned int channels = 0;
+};
+bool iV_loadImageInfo_PNG2(const char *fileName, PNGImageInfo& info, bool forceRGBA8 = false, bool quietOnOpenFail = false);
+
 /*!
  * Load a PNG from a memory buffer into an image
  *

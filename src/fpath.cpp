@@ -44,7 +44,7 @@
 #include "fpath.h"
 #include "pathfinding_backend.h"
 #include "congestion_overlay.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "game_world.h"
 #include "perfcounters.h"
 

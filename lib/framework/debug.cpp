@@ -32,6 +32,7 @@
 #include <time.h>
 #include "string_ext.h"
 #include "wzapp.h"
+#include "background_tasks.h"
 #include <map>
 #include <string>
 // On Fedora 40, GCC 14 produces false-positive warnings for -Walloc-zero
@@ -637,7 +638,17 @@ void _debugFromGfxCallback(int line, code_part part, const char *function, const
 	{
 		if (part == LOG_FATAL)
 		{
-			debugDisplayFatalErrorMsgBox(pStartOutputLineContents);
+			if (wz::isBackgroundWorkerThread())
+			{
+				// Dialogs (and the window mode change) belong to the main thread
+				wzAsyncExecOnMainThread([outputLogLine = std::string(pStartOutputLineContents)]() {
+					debugDisplayFatalErrorMsgBox(outputLogLine.c_str());
+				});
+			}
+			else
+			{
+				debugDisplayFatalErrorMsgBox(pStartOutputLineContents);
+			}
 		}
 	}
 }

@@ -49,6 +49,8 @@
 
 #include "ivisdef.h" // for imd structures
 #include "imd.h" // for imd structures
+#include "imdlinereader.h"
+#include "imdvertexweld.h"
 #include "tex.h" // texture page loading
 
 #include <glm/vec4.hpp>
@@ -78,6 +80,7 @@ static size_t modelTextureLoadingFailures = 0;
 static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const char **ppFileData, const char *FileDataEnd, bool skipGPUData, bool skipDuplicateLoadChecks = false);
 static bool _imd_load_level_textures(const iIMDShape& s, size_t tilesetIdx, iIMDShapeTextures& output);
 static std::unique_ptr<iIMDShape> tryLoadDisplayModelInternal(const WzString &path, const WzString &filename, bool skipGPUupload, bool skipDuplicateLoadChecks = false);
+static void modelPrefetchTexturesOfLoadedModel(iIMDBaseShape& baseModel);
 
 iIMDShape::~iIMDShape()
 {
@@ -286,6 +289,7 @@ size_t getModelTextureLoadingFailuresCount()
 
 void modelShutdown()
 {
+	modelEndTexturePrefetch();
 	models.clear();
 	modelsBeingLoaded.clear();
 	modelLoadingErrors = 0;
@@ -397,14 +401,14 @@ bool tryLoad(const WzString &path, const WzString &filename)
 	ASSERT_OR_RETURN(false, baseInsertResult.second, "%s: Loaded duplicate model? (%s)", filename.toUtf8().c_str(), modelName.toUtf8().c_str());
 	// do NOT use baseModel after this point!
 
-	if (!graphics_override_model)
+	if (graphics_override_model)
 	{
-		// no graphics override - just use the base model as the display model (the default)
-		return true;
+		// there *is* a graphics override version of this model - swap out the base model's displayModel for the graphics override model
+		baseInsertResult.first->second->replaceDisplayModel(std::move(graphics_override_model));
 	}
+	// (otherwise: no graphics override - just use the base model as the display model, the default)
 
-	// there *is* a graphics override version of this model - swap out the base model's displayModel for the graphics override model
-	baseInsertResult.first->second->replaceDisplayModel(std::move(graphics_override_model));
+	modelPrefetchTexturesOfLoadedModel(*baseInsertResult.first->second);
 	return true;
 }
 
@@ -449,114 +453,6 @@ iIMDBaseShape *modelGet(const WzString &filename)
 	}
 	debug(LOG_ERROR, "Could not find: %s", name.toUtf8().c_str());
 	return nullptr;
-}
-
-struct IMD_Line
-{
-	std::string lineContents;
-	const char *pNextLineBegin = nullptr; // a pointer to the data after this line (including past any newline characters)
-
-	void reset()
-	{
-		lineContents.clear();
-		pNextLineBegin = nullptr;
-	}
-};
-
-static bool _imd_get_next_line(const char *pFileData, const char *FileDataEnd, IMD_Line& output)
-{
-	if (pFileData == nullptr) { output.reset(); return false; }
-	const char *pCurrLineBegin = pFileData;
-	const char *pLineEnd = nullptr;
-	const char *pNextLineBegin = nullptr;
-	const char *pLineCommentStarted = nullptr;
-
-	bool getNextLine = false;
-	bool foundNonWhitespace = false; // found non whitespace, non-comment characters
-	do
-	{
-		for (const char* pCurr = pCurrLineBegin; pCurr != FileDataEnd; ++pCurr)
-		{
-			if (*pCurr == '\n' || *pCurr == '\r')
-			{
-				if (!pLineEnd) { pLineEnd = pCurr; }
-			}
-			else if (pLineEnd != nullptr)
-			{
-				// found a prior newline, and now found the beginning of the next line
-				pNextLineBegin = pCurr;
-				break;
-			}
-			else if (*pCurr == '#')
-			{
-				if (!pLineCommentStarted)
-				{
-					if (foundNonWhitespace)
-					{
-						pLineCommentStarted = pCurr;
-					}
-					else
-					{
-						// ignore whitespace before a '#' that effectively starts a line
-						pLineCommentStarted = pCurrLineBegin;
-					}
-				}
-			}
-			else if (*pCurr != ' ' && *pCurr != '\t')
-			{
-				// found non-whitespace character
-				if (!pLineCommentStarted)
-				{
-					foundNonWhitespace = true;
-				}
-			}
-		}
-
-		if (pNextLineBegin == nullptr)
-		{
-			pNextLineBegin = FileDataEnd;
-		}
-
-		if (pLineCommentStarted && pLineCommentStarted == pCurrLineBegin)
-		{
-			// skip lines that begin with a '#'
-			if (!pLineEnd)
-			{
-				// last line was a comment - ignore
-				output.reset();
-				return false;
-			}
-			pCurrLineBegin = pLineEnd;
-			pLineEnd = nullptr;
-			pNextLineBegin = nullptr;
-			pLineCommentStarted = nullptr;
-			getNextLine = true;
-			foundNonWhitespace = false;
-		}
-	} while (getNextLine);
-
-	if (pLineCommentStarted)
-	{
-		pLineEnd = pLineCommentStarted;
-	}
-
-	if (!pLineEnd)
-	{
-		if (foundNonWhitespace)
-		{
-			// last line had actual data on it
-			pLineEnd = FileDataEnd;
-			pNextLineBegin = FileDataEnd;
-		}
-		else
-		{
-			output.reset();
-			return false; // no more lines
-		}
-	}
-	output.lineContents.assign(pFileData, (pLineEnd - pFileData));
-	output.pNextLineBegin = pNextLineBegin;
-	return true;
 }
 
 typedef std::unordered_map<std::string, std::string> LevelTextureFilesMapping;
@@ -636,7 +532,7 @@ static bool _imd_load_level_settings(const WzString &filename, const char **ppFi
 	IMD_Line lineToProcess;
 
 	// TYPE <hex number>
-	if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+	if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 	{
 		if (globalScope)
 		{
@@ -672,7 +568,7 @@ static bool _imd_load_level_settings(const WzString &filename, const char **ppFi
 	auto getNextPossibleLevelSettingLine = [&]() -> bool {
 		pFileData = lineToProcess.pNextLineBegin;
 		*ppFileData = pFileData;
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			return false;
@@ -782,23 +678,21 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 	for (unsigned i = 0; i < s->polys.size(); i++)
 	{
 		iIMDPoly *poly = &s->polys[i];
-		unsigned int flags, npnts;
-		int cnt;
+		uint32_t flags, npnts;
 
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			debug(LOG_ERROR, "File corrupt - could not read next polygon line (EOF)");
 			return false;
 		}
 
-		const char* pRestOfLine = lineToProcess.lineContents.c_str();
-		if (sscanf(pRestOfLine, "%x %u%n", &flags, &npnts, &cnt) != 2)
+		IMD_LineFields fields(lineToProcess.lineContents);
+		if (!fields.readHex(flags) || !fields.readUnsigned(npnts))
 		{
 			debug(LOG_ERROR, "(_load_polys) [poly %u] error loading flags and npoints", i);
 			return false;
 		}
-		pRestOfLine += cnt;
 
 		if (shadowPolys)
 		{
@@ -807,12 +701,11 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 
 		poly->flags = flags;
 		ASSERT_OR_RETURN(false, npnts == 3, "Invalid polygon size (%d)", npnts);
-		if (sscanf(pRestOfLine, "%" PRIu32 "%" PRIu32 "%" PRIu32 "%n", &poly->pindex[0], &poly->pindex[1], &poly->pindex[2], &cnt) != 3)
+		if (!fields.readUnsigned(poly->pindex[0]) || !fields.readUnsigned(poly->pindex[1]) || !fields.readUnsigned(poly->pindex[2]))
 		{
 			debug(LOG_ERROR, "failed reading triangle, point %d", i);
 			return false;
 		}
-		pRestOfLine += cnt;
 
 		// sanity check
 		for (size_t pIdx = 0; pIdx < 3; pIdx++)
@@ -848,12 +741,11 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 
 			if (poly->flags & iV_IMD_TEXANIM)
 			{
-				if (sscanf(pRestOfLine, "%d %d %f %f%n", &nFrames, &pbRate, &tWidth, &tHeight, &cnt) != 4)
+				if (!fields.readInt(nFrames) || !fields.readInt(pbRate) || !fields.readFloat(tWidth) || !fields.readFloat(tHeight))
 				{
 					debug(LOG_ERROR, "(_load_polys) [poly %u] error reading texanim data", i);
 					return false;
 				}
-				pRestOfLine += cnt;
 
 				ASSERT(tWidth > 0.0001f, "%s: texture width = %f", filename.toUtf8().c_str(), tWidth);
 				ASSERT(tHeight > 0.f, "%s: texture height = %f (width=%f)", filename.toUtf8().c_str(), tHeight, tWidth);
@@ -899,12 +791,11 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 			{
 				float VertexU, VertexV;
 
-				if (sscanf(pRestOfLine, "%f %f%n", &VertexU, &VertexV, &cnt) != 2)
+				if (!fields.readFloat(VertexU) || !fields.readFloat(VertexV))
 				{
 					debug(LOG_ERROR, "(_load_polys) [poly %u] error reading tex outline", i);
 					return false;
 				}
-				pRestOfLine += cnt;
 
 				if (pieVersion < PIE_FLOAT_VER)
 				{
@@ -934,19 +825,19 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 static bool ReadPoints(const char **ppFileData, const char *FileDataEnd, iIMDShape &s)
 {
 	const char *pFileData = *ppFileData;
-	int cnt;
 	IMD_Line lineToProcess;
 	lineToProcess.pNextLineBegin = pFileData;
 
 	for (Vector3f &points : s.points)
 	{
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			debug(LOG_ERROR, "File corrupt - could not read points (EOF)");
 			return false;
 		}
-		if (sscanf(lineToProcess.lineContents.c_str(), "%f %f %f%n", &points.x, &points.y, &points.z, &cnt) != 3)
+		IMD_LineFields fields(lineToProcess.lineContents);
+		if (!fields.readFloat(points.x) || !fields.readFloat(points.y) || !fields.readFloat(points.z))
 		{
 			debug(LOG_ERROR, "File corrupt - could not read points");
 			return false;
@@ -1192,7 +1083,7 @@ bool _imd_load_connectors(const char **ppFileData, const char *FileDataEnd, unsi
 	s.connectors.reserve(numConnectors);
 	for (unsigned int i = 0; i < numConnectors; ++i)
 	{
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			debug(LOG_ERROR, "(_load_connectors) file corrupt - could not read any more lines (EOF)");
@@ -1389,8 +1280,71 @@ LoadingTask<> imdLoadLevelTexturesTask(
 	co_return load_ok();
 }
 
+// While set, the tileset whose model textures are being prefetched: models loaded meanwhile add their pages
+static optional<size_t> texturePrefetchTilesetIdx;
+
+// The texture pages imdLoadLevelTexturesTask() loads for this model's display shapes, in the order it loads them
+void modelAppendTextureRequests(iIMDBaseShape& baseModel, size_t tilesetIdx, std::vector<TexturePageRequest>& requests)
+{
+	for (iIMDShape *pDisplayShape = baseModel.mutableDisplayModel(); pDisplayShape != nullptr; pDisplayShape = pDisplayShape->next.get())
+	{
+		ImdResolvedLevelTextureFiles resolved;
+		if (pDisplayShape->m_textures->initialized || !imdResolveLevelTextureFiles(*pDisplayShape, tilesetIdx, resolved))
+		{
+			continue;
+		}
+		auto appendIfSet = [&requests](optional<std::string>& file, gfx_api::texture_type textureType) {
+			if (file.has_value())
+			{
+				requests.push_back({std::move(file.value()), textureType});
+			}
+		};
+		requests.push_back({std::move(resolved.diffuseFile), gfx_api::texture_type::game_texture});
+		appendIfSet(resolved.tcmaskFile, gfx_api::texture_type::alpha_mask);
+		appendIfSet(resolved.normalFile, gfx_api::texture_type::normal_map);
+		appendIfSet(resolved.specularFile, gfx_api::texture_type::specular_map);
+	}
+}
+
+// A model was loaded: prefetch its textures too, if a prefetch is on
+static void modelPrefetchTexturesOfLoadedModel(iIMDBaseShape& baseModel)
+{
+	if (!texturePrefetchTilesetIdx.has_value())
+	{
+		return;
+	}
+	std::vector<TexturePageRequest> requests;
+	modelAppendTextureRequests(baseModel, texturePrefetchTilesetIdx.value(), requests);
+	iV_PrefetchMoreTexturePages(std::move(requests));
+}
+
+void modelPrefetchTextures(size_t tilesetIdx)
+{
+	texturePrefetchTilesetIdx = tilesetIdx;
+	// The texture pages preloadAllModelTexturesTask() loads (for the models loaded so far), in the order it loads them
+	std::vector<TexturePageRequest> requests;
+	for (auto& keyvaluepair : models)
+	{
+		modelAppendTextureRequests(*keyvaluepair.second.get(), tilesetIdx, requests);
+	}
+	iV_PrefetchTexturePages(std::move(requests));
+}
+
+void modelEndTexturePrefetch()
+{
+	texturePrefetchTilesetIdx.reset();
+	iV_EndTexturePagePrefetch();
+}
+
 LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller)
 {
+	// Decode and compress the pages in the background, ahead of the loads below (which still add them, in order)
+	modelPrefetchTextures(currentTilesetIdx);
+	struct EndPrefetch
+	{
+		~EndPrefetch() { modelEndTexturePrefetch(); }
+	} endPrefetch;
+
 	for (auto& keyvaluepair : models)
 	{
 		iIMDBaseShape& baseModel = *keyvaluepair.second.get();
@@ -1427,34 +1381,32 @@ static std::vector<gfx_api::gfxFloat> texcoords; // texcoords + texAnim
 static std::vector<gfx_api::gfxFloat> tangents;
 static std::vector<uint16_t> indices; // size is npolys * 3 * numFrames
 static uint16_t vertexCount = 0;
+static ImdVertexWelder vertexWelder; // used when a level has no NORMALS
 
 static bool ReadNormals(const char **ppFileData, const char *FileDataEnd, std::vector<Vector3f> &pie_level_normals, uint32_t num_normal_lines)
 {
 	const char *pFileData = *ppFileData;
-	int dataCnt;
 	IMD_Line lineToProcess;
 	lineToProcess.pNextLineBegin = pFileData;
 	Vector3f *pNormals = nullptr;
-	const char *pRestOfLine = nullptr;
 
 	for (size_t normalLine = 0; normalLine < num_normal_lines; ++normalLine)
 	{
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			debug(LOG_ERROR, "File corrupt - could not read normals (EOF)");
 			return false;
 		}
 		pNormals = &pie_level_normals[normalLine * 3];
-		pRestOfLine = lineToProcess.lineContents.c_str();
+		IMD_LineFields fields(lineToProcess.lineContents);
 		for (size_t i = 0; i < 3; ++i)
 		{
-			if (sscanf(pRestOfLine, "%f %f %f%n", &(pNormals[i].x), &(pNormals[i].y), &(pNormals[i].z), &dataCnt) != 3)
+			if (!fields.readFloat(pNormals[i].x) || !fields.readFloat(pNormals[i].y) || !fields.readFloat(pNormals[i].z))
 			{
 				debug(LOG_ERROR, "File corrupt - could not read normal(%zu) from normals line: %zu", i, normalLine);
 				return false;
 			}
-			pRestOfLine += dataCnt;
 		}
 		pFileData = lineToProcess.pNextLineBegin;
 	}
@@ -1489,21 +1441,12 @@ static inline uint16_t addVertex(iIMDShape &s, size_t i, const iIMDPoly *p, size
  	{
 		normal = &p->normal;
 		// See if we already have this defined, if so, return reference to it.
-		for (uint16_t j = 0; j < vertexCount; j++)
+		const Vector3f &point = s.points[p->pindex[i]];
+		const auto welded = vertexWelder.add({p->texCoord[i].x, p->texCoord[i].y, p->texAnim.x, p->texAnim.y,
+		                                      point.x, point.y, point.z, normal->x, normal->y, normal->z});
+		if (!welded.second)
 		{
-			if (texcoords[j * 4 + 0] == p->texCoord[i].x
- 			    && texcoords[j * 4 + 1] == p->texCoord[i].y
-				&& texcoords[j * 4 + 2] == p->texAnim.x
-				&& texcoords[j * 4 + 3] == p->texAnim.y
- 			    && vertices[j * 3 + 0] == s.points[p->pindex[i]].x
- 			    && vertices[j * 3 + 1] == s.points[p->pindex[i]].y
- 			    && vertices[j * 3 + 2] == s.points[p->pindex[i]].z
- 			    && normals[j * 3 + 0] == normal->x
- 			    && normals[j * 3 + 1] == normal->y
- 			    && normals[j * 3 + 2] == normal->z)
- 			{
- 				return j;
- 			}
+			return welded.first;
 		}
 	}
 	else
@@ -1684,7 +1627,7 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 
 	auto getNextPossibleIgnoredCommand = [&]() -> bool {
 		pFileData = lineToProcess.pNextLineBegin;
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			return false;
@@ -1699,7 +1642,7 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 
 	auto getNextPossibleCommandLine = [&]() -> bool {
 		pFileData = lineToProcess.pNextLineBegin;
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			return false;
@@ -1828,7 +1771,7 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 			s.objanimdata.resize(s.objanimframes);
 			for (int i = 0; i < s.objanimframes; i++)
 			{
-				if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+				if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 				{
 					// no more lines
 					debug(LOG_ERROR, "%s: Missing ANIMOBJECT frame line (EOF)", filename.toUtf8().c_str());
@@ -1930,6 +1873,10 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 	if (!skipGPUData)
 	{
 		vertexCount = 0;
+		if (pie_level_normals.empty())
+		{
+			vertexWelder.reset(s.polys.size() * 3);
+		}
 		// Go through all polygons for each frame
 		for (size_t npol = 0; npol < s.polys.size(); ++npol)
 		{
@@ -2029,7 +1976,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 	iIMDBaseShape *objanimpie[ANIM_EVENT_COUNT];
 
 	IMD_Line lineToProcess;
-	if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess) || sscanf(lineToProcess.lineContents.c_str(), "%255s %d", buffer, &imd_version) != 2)
+	if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess) || sscanf(lineToProcess.lineContents.c_str(), "%255s %d", buffer, &imd_version) != 2)
 	{
 		debug(LOG_ERROR, "%s: bad PIE version: (%s)", filename.toUtf8().c_str(), buffer);
 		++modelLoadingErrors;
@@ -2065,7 +2012,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 
 	auto getNextPossibleCommandLine = [&]() -> bool {
 		pFileData = lineToProcess.pNextLineBegin;
-		if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess))
+		if (!imdGetNextLine(pFileData, FileDataEnd, lineToProcess))
 		{
 			// no more lines
 			return false;

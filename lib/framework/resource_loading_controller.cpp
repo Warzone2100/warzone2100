@@ -23,6 +23,7 @@
  */
 
 #include "resource_loading_controller.h"
+#include "background_tasks.h"
 
 #include <algorithm>
 #include <chrono>
@@ -65,6 +66,50 @@ void ResourceLoadingController::FrameYield::await_suspend(std::coroutine_handle<
 	ASSERT(top.handle.address() == h.address(),
 	       "yieldFrame must suspend the execution stack top");
 	top.state = ExecutionFrameState::Paused;
+}
+
+ResourceLoadingController::BackgroundWait ResourceLoadingController::waitFor(std::shared_ptr<wz::BackgroundTask> task) noexcept
+{
+	return BackgroundWait{this, std::move(task)};
+}
+
+bool ResourceLoadingController::BackgroundWait::await_ready() const noexcept
+{
+	ASSERT(task != nullptr, "waitFor without a task");
+	return task == nullptr || task->done();
+}
+
+void ResourceLoadingController::BackgroundWait::await_suspend(std::coroutine_handle<> h) const noexcept
+{
+	ASSERT(controller != nullptr, "waitFor without controller");
+	auto& top = controller->topFrame();
+	ASSERT(top.handle.address() == h.address(),
+	       "waitFor must suspend the execution stack top");
+	ASSERT(controller->awaitedTask == nullptr, "already waiting for a background task");
+	top.state = ExecutionFrameState::Paused;
+	controller->awaitedTask = task;
+}
+
+bool ResourceLoadingController::waitForAwaitedTask(std::chrono::steady_clock::time_point deadline)
+{
+	if (!awaitedTask)
+	{
+		return true;
+	}
+	// If no worker has started it yet, it runs here. Otherwise help with other queued work until the deadline,
+	// then sleep until it's done, but not past the deadline.
+	if (!awaitedTask->done() && !awaitedTask->runHereIfNotStarted())
+	{
+		while (!awaitedTask->done() && std::chrono::steady_clock::now() < deadline && wz::runOneQueuedBackgroundTask())
+		{
+		}
+		if (!awaitedTask->waitUntil(deadline))
+		{
+			return false;
+		}
+	}
+	awaitedTask.reset();
+	return true;
 }
 
 ResourceLoadingController::ExecutionFrame& ResourceLoadingController::topFrame()
@@ -148,6 +193,7 @@ LoadStepStatus ResourceLoadingController::stepOneQuantum()
 	ExecutionFrame& top = topFrame();
 	ASSERT(top.state == ExecutionFrameState::Paused,
 	       "stepOneQuantum must resume a paused execution frame");
+	ASSERT(awaitedTask == nullptr, "stepOneQuantum while still waiting for a background task");
 	top.state = ExecutionFrameState::Running;
 	top.handle.resume();
 
@@ -187,6 +233,7 @@ void ResourceLoadingController::resetTaskState() noexcept
 	}
 	sessionFinished = false;
 	terminalSucceeded = true;
+	awaitedTask.reset(); // the task itself still finishes, on its own
 	ASSERT(!hasActiveExecution() && !sessionFinished, "resetTaskState must clear execution state");
 	ASSERT(loadingDomains.empty(), "loading domain stack leaked");
 	ASSERT(liveFrames.empty(), "live loading frames leaked");
@@ -354,9 +401,13 @@ void ResourceLoadingController::step()
 	using MinimumStepDuration = std::chrono::duration<int, std::ratio<1, 60>>;
 
 	ASSERT(activeSubmission, "step called without an active submission");
-	const auto minDeadline = std::chrono::steady_clock::now() + MinimumStepDuration(1);
+	const auto minDeadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(MinimumStepDuration(1));
 	do
 	{
+		if (!waitForAwaitedTask(minDeadline))
+		{
+			break; // nothing to resume until the background task is done: let the frame go on
+		}
 		completeActiveSubmission(stepOneQuantum());
 	} while (std::chrono::steady_clock::now() < minDeadline && hasActiveExecution());
 }

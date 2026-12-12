@@ -19,6 +19,7 @@
 
 #include "gfx_api_image_compress_priv.h"
 #include "gfx_api.h"
+#include "gfx_api_texture_prepare.h"
 
 #include <vector>
 #include <array>
@@ -355,9 +356,14 @@ static std::unique_ptr<iV_CompressedImage> compressImageEtcPak(const iV_Image& i
 // MARK: - Live compression functions
 
 // Determine the best available live compressed image format for the current system (+ textureType)
-optional<gfx_api::pixel_format> gfx_api::bestRealTimeCompressionFormatForImage(gfx_api::pixel_format_target target, const iV_Image& image, gfx_api::texture_type textureType)
+optional<gfx_api::pixel_format> gfx_api::bestRealTimeCompressionFormatForImage(const TextureLoadEnvironment& env, gfx_api::pixel_format_target target, const iV_Image& image, gfx_api::texture_type textureType)
 {
-	if (image.width() == 0 || image.height() == 0)
+	return bestRealTimeCompressionFormatForImage(env, target, image.pixel_format(), image.width(), image.height(), textureType);
+}
+
+optional<gfx_api::pixel_format> gfx_api::bestRealTimeCompressionFormatForImage(const TextureLoadEnvironment& env, gfx_api::pixel_format_target target, gfx_api::pixel_format imageFormat, unsigned int width, unsigned int height, gfx_api::texture_type textureType)
+{
+	if (width == 0 || height == 0)
 	{
 		return nullopt;
 	}
@@ -372,12 +378,12 @@ optional<gfx_api::pixel_format> gfx_api::bestRealTimeCompressionFormatForImage(g
 			break;
 		case gfx_api::texture_type::game_texture: // a RGB / RGBA texture, possibly stored in a compressed format
 		{
-			switch (image.pixel_format())
+			switch (imageFormat)
 			{
 				case gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8:
-					return bestAvailableCompressionFormat_GameTextureRGBA[target_idx].forCurrentLighting();
+					return env.forLighting(bestAvailableCompressionFormat_GameTextureRGBA[target_idx]);
 				case gfx_api::pixel_format::FORMAT_RGB8_UNORM_PACK8:
-					return bestAvailableCompressionFormat_GameTextureRGB[target_idx].forCurrentLighting();
+					return env.forLighting(bestAvailableCompressionFormat_GameTextureRGB[target_idx]);
 				default:
 					break;
 			}
@@ -392,6 +398,11 @@ optional<gfx_api::pixel_format> gfx_api::bestRealTimeCompressionFormatForImage(g
 	}
 
 	return nullopt;
+}
+
+optional<gfx_api::pixel_format> gfx_api::bestRealTimeCompressionFormatForImage(gfx_api::pixel_format_target target, const iV_Image& image, gfx_api::texture_type textureType)
+{
+	return bestRealTimeCompressionFormatForImage(TextureLoadEnvironment::capture(), target, image, textureType);
 }
 
 // Determine the best available live compressed image format for the current system (+ textureType)

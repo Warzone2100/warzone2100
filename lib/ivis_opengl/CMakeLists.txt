@@ -19,6 +19,7 @@ file(GLOB HEADERS
 	"gfx_api_image_basis_priv.h"
 	"gfx_api_image_compress_priv.h"
 	"gfx_api_null.h"
+	"gfx_api_texture_prepare.h"
 	"gfx_api_vk.h"
 	"render_graph/attachment.h"
 	"render_graph/blueprint.h"
@@ -165,6 +166,7 @@ else()
 	target_link_libraries(ivis-opengl PRIVATE PNG::PNG)
 endif()
 target_link_libraries(ivis-opengl PRIVATE mikktspace)
+target_link_libraries(ivis-opengl PRIVATE FastFloat::fast_float)
 target_link_libraries(ivis-opengl PRIVATE thorvg)
 target_link_libraries(ivis-opengl PUBLIC glad)
 target_link_libraries(ivis-opengl PUBLIC optional-lite)

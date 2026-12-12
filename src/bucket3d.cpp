@@ -34,7 +34,7 @@
 #include "display3d.h"
 #include "effects.h"
 #include "miscimd.h"
-#include "profiling.h"
+#include "lib/framework/profiling.h"
 #include "droid.h"
 #include "perfcounters.h"
 

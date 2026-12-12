@@ -30,6 +30,7 @@
 #include <string.h>
 #include <utility>
 
+#include "lib/framework/background_tasks.h"
 #include "lib/framework/frameresource.h"
 #include "lib/framework/file.h"
 #include "lib/framework/physfs_ext.h"
@@ -607,6 +608,11 @@ bool rebuildSearchPath(searchPathMode mode, bool force)
 		|| lastCommand.lastTerrainShaderQuality != currentTerrainShaderQuality
 		|| (use_override_mods && override_mod_list != getModList()))
 	{
+		// Background work reads files (PhysFS won't unmount an archive with files open): stop prefetching
+		// texture pages, which would read from the old search path, and let the work already running finish
+		iV_EndTexturePagePrefetch();
+		wz::finishBackgroundTasks();
+
 		if (mode != mod_clean)
 		{
 			rebuildSearchPath(mod_clean, false);
@@ -1215,6 +1221,9 @@ void systemShutdown()
 		debug(LOG_FATAL, "Unable to audio_Shutdown() cleanly!");
 		abort();
 	}
+
+	// Background work (such as textures still being prepared) reads files: finish it before anything is torn down
+	wz::shutdownBackgroundWorkers();
 
 	debug(LOG_MAIN, "shutting down graphics subsystem");
 	levShutDown();
@@ -2033,6 +2042,8 @@ LoadingTask<> stageThreeInitialiseTask(ResourceLoadingController& controller)
 			co_return load_fail();
 		}
 	}
+	// The level's background work is done, so let the workers stop once they're idle
+	wz::stopIdleBackgroundWorkers();
 
 	co_return stageThreeInitialiseSync() ? load_ok() : load_fail();
 }

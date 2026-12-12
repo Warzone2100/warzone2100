@@ -20,6 +20,12 @@ endif()
 add_subdirectory(launchinfo EXCLUDE_FROM_ALL)
 set_property(TARGET launchinfo PROPERTY FOLDER "3rdparty")
 
+set(FASTFLOAT_INSTALL OFF CACHE BOOL "Enable install" FORCE)
+add_subdirectory(fast_float EXCLUDE_FROM_ALL)
+get_target_property(_fast_float_includes fast_float INTERFACE_INCLUDE_DIRECTORIES)
+set_target_properties(fast_float PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_fast_float_includes}")
+set_property(TARGET fast_float PROPERTY FOLDER "3rdparty")
+
 SET(FMT_INSTALL OFF CACHE BOOL "Generate the install target" FORCE)
 SET(FMT_SYSTEM_HEADERS ON CACHE BOOL "Expose headers with marking them as system." FORCE)
 add_subdirectory(fmt EXCLUDE_FROM_ALL)
