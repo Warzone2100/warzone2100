@@ -42,6 +42,8 @@
 #include <atomic>
 #include <limits>
 #include <list>
+#include <utility>
+#include <vector>
 
 #include "tracklib.h"
 #include "audio.h"
@@ -73,6 +75,15 @@ struct AUDIO_STREAM
 };
 
 static std::list<AUDIO_SAMPLE *> active_samples;
+
+// Samples play on a pool of sources made at start-up. Once all are in use, a louder sample takes the source of the
+// quietest non-looping 3D one.
+static const size_t DEFAULT_SOURCES = 256;	// when the device doesn't report its limit
+static const size_t STREAM_SOURCES = 4;	// left out of the pool, for music and voice streams
+static std::vector<ALuint> pooledSources;
+static std::vector<ALuint> freeSources;
+
+static Vector3f listenerPos(0.f, 0.f, 0.f);
 
 /* actives openAL-Sources */
 static std::list<AUDIO_STREAM *> active_streams;
@@ -175,6 +186,132 @@ static void sound_StopFollowingDefaultOutput()
 	}
 	alcEventControlSOFT_func = nullptr;
 	alcEventCallbackSOFT_func = nullptr;
+}
+
+static void sound_CreateSourcePool()
+{
+#if defined(__EMSCRIPTEN__)
+	// (It reports no limit)
+	const size_t deviceSources = DEFAULT_SOURCES;
+#else
+	ALCint monoSources = 0;
+	ALCint stereoSources = 0;
+	alcGetIntegerv(device, ALC_MONO_SOURCES, 1, &monoSources);
+	alcGetIntegerv(device, ALC_STEREO_SOURCES, 1, &stereoSources);
+	sound_GetContextError(device);
+	size_t deviceSources = static_cast<size_t>(std::max(monoSources, 0));
+	deviceSources += static_cast<size_t>(std::max(stereoSources, 0));
+	if (deviceSources == 0)
+	{
+		deviceSources = DEFAULT_SOURCES;
+	}
+#endif
+
+	std::vector<ALuint> sources;
+	alGetError();
+	while (sources.size() < deviceSources)
+	{
+		ALuint source;
+		alGenSources(1, &source);
+		if (alGetError() != AL_NO_ERROR)
+		{
+			break;
+		}
+		sources.push_back(source);
+	}
+
+	const size_t streamSources = std::min(STREAM_SOURCES, sources.size() / 2);
+	alDeleteSources(static_cast<ALsizei>(streamSources), sources.data() + sources.size() - streamSources);
+	sound_GetError();
+	sources.resize(sources.size() - streamSources);
+
+	pooledSources = sources;
+	freeSources = std::move(sources);
+	debug(LOG_SOUND, "%zu sources for samples", pooledSources.size());
+}
+
+static void sound_DeleteSourcePool()
+{
+	alDeleteSources(static_cast<ALsizei>(pooledSources.size()), pooledSources.data());
+	sound_GetError();
+	pooledSources.clear();
+	freeSources.clear();
+}
+
+/// The 3D sample's gain at the listener's position.
+static float sound_Gain3D(const AUDIO_SAMPLE *psSample)
+{
+	const float dX = psSample->x - listenerPos.x;
+	const float dY = psSample->y - listenerPos.y;
+	const float dZ = psSample->z - listenerPos.z;
+	const float distance = sqrtf(dX * dX + dY * dY + dZ * dZ);
+	const float gain = (1.0f - (distance * ATTENUATION_FACTOR)) * psSample->fVol * sfx3d_volume;
+	return clip(gain, 0.0f, 1.0f);
+}
+
+#if !defined(__EMSCRIPTEN__)
+static AUDIO_SAMPLE *sound_QuietestStealableSample()
+{
+	AUDIO_SAMPLE *quietest = nullptr;
+	for (AUDIO_SAMPLE *sample : active_samples)
+	{
+		if (sample->is3d && sample->iSample != (ALuint)AL_INVALID && !sound_TrackLooped(sample->iTrack)
+			&& (quietest == nullptr || sample->fGain < quietest->fGain))
+		{
+			quietest = sample;
+		}
+	}
+	return quietest;
+}
+#endif
+
+/// Gives the sample a source from the pool, or from a quieter sample if none is free. False if there is none to be
+/// had.
+static bool sound_TakeSource(AUDIO_SAMPLE *psSample, float gain)
+{
+	if (freeSources.empty())
+	{
+#if defined(__EMSCRIPTEN__)
+		// (Web Audio stops a source without fading it out, so stealing it would click)
+		(void)gain;
+		return false;
+#else
+		AUDIO_SAMPLE *quietest = sound_QuietestStealableSample();
+		if (quietest == nullptr || quietest->fGain >= gain)
+		{
+			return false;
+		}
+		// (sound_Update() then finishes the quietest sample)
+		alGetError();
+		alSourceStop(quietest->iSample);
+		sound_GetError();
+		psSample->iSample = std::exchange(quietest->iSample, AL_INVALID);
+		return true;
+#endif
+	}
+
+	psSample->iSample = freeSources.back();
+	freeSources.pop_back();
+	return true;
+}
+
+static void sound_ReturnSource(AUDIO_SAMPLE *psSample)
+{
+	if (psSample->iSample == (ALuint)AL_INVALID)
+	{
+		return;
+	}
+	alGetError();
+	alSourceStop(psSample->iSample);
+	alSourcei(psSample->iSample, AL_BUFFER, AL_NONE);
+	alSourcei(psSample->iSample, AL_LOOPING, AL_FALSE);
+	alSourcei(psSample->iSample, AL_SOURCE_RELATIVE, AL_FALSE);
+	sound_GetError();
+	if (current_queue_sample == psSample->iSample)
+	{
+		current_queue_sample = AL_INVALID;
+	}
+	freeSources.push_back(std::exchange(psSample->iSample, AL_INVALID));
 }
 
 ALCint HRTFModeToALCint(HRTFMode mode)
@@ -402,6 +539,9 @@ bool sound_InitLibrary(HRTFMode hrtf)
 	alListenerfv(AL_ORIENTATION, listenerOri);
 	alDistanceModel(AL_NONE);
 	sound_GetError();
+	listenerPos = Vector3f(0.f, 0.f, 0.f);
+
+	sound_CreateSourcePool();
 
 	return true;
 }
@@ -479,6 +619,8 @@ void sound_ShutdownLibrary(void)
 
 	sound_StopFollowingDefaultOutput();
 
+	sound_DeleteSourcePool();
+
 	/* On Linux since this caused some versions of OpenAL to hang on exit. - Per */
 	debug(LOG_SOUND, "make default context NULL");
 	alcMakeContextCurrent(nullptr);
@@ -505,12 +647,7 @@ void sound_ShutdownLibrary(void)
 static void sound_DestroyIteratedSample(typename std::list<AUDIO_SAMPLE*>::iterator it)
 {
 	AUDIO_SAMPLE* sample = *it;
-	// If an OpenAL source is associated with this sample, release it
-	if (sample->iSample != (ALuint)AL_INVALID)
-	{
-		alDeleteSources(1, &sample->iSample);
-		sound_GetError();
-	}
+	sound_ReturnSource(sample);
 
 	// Do the cleanup of this sample
 	sound_FinishedCallback(sample);
@@ -595,6 +732,13 @@ void sound_Update()
 		ALfloat gain;
 
 		AUDIO_SAMPLE* sample = *sampleIt;
+
+		// (Its source was taken by a louder sample)
+		if (sample->iSample == (ALuint)AL_INVALID)
+		{
+			sound_DestroyIteratedSample(sampleIt);
+			return IterationResult::CONTINUE_ITERATION;
+		}
 
 		// query what the gain is for this sample
 		alGetSourcef(sample->iSample, AL_GAIN, &gain);
@@ -871,19 +1015,6 @@ static bool sound_SetupChannel(AUDIO_SAMPLE *psSample)
 	return sound_TrackLooped(psSample->iTrack);
 }
 
-/// Creates the sample's OpenAL source. False if there is none to be had (ex. every source is in use).
-static bool sound_GenSource(AUDIO_SAMPLE *psSample)
-{
-	alGetError();
-	alGenSources(1, &psSample->iSample);
-	if (sound_GetError() != AL_NO_ERROR)
-	{
-		psSample->iSample = AL_INVALID;
-		return false;
-	}
-	return true;
-}
-
 //*
 // =======================================================================================================================
 // =======================================================================================================================
@@ -907,7 +1038,9 @@ bool sound_Play2DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample, bool bQueued)
 		return false;
 	}
 
-	if (!sound_GenSource(psSample))
+	psSample->is3d = false;
+	psSample->fGain = volume;
+	if (!sound_TakeSource(psSample, std::numeric_limits<float>::max()))
 	{
 		return false;
 	}
@@ -922,7 +1055,6 @@ bool sound_Play2DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample, bool bQueued)
 
 	// NOTE: this is only useful for debugging.
 #ifdef DEBUG
-	psSample->is3d = false;
 	psSample->isLooping = sound_TrackLooped(psSample->iTrack) ? AL_TRUE : AL_FALSE;
 	memcpy(psSample->filename, psTrack->fileName, strlen(psTrack->fileName));
 	psSample->filename[strlen(psTrack->fileName)] = '\0';
@@ -968,7 +1100,8 @@ bool sound_Play3DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample)
 		return false;
 	}
 
-	if (!sound_GenSource(psSample))
+	psSample->is3d = true;
+	if (!sound_TakeSource(psSample, sound_Gain3D(psSample)))
 	{
 		return false;
 	}
@@ -988,7 +1121,6 @@ bool sound_Play3DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample)
 
 	// NOTE: this is only useful for debugging.
 #ifdef DEBUG
-	psSample->is3d = true;
 	psSample->isLooping = sound_TrackLooped(psSample->iTrack) ? AL_TRUE : AL_FALSE;
 	memcpy(psSample->filename, psTrack->fileName, strlen(psTrack->fileName));
 	psSample->filename[strlen(psTrack->fileName)] = '\0';
@@ -1480,6 +1612,7 @@ void sound_StopSample(AUDIO_SAMPLE *psSample)
 
 void sound_SetPlayerPos(Vector3f pos)
 {
+	listenerPos = pos;
 	alListener3f(AL_POSITION, pos.x, pos.y, pos.z);
 	sound_GetError();
 }
@@ -1526,47 +1659,18 @@ void sound_SetPlayerOrientationVector(Vector3f forward, Vector3f up)
 //
 void sound_SetObjectPosition(AUDIO_SAMPLE *psSample)
 {
-	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-	// coordinates
-	float	listenerX, listenerY, listenerZ, dX, dY, dZ;
-
-	// calculation results
-	float	distance, gain;
-	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-	// only set it when we have a valid sample
-	if (!psSample)
+	// only set it when we have a valid sample (that still has a source)
+	if (!psSample || psSample->iSample == (ALuint)AL_INVALID)
 	{
 		return;
 	}
+	psSample->fGain = sound_Gain3D(psSample);
 	alGetError();
-	// compute distance
-	alGetListener3f(AL_POSITION, &listenerX, &listenerY, &listenerZ);
-	sound_GetError();
-	dX = psSample->x  - listenerX; // distances on all axis
-	dY = psSample->y - listenerY;
-	dZ = psSample->z - listenerZ;
-	distance = sqrtf(dX * dX + dY * dY + dZ * dZ); // Pythagorean theorem
-
-	// compute gain
-	gain = (1.0f - (distance * ATTENUATION_FACTOR)) * psSample->fVol * sfx3d_volume;
-	// max volume
-	if (gain > 1.0f)
-	{
-		gain = 1.0f;
-	}
-	if (gain < 0.0f)
-	{
-		// this sample can't be heard right now
-		gain = 0.0f;
-	}
-	alSourcef(psSample->iSample, AL_GAIN, gain);
+	alSourcef(psSample->iSample, AL_GAIN, psSample->fGain);
 
 	// the alSource3i variant would be better, if it wouldn't provide linker errors however
 	alSource3f(psSample->iSample, AL_POSITION, (float)psSample->x, (float)psSample->y, (float)psSample->z);
 	sound_GetError();
-
-	return;
 }
 
 //*
@@ -1606,12 +1710,7 @@ bool sound_SampleIsFinished(AUDIO_SAMPLE *psSample)
 		return false;
 	}
 
-	if (psSample->iSample != (ALuint)AL_INVALID)
-	{
-		alDeleteSources(1, &(psSample->iSample));
-		sound_GetError();
-		psSample->iSample = AL_INVALID;
-	}
+	sound_ReturnSource(psSample);
 
 	return true;
 }

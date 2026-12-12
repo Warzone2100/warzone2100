@@ -53,11 +53,12 @@ struct AUDIO_SAMPLE
 	ALuint                  iSample;        // OpenAL name of the sound source
 #ifdef DEBUG	// only used for debugging
 	ALboolean			isLooping;		// if	sample loops
-	ALboolean			is3d;			// if	sample is 3d (as opposed to 2d)
 	char				filename[256];	// actual filename of sample
 #endif
+	bool                    is3d;           // if sample is 3d (as opposed to 2d)
 	SDWORD                  x, y, z;
 	float                   fVol;           // computed volume of sample
+	float                   fGain;          // gain last given to the source
 	bool                    bFinishedPlaying;
 	AUDIO_CALLBACK          pCallback;
 	SIMPLE_OBJECT          *psObj;
