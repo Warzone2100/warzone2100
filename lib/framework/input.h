@@ -292,6 +292,18 @@ bool inputLastPointerInputWasPen();
 /** Whether a pen's eraser touched the screen this frame. */
 bool inputPenEraserPressed();
 
+/** A pen tip holding the left button. */
+struct PenTipPress
+{
+	Vector2i pos = Vector2i(0, 0);	///< where the tip touched down
+	uint32_t heldMs = 0;			///< since touching down
+	float travel = 0.f;				///< the furthest the pointer moved from pos
+};
+/** The pen tip's left press, while it lasts. */
+optional<PenTipPress> inputPenTipPress();
+/** Cancels the pen tip's left press: lifting the tip then releases nothing. */
+void inputPenCancelTipPress();
+
 enum class InputSource : uint8_t
 {
 	KeyboardMouse,

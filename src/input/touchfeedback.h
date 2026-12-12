@@ -34,7 +34,9 @@
 // long-press, at the given delays since the touch began. It goes once no finger is left on the 3D view, and isn't
 // drawn while the game is paused.
 void touchFeedbackArmed(float x, float y, uint32_t armDelayMs, uint32_t longPressDelayMs);
-// The resting touch moved on (a drag, a tap, a long-press or a cancel)
+// The same ring under a held pen tip, at the given times since it touched down. It goes with the tip's press.
+void touchFeedbackPenArmed(float x, float y, uint32_t heldMs, uint32_t longPressDelayMs);
+// The resting touch or pen moved on (a drag, a tap, a long-press or a cancel)
 void touchFeedbackEnded();
 
 void touchFeedbackShutdown();

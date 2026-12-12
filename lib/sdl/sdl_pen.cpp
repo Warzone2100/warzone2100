@@ -32,6 +32,10 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 // A pen acts as the mouse:
 // - The tip is the left button, or the right button while the first barrel button is held.
 // - A click of the first barrel button while hovering is a right-click.
@@ -43,6 +47,8 @@ static SDL_PenID holdingPen = 0;				// the pen that last moved the pointer
 static MOUSE_KEY_CODE tipButton = MOUSE_END;	// held by the tip
 static bool middleDown = false;
 static bool barrelClickPending = false;			// the first barrel button went down while hovering
+static PenTipPress tipPress;					// while tipButton is MOUSE_LMB
+static uint64_t tipDownAt = 0;					// SDL_GetTicks()
 
 static bool penHoldsButtons()
 {
@@ -80,6 +86,26 @@ static void cancelButtons()
 	barrelClickPending = false;
 }
 
+optional<PenTipPress> inputPenTipPress()
+{
+	if (tipButton != MOUSE_LMB)
+	{
+		return nullopt;
+	}
+	PenTipPress press = tipPress;
+	press.heldMs = static_cast<uint32_t>(std::min<uint64_t>(SDL_GetTicks() - tipDownAt, std::numeric_limits<uint32_t>::max()));
+	return press;
+}
+
+void inputPenCancelTipPress()
+{
+	if (tipButton == MOUSE_LMB)
+	{
+		inputCancelMouseButton(MOUSE_LMB);
+		tipButton = MOUSE_END;
+	}
+}
+
 void inputInitialisePen()
 {
 	if (!SDL_SetHint(SDL_HINT_PEN_MOUSE_EVENTS, "0"))
@@ -107,6 +133,11 @@ void inputHandlePenEvent(const SDL_Event &event)
 			{
 				const Vector2i pos = inputLogicalPosFromWindow(event.pmotion.x, event.pmotion.y);
 				inputSetMousePos(pos.x, pos.y);
+				if (tipButton == MOUSE_LMB)
+				{
+					const float distance = std::hypot(static_cast<float>(pos.x - tipPress.pos.x), static_cast<float>(pos.y - tipPress.pos.y));
+					tipPress.travel = std::max(tipPress.travel, distance);
+				}
 			}
 			break;
 		case SDL_EVENT_PEN_DOWN:
@@ -127,6 +158,9 @@ void inputHandlePenEvent(const SDL_Event &event)
 			{
 				tipButton = (event.ptouch.pen_state & SDL_PEN_INPUT_BUTTON_1) ? MOUSE_RMB : MOUSE_LMB;
 				barrelClickPending = false;
+				tipPress = PenTipPress();
+				tipPress.pos = pos;
+				tipDownAt = SDL_GetTicks();
 				inputSetMouseButton(tipButton, true, pos);
 			}
 			break;
