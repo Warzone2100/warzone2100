@@ -110,6 +110,10 @@ const std::vector<std::tuple<uint32_t, const char*>> optionalInstanceExtensions 
 #if defined(VK_EXT_layer_settings)
 	, { VK_NOT_PROMOTED_TO_CORE_YET , VK_EXT_LAYER_SETTINGS_EXTENSION_NAME}
 #endif
+#if WZ_VK_PRESENT_TIMING_EXT
+	// surface support for VK_EXT_present_timing
+	, { VK_NOT_PROMOTED_TO_CORE_YET , VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME }
+#endif
 };
 
 const std::vector<const char*> deviceExtensions = {
@@ -120,6 +124,11 @@ const std::vector<const char*> optionalDeviceExtensions = {
 	VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,
 	VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
 	VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, // when presented frames reach the display, for frame pacing
+#if WZ_VK_PRESENT_TIMING_EXT
+	VK_EXT_PRESENT_TIMING_EXTENSION_NAME, // presentation timing, preferred (enabled only with its dependencies)
+	VK_KHR_PRESENT_ID_2_EXTENSION_NAME,
+	VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME,
+#endif
 	"VK_KHR_portability_subset" // According to VUID-VkDeviceCreateInfo-pProperties-04451, if device supports this extension it *must* be enabled
 };
 
@@ -5373,6 +5382,15 @@ void VkRoot::createSwapchain(bool allowHandleSurfaceLost)
 		createSwapchainInfo.setPQueueFamilyIndices(queueFamilyIndicesU32);
 	}
 
+#if WZ_VK_PRESENT_TIMING_EXT
+	vk::SwapchainCreateFlagsKHR presentTimingFlags;
+	const bool usePresentTimingEXT = hasPresentTimingEXT && queryPresentTimingSurfaceSupport(presentTimingFlags);
+	if (usePresentTimingEXT)
+	{
+		createSwapchainInfo.setFlags(createSwapchainInfo.flags | presentTimingFlags);
+	}
+#endif
+
 	try {
 		swapchain = dev.createSwapchainKHR(createSwapchainInfo, nullptr, vkDynLoader);
 		refreshDurationSwapchain = vk::SwapchainKHR(); // re-query for the new swapchain (handles can be reused)
@@ -5389,6 +5407,18 @@ void VkRoot::createSwapchain(bool allowHandleSurfaceLost)
 	{
 		dev.destroySwapchainKHR(createSwapchainInfo.oldSwapchain, nullptr, vkDynLoader);
 	}
+
+	presentTimingMode = hasDisplayTiming ? PresentTimingMode::DisplayTimingGOOGLE : PresentTimingMode::None;
+#if WZ_VK_PRESENT_TIMING_EXT
+	presentTimingOutstanding = 0;
+	presentTimingResults.clear();
+	refreshDurationCounter = UINT64_MAX;
+	if (usePresentTimingEXT)
+	{
+		setupPresentTimingSwapchain();
+	}
+#endif
+	logPresentTimingMode();
 
 	// createSwapchainImageViews
 	swapchainImages = dev.getSwapchainImagesKHR(swapchain, vkDynLoader);
@@ -6059,9 +6089,58 @@ bool VkRoot::createLogicalDevice()
 	enabledDeviceExtensions = deviceExtensions;
 	auto supportedOptionalExtensions = findSupportedDeviceExtensions(physicalDevice, optionalDeviceExtensions, vkDynLoader);
 	enabledDeviceExtensions.insert(std::end(enabledDeviceExtensions), supportedOptionalExtensions.begin(), supportedOptionalExtensions.end());
-	hasDisplayTiming = std::any_of(enabledDeviceExtensions.begin(), enabledDeviceExtensions.end(), [](const char *extension) {
-		return strcmp(extension, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME) == 0;
+	auto deviceExtensionEnabled = [this](const char *name) {
+		return std::any_of(enabledDeviceExtensions.begin(), enabledDeviceExtensions.end(), [name](const char *extension) {
+			return strcmp(extension, name) == 0;
+		});
+	};
+	hasDisplayTiming = deviceExtensionEnabled(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+
+#if WZ_VK_PRESENT_TIMING_EXT
+	// VK_EXT_present_timing needs VK_KHR_present_id2, VK_KHR_calibrated_timestamps and (on the instance)
+	// VK_KHR_get_surface_capabilities2, and the presentTiming and presentId2 features
+	hasSurfaceCapabilities2 = std::any_of(instanceExtensions.begin(), instanceExtensions.end(), [](const char *extension) {
+		return strcmp(extension, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) == 0;
 	});
+	hasPresentTimingEXT = hasSurfaceCapabilities2
+		&& deviceExtensionEnabled(VK_EXT_PRESENT_TIMING_EXTENSION_NAME)
+		&& deviceExtensionEnabled(VK_KHR_PRESENT_ID_2_EXTENSION_NAME)
+		&& deviceExtensionEnabled(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)
+		&& canUseVulkanDeviceAPI((uint32_t)VK_MAKE_VERSION(1, 1, 0)) // for vkGetPhysicalDeviceFeatures2
+		&& vkDynLoader.vkGetPhysicalDeviceFeatures2 != nullptr;
+	if (hasPresentTimingEXT)
+	{
+		VkPhysicalDevicePresentId2FeaturesKHR presentId2Features = {};
+		presentId2Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR;
+		VkPhysicalDevicePresentTimingFeaturesEXT presentTimingFeatures = {};
+		presentTimingFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT;
+		presentTimingFeatures.pNext = &presentId2Features;
+		VkPhysicalDeviceFeatures2 features2 = {};
+		features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+		features2.pNext = &presentTimingFeatures;
+		vkDynLoader.vkGetPhysicalDeviceFeatures2(static_cast<VkPhysicalDevice>(physicalDevice), &features2);
+		hasPresentTimingEXT = presentTimingFeatures.presentTiming && presentId2Features.presentId2;
+	}
+	if (!hasPresentTimingEXT)
+	{
+		for (const char *unused : {VK_EXT_PRESENT_TIMING_EXTENSION_NAME, VK_KHR_PRESENT_ID_2_EXTENSION_NAME, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME})
+		{
+			enabledDeviceExtensions.erase(std::remove_if(enabledDeviceExtensions.begin(), enabledDeviceExtensions.end(), [unused](const char *extension) {
+				return strcmp(extension, unused) == 0;
+			}), enabledDeviceExtensions.end());
+		}
+	}
+	VkPhysicalDevicePresentId2FeaturesKHR enablePresentId2 = {};
+	enablePresentId2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR;
+	enablePresentId2.presentId2 = VK_TRUE;
+	VkPhysicalDevicePresentTimingFeaturesEXT enablePresentTiming = {};
+	enablePresentTiming.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT;
+	enablePresentTiming.pNext = &enablePresentId2;
+	enablePresentTiming.presentTiming = VK_TRUE;
+	const void *deviceCreatePNext = hasPresentTimingEXT ? &enablePresentTiming : nullptr;
+#else
+	const void *deviceCreatePNext = nullptr;
+#endif
 
 	// create logical device
 	std::vector<vk::DeviceQueueCreateInfo> queueCreateInfos;
@@ -6098,6 +6177,7 @@ bool VkRoot::createLogicalDevice()
 	debug(LOG_3D, "Using device extensions: %s", deviceExtensionsAsString.c_str());
 
 	const auto deviceCreateInfo = vk::DeviceCreateInfo()
+		.setPNext(deviceCreatePNext)
 		.setEnabledExtensionCount(static_cast<uint32_t>(enabledDeviceExtensions.size()))
 		.setPpEnabledExtensionNames(enabledDeviceExtensions.data())
 		.setPEnabledFeatures(&enabledFeatures)
@@ -8368,21 +8448,250 @@ void VkRoot::destroyGpuTimingQueryPool()
 
 bool VkRoot::supportsPresentationTiming() const
 {
-	return hasDisplayTiming;
+	return presentTimingMode != PresentTimingMode::None;
 }
 
-void VkRoot::attachPresentTiming(vk::PresentInfoKHR& presentInfo, vk::PresentTimesInfoGOOGLE& timesInfo, vk::PresentTimeGOOGLE& time)
+void VkRoot::logPresentTimingMode()
 {
-	if (!hasDisplayTiming)
+	static PresentTimingMode lastLogged = PresentTimingMode::None;
+	static bool loggedOnce = false;
+	if (loggedOnce && presentTimingMode == lastLogged)
 	{
 		return;
 	}
-	++presentIdCounter;
-	// desiredPresentTime 0: present as soon as possible, as without the extension
-	time = vk::PresentTimeGOOGLE(static_cast<uint32_t>(presentIdCounter), 0);
-	timesInfo = vk::PresentTimesInfoGOOGLE(1, &time);
-	timesInfo.setPNext(presentInfo.pNext);
-	presentInfo.setPNext(&timesInfo);
+	loggedOnce = true;
+	lastLogged = presentTimingMode;
+	switch (presentTimingMode)
+	{
+		case PresentTimingMode::PresentTimingEXT:
+		{
+#if WZ_VK_PRESENT_TIMING_EXT
+			const char *stage = (presentTimingStage == VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_VISIBLE_BIT_EXT) ? "first pixel visible"
+				: (presentTimingStage == VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT) ? "first pixel out" : "request dequeued";
+			debug(LOG_INFO, "Presentation timing feedback: VK_EXT_present_timing (%s)", stage);
+#endif
+			break;
+		}
+		case PresentTimingMode::DisplayTimingGOOGLE:
+			debug(LOG_INFO, "Presentation timing feedback: VK_GOOGLE_display_timing");
+			break;
+		case PresentTimingMode::None:
+			debug(LOG_INFO, "Presentation timing feedback: not available (frame pacing uses measured times only)");
+			break;
+	}
+}
+
+#if WZ_VK_PRESENT_TIMING_EXT
+static constexpr uint32_t kPresentTimingQueueSize = 16;  ///< result slots on the swapchain
+static constexpr size_t kPresentTimingResultsMax = 256;  ///< results kept when nobody collects them
+
+/// Whether the surface supports VK_EXT_present_timing with a stage that tells when frames reach the display.
+/// If so, picks the stage and returns the swapchain create flags it needs.
+bool VkRoot::queryPresentTimingSurfaceSupport(vk::SwapchainCreateFlagsKHR& flags)
+{
+	if (!vkDynLoader.vkGetPhysicalDeviceSurfaceCapabilities2KHR)
+	{
+		return false;
+	}
+	VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo = {};
+	surfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
+	surfaceInfo.surface = static_cast<VkSurfaceKHR>(surface);
+	VkSurfaceCapabilitiesPresentId2KHR presentId2Caps = {};
+	presentId2Caps.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_ID_2_KHR;
+	VkPresentTimingSurfaceCapabilitiesEXT timingCaps = {};
+	timingCaps.sType = VK_STRUCTURE_TYPE_PRESENT_TIMING_SURFACE_CAPABILITIES_EXT;
+	timingCaps.pNext = &presentId2Caps;
+	VkSurfaceCapabilities2KHR caps2 = {};
+	caps2.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR;
+	caps2.pNext = &timingCaps;
+	if (vkDynLoader.vkGetPhysicalDeviceSurfaceCapabilities2KHR(static_cast<VkPhysicalDevice>(physicalDevice), &surfaceInfo, &caps2) != VK_SUCCESS)
+	{
+		return false;
+	}
+	if (!timingCaps.presentTimingSupported || !presentId2Caps.presentId2Supported)
+	{
+		return false;
+	}
+	// The stage nearest the display.
+	// QUEUE_OPERATIONS_END (always supported) only says when the GPU finished.
+	presentTimingStage = 0;
+	for (VkPresentStageFlagsEXT stage : {VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_VISIBLE_BIT_EXT, VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT, VK_PRESENT_STAGE_REQUEST_DEQUEUED_BIT_EXT})
+	{
+		if (timingCaps.presentStageQueries & stage)
+		{
+			presentTimingStage = stage;
+			break;
+		}
+	}
+	if (presentTimingStage == 0)
+	{
+		return false;
+	}
+	flags = vk::SwapchainCreateFlagsKHR(VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR);
+	return true;
+}
+
+/// Allocates the result queue on the new swapchain and picks the time domain.
+/// On success, switches presentTimingMode to VK_EXT_present_timing for this swapchain.
+void VkRoot::setupPresentTimingSwapchain()
+{
+	if (!vkDynLoader.vkSetSwapchainPresentTimingQueueSizeEXT || !vkDynLoader.vkGetSwapchainTimeDomainPropertiesEXT
+		|| !vkDynLoader.vkGetPastPresentationTimingEXT || !vkDynLoader.vkGetSwapchainTimingPropertiesEXT)
+	{
+		return;
+	}
+	const VkDevice device = static_cast<VkDevice>(dev);
+	const VkSwapchainKHR chain = static_cast<VkSwapchainKHR>(swapchain);
+	if (vkDynLoader.vkSetSwapchainPresentTimingQueueSizeEXT(device, chain, kPresentTimingQueueSize) != VK_SUCCESS)
+	{
+		debug(LOG_3D, "vkSetSwapchainPresentTimingQueueSizeEXT failed");
+		return;
+	}
+	presentTimingQueueSize = kPresentTimingQueueSize;
+
+	VkSwapchainTimeDomainPropertiesEXT domainProps = {};
+	domainProps.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_TIME_DOMAIN_PROPERTIES_EXT;
+	if (vkDynLoader.vkGetSwapchainTimeDomainPropertiesEXT(device, chain, &domainProps, nullptr) != VK_SUCCESS || domainProps.timeDomainCount == 0)
+	{
+		debug(LOG_3D, "vkGetSwapchainTimeDomainPropertiesEXT reported no time domains");
+		return;
+	}
+	std::vector<VkTimeDomainKHR> domains(domainProps.timeDomainCount);
+	std::vector<uint64_t> domainIds(domainProps.timeDomainCount);
+	domainProps.pTimeDomains = domains.data();
+	domainProps.pTimeDomainIds = domainIds.data();
+	const VkResult result = vkDynLoader.vkGetSwapchainTimeDomainPropertiesEXT(device, chain, &domainProps, nullptr);
+	if ((result != VK_SUCCESS && result != VK_INCOMPLETE) || domainProps.timeDomainCount == 0)
+	{
+		return;
+	}
+	// Only differences between reports are used, so any domain that stays the same will do.
+	// Prefer the one shared by all stages of the swapchain.
+	size_t chosen = 0;
+	for (VkTimeDomainKHR preferred : {VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT, VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT})
+	{
+		const auto it = std::find(domains.begin(), domains.begin() + domainProps.timeDomainCount, preferred);
+		if (it != domains.begin() + domainProps.timeDomainCount)
+		{
+			chosen = static_cast<size_t>(it - domains.begin());
+			break;
+		}
+	}
+	presentTimingDomainId = domainIds[chosen];
+	presentTimingMode = PresentTimingMode::PresentTimingEXT;
+}
+
+/// Reads the complete results into presentTimingResults, freeing their slots in the swapchain's result queue.
+/// Called before every present.
+void VkRoot::readPastPresentationTimingsEXT()
+{
+	if (presentTimingMode != PresentTimingMode::PresentTimingEXT || !swapchain || presentTimingOutstanding == 0)
+	{
+		return;
+	}
+	VkPastPresentationTimingInfoEXT info = {};
+	info.sType = VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_INFO_EXT;
+	info.swapchain = static_cast<VkSwapchainKHR>(swapchain);
+
+	VkPastPresentationTimingEXT timings[kPresentTimingQueueSize];
+	VkPresentStageTimeEXT stages[kPresentTimingQueueSize];
+	for (int round = 0; round < 4; ++round)
+	{
+		for (uint32_t i = 0; i < kPresentTimingQueueSize; ++i)
+		{
+			timings[i] = {};
+			timings[i].sType = VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_EXT;
+			timings[i].presentStageCount = 1; // one stage is queried per present
+			timings[i].pPresentStages = &stages[i];
+			stages[i] = {};
+		}
+		VkPastPresentationTimingPropertiesEXT props = {};
+		props.sType = VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_PROPERTIES_EXT;
+		props.presentationTimingCount = kPresentTimingQueueSize;
+		props.pPresentationTimings = timings;
+		const VkResult result = vkDynLoader.vkGetPastPresentationTimingEXT(static_cast<VkDevice>(dev), &info, &props);
+		if (result != VK_SUCCESS && result != VK_INCOMPLETE)
+		{
+			return;
+		}
+		presentTimingPropertiesCounter = props.timingPropertiesCounter;
+		const uint32_t count = std::min(props.presentationTimingCount, kPresentTimingQueueSize);
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			const VkPastPresentationTimingEXT& timing = timings[i];
+			if (!timing.reportComplete)
+			{
+				continue;
+			}
+			if (presentTimingOutstanding > 0)
+			{
+				--presentTimingOutstanding;
+			}
+			// A stage the present never reached (ex. a frame replaced before it was shown) reports 0
+			if (timing.presentId == 0 || timing.timeDomainId != presentTimingDomainId || timing.presentStageCount == 0 || stages[i].time == 0)
+			{
+				continue;
+			}
+			if (presentTimingResults.size() >= kPresentTimingResultsMax)
+			{
+				presentTimingResults.erase(presentTimingResults.begin());
+			}
+			presentTimingResults.push_back(gfx_api::context::PresentationTiming{timing.presentId, stages[i].time});
+		}
+		if (result != VK_INCOMPLETE)
+		{
+			break;
+		}
+	}
+}
+#endif // WZ_VK_PRESENT_TIMING_EXT
+
+void VkRoot::attachPresentTiming(vk::PresentInfoKHR& presentInfo, PresentTimingChain& chain)
+{
+	switch (presentTimingMode)
+	{
+		case PresentTimingMode::None:
+			return;
+		case PresentTimingMode::DisplayTimingGOOGLE:
+			++presentIdCounter;
+			// desiredPresentTime 0: present as soon as possible, as without the extension
+			chain.timeGOOGLE = vk::PresentTimeGOOGLE(static_cast<uint32_t>(presentIdCounter), 0);
+			chain.timesGOOGLE = vk::PresentTimesInfoGOOGLE(1, &chain.timeGOOGLE);
+			chain.timesGOOGLE.setPNext(presentInfo.pNext);
+			presentInfo.setPNext(&chain.timesGOOGLE);
+			return;
+		case PresentTimingMode::PresentTimingEXT:
+		{
+#if WZ_VK_PRESENT_TIMING_EXT
+			// Read the completed results first, which frees their slots, and only ask for this present's timing if a
+			// slot is left: presenting with a full result queue is an error
+			readPastPresentationTimingsEXT();
+			const bool query = presentTimingOutstanding < presentTimingQueueSize;
+			chain.presentId = ++presentIdCounter;
+			chain.presentId2 = {};
+			chain.presentId2.sType = VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR;
+			chain.presentId2.pNext = presentInfo.pNext;
+			chain.presentId2.swapchainCount = 1;
+			chain.presentId2.pPresentIds = &chain.presentId;
+			chain.timingInfo = {};
+			chain.timingInfo.sType = VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT;
+			chain.timingInfo.targetTime = 0; // present as soon as possible, as without the extension
+			chain.timingInfo.timeDomainId = presentTimingDomainId;
+			chain.timingInfo.presentStageQueries = query ? presentTimingStage : 0;
+			chain.timingsInfo = {};
+			chain.timingsInfo.sType = VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT;
+			chain.timingsInfo.pNext = &chain.presentId2;
+			chain.timingsInfo.swapchainCount = 1;
+			chain.timingsInfo.pTimingInfos = &chain.timingInfo;
+			presentInfo.setPNext(&chain.timingsInfo);
+			if (query)
+			{
+				++presentTimingOutstanding;
+			}
+#endif
+			return;
+		}
+	}
 }
 
 uint64_t VkRoot::lastPresentId() const
@@ -8392,7 +8701,20 @@ uint64_t VkRoot::lastPresentId() const
 
 void VkRoot::getPresentationTimings(std::vector<gfx_api::context::PresentationTiming>& out)
 {
-	if (!hasDisplayTiming || !swapchain || !dev)
+	if (!swapchain || !dev)
+	{
+		return;
+	}
+#if WZ_VK_PRESENT_TIMING_EXT
+	if (presentTimingMode == PresentTimingMode::PresentTimingEXT)
+	{
+		readPastPresentationTimingsEXT();
+		out.insert(out.end(), presentTimingResults.begin(), presentTimingResults.end());
+		presentTimingResults.clear();
+		return;
+	}
+#endif
+	if (presentTimingMode != PresentTimingMode::DisplayTimingGOOGLE)
 	{
 		return;
 	}
@@ -8427,7 +8749,32 @@ void VkRoot::getPresentationTimings(std::vector<gfx_api::context::PresentationTi
 
 uint64_t VkRoot::refreshDurationNs()
 {
-	if (!hasDisplayTiming || !swapchain || !dev)
+	if (!swapchain || !dev)
+	{
+		return 0;
+	}
+#if WZ_VK_PRESENT_TIMING_EXT
+	if (presentTimingMode == PresentTimingMode::PresentTimingEXT)
+	{
+		// Unknown until the first present on some platforms, and may change: re-query until known, and whenever the
+		// results report a new timingPropertiesCounter
+		if (refreshDurationSwapchain != swapchain || !refreshTimingKnown || refreshDurationCounter != presentTimingPropertiesCounter)
+		{
+			VkSwapchainTimingPropertiesEXT props = {};
+			props.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_TIMING_PROPERTIES_EXT;
+			uint64_t counter = 0;
+			const VkResult result = vkDynLoader.vkGetSwapchainTimingPropertiesEXT(static_cast<VkDevice>(dev), static_cast<VkSwapchainKHR>(swapchain), &props, &counter);
+			refreshTimingKnown = (result == VK_SUCCESS && props.refreshDuration != 0);
+			// With variable refresh, refreshDuration is only the shortest possible interval
+			const bool fixedRate = props.refreshInterval != UINT64_MAX;
+			refreshDurationCachedNs = (refreshTimingKnown && fixedRate) ? props.refreshDuration : 0;
+			refreshDurationCounter = presentTimingPropertiesCounter;
+			refreshDurationSwapchain = swapchain;
+		}
+		return refreshDurationCachedNs;
+	}
+#endif
+	if (presentTimingMode != PresentTimingMode::DisplayTimingGOOGLE)
 	{
 		return 0;
 	}
@@ -8439,6 +8786,18 @@ uint64_t VkRoot::refreshDurationNs()
 		refreshDurationSwapchain = swapchain;
 	}
 	return refreshDurationCachedNs;
+}
+
+void VkRoot::disablePresentTimingEXT()
+{
+#if WZ_VK_PRESENT_TIMING_EXT
+	hasPresentTimingEXT = false;
+	if (presentTimingMode == PresentTimingMode::PresentTimingEXT)
+	{
+		presentTimingMode = hasDisplayTiming ? PresentTimingMode::DisplayTimingGOOGLE : PresentTimingMode::None;
+		logPresentTimingMode();
+	}
+#endif
 }
 
 void VkRoot::pollGpuFrameTimings()
