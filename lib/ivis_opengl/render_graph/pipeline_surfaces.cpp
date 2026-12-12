@@ -69,6 +69,17 @@ constexpr PipelineSurfaceCatalogEntry makeCatalogEntry(
 	return entry;
 }
 
+// Unused for now: no catalog entry declares a history policy on this branch.
+// The future temporal-reprojection blueprints (volumetric fog, TAA) will
+// declare their ping-pong rows through this helper.
+[[maybe_unused]] constexpr PipelineSurfaceCatalogEntry withHistory(PipelineSurfaceCatalogEntry entry,
+	SurfaceHistoryPolicy policy, PipelineSurfaceId partner)
+{
+	entry.historyPolicy = policy;
+	entry.historyPartner = partner;
+	return entry;
+}
+
 constexpr PipelineSurfaceCatalogEntry makeBloomLevelEntry(uint32_t divisor)
 {
 	return makeCatalogEntry(
@@ -89,7 +100,7 @@ constexpr PipelineSurfaceCatalogEntry makeBloomLevelEntry(uint32_t divisor)
 		divisor);
 }
 
-const PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
+constexpr PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 	// SceneColor
 	makeCatalogEntry(
 		PipelineSurfaceUsage::ColorResolve,
@@ -514,7 +525,28 @@ const PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 		SurfaceLifetimePolicy::SwapchainBound),
 }};
 
-void validatePipelineSurfaceCatalog()
+static constexpr bool catalogRowsEquivalentIgnoringHistory(const PipelineSurfaceCatalogEntry& a, const PipelineSurfaceCatalogEntry& b)
+{
+	return a.usage == b.usage
+		&& a.extentPolicy == b.extentPolicy
+		&& a.samplePolicy == b.samplePolicy
+		&& a.formatClass == b.formatClass
+		&& a.gpuUsage == b.gpuUsage
+		&& a.arrayLayerPolicy == b.arrayLayerPolicy
+		&& a.enablePolicy == b.enablePolicy
+		&& a.provisionMode == b.provisionMode
+		&& a.storageKind == b.storageKind
+		&& a.lifetimePolicy == b.lifetimePolicy
+		&& a.formatCompanion == b.formatCompanion
+		&& a.blurResolutionStage == b.blurResolutionStage
+		&& a.sceneEffect == b.sceneEffect
+		&& a.blurOwner == b.blurOwner
+		&& a.extentDivisor == b.extentDivisor;
+}
+
+/// Every catalog rule, evaluated at compile time. Returns false on the first violation;
+/// the static_assert below pins the whole table.
+static constexpr bool pipelineSurfaceCatalogIsValid()
 {
 	size_t persistentCount = 0;
 	for (size_t i = 0; i < PIPELINE_SURFACE_COUNT; ++i)
@@ -522,21 +554,20 @@ void validatePipelineSurfaceCatalog()
 		const PipelineSurfaceCatalogEntry& cat = PIPELINE_SURFACE_CATALOG[i];
 		if (cat.provisionMode == SurfaceProvisionMode::Allocate)
 		{
-			ASSERT(cat.storageKind != SurfaceStorageKind::None,
-				"Allocate catalog row %zu must set storageKind", i);
+			if (cat.storageKind == SurfaceStorageKind::None)
+			{
+				return false; // Allocate row must set storageKind
+			}
 		}
-		else
+		else if (cat.storageKind != SurfaceStorageKind::None)
 		{
-			ASSERT(cat.storageKind == SurfaceStorageKind::None,
-				"WSI catalog row %zu must use storageKind None", i);
+			return false; // WSI row must use storageKind None
 		}
 
 		SurfaceGpuUsage expected = SurfaceGpuUsage::None;
 		switch (cat.storageKind)
 		{
 		case SurfaceStorageKind::SampledColor2D:
-			expected = SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled;
-			break;
 		case SurfaceStorageKind::StorageColor2D:
 			expected = SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled;
 			break;
@@ -547,8 +578,6 @@ void validatePipelineSurfaceCatalog()
 			expected = SurfaceGpuUsage::DepthStencilAttachment;
 			break;
 		case SurfaceStorageKind::SampledDepthArray:
-			expected = SurfaceGpuUsage::DepthStencilAttachment | SurfaceGpuUsage::Sampled;
-			break;
 		case SurfaceStorageKind::SampledDepth2D:
 			expected = SurfaceGpuUsage::DepthStencilAttachment | SurfaceGpuUsage::Sampled;
 			break;
@@ -558,59 +587,89 @@ void validatePipelineSurfaceCatalog()
 				: SurfaceGpuUsage::ColorAttachment;
 			break;
 		}
-		ASSERT(cat.gpuUsage == expected,
-			"Catalog row %zu gpuUsage does not match storageKind", i);
+		if (cat.gpuUsage != expected)
+		{
+			return false; // gpuUsage must match storageKind
+		}
 
 		if (cat.lifetimePolicy == SurfaceLifetimePolicy::Persistent)
 		{
 			++persistentCount;
-			ASSERT(static_cast<PipelineSurfaceId>(i) == PipelineSurfaceId::ShadowMap,
-				"Only ShadowMap should be Persistent (row %zu)", i);
+			if (static_cast<PipelineSurfaceId>(i) != PipelineSurfaceId::ShadowMap)
+			{
+				return false; // only ShadowMap is Persistent
+			}
 		}
 
 		if (cat.formatClass == SurfaceFormatClass::MatchCompanion)
 		{
-			ASSERT(cat.formatCompanion != PipelineSurfaceId::Count,
-				"MatchCompanion catalog row %zu requires formatCompanion", i);
-			ASSERT(static_cast<size_t>(cat.formatCompanion) < i,
-				"MatchCompanion companion index must precede dependent (row %zu)", i);
+			if (cat.formatCompanion == PipelineSurfaceId::Count
+				|| static_cast<size_t>(cat.formatCompanion) >= i)
+			{
+				return false; // MatchCompanion needs a preceding formatCompanion
+			}
 		}
 
 		if (cat.enablePolicy == SurfaceEnablePolicy::ScenePostEffect)
 		{
-			ASSERT(cat.sceneEffect != ScenePostEffectId::Count,
-				"ScenePostEffect catalog row %zu requires sceneEffect", i);
+			if (cat.sceneEffect == ScenePostEffectId::Count)
+			{
+				return false; // ScenePostEffect row requires sceneEffect
+			}
 		}
 		else if (cat.enablePolicy == SurfaceEnablePolicy::ContactShadows)
 		{
-			ASSERT(cat.sceneEffect == ScenePostEffectId::Count,
-				"ContactShadows catalog row %zu must not use sceneEffect", i);
-			ASSERT(cat.blurOwner == BlurOwnerId::ContactShadows,
-				"ContactShadows catalog row %zu requires blurOwner ContactShadows", i);
+			if (cat.sceneEffect != ScenePostEffectId::Count
+				|| cat.blurOwner != BlurOwnerId::ContactShadows)
+			{
+				return false; // ContactShadows row: no sceneEffect, blurOwner ContactShadows
+			}
 		}
 		else if (cat.enablePolicy != SurfaceEnablePolicy::SeparateBlurBuffers)
 		{
-			ASSERT(cat.sceneEffect == ScenePostEffectId::Count,
-				"sceneEffect is only valid for effect-owned rows (row %zu)", i);
+			if (cat.sceneEffect != ScenePostEffectId::Count)
+			{
+				return false; // sceneEffect is only valid for effect-owned rows
+			}
 		}
 		if (cat.blurResolutionStage != BlurResolutionStage::None
 			|| cat.enablePolicy == SurfaceEnablePolicy::SeparateBlurBuffers)
 		{
-			ASSERT(cat.blurOwner != BlurOwnerId::None,
-				"Blur catalog row %zu requires blurOwner", i);
+			if (cat.blurOwner == BlurOwnerId::None)
+			{
+				return false; // blur row requires blurOwner
+			}
+		}
+
+		if (cat.historyPolicy != SurfaceHistoryPolicy::None)
+		{
+			if (cat.historyPartner == PipelineSurfaceId::Count
+				|| static_cast<size_t>(cat.historyPartner) >= PIPELINE_SURFACE_COUNT)
+			{
+				return false; // history row needs a partner
+			}
+			const PipelineSurfaceCatalogEntry& partner = PIPELINE_SURFACE_CATALOG[static_cast<size_t>(cat.historyPartner)];
+			if (partner.historyPartner != static_cast<PipelineSurfaceId>(i)
+				|| (cat.historyPolicy == SurfaceHistoryPolicy::PingPong)
+					!= (partner.historyPolicy == SurfaceHistoryPolicy::PingPongPartner)
+				|| !catalogRowsEquivalentIgnoringHistory(cat, partner)
+				|| cat.samplePolicy != SurfaceSamplePolicy::One
+				|| (cat.storageKind != SurfaceStorageKind::StorageColor2D
+					&& cat.storageKind != SurfaceStorageKind::SampledColor2D))
+			{
+				return false; // history pair rules: symmetric partners, mirrored fields, single-sample, sampled color kind
+			}
+		}
+		else if (cat.historyPartner != PipelineSurfaceId::Count)
+		{
+			return false; // non-history row must not name a partner
 		}
 	}
-	ASSERT(persistentCount == 1, "Expected exactly one Persistent catalog surface, got %zu", persistentCount);
+	return persistentCount == 1;
 }
 
-struct CatalogValidator
-{
-	CatalogValidator()
-	{
-		validatePipelineSurfaceCatalog();
-	}
-};
-const CatalogValidator kCatalogValidator {};
+static_assert(pipelineSurfaceCatalogIsValid(),
+	"The pipeline surface catalog is inconsistent; see pipelineSurfaceCatalogIsValid in pipeline_surfaces.cpp");
 
 bool evalEnablePolicy(const PipelineSurfaceCatalogEntry& cat, const PipelineSurfaceSyncInputs& inputs)
 {
@@ -758,6 +817,36 @@ const PipelineSurfaceCatalogEntry& pipelineSurfaceCatalogEntry(PipelineSurfaceId
 	return PIPELINE_SURFACE_CATALOG[static_cast<size_t>(id)];
 }
 
+PipelineSurfaceId historyPhysicalSurface(const PipelineSurfaceCatalogEntry& cat, PipelineSurfaceId logical,
+	HistorySlot slot, uint32_t phase)
+{
+	if (cat.historyPolicy == SurfaceHistoryPolicy::None)
+	{
+		ASSERT(slot == HistorySlot::Current, "Previous slot requested for non-history surface %u", static_cast<unsigned>(logical));
+		return logical;
+	}
+	ASSERT(cat.historyPolicy == SurfaceHistoryPolicy::PingPong, "History partner %u named directly", static_cast<unsigned>(logical));
+	const bool partner = ((phase & 1u) != 0u) != (slot == HistorySlot::Previous);
+	return partner ? cat.historyPartner : logical;
+}
+
+PipelineSurfaceId historyPhysicalSurface(PipelineSurfaceId logical, HistorySlot slot, uint32_t phase)
+{
+	return historyPhysicalSurface(pipelineSurfaceCatalogEntry(logical), logical, slot, phase);
+}
+
+bool isHistorySurface(PipelineSurfaceId id)
+{
+	return id != PipelineSurfaceId::Count
+		&& pipelineSurfaceCatalogEntry(id).historyPolicy == SurfaceHistoryPolicy::PingPong;
+}
+
+bool isHistoryPartnerSurface(PipelineSurfaceId id)
+{
+	return id != PipelineSurfaceId::Count
+		&& pipelineSurfaceCatalogEntry(id).historyPolicy == SurfaceHistoryPolicy::PingPongPartner;
+}
+
 void collectPipelineSurfaceIdsByLifetime(SurfaceLifetimePolicy policy,
 	std::vector<PipelineSurfaceId>& out)
 {
@@ -894,6 +983,18 @@ abstract_texture* PipelineSurfaceStore::get(PipelineSurfaceId id) const
 	return _slots[static_cast<size_t>(id)].texture;
 }
 
+uint64_t PipelineSurfaceStore::generation(PipelineSurfaceId id) const
+{
+	ASSERT(id != PipelineSurfaceId::Count, "Invalid pipeline surface ID");
+	return _generations[static_cast<size_t>(id)];
+}
+
+void PipelineSurfaceStore::bumpGeneration(PipelineSurfaceId id)
+{
+	ASSERT(id != PipelineSurfaceId::Count, "Invalid pipeline surface ID");
+	++_generations[static_cast<size_t>(id)];
+}
+
 const ResolvedSurfaceSpec& PipelineSurfaceStore::spec(PipelineSurfaceId id) const
 {
 	ASSERT(id != PipelineSurfaceId::Count, "Invalid pipeline surface ID");
@@ -975,6 +1076,7 @@ bool PipelineSurfaceStore::ensure(const ResolvedSurfaceTable& resolved, SurfaceA
 				ensurePrepared();
 				alloc.destroy(id, slot.texture);
 				slot.texture = nullptr;
+				bumpGeneration(id);
 				changed = true;
 			}
 			slot.spec = spec;
@@ -985,6 +1087,7 @@ bool PipelineSurfaceStore::ensure(const ResolvedSurfaceTable& resolved, SurfaceA
 			ensurePrepared();
 			alloc.destroy(id, slot.texture);
 			slot.texture = nullptr;
+			bumpGeneration(id);
 			changed = true;
 		}
 		abstract_texture* created = nullptr;
@@ -1001,6 +1104,7 @@ bool PipelineSurfaceStore::ensure(const ResolvedSurfaceTable& resolved, SurfaceA
 		}
 		slot.texture = created;
 		slot.spec = spec;
+		bumpGeneration(id);
 		changed = true;
 	}
 	if (changed)
@@ -1018,6 +1122,10 @@ void PipelineSurfaceStore::resetAll(SurfaceAllocator& alloc)
 		const auto id = static_cast<PipelineSurfaceId>(i);
 		PipelineSurfaceSlotView& slot = _slots[i];
 		alloc.destroy(id, slot.texture);
+		if (slot.texture != nullptr)
+		{
+			bumpGeneration(id);
+		}
 		slot.texture = nullptr;
 		slot.spec = ResolvedSurfaceSpec {};
 	}
@@ -1033,6 +1141,10 @@ void PipelineSurfaceStore::resetIds(SurfaceAllocator& alloc, const PipelineSurfa
 		ASSERT(id != PipelineSurfaceId::Count, "Invalid pipeline surface ID");
 		PipelineSurfaceSlotView& slot = _slots[static_cast<size_t>(id)];
 		alloc.destroy(id, slot.texture);
+		if (slot.texture != nullptr)
+		{
+			bumpGeneration(id);
+		}
 		slot.texture = nullptr;
 		slot.spec = ResolvedSurfaceSpec {};
 	}
