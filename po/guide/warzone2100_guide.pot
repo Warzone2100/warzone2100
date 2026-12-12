@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: warzone2100_guide\n"
 "Report-Msgid-Bugs-To: warzone2100-project@lists.sourceforge.net\n"
-"POT-Creation-Date: 2025-11-26 19:48+0000\n"
+"POT-Creation-Date: 2026-12-12 15:04+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -228,6 +228,44 @@ msgstr ""
 
 #: po/guide/extracted/wz2100-general-researching.txt:11
 msgid "- Enable the research of additional technologies"
+msgstr ""
+
+#. TRANSLATORS:
+#. The guide topic title - please maintain original capitalization
+#: po/guide/extracted/wz2100-general-touchcontrols.txt:3
+msgid "Touch Controls"
+msgstr ""
+
+#: po/guide/extracted/wz2100-general-touchcontrols.txt:4
+msgid "On a touchscreen, the map works with these gestures:"
+msgstr ""
+
+#: po/guide/extracted/wz2100-general-touchcontrols.txt:5
+msgid "Tap a unit or structure to select it. With units selected, tap the ground to move them there, or tap an enemy to attack it."
+msgstr ""
+
+#: po/guide/extracted/wz2100-general-touchcontrols.txt:6
+msgid "Double-tap one of your units to select all units of that type on screen."
+msgstr ""
+
+#: po/guide/extracted/wz2100-general-touchcontrols.txt:7
+msgid "Drag with one finger to move the camera. Pinch to zoom, and twist two fingers to turn the camera."
+msgstr ""
+
+#: po/guide/extracted/wz2100-general-touchcontrols.txt:8
+msgid "To select a group, rest your finger until a ring appears, then drag a box around the units."
+msgstr ""
+
+#: po/guide/extracted/wz2100-general-touchcontrols.txt:9
+msgid "Press and hold one of your structures or units for more options, or an enemy to see its health."
+msgstr ""
+
+#: po/guide/extracted/wz2100-general-touchcontrols.txt:10
+msgid "Tap with two fingers to clear the selection."
+msgstr ""
+
+#: po/guide/extracted/wz2100-general-touchcontrols.txt:11
+msgid "While placing a structure, tap where it should go, or drag it there, then press Build. To lay out a wall, rest on the outline, then drag."
 msgstr ""
 
 #. TRANSLATORS:
