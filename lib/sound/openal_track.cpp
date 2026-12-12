@@ -871,6 +871,19 @@ static bool sound_SetupChannel(AUDIO_SAMPLE *psSample)
 	return sound_TrackLooped(psSample->iTrack);
 }
 
+/// Creates the sample's OpenAL source. False if there is none to be had (ex. every source is in use).
+static bool sound_GenSource(AUDIO_SAMPLE *psSample)
+{
+	alGetError();
+	alGenSources(1, &psSample->iSample);
+	if (sound_GetError() != AL_NO_ERROR)
+	{
+		psSample->iSample = AL_INVALID;
+		return false;
+	}
+	return true;
+}
+
 //*
 // =======================================================================================================================
 // =======================================================================================================================
@@ -879,7 +892,6 @@ bool sound_Play2DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample, bool bQueued)
 {
 	ALfloat zero[3] = { 0.0, 0.0, 0.0 };
 	ALfloat volume;
-	ALint error;
 
 	if (sfx_volume == 0.0)
 	{
@@ -895,19 +907,9 @@ bool sound_Play2DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample, bool bQueued)
 		return false;
 	}
 
-	// Clear error codes
-	alGetError();
-
-	alGenSources(1, &(psSample->iSample));
-
-	error = sound_GetError();
-	if (error != AL_NO_ERROR)
+	if (!sound_GenSource(psSample))
 	{
-		/* FIXME: We run out of OpenAL sources very quickly, so we
-		 * should handle the case where we've ran out of them.
-		 * Currently we don't do this, causing some unpleasant side
-		 * effects, e.g. crashing...
-		 */
+		return false;
 	}
 
 	alSourcef(psSample->iSample, AL_PITCH, 1.0f);
@@ -951,7 +953,6 @@ bool sound_Play3DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample)
 {
 	ALfloat zero[3] = { 0.0, 0.0, 0.0 };
 	ALfloat volume;
-	ALint error;
 
 	if (sfx3d_volume == 0.0)
 	{
@@ -966,19 +967,10 @@ bool sound_Play3DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample)
 	{
 		return false;
 	}
-	// Clear error codes
-	alGetError();
 
-	alGenSources(1, &(psSample->iSample));
-
-	error = sound_GetError();
-	if (error != AL_NO_ERROR)
+	if (!sound_GenSource(psSample))
 	{
-		/* FIXME: We run out of OpenAL sources very quickly, so we
-		 * should handle the case where we've ran out of them.
-		 * Currently we don't do this, causing some unpleasant side
-		 * effects, e.g. crashing...
-		 */
+		return false;
 	}
 
 #if defined(WZ_OS_UNIX) && !defined(WZ_OS_MAC)
