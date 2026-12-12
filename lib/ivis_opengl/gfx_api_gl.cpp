@@ -4789,6 +4789,11 @@ gfx_api::abstract_texture* gl_context::getPipelineSurface(gfx_api::PipelineSurfa
 	return _pipelineSurfaces.get(id);
 }
 
+uint64_t gl_context::pipelineSurfaceGeneration(gfx_api::PipelineSurfaceId id) const
+{
+	return _pipelineSurfaces.generation(id);
+}
+
 gfx_api::PipelineSurfaceUsage gl_context::pipelineSurfaceUsage(gfx_api::PipelineSurfaceId id) const
 {
 	return _pipelineSurfaces.usage(id);

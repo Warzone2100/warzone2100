@@ -601,6 +601,8 @@ namespace gfx_api
 
 		virtual size_t getDepthPassDimensions(size_t idx) { return 0; }
 		virtual gfx_api::abstract_texture* getPipelineSurface(PipelineSurfaceId id) { return nullptr; }
+		/// Generation of the live GPU object for `id`. Changes on create and destroy. 0 when the backend has no store.
+		virtual uint64_t pipelineSurfaceGeneration(PipelineSurfaceId) const { return 0; }
 		virtual PipelineSurfaceUsage pipelineSurfaceUsage(PipelineSurfaceId id) const;
 		virtual const ResolvedSurfaceSpec& resolvedPipelineSurface(PipelineSurfaceId id) const;
 		bool isPipelineSurfaceDepthRole(PipelineSurfaceId id) const

@@ -392,6 +392,18 @@ enum class SurfaceEnablePolicy : uint8_t
 	BloomActive,
 };
 
+/// Whether a row is one slot of a temporal history pair.
+enum class SurfaceHistoryPolicy : uint8_t
+{
+	None,
+	/// Logical id named by blueprints. `historyPartner` holds the other slot.
+	PingPong,
+	/// Hidden second slot. Never named by blueprints; resolved through its logical row.
+	PingPongPartner,
+};
+
+enum class HistorySlot : uint8_t { Current, Previous };
+
 /// How the backend materializes the surface (allocate vs WSI import).
 enum class SurfaceProvisionMode : uint8_t
 {
@@ -440,7 +452,21 @@ struct PipelineSurfaceCatalogEntry
 	BlurOwnerId blurOwner = BlurOwnerId::None;
 	/// Fixed divisor for `MatchSceneDivided` rows without a blur-resolution stage (bloom levels).
 	uint32_t extentDivisor = 1;
+	SurfaceHistoryPolicy historyPolicy = SurfaceHistoryPolicy::None;
+	/// The other row of a PingPong / PingPongPartner pair. Count when historyPolicy is None.
+	PipelineSurfaceId historyPartner = PipelineSurfaceId::Count;
 };
+
+/// Physical row for a logical surface, decided from its catalog entry. Non-history entries return
+/// `logical` unchanged. Pure, so tests can drive it with synthetic entries.
+PipelineSurfaceId historyPhysicalSurface(const PipelineSurfaceCatalogEntry& cat, PipelineSurfaceId logical,
+	HistorySlot slot, uint32_t phase);
+/// Catalog-lookup wrapper around the entry-based overload.
+PipelineSurfaceId historyPhysicalSurface(PipelineSurfaceId logical, HistorySlot slot, uint32_t phase);
+/// True for the logical row of a ping-pong pair (PingPong, not the hidden partner).
+bool isHistorySurface(PipelineSurfaceId id);
+/// True for the hidden partner row of a ping-pong pair.
+bool isHistoryPartnerSurface(PipelineSurfaceId id);
 
 /// Runtime identity produced by resolve; consumed by ensure / matches.
 struct ResolvedSurfaceSpec
@@ -564,6 +590,8 @@ class PipelineSurfaceStore
 {
 public:
 	abstract_texture* get(PipelineSurfaceId id) const;
+	/// Bumps on every successful create and every destroy, so a recreated image cannot match a previous one.
+	uint64_t generation(PipelineSurfaceId id) const;
 	const ResolvedSurfaceSpec& spec(PipelineSurfaceId id) const;
 	bool has(PipelineSurfaceId id) const;
 	PipelineSurfaceUsage usage(PipelineSurfaceId id) const;
@@ -582,6 +610,9 @@ public:
 
 private:
 	std::array<PipelineSurfaceSlotView, PIPELINE_SURFACE_COUNT> _slots {};
+	std::array<uint64_t, PIPELINE_SURFACE_COUNT> _generations {};
+
+	void bumpGeneration(PipelineSurfaceId id);
 
 	static bool matches(const PipelineSurfaceSlotView& slot, const ResolvedSurfaceSpec& spec);
 };

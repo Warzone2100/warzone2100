@@ -7079,6 +7079,11 @@ gfx_api::abstract_texture* VkRoot::getPipelineSurface(gfx_api::PipelineSurfaceId
 	return _pipelineSurfaces.get(id);
 }
 
+uint64_t VkRoot::pipelineSurfaceGeneration(gfx_api::PipelineSurfaceId id) const
+{
+	return _pipelineSurfaces.generation(id);
+}
+
 gfx_api::PipelineSurfaceUsage VkRoot::pipelineSurfaceUsage(gfx_api::PipelineSurfaceId id) const
 {
 	return _pipelineSurfaces.usage(id);

@@ -1153,6 +1153,7 @@ public:
 	vk::PipelineStageFlags textureSamplingStages() const;
 	virtual size_t getDepthPassDimensions(size_t idx) override;
 	virtual gfx_api::abstract_texture* getPipelineSurface(gfx_api::PipelineSurfaceId id) override;
+	virtual uint64_t pipelineSurfaceGeneration(gfx_api::PipelineSurfaceId id) const override;
 	virtual gfx_api::PipelineSurfaceUsage pipelineSurfaceUsage(gfx_api::PipelineSurfaceId id) const override;
 	virtual const gfx_api::ResolvedSurfaceSpec& resolvedPipelineSurface(gfx_api::PipelineSurfaceId id) const override;
 	virtual bool isSceneMSAAEnabled() const override;
