@@ -34,6 +34,7 @@
 class StatsForm;
 class ObjectStatsForm;
 class HudPageControl;
+class HudScrollingGrid;
 
 class BaseObjectsController
 {
@@ -319,12 +320,19 @@ protected:
 	virtual std::vector<HudHeaderMenuEntry> headerMenuEntries() { return {}; }
 	bool usesHeaderMenu() const { return headerMenu != nullptr; }
 
+	/// Only one of these is made (optionGrid with Scrolling Panel Lists)
 	std::shared_ptr<IntListTabWidget> optionList;
+	std::shared_ptr<HudScrollingGrid> optionGrid;
 	std::shared_ptr<W_BUTTON> closeButton;
+	/// Turns to the option's page, or scrolls it into view
+	void goToListPosition(size_t position);
 	optional<size_t> listPositionOf(size_t statsIndex) const;
 
 private:
 	void addPageControl();
+	void addScrollingList();
+	/// Lays out the Compact layout's header row, and returns its bounds
+	WzRect layoutCompactHeaderRow(bool besidePages);
 	bool compactHeaderInRow() const;
 	/// Larger Touch Targets, Standard layout: the header's controls are this much taller, the panel this much higher
 	int headerGrowth() const;
