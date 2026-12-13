@@ -53,6 +53,34 @@ void ScrollableListWidget::run(W_CONTEXT *psContext)
 	runTouchScroll();
 	// (while a touch moves it, the content follows the finger: an item crossing the edge is hidden until it settles)
 	listView->setTopOffset((snapOffset && !touchScrollMoving()) ? snappedOffset() : scrollBar->position());
+	updateEdgeFades();
+}
+
+void ScrollableListWidget::updateEdgeFades()
+{
+	if (!edgeFades)
+	{
+		return;
+	}
+	const uint32_t offset = listView->getTopOffset();
+	const uint32_t maxOffset = scrollBar->visible() ? scrollBar->maxPosition() : 0;
+	UiClipFade fade;
+	fade.top = std::min(edgeFadeTop, static_cast<float>(offset));
+	fade.bottom = std::min(edgeFadeBottom, static_cast<float>(maxOffset > offset ? maxOffset - offset : 0));
+	listView->setEdgeFade(fade);
+}
+
+void ScrollableListWidget::setEdgeFades(float top, float bottom)
+{
+	edgeFades = top > 0.f || bottom > 0.f;
+	edgeFadeTop = std::max(top, 0.f);
+	edgeFadeBottom = std::max(bottom, 0.f);
+	listView->setDrawPartialChildren(true);
+	if (!edgeFades)
+	{
+		listView->setEdgeFade(UiClipFade());
+	}
+	snapOffset = false;
 }
 
 WzDragAxes ScrollableListWidget::touchDragAxes()

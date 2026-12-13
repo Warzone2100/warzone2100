@@ -81,6 +81,10 @@ public:
 	// ScrollBarWidget::setMinimumSliderSize. Useful for very long lists.
 	void setScrollbarMinimumSliderSize(uint32_t value);
 	void setExpandWhenScrollbarInvisible(bool expandWidth);
+	/// Items cut by the list's edges draw cut there instead of not at all, fading out over these lengths (in pixels) at
+	/// the top and bottom while there is more to scroll that way (the fade grows in over the first pixels scrolled).
+	/// Turns off snapping to items (setSnapOffset)
+	void setEdgeFades(float top, float bottom);
 	uint32_t getScrollPosition() const;
 	void setScrollPosition(uint32_t newPosition);
 	void scrollToItem(size_t itemNum);
@@ -135,6 +139,10 @@ private:
 	int scrollbarWidth = 0;
 	bool expandWidthWhenScrollbarInvisible = true;
 	bool drawRowLines = false;
+	bool edgeFades = false;
+	float edgeFadeTop = 0.f;
+	float edgeFadeBottom = 0.f;
+	void updateEdgeFades();
 	PIELIGHT rowLinesColor;
 	size_t topVisibleItemIdx = 0;
 	std::vector<PIERECT_DrawRequest> lineDraws;
