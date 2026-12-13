@@ -26,9 +26,9 @@
 
 # The HUD Compact layout test (tests/hud/README.md).
 # For each screen size at the engine's minimum height (480), in both skins, with Larger Touch Targets off and on (and
-# with them the panel filters, whose tab goes beside the stats panel), a dump in the Compact layout (geometry.sh) is
-# checked with compact.py: everything on screen, no panels overlapping, and with Larger Touch Targets, the header
-# controls and menu items at least their minimum sizes.
+# with them the panel filters), a dump in the Compact layout (geometry.sh) is checked with compact.py: everything on
+# screen, no panels or header controls overlapping, and with Larger Touch Targets, the header controls and menu items
+# at least their minimum sizes.
 #
 # usage: compact.sh <warzone2100 binary>
 # Environment: OUT (default /tmp/hud-compact), SIZES (default 640x480@200 854x480@200; lower heights need the
