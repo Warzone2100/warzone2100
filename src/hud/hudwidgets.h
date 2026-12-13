@@ -54,8 +54,8 @@ public:
 
 	void setText(const WzString &text);
 	const WzString &text() const { return label; }
-	/// Shown instead of the text by a skin that draws icons (HudSkin::hasNamedIcon)
-	void setIcon(const std::string &iconName);
+	/// Shown instead of the text by a skin that draws icons, or by every skin with `everySkin`
+	void setIcon(const std::string &iconName, bool everySkin = false);
 	void setActive(bool active);
 	bool isActive() const { return active; }
 	void setTone(HudTone tone);
@@ -84,6 +84,7 @@ private:
 
 	WzString label;
 	std::string icon;
+	bool iconInEverySkin = false;
 	WzText cachedText;
 	std::vector<Piece> pieces;
 	bool active = false;

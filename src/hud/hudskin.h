@@ -370,6 +370,11 @@ public:
 
 /// The skin to draw with now: the chosen one in a game, Classic everywhere else (the title screens)
 HudSkin &currentHudSkin();
+
+/// Whether there's an icon file images/hud/icons/<name>.svg, to draw in any skin
+bool hudHasIconFile(const std::string &name);
+/// Draws the icon in `color`, as a square centered in `rect` (false if there's no such icon)
+bool hudDrawIconFile(const std::string &name, const WzRect &rect, PIELIGHT color);
 /// The skin the HUD skin setting chooses, in a game or not (for pictures of the in-game interface, like the guide's)
 HudSkin &hudSkinForSetting();
 HudSkin &classicHudSkin();

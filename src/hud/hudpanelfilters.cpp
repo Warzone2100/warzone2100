@@ -316,7 +316,7 @@ private:
 		compactButton = HudChip::make(WzString::fromUtf8("▾"), panel == FilterPanel::Research ? _("Search and filter") : _("Filter"));
 		if (hudCompactLayout())
 		{
-			compactButton->setIcon(panel == FilterPanel::Research ? "search" : "filter");
+			compactButton->setIcon(panel == FilterPanel::Research ? "search" : "filter", true);
 		}
 		compactButton->onPressed = [this](HudChip &, bool) { openMenu(compactButton); };
 		attach(compactButton);
@@ -499,13 +499,13 @@ private:
 			return;
 		}
 		auto all = HudChip::make(WzString::fromUtf8(_("All")), _("Show everything"));
-		all->setIcon("category-all");
+		all->setIcon("category-all", true);
 		all->onPressed = [this](HudChip &, bool) { selectCategory(std::string()); };
 		chips.push_back(all);
 		for (const auto &category : categories)
 		{
 			auto chip = HudChip::make(category.name, category.icon.empty() ? std::string() : category.name.toUtf8());
-			chip->setIcon(category.icon);
+			chip->setIcon(category.icon, true);
 			const std::string categoryId = category.id;
 			chip->onPressed = [this, categoryId](HudChip &, bool) { selectCategory(state.category == categoryId ? std::string() : categoryId); };
 			chips.push_back(chip);
