@@ -912,10 +912,6 @@ void StatsForm::addHudExtension()
 	spec.contentId = IDHUD_STATS_CONTENT;
 	spec.classicRect = []() { return hudStatsPanelRect(); };
 	spec.availableHeightAbove = [](const WzRect &classic) { return classic.y() - hudTopBand(); };
-	// (Compact: the tab is in the top row, clear of the object row)
-	spec.availableWidthRight = [](const WzRect &classic) {
-		return hudCompactLayout() ? static_cast<int>(pie_GetVideoBufferWidth()) - classic.right() : OBJ_BACKX - classic.right();
-	};
 	spec.closeButton = content != nullptr && !compact ? closeButton : nullptr;
 	if (content != nullptr || compact || touchHeader)
 	{
