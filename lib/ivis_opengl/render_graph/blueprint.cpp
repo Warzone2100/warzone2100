@@ -27,6 +27,7 @@
 #include "lib/framework/hash_combine.h"
 #include "lib/framework/wzapp.h"
 
+#include <array>
 #include <fmt/format.h>
 #include <fmt/ostream.h>
 #include <sstream>
@@ -86,6 +87,135 @@ void hashBlueprintReadEdge(std::size_t& h, const BlueprintReadEdge& edge)
 		edge.attachmentIndex);
 }
 
+void rejectHistoryPartner(PipelineSurfaceId surface, const char* call)
+{
+	ASSERT(!isHistoryPartnerSurface(surface), "%s cannot name history partner %u", call, static_cast<unsigned>(surface));
+}
+
+/// True when every ping-pong write has one writer, every Previous-slot read has that writer,
+/// and every Current-slot sample of a ping-pong surface comes after the writer.
+bool validateHistoryUsage(const std::vector<BlueprintPass>& passes)
+{
+	std::array<int, PIPELINE_SURFACE_COUNT> writerPass;
+	writerPass.fill(-1);
+	std::array<bool, PIPELINE_SURFACE_COUNT> readsPrevious;
+	readsPrevious.fill(false);
+	bool ok = true;
+
+	auto noteWriter = [&](PipelineSurfaceId surface, size_t passIndex) {
+		if (!isHistorySurface(surface))
+		{
+			return;
+		}
+		int& recorded = writerPass[static_cast<size_t>(surface)];
+		if (recorded >= 0 && recorded != static_cast<int>(passIndex))
+		{
+			ASSERT(false, "Ping-pong surface %u has more than one writer", static_cast<unsigned>(surface));
+			ok = false;
+			return;
+		}
+		recorded = static_cast<int>(passIndex);
+	};
+
+	for (size_t passIndex = 0; passIndex < passes.size(); ++passIndex)
+	{
+		const BlueprintPass& pass = passes[passIndex];
+		for (const BlueprintComputeImage& image : pass.storageImages)
+		{
+			if (isHistoryPartnerSurface(image.surface) || image.history)
+			{
+				ASSERT(false, "Storage image %u cannot be a history partner or a Previous-slot write",
+					static_cast<unsigned>(image.surface));
+				ok = false;
+			}
+			noteWriter(image.surface, passIndex);
+		}
+		for (const BlueprintAttachment& attachment : pass.colorAttachments)
+		{
+			if (isHistoryPartnerSurface(attachment.surfaceId))
+			{
+				ASSERT(false, "Color attachment cannot name history partner %u",
+					static_cast<unsigned>(attachment.surfaceId));
+				ok = false;
+			}
+			noteWriter(attachment.surfaceId, passIndex);
+		}
+		if (pass.depthAttachment.has_value())
+		{
+			rejectHistoryPartner(pass.depthAttachment->surfaceId, "BlueprintBuilder::depth");
+			ok = ok && !isHistoryPartnerSurface(pass.depthAttachment->surfaceId);
+		}
+		if (pass.resolveAttachment.has_value())
+		{
+			rejectHistoryPartner(pass.resolveAttachment->surfaceId, "BlueprintBuilder::resolve");
+			ok = ok && !isHistoryPartnerSurface(pass.resolveAttachment->surfaceId);
+		}
+	}
+
+	for (size_t passIndex = 0; passIndex < passes.size(); ++passIndex)
+	{
+		const BlueprintPass& pass = passes[passIndex];
+		for (const BlueprintComputeImage& image : pass.sampledInputs)
+		{
+			if (isHistoryPartnerSurface(image.surface))
+			{
+				ASSERT(false, "Sampled input cannot name history partner %u", static_cast<unsigned>(image.surface));
+				ok = false;
+				continue;
+			}
+			if (image.history && !isHistorySurface(image.surface))
+			{
+				ASSERT(false, "History read of non-history surface %u", static_cast<unsigned>(image.surface));
+				ok = false;
+				continue;
+			}
+			if (!isHistorySurface(image.surface))
+			{
+				continue;
+			}
+			const int writer = writerPass[static_cast<size_t>(image.surface)];
+			if (image.history)
+			{
+				readsPrevious[static_cast<size_t>(image.surface)] = true;
+				if (writer < 0)
+				{
+					ASSERT(false, "History read of surface %u has no writer", static_cast<unsigned>(image.surface));
+					ok = false;
+				}
+				continue;
+			}
+			if (writer < 0 || writer >= static_cast<int>(passIndex))
+			{
+				ASSERT(false, "Current-slot read of surface %u must follow its writer", static_cast<unsigned>(image.surface));
+				ok = false;
+			}
+		}
+		for (const BlueprintHistoryRead& read : pass.historyReads)
+		{
+			readsPrevious[static_cast<size_t>(read.surface)] = true;
+			if (!isHistorySurface(read.surface) || writerPass[static_cast<size_t>(read.surface)] < 0)
+			{
+				ASSERT(false, "Graphics history read of surface %u has no writer", static_cast<unsigned>(read.surface));
+				ok = false;
+			}
+		}
+	}
+
+	// A written ping-pong surface without a Previous-slot read never alternates: its single
+	// compiled variant binds one physical slot forever, while the registry still records
+	// consecutive commits. Warm-up is a shader concern (HistoryAccess validity), not a graph shape.
+	for (size_t i = 0; i < PIPELINE_SURFACE_COUNT; ++i)
+	{
+		if (writerPass[i] >= 0 && !readsPrevious[i])
+		{
+			ASSERT(false, "Ping-pong surface %u is written but never read: drop the history policy or add a readHistory",
+				static_cast<unsigned>(i));
+			ok = false;
+		}
+	}
+	return ok;
+}
+
 } // anonymous namespace
 
 BlueprintBuilder& BlueprintBuilder::beginPass(PassId id, std::string debugName)
@@ -109,6 +239,7 @@ BlueprintBuilder& BlueprintBuilder::color(PipelineSurfaceId surface, AttachmentL
 {
 	ASSERT(_current != nullptr, "BlueprintBuilder::color without beginPass");
 	ASSERT(_current->kind == PassKind::Graphics, "BlueprintBuilder::color on a compute pass");
+	rejectHistoryPartner(surface, "BlueprintBuilder::color");
 	_current->colorAttachments.push_back(makePipelineColorAttachment(surface, load, store, clear));
 	return *this;
 }
@@ -118,6 +249,7 @@ BlueprintBuilder& BlueprintBuilder::depth(PipelineSurfaceId surface, AttachmentL
 {
 	ASSERT(_current != nullptr, "BlueprintBuilder::depth without beginPass");
 	ASSERT(_current->kind == PassKind::Graphics, "BlueprintBuilder::depth on a compute pass");
+	rejectHistoryPartner(surface, "BlueprintBuilder::depth");
 	_current->depthAttachment = makePipelineDepthAttachment(surface, load, store, arrayLayer, clear);
 	return *this;
 }
@@ -127,6 +259,7 @@ BlueprintBuilder& BlueprintBuilder::resolve(PipelineSurfaceId surface, Attachmen
 {
 	ASSERT(_current != nullptr, "BlueprintBuilder::resolve without beginPass");
 	ASSERT(_current->kind == PassKind::Graphics, "BlueprintBuilder::resolve on a compute pass");
+	rejectHistoryPartner(surface, "BlueprintBuilder::resolve");
 	_current->resolveAttachment = makePipelineColorAttachment(surface, load, store, clear);
 	return *this;
 }
@@ -156,7 +289,25 @@ BlueprintBuilder& BlueprintBuilder::readSampled(PipelineSurfaceId surface, uint3
 	ASSERT(_current != nullptr, "BlueprintBuilder::readSampled without beginPass");
 	ASSERT(_current->kind == PassKind::Compute, "BlueprintBuilder::readSampled on a graphics pass");
 	ASSERT(surface != PipelineSurfaceId::Count, "BlueprintBuilder::readSampled requires a surface");
+	rejectHistoryPartner(surface, "BlueprintBuilder::readSampled");
 	_current->sampledInputs.push_back(BlueprintComputeImage{ surface, arrayLayer, mipLevel });
+	return *this;
+}
+
+BlueprintBuilder& BlueprintBuilder::readHistory(PipelineSurfaceId surface, uint32_t arrayLayer)
+{
+	ASSERT(_current != nullptr, "BlueprintBuilder::readHistory without beginPass");
+	ASSERT(isHistorySurface(surface), "BlueprintBuilder::readHistory on non-history surface %u", static_cast<unsigned>(surface));
+	if (_current->kind == PassKind::Compute)
+	{
+		BlueprintComputeImage image { surface, arrayLayer, 0 };
+		image.history = true;
+		_current->sampledInputs.push_back(image);
+	}
+	else
+	{
+		_current->historyReads.push_back(BlueprintHistoryRead { surface, arrayLayer });
+	}
 	return *this;
 }
 
@@ -165,21 +316,40 @@ BlueprintBuilder& BlueprintBuilder::useStorageImage(PipelineSurfaceId surface, u
 	ASSERT(_current != nullptr, "BlueprintBuilder::useStorageImage without beginPass");
 	ASSERT(_current->kind == PassKind::Compute, "BlueprintBuilder::useStorageImage on a graphics pass");
 	ASSERT(surface != PipelineSurfaceId::Count, "BlueprintBuilder::useStorageImage requires a surface");
+	rejectHistoryPartner(surface, "BlueprintBuilder::useStorageImage");
 	_current->storageImages.push_back(BlueprintComputeImage{ surface, arrayLayer, mipLevel });
 	return *this;
 }
 
 PassGraphTopologyBlueprint BlueprintBuilder::build()
 {
+	if (!validateHistoryUsage(_passes))
+	{
+		_passes.clear();
+		_current = nullptr;
+		return {};
+	}
+
 	PassGraphTopologyBlueprint blueprint;
-	blueprint._passes = std::move(_passes);
-	for (const BlueprintPass& pass : blueprint._passes)
+	for (const BlueprintPass& pass : _passes)
 	{
 		if (pass.id < PassId::Count)
 		{
 			blueprint._passPresence.set(static_cast<size_t>(pass.id));
 		}
+		if (!pass.historyReads.empty())
+		{
+			blueprint._usesHistory = true;
+		}
+		for (const BlueprintComputeImage& image : pass.sampledInputs)
+		{
+			if (image.history)
+			{
+				blueprint._usesHistory = true;
+			}
+		}
 	}
+	blueprint._passes = std::move(_passes);
 	_current = nullptr;
 	return blueprint;
 }
@@ -197,7 +367,8 @@ uint64_t PassGraphTopologyBlueprint::topologyHash() const
 			pass.viewportCascadeIndex);
 		for (const BlueprintComputeImage& image : pass.sampledInputs)
 		{
-			hash_combine(h, static_cast<std::size_t>(image.surface), image.arrayLayer, image.mipLevel);
+			hash_combine(h, static_cast<std::size_t>(image.surface), image.arrayLayer, image.mipLevel,
+				static_cast<std::size_t>(image.history));
 		}
 		for (const BlueprintComputeImage& image : pass.storageImages)
 		{
@@ -219,6 +390,10 @@ uint64_t PassGraphTopologyBlueprint::topologyHash() const
 		for (const BlueprintReadEdge& read : pass.reads)
 		{
 			hashBlueprintReadEdge(h, read);
+		}
+		for (const BlueprintHistoryRead& read : pass.historyReads)
+		{
+			hash_combine(h, static_cast<std::size_t>(read.surface), read.arrayLayer);
 		}
 	}
 	return static_cast<uint64_t>(h);

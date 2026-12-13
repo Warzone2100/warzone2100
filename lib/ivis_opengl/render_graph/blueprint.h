@@ -132,6 +132,16 @@ struct BlueprintComputeImage
 	PipelineSurfaceId surface = PipelineSurfaceId::Count;
 	uint32_t arrayLayer = 0;
 	uint32_t mipLevel = 0;
+	/// Bind the Previous slot of a PingPong surface (frame N-1 contents).
+	bool history = false;
+};
+
+/// Graphics-pass sample of a PingPong surface's Previous slot. There is no in-graph producer:
+/// the previous frame wrote it.
+struct BlueprintHistoryRead
+{
+	PipelineSurfaceId surface = PipelineSurfaceId::Count;
+	uint32_t arrayLayer = 0;
 };
 
 /// <summary>
@@ -156,6 +166,9 @@ struct BlueprintPass
 	uint32_t viewportCascadeIndex = 0;
 	/// Producer passes this pass reads from (compile-time topology edges).
 	std::vector<BlueprintReadEdge> reads;
+	/// Graphics-only samples of a PingPong surface's Previous slot. Appended after `reads`
+	/// when the pass is materialized.
+	std::vector<BlueprintHistoryRead> historyReads;
 };
 
 /// <summary>
@@ -178,6 +191,8 @@ public:
 	}
 	/// Hash of pass ids, attachment layout, reads, and viewport rules (not dimensions).
 	uint64_t topologyHash() const;
+	/// True when any pass samples a Previous slot. Cached graphs then keep one variant per phase.
+	bool usesHistory() const { return _usesHistory; }
 
 	/// Build the standard topology for a screen kind / feature set (see frame_blueprint.cpp).
 	static PassGraphTopologyBlueprint fromSnapshot(const struct RenderTopologySnapshot& snapshot);
@@ -186,6 +201,7 @@ private:
 	friend class BlueprintBuilder;
 	std::vector<BlueprintPass> _passes;
 	std::bitset<static_cast<size_t>(PassId::Count)> _passPresence;
+	bool _usesHistory = false;
 };
 
 /// Human-readable dump of pass order, attachments, and read edges (debug logging).
@@ -209,6 +225,10 @@ public:
 	/// Start a compute pass. It has no color, depth, or resolve attachments.
 	BlueprintBuilder& beginComputePass(PassId id, std::string debugName);
 	BlueprintBuilder& readSampled(PipelineSurfaceId surface, uint32_t arrayLayer = 0, uint32_t mipLevel = 0);
+	/// Sample last frame's contents of a PingPong surface.
+	/// Compute: appends a sampled input. Graphics: appends a read after this pass's readFrom edges.
+	/// A writer of the surface's Current slot must exist in the same blueprint.
+	BlueprintBuilder& readHistory(PipelineSurfaceId surface, uint32_t arrayLayer = 0);
 	BlueprintBuilder& useStorageImage(PipelineSurfaceId surface, uint32_t arrayLayer = 0, uint32_t mipLevel = 0);
 	/// Add a color attachment bound to a pipeline surface.
 	BlueprintBuilder& color(PipelineSurfaceId surface, AttachmentLoadOp load, AttachmentStoreOp store,
