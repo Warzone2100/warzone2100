@@ -571,7 +571,7 @@ namespace gfx_api
 		///   pie_ScreenFrameRenderEnd()
 		///     ... when !headlessOrSkipDrawing() ...
 		///     -> acquireSwapchainForFrameDraw()   // Vulkan: acquire only; never recreate
-		///     -> CachedRenderGraph::ensureBuilt(snapshot) + execute() when canRecordSwapchainDraws()
+		///     -> CachedRenderGraph::ensureBuilt(snapshot, historyPhase) + execute() when canRecordSwapchainDraws()
 		///     -> finishScreenFrame()              // ALWAYS when gfx initialized: seal/submit/present,
 		///                                         // ring advance; WSI recovery deferred to next Begin
 		///

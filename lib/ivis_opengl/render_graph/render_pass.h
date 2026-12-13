@@ -65,6 +65,10 @@ struct ComputeImageUse
 	uint32_t arrayLayer = 0;
 	uint32_t mipLevel = 0;
 	bool isDepth = false;
+	/// Bind the Previous slot. `texture` is already the physical image for this phase.
+	bool history = false;
+	/// Logical ping-pong surface when this image is one of its slots.
+	optional<PipelineSurfaceId> logicalSurface;
 };
 
 /// Storage buffer a compute pass binds.
@@ -119,6 +123,19 @@ struct ReadDesc
 	uint32_t attachmentIndex = 0;
 	optional<uint32_t> arrayLayer;
 	optional<uint32_t> mipLevel;
+	/// Sample the Previous slot. The texture is the physical image for this phase.
+	bool history = false;
+	/// Logical ping-pong surface. Set for history reads; unset for other explicit textures.
+	optional<PipelineSurfaceId> logicalSurface;
+};
+
+/// One ping-pong surface a pass reads (previous slot) or writes (current slot).
+/// The history registry turns this into acquireHistory / peekHistory.
+struct PassHistoryBinding
+{
+	PipelineSurfaceId logical = PipelineSurfaceId::Count;
+	bool readsPrevious = false;
+	bool writesCurrent = false;
 };
 
 /// <summary>
@@ -130,7 +147,10 @@ struct ResolvedRead
 	uint32_t arrayLayer = 0;
 	uint32_t mipLevel = 0;
 	bool isDepth = false;
-	/// Producer pipeline surface when `source == PassOutput`; unset for `ExplicitTexture`.
+	/// Previous-slot sample. Copied from `ReadDesc::history` for explicit history reads.
+	bool history = false;
+	/// Producer pipeline surface when `source == PassOutput`. For an explicit history read,
+	/// the logical ping-pong surface.
 	optional<PipelineSurfaceId> pipelineSurfaceId;
 };
 
@@ -157,6 +177,8 @@ struct RenderPassDesc
 	optional<AttachmentDesc> resolveAttachment;
 	optional<std::pair<uint32_t, uint32_t>> viewportSize;
 	std::vector<ReadDesc> reads;
+	/// Ping-pong surfaces this pass reads or writes. Empty when the pass does not touch history.
+	std::vector<PassHistoryBinding> histories;
 	std::vector<ComputeImageUse> sampledInputs;
 	std::vector<ComputeImageUse> storageImages;
 	std::vector<ComputeBufferUse> storageBuffers;

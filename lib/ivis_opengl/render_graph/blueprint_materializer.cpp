@@ -40,8 +40,9 @@
 namespace gfx_api
 {
 
-BlueprintMaterializer::BlueprintMaterializer(const RenderTopologySnapshot& snapshot)
+BlueprintMaterializer::BlueprintMaterializer(const RenderTopologySnapshot& snapshot, uint32_t historyPhase)
 	: _snapshot(snapshot)
+	, _historyPhase(historyPhase)
 {
 }
 
@@ -50,8 +51,9 @@ AttachmentDesc BlueprintMaterializer::resolveAttachment(const BlueprintAttachmen
 	ASSERT(attachment.target == BlueprintAttachment::Target::PipelineSurface,
 		"BlueprintMaterializer: only PipelineSurface attachments are supported");
 	auto& ctx = gfx_api::context::get();
-	abstract_texture* texture = ctx.getPipelineSurface(attachment.surfaceId);
-	const bool isDepth = isDepthUsage(ctx.pipelineSurfaceUsage(attachment.surfaceId));
+	const PipelineSurfaceId physical = historyPhysicalSurface(attachment.surfaceId, HistorySlot::Current, _historyPhase);
+	abstract_texture* texture = ctx.getPipelineSurface(physical);
+	const bool isDepth = isDepthUsage(ctx.pipelineSurfaceUsage(physical));
 	AttachmentDesc desc = isDepth
 		? AttachmentDesc::depth(texture, attachment.loadOp, attachment.clearValue)
 		: AttachmentDesc::color(texture, attachment.loadOp, attachment.clearValue);
@@ -60,6 +62,7 @@ AttachmentDesc BlueprintMaterializer::resolveAttachment(const BlueprintAttachmen
 	{
 		desc.arrayLayer = attachment.arrayLayer.value();
 	}
+	// Catalog id stays the blueprint surface. The bound image is the current physical slot.
 	desc.pipelineSurfaceId = attachment.surfaceId;
 	return desc;
 }
@@ -117,15 +120,23 @@ std::vector<RenderPassDesc> BlueprintMaterializer::materialize(const PassGraphTo
 			bpPass.debugName.c_str(), static_cast<unsigned>(bpPass.id));
 
 		auto& ctx = gfx_api::context::get();
-		const auto resolveComputeImage = [&ctx](const BlueprintComputeImage& image) {
+		const auto resolveComputeImage = [this, &ctx](const BlueprintComputeImage& image) {
 			ComputeImageUse use;
 			use.texture = ctx.getPipelineSurface(image.surface);
 			use.arrayLayer = image.arrayLayer;
 			use.mipLevel = image.mipLevel;
-			const SurfaceStorageKind storageKind = ctx.resolvedPipelineSurface(image.surface).storageKind;
+			const PipelineSurfaceId physical = historyPhysicalSurface(image.surface,
+				image.history ? HistorySlot::Previous : HistorySlot::Current, _historyPhase);
+			use.texture = ctx.getPipelineSurface(physical);
+			const SurfaceStorageKind storageKind = ctx.resolvedPipelineSurface(physical).storageKind;
 			use.isDepth = storageKind == SurfaceStorageKind::DepthStencilAttachment
 				|| storageKind == SurfaceStorageKind::SampledDepthArray
 				|| storageKind == SurfaceStorageKind::SampledDepth2D;
+			use.history = image.history;
+			if (isHistorySurface(image.surface))
+			{
+				use.logicalSurface = image.surface;
+			}
 			return use;
 		};
 
@@ -172,7 +183,7 @@ std::vector<RenderPassDesc> BlueprintMaterializer::materialize(const PassGraphTo
 			return {};
 		}
 
-		desc.reads.reserve(bpPass.reads.size());
+		desc.reads.reserve(bpPass.reads.size() + bpPass.historyReads.size());
 		for (const BlueprintReadEdge& edge : bpPass.reads)
 		{
 			ReadDesc read;
@@ -188,6 +199,62 @@ std::vector<RenderPassDesc> BlueprintMaterializer::materialize(const PassGraphTo
 			read.producerRole = edge.producerRole;
 			read.attachmentIndex = edge.attachmentIndex;
 			desc.reads.emplace_back(std::move(read));
+		}
+		for (const BlueprintHistoryRead& historyRead : bpPass.historyReads)
+		{
+			ReadDesc read;
+			read.source = ReadSource::ExplicitTexture;
+			const PipelineSurfaceId physical = historyPhysicalSurface(historyRead.surface, HistorySlot::Previous, _historyPhase);
+			read.texture = ctx.getPipelineSurface(physical);
+			read.arrayLayer = historyRead.arrayLayer;
+			read.history = true;
+			read.logicalSurface = historyRead.surface;
+			desc.reads.emplace_back(std::move(read));
+		}
+
+		auto noteHistory = [&desc](PipelineSurfaceId surface, bool readsPrevious, bool writesCurrent) {
+			if (!isHistorySurface(surface))
+			{
+				return;
+			}
+			for (PassHistoryBinding& binding : desc.histories)
+			{
+				if (binding.logical != surface)
+				{
+					continue;
+				}
+				binding.readsPrevious = binding.readsPrevious || readsPrevious;
+				binding.writesCurrent = binding.writesCurrent || writesCurrent;
+				return;
+			}
+			desc.histories.push_back(PassHistoryBinding{ surface, readsPrevious, writesCurrent });
+		};
+		for (const BlueprintComputeImage& image : bpPass.sampledInputs)
+		{
+			if (image.history)
+			{
+				noteHistory(image.surface, true, false);
+			}
+		}
+		for (const BlueprintComputeImage& image : bpPass.storageImages)
+		{
+			noteHistory(image.surface, false, true);
+		}
+		for (const BlueprintAttachment& colorAttachment : bpPass.colorAttachments)
+		{
+			noteHistory(colorAttachment.surfaceId, false, true);
+		}
+		if (bpPass.depthAttachment.has_value())
+		{
+			noteHistory(bpPass.depthAttachment->surfaceId, false, true);
+		}
+		if (bpPass.resolveAttachment.has_value())
+		{
+			noteHistory(bpPass.resolveAttachment->surfaceId, false, true);
+		}
+		for (const BlueprintHistoryRead& historyRead : bpPass.historyReads)
+		{
+			noteHistory(historyRead.surface, true, false);
 		}
 
 		passes.emplace_back(std::move(desc));

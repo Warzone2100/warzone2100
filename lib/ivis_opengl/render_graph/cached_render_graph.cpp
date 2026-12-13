@@ -36,9 +36,10 @@ namespace gfx_api
 
 void CachedRenderGraph::invalidateCache(bool clearTopologyHash)
 {
-	_passes.clear();
-	_compileResult = {};
-	_cachedMaterializeHash = 0;
+	for (Variant& variant : _variants)
+	{
+		variant = {};
+	}
 	if (clearTopologyHash)
 	{
 		_cachedTopologyHash = 0;
@@ -75,7 +76,8 @@ PipelinePrewarmJob CachedRenderGraph::prewarmJob(const RenderTopologySnapshot& s
 	}
 	// (not warmCompiledRenderGraph: that holds the cached graph's own layouts)
 	const PassGraphTopologyBlueprint blueprint = _blueprintFactory(snapshot);
-	std::vector<RenderPassDesc> passes = BlueprintMaterializer(snapshot).materialize(blueprint, _recordFuncs);
+	// Phase 0 warms every pipeline: history variants differ only in bound textures.
+	std::vector<RenderPassDesc> passes = BlueprintMaterializer(snapshot, 0u).materialize(blueprint, _recordFuncs);
 	PassGraphCompileResult compileResult;
 	if (passes.empty() || !compilePassGraph(passes, compileResult))
 	{
@@ -85,16 +87,12 @@ PipelinePrewarmJob CachedRenderGraph::prewarmJob(const RenderTopologySnapshot& s
 	return PipelinePrewarmJob(std::move(passes), std::move(compileResult), _passPipelines);
 }
 
-void CachedRenderGraph::ensureBuilt(const RenderTopologySnapshot& snapshot)
+void CachedRenderGraph::ensureBuilt(const RenderTopologySnapshot& snapshot, uint32_t historyPhase)
 {
-	const uint64_t materializeHash = snapshot.materializeHash();
-	if (materializeHash == _cachedMaterializeHash && !_passes.empty())
-	{
-		return;
-	}
-
+	_ensuredPhase = historyPhase;
 	const uint64_t topologyHash = snapshot.topologyHash();
-	if (topologyHash != _cachedTopologyHash)
+	const bool topologyChanged = topologyHash != _cachedTopologyHash;
+	if (topologyChanged)
 	{
 		if (!_blueprintFactory)
 		{
@@ -103,32 +101,45 @@ void CachedRenderGraph::ensureBuilt(const RenderTopologySnapshot& snapshot)
 			return;
 		}
 		_blueprint = _blueprintFactory(snapshot);
+		for (Variant& variant : _variants)
+		{
+			variant = {};
+		}
 	}
 
-	_passes = BlueprintMaterializer(snapshot).materialize(_blueprint, _recordFuncs);
-	if (_passes.empty())
+	Variant& variant = _variants[variantIndex(historyPhase)];
+	const uint64_t materializeHash = snapshot.materializeHash();
+	if (materializeHash == variant.materializeHash && !variant.passes.empty())
+	{
+		return;
+	}
+
+	variant.passes = BlueprintMaterializer(snapshot, historyPhase).materialize(_blueprint, _recordFuncs);
+	if (variant.passes.empty())
 	{
 		debug(LOG_ERROR, "CachedRenderGraph: materialize failed");
 		invalidateCache();
 		return;
 	}
 
-	if (!compilePassGraph(_passes, _compileResult))
+	if (!compilePassGraph(variant.passes, variant.compileResult))
 	{
 		debug(LOG_ERROR, "CachedRenderGraph: compile failed");
 		invalidateCache();
 		return;
 	}
 
-	gfx_api::context::get().warmCompiledRenderGraph(_passes, _compileResult);
+	gfx_api::context::get().warmCompiledRenderGraph(variant.passes, variant.compileResult);
 
 #if defined(DEBUG)
 	{
-		const bool topologyChanged = topologyHash != _cachedTopologyHash;
 		++_rebuildCount;
-		debug(LOG_WZ, "CachedRenderGraph: %s (passes=%zu topologyHash=0x%llx materializeHash=0x%llx rebuild#=%llu)",
+		debug(LOG_WZ, "CachedRenderGraph: %s variant %zu (usesHistory=%d phase=%u passes=%zu topologyHash=0x%llx materializeHash=0x%llx rebuild#=%llu)",
 		      topologyChanged ? "topology rebuild" : "rematerialize",
-		      _passes.size(),
+		      variantIndex(historyPhase),
+		      _blueprint.usesHistory() ? 1 : 0,
+		      historyPhase,
+		      variant.passes.size(),
 		      static_cast<unsigned long long>(topologyHash),
 		      static_cast<unsigned long long>(materializeHash),
 		      static_cast<unsigned long long>(_rebuildCount));
@@ -140,7 +151,7 @@ void CachedRenderGraph::ensureBuilt(const RenderTopologySnapshot& snapshot)
 #endif
 
 	_cachedTopologyHash = topologyHash;
-	_cachedMaterializeHash = materializeHash;
+	variant.materializeHash = materializeHash;
 }
 
 static bool tracksUsedSceneExtent(SurfaceExtentPolicy policy)
@@ -198,12 +209,13 @@ static void applyUsedCatalogViewports(std::vector<RenderPassDesc>& passes, PassG
 
 void CachedRenderGraph::execute()
 {
-	if (_passes.empty())
+	Variant& variant = _variants[variantIndex(_ensuredPhase)];
+	if (variant.passes.empty())
 	{
 		return;
 	}
-	applyUsedCatalogViewports(_passes, _compileResult);
-	gfx_api::context::get().executeCompiledRenderGraph(_passes, _compileResult);
+	applyUsedCatalogViewports(variant.passes, variant.compileResult);
+	gfx_api::context::get().executeCompiledRenderGraph(variant.passes, variant.compileResult);
 }
 
 } // namespace gfx_api

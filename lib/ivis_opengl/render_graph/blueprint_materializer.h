@@ -52,7 +52,8 @@ class BlueprintMaterializer
 {
 public:
 	/// Snapshot supplies drawable/scene/shadow dimensions and backend epoch for this frame.
-	explicit BlueprintMaterializer(const RenderTopologySnapshot& snapshot);
+	/// `historyPhase` selects which physical slot is Current. It is 0 until a blueprint samples history.
+	explicit BlueprintMaterializer(const RenderTopologySnapshot& snapshot, uint32_t historyPhase);
 
 	/// Produce ordered pass descriptions ready for `compilePassGraph` / execution.
 	std::vector<RenderPassDesc> materialize(const PassGraphTopologyBlueprint& blueprint,
@@ -63,6 +64,7 @@ private:
 	std::pair<uint32_t, uint32_t> resolveViewport(const BlueprintPass& pass) const;
 
 	const RenderTopologySnapshot& _snapshot;
+	uint32_t _historyPhase = 0;
 };
 
 } // namespace gfx_api

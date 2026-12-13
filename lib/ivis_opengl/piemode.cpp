@@ -165,7 +165,10 @@ void pie_ScreenFrameRenderEnd()
 				beforeFrameGraphHook(snapshot);
 			}
 			gfx_api::CachedRenderGraph& graph = pie_GetCachedFrameRenderGraph();
-			graph.ensureBuilt(snapshot);
+			// Phase stays 0 until a blueprint samples history; the history registry
+			// supplies the live phase.
+			constexpr uint32_t historyPhase = 0;
+			graph.ensureBuilt(snapshot, historyPhase);
 			graph.execute();
 			screenDoDumpToDiskIfRequired();
 		}
