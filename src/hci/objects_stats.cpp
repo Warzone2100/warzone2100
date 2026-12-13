@@ -694,6 +694,7 @@ optional<size_t> StatsForm::listPositionOf(size_t statsIndex) const
 void StatsForm::setOptionFilter(const std::function<bool (BASE_STATS *)> &filter)
 {
 	optionFilter = filter;
+	filteredGeneration.reset();
 	updateButtons();
 	optionList->goToChildPage(0);
 }
@@ -710,6 +711,11 @@ void StatsForm::removeAllButtons()
 void StatsForm::updateFilteredButtons()
 {
 	auto &controller = getController();
+	if (filteredLayout && filteredGeneration.has_value() && filteredGeneration.value() == controller.statsGeneration())
+	{
+		return;
+	}
+	filteredGeneration = controller.statsGeneration();
 	std::vector<size_t> wanted;
 	for (size_t i = 0; i < controller.statsSize(); ++i)
 	{
