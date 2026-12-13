@@ -39,7 +39,8 @@
 #include <algorithm>
 #include <vector>
 
-constexpr int CLOSE_INSET = 3;
+/// Between the close button and the controls left of it
+constexpr int CLOSE_GAP = 3;
 
 /// (larger with Larger Touch Targets)
 static int closeSize()
@@ -147,15 +148,8 @@ void hudExtendPanel(const std::shared_ptr<WIDGET> &panel, const std::shared_ptr<
 		}
 		if (auto closeButton = weakCloseButton.lock())
 		{
-			const int width = classic.width();
-			if (band > 0)
-			{
-				closeButton->setGeometry(width - closeSize() - CLOSE_INSET, std::max(0, std::min((band - closeSize()) / 2, CLOSE_INSET + 1)), closeSize(), closeSize());
-			}
-			else
-			{
-				closeButton->setGeometry(classic.width() - closeSize(), fit.top, closeSize(), closeSize());
-			}
+			const int top = band > 0 ? currentHudSkin().panelTopPadding() : fit.top;
+			closeButton->setGeometry(classic.width() - closeSize() - currentHudSkin().panelCloseRightInset(), top, closeSize(), closeSize());
 		}
 		if (layoutSpec.afterLayout)
 		{
@@ -166,7 +160,7 @@ void hudExtendPanel(const std::shared_ptr<WIDGET> &panel, const std::shared_ptr<
 
 int hudCloseButtonGutter()
 {
-	return closeSize() + CLOSE_INSET * 2;
+	return closeSize() + currentHudSkin().panelCloseRightInset() + CLOSE_GAP;
 }
 
 bool hudIsMovedCloseButton(const WIDGET &widget)

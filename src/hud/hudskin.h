@@ -277,6 +277,8 @@ public:
 	virtual bool drawsProductionRunBadge() const { return false; }
 	/// How far a panel with an extension (or room for one) grows up so its frame's top edge clears the contents
 	virtual int panelTopPadding() const { return 0; }
+	/// How far in from the frame's right edge a panel's close button goes, at its top padding
+	virtual int panelCloseRightInset() const { return 0; }
 	/// A list's page tab or page scroll button (IntListTabWidget). False to draw its images
 	virtual bool drawPageTab(const WzRect &, TabSelectionButtonRole, bool, bool) { return false; }
 	/// A page control's frame, around its segments

@@ -779,6 +779,12 @@ public:
 		return static_cast<int>(std::ceil(params.accentEdge)) + 2;
 	}
 
+	int panelCloseRightInset() const override
+	{
+		// drawCloseButton leaves 2 px clear on the right, so this matches the gap below the accent
+		return 1;
+	}
+
 	bool drawPageTab(const WzRect &rect, TabSelectionButtonRole role, bool selected, bool hovered) override
 	{
 		const float x0 = static_cast<float>(rect.x());
