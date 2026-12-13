@@ -27,7 +27,8 @@
 
 
 /** @file
- *  Same-sized items in rows, in a vertically scrolling list (the stats panels' Scrolling Panel Lists).
+ *  Same-sized items in rows, in a vertically scrolling list that comes to rest on row edges
+ *  (the stats panels' Scrolling Panel Lists).
  */
 
 #ifndef __INCLUDED_SRC_HUD_HUDSCROLLINGGRID_H__
@@ -53,11 +54,14 @@ public:
 
 	/// Scrolls the item at `index` into view, clear of the edge fades
 	void scrollToChild(size_t index);
+	/// Where it is, or is scrolling to
 	uint32_t scrollPosition() const;
 	void setScrollPosition(uint32_t position);
 
-	/// The rows' width, plus a classic scroll bar's (an overlay bar takes none)
-	int listWidthFor(int rowWidth) const;
+	/// Whether the scroll bar flashes the first time the list becomes scrollable (it always does after that)
+	void setFlashOnOpen(bool flash);
+	/// How many whole rows fit in its height
+	int rowsInView() const;
 
 	/// Applies the HUD skin's scroll bar look
 	void restyle();
@@ -65,6 +69,7 @@ public:
 protected:
 	HudScrollingGrid() = default;
 	void geometryChanged() override;
+	void run(W_CONTEXT *psContext) override;
 
 private:
 	class Row;
@@ -78,6 +83,8 @@ private:
 	int spacingX = 0;
 	int spacingY = 0;
 	size_t count = 0;
+	bool wasScrollable = false;
+	bool flashNext = true;
 };
 
 #endif // __INCLUDED_SRC_HUD_HUDSCROLLINGGRID_H__

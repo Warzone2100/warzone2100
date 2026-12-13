@@ -50,6 +50,7 @@ static constexpr int HEADER_GAP = 4;
 static constexpr int HEADER_MENU_X = 4;
 static constexpr int HEADER_CONTROLS_TOP = 1;
 static constexpr int TOUCH_CLOSE_WIDTH = 24;
+static constexpr int PAGE_TABS_HEIGHT = 15;
 
 void BaseObjectsController::clearSelection()
 {
@@ -629,22 +630,26 @@ void StatsForm::addTabList()
 	optionList->setGeometry((STAT_WIDTH - statListWidth) / 2, STAT_TABFORMY, statListWidth, STAT_HEIGHT - STAT_TABFORMY);
 }
 
-// Where the pages were, from the page tabs' row (or in the Compact layout, under the header)
+// Where a paged list's first page shows its buttons, whole rows tall, out to the panel's right edge for the scroll bar
 void StatsForm::addScrollingList()
 {
 	optionGrid = HudScrollingGrid::make(2, STAT_BUTWIDTH, STAT_BUTHEIGHT, STAT_GAP, STAT_GAP);
 	attach(optionGrid);
 	optionGrid->id = IDSTAT_TABFORM;
+	auto &controller = getController();
+	optionGrid->setFlashOnOpen(!controller.statsScrollbarFlashed);
+	controller.statsScrollbarFlashed = true;
 	const int rowWidth = STAT_BUTWIDTH * 2 + STAT_GAP;
-	// Centered, or shifted left to fit a classic scroll bar
-	const int listWidth = std::min(optionGrid->listWidthFor(rowWidth), STAT_WIDTH - 2);
-	const int left = std::max(1, std::min((STAT_WIDTH - rowWidth) / 2, STAT_WIDTH - 1 - listWidth));
-	if (hudCompactLayout())
-	{
-		optionGrid->setGeometry(left, hudCompactStatsHeaderHeight(), listWidth, hudCompactStatsRows() * (STAT_BUTHEIGHT + STAT_GAP) - STAT_GAP);
-		return;
-	}
-	optionGrid->setGeometry(left, STAT_TABFORMY, listWidth, STAT_HEIGHT - STAT_TABFORMY);
+	const int left = (STAT_WIDTH - rowWidth) / 2;
+	const int listWidth = STAT_WIDTH - left - 1;
+	const int top = hudCompactLayout() ? hudCompactStatsHeaderHeight() : STAT_TABFORMY + PAGE_TABS_HEIGHT;
+	const int rows = hudCompactLayout() ? hudCompactStatsRows() : (STAT_HEIGHT - top + STAT_GAP) / (STAT_BUTHEIGHT + STAT_GAP);
+	optionGrid->setGeometry(left, top, listWidth, rows * (STAT_BUTHEIGHT + STAT_GAP) - STAT_GAP);
+}
+
+bool StatsForm::headerDropped() const
+{
+	return pageControl != nullptr ? compactHeaderInRow() : gridHeaderDropped;
 }
 
 void StatsForm::goToListPosition(size_t position)
@@ -926,7 +931,9 @@ void StatsForm::addHudExtension()
 	{
 		addPageControl();
 	}
-	if ((content != nullptr && !compact && pages) || touchHeader)
+	// With panel filters, the header drops into the page tabs' row, as it does beside a page control
+	gridHeaderDropped = !pages && content != nullptr && !compact;
+	if ((content != nullptr && !compact) || touchHeader)
 	{
 		// (raised by the taller header's growth)
 		spec.topInset = [weakSelf]() {
@@ -935,7 +942,7 @@ void StatsForm::addHudExtension()
 			{
 				return 0;
 			}
-			const int drop = strongSelf->pageControl != nullptr && strongSelf->compactHeaderInRow() ? COMPACT_HEADER_DROP : 0;
+			const int drop = strongSelf->headerDropped() ? COMPACT_HEADER_DROP : 0;
 			return drop - strongSelf->headerGrowth();
 		};
 	}
@@ -1021,6 +1028,10 @@ void StatsForm::layoutHudHeader()
 		if (hudCompactLayout())
 		{
 			layoutCompactHeaderRow(false);
+		}
+		else if (gridHeaderDropped)
+		{
+			layoutCompactHeader(COMPACT_HEADER_DROP, grow, true);
 		}
 		else if (hudLargerTouchTargets())
 		{
