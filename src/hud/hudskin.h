@@ -35,6 +35,7 @@
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/textdraw.h"
 #include "lib/widget/listwidget.h"
+#include "lib/widget/scrollbar.h"
 #include "lib/widget/widget.h"
 
 #include <glm/mat4x4.hpp>
@@ -289,6 +290,10 @@ public:
 	/// How much further right the mission timer's time starts, for the skin's icon before it
 	virtual int timerIconGutter() const { return 0; }
 	virtual nonstd::optional<WzTipStyle> tooltipStyle() const = 0;
+	/// How a scrolling list's scroll bar looks (hudStyleScrollableList)
+	virtual ScrollBarStyle scrollbarStyle() const { return ScrollBarStyle::Classic; }
+	/// The overlay scroll bar's look, when scrollbarStyle() is Overlay
+	virtual ScrollBarOverlayLook scrollbarOverlayLook() const { return ScrollBarOverlayLook(); }
 
 	/// Shapes for HUD additions (modules, popovers), in the skin's style
 	virtual void drawCard(const WzRect &rect, HudCardState state) = 0;
@@ -369,5 +374,13 @@ HudSkin &currentHudSkin();
 HudSkin &hudSkinForSetting();
 HudSkin &classicHudSkin();
 HudSkin &modernHudSkin();
+
+class ScrollableListWidget;
+
+/// The width of an overlay scroll bar's area, where the pointer widens its thumb
+constexpr int HUD_OVERLAY_SCROLLBAR_WIDTH = 14;
+/// Gives `list` the current skin's scroll bar (scrollbarStyle and scrollbarOverlayLook). An overlay bar's area is
+/// HUD_OVERLAY_SCROLLBAR_WIDTH wide (a classic bar keeps the width the list has for it)
+void hudStyleScrollableList(ScrollableListWidget &list);
 
 #endif // __INCLUDED_SRC_HUD_HUDSKIN_H__

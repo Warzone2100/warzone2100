@@ -33,6 +33,7 @@
 #include "lib/ivis_opengl/bitimage.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/widget/bar.h"
+#include "lib/widget/scrollablelist.h"
 
 #include "../intdisplay.h"
 #include "../intimage.h"
@@ -318,4 +319,16 @@ HudSkin &currentHudSkin()
 		return modernHudSkin();
 	}
 	return classicHudSkin();
+}
+
+void hudStyleScrollableList(ScrollableListWidget &list)
+{
+	const HudSkin &skin = currentHudSkin();
+	const ScrollBarStyle style = skin.scrollbarStyle();
+	list.setScrollbarStyle(style);
+	if (style == ScrollBarStyle::Overlay)
+	{
+		list.setScrollbarOverlayLook(skin.scrollbarOverlayLook());
+		list.setScrollbarWidth(HUD_OVERLAY_SCROLLBAR_WIDTH);
+	}
 }
