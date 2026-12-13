@@ -104,6 +104,9 @@ public:
 		return generation;
 	}
 
+	/// Where the last stats form's scrolling list was
+	uint32_t statsScrollPosition = 0;
+
 protected:
 	/// Call after rebuilding or clearing the options list
 	void statsChanged()
@@ -342,6 +345,8 @@ private:
 	void removeAllButtons();
 
 	size_t buttonsCount = 0;
+	/// Whether the scroll position was restored from the controller
+	bool scrollRestored = false;
 	std::shared_ptr<HudPageControl> pageControl;
 	std::shared_ptr<HudHeaderMenuButton> headerMenu;
 	std::function<bool (BASE_STATS *)> optionFilter;
