@@ -47,6 +47,7 @@ struct ScrollBarOverlayLook
 	PIELIGHT thumbActive = WZCOL_WHITE; ///< near the pointer or dragged
 	uint32_t lingerMs = 1000; ///< how long it stays after the last activity
 	uint32_t fadeMs = 220;    ///< how long it takes to fade in or out, or to widen
+	float restOpacity = 0.f;  ///< how much it shows at rest (0-1): 0 hides it until there's activity
 };
 
 class ScrollBarWidget : public WIDGET
@@ -87,6 +88,9 @@ public:
 	const ScrollBarOverlayLook &overlayLook() const { return overlay; }
 	/// Overlay: something happened (a scroll, the pointer over the list): show the thumb for a while
 	void noteActivity();
+	/// Overlay: shows the thumb fully for a while, then fades it to its rest opacity
+	void flash() { noteActivity(); }
+	bool isDragging() const;
 	/// Overlay: the pointer is over the list now (the thumb stays while it is)
 	void setPointerOverList(bool over);
 	/// Overlay: how much the thumb shows (0-1) and how far it has widened (0-1), now

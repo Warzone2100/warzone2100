@@ -181,8 +181,13 @@ void ScrollBarWidget::run(W_CONTEXT *)
 	auto approach = [step](float value, float target) {
 		return (value < target) ? std::min(value + step, target) : std::max(value - step, target);
 	};
-	opacity = approach(opacity, shown ? 1.f : 0.f);
+	opacity = approach(opacity, shown ? 1.f : std::clamp(overlay.restOpacity, 0.f, 1.f));
 	expansion = approach(expansion, active ? 1.f : 0.f);
+}
+
+bool ScrollBarWidget::isDragging() const
+{
+	return slider->isDragging();
 }
 
 uint32_t ScrollBarWidget::position() const
