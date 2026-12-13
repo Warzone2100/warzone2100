@@ -137,6 +137,8 @@ private:
 	float flingVelocity = 0.f;
 	uint32_t flingLastTime = 0;
 	bool settling = false;
+	float preciseWheelRemainder = 0.f;
+	uint32_t lastPreciseWheelTime = 0;
 	bool settleOnItems = false;
 	bool animateScrolling = true;
 	bool edgeFadesOnCutItems = false;

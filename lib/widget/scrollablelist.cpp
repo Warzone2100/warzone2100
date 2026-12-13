@@ -28,6 +28,10 @@
 #include <cmath>
 
 static const auto SCROLLBAR_WIDTH = 15;
+/// Pixels per wheel notch (without settleOnItems), and per notch of trackpad movement
+static const int WHEEL_NOTCH_PIXELS = 20;
+/// With settleOnItems, how long after a trackpad scroll stops the list settles on an item (ms)
+static const uint32_t PRECISE_WHEEL_SETTLE_DELAY = 120;
 
 void ScrollableListWidget::initialize()
 {
@@ -279,6 +283,10 @@ void ScrollableListWidget::startSettle(uint32_t to)
 void ScrollableListWidget::settleIfIdle()
 {
 	if (!settleOnItems || touchDragging || touchPressTaken || flingVelocity != 0.f || settling || scrollBar->isDragging())
+	{
+		return;
+	}
+	if (lastPreciseWheelTime != 0 && realTime - lastPreciseWheelTime < PRECISE_WHEEL_SETTLE_DELAY)
 	{
 		return;
 	}
@@ -560,7 +568,21 @@ std::shared_ptr<WIDGET> ScrollableListWidget::findMouseTargetRecursive(W_CONTEXT
 	if (!nestedScrollableHandlesWheel)
 	{
 		const int notches = -getMouseWheelSpeed().y;
-		if (settleOnItems)
+		if (mouseWheelIsPrecise())
+		{
+			// A trackpad
+			const float pixels = -getMouseWheelSpeedPrecise().y * WHEEL_NOTCH_PIXELS + preciseWheelRemainder;
+			const int whole = static_cast<int>(pixels);
+			preciseWheelRemainder = pixels - static_cast<float>(whole);
+			if (whole != 0 && scrollBar->isEnabled() && scrollBar->visible())
+			{
+				settling = false;
+				flingVelocity = 0.f;
+				scrollBar->incrementPosition(whole);
+				lastPreciseWheelTime = realTime;
+			}
+		}
+		else if (settleOnItems)
 		{
 			// One item per notch
 			if (notches != 0 && scrollBar->isEnabled() && scrollBar->visible())
@@ -576,7 +598,7 @@ std::shared_ptr<WIDGET> ScrollableListWidget::findMouseTargetRecursive(W_CONTEXT
 		}
 		else
 		{
-			scrollBar->incrementPosition(notches * 20);
+			scrollBar->incrementPosition(notches * WHEEL_NOTCH_PIXELS);
 		}
 	}
 
