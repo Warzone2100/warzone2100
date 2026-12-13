@@ -738,6 +738,9 @@ private:
 static constexpr int32_t RESEARCH_HEADER_PAD = 3;
 static constexpr int32_t RESEARCH_HEADER_BUTTON_HEIGHT = 14;
 static constexpr int32_t RESEARCH_COMPACT_VIEW_TREE_WIDTH = 70;
+/// View Tree's width when it shows the research tree's icon
+static constexpr int32_t RESEARCH_VIEW_TREE_ICON_WIDTH = 32;
+static const char *const RESEARCH_VIEW_TREE_ICON = "research-tree";
 static constexpr int32_t RESEARCH_COMPACT_HEADER_HEIGHT = 13;
 static const PIELIGHT RESEARCH_HEADER_FILL = pal_RGBA(47, 51, 87, 255);
 static const PIELIGHT RESEARCH_HEADER_FILL_OVER = pal_RGBA(72, 78, 125, 255);
@@ -754,6 +757,12 @@ public:
 		button->m_text.setText(text, FONT);
 		button->setTip(tip);
 		return button;
+	}
+
+	/// Shown instead of the text, in every skin, when there's such an icon (empty: the text)
+	void setIcon(const std::string &iconName)
+	{
+		m_icon = iconName;
 	}
 
 	void display(int xOffset, int yOffset) override
@@ -777,6 +786,15 @@ public:
 			                   fill, 2.f, border, 1.f);
 		}
 
+		if (!m_icon.empty())
+		{
+			const int size = std::max(8, height() - 2);
+			const WzRect iconRect(xOffset + x() + (width() - size) / 2, yOffset + y() + (height() - size) / 2, size, size);
+			if (currentHudSkin().drawNamedIcon(m_icon, iconRect, ink) || hudDrawIconFile(m_icon, iconRect, ink))
+			{
+				return;
+			}
+		}
 		fitTo(width() - PAD_X * 2);
 		const float baseline = y0 + (static_cast<float>(height()) - m_text.lineSize()) / 2.f - m_text.aboveBase();
 		if (!m_cut && centeredOnInk)
@@ -827,6 +845,7 @@ private:
 
 	WzString m_string;
 	WzText m_text;
+	std::string m_icon;
 	int m_fittedTo = -1;
 	bool m_cut = false;
 };
@@ -902,21 +921,23 @@ protected:
 
 	WzRect layoutCompactHeader(int drop, int grow, bool besidePages) override
 	{
+		// The icon when sharing the row with the page control or the panel filters' button
+		const bool filtersInRow = headerFiltersLeft().has_value();
+		const bool icon = (besidePages || filtersInRow) && hudHasIconFile(RESEARCH_VIEW_TREE_ICON);
+		viewTreeButton->setIcon(icon ? RESEARCH_VIEW_TREE_ICON : std::string());
 		if (!besidePages)
 		{
-			// On its own row, across the top, up to the filters' button if any
-			int right = STAT_WIDTH - CLOSE_WIDTH - grow - RESEARCH_HEADER_PAD;
-			if (const auto filtersLeft = headerFiltersLeft())
-			{
-				right = std::min(right, filtersLeft.value() - RESEARCH_HEADER_PAD);
-			}
+			// On its own row, across the top
+			const int right = STAT_WIDTH - CLOSE_WIDTH - grow - RESEARCH_HEADER_PAD;
+			const int width = icon ? RESEARCH_VIEW_TREE_ICON_WIDTH + grow : right - RESEARCH_HEADER_PAD;
 			viewTreeButton->setGeometry(RESEARCH_HEADER_PAD, (STAT_TABFORMY - RESEARCH_HEADER_BUTTON_HEIGHT) / 2 - grow,
-			                            std::max(10, right - RESEARCH_HEADER_PAD), RESEARCH_HEADER_BUTTON_HEIGHT + grow);
+			                            std::max(10, width), RESEARCH_HEADER_BUTTON_HEIGHT + grow);
 			hudSetMovedPanelControl(viewTreeButton);
 			return viewTreeButton->geometry();
 		}
 		// As tall as the other panels' header buttons, in the same row
-		viewTreeButton->setGeometry(RESEARCH_HEADER_PAD, STAT_SLDY + drop - grow, RESEARCH_COMPACT_VIEW_TREE_WIDTH, RESEARCH_COMPACT_HEADER_HEIGHT + grow);
+		const int width = icon ? RESEARCH_VIEW_TREE_ICON_WIDTH + grow : RESEARCH_COMPACT_VIEW_TREE_WIDTH;
+		viewTreeButton->setGeometry(RESEARCH_HEADER_PAD, STAT_SLDY + drop - grow, width, RESEARCH_COMPACT_HEADER_HEIGHT + grow);
 		viewTreeButton->centeredOnInk = true;
 		hudSetMovedPanelControl(viewTreeButton);
 		return viewTreeButton->geometry();
