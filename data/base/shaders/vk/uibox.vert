@@ -16,6 +16,7 @@ layout(std140, set = 0, binding = 0) uniform cbuffer {
 	float edgeSoftness;
 	float dashLength;
 	float dashGap;
+	vec4 clipFade;
 };
 
 layout(location = 0) in vec4 vertex;

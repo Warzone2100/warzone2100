@@ -68,14 +68,14 @@ constexpr std::array<shader_program_desc, SHADER_MAX> make_catalog_table()
 	t[SHADER_WATER_DEPTH_PREPASS_BUMP] = make_program("water bump depth prepass program", "water_depth_prepass_bump.vert", "water_depth_prepass_bump.frag");
 	t[SHADER_RECT] = make_program("Rect program", "rect.vert", "rect.frag");
 	t[SHADER_RECT_INSTANCED] = make_program("Rect instanced program", "rect_instanced.vert", "rect_instanced.frag");
-	t[SHADER_TEXRECT] = make_program("Textured rect program", "rect.vert", "texturedrect.frag");
+	t[SHADER_TEXRECT] = make_program("Textured rect program", "rect_fade.vert", "texturedrect_fade.frag");
 	t[SHADER_GFX_COLOUR] = make_program("gfx_color program", "gfx_color.vert", "gfx.frag");
 	t[SHADER_GFX_TEXT] = make_program("gfx_text program", "gfx_text.vert", "texturedrect.frag");
 	t[SHADER_SKYBOX] = make_program("skybox program", "skybox.vert", "skybox.frag");
 	t[SHADER_GENERIC_COLOR] = make_program("generic color program", "generic.vert", "rect.frag");
 	t[SHADER_CONSTRUCTION_LINE] = make_program("construction line program", "construction_line.vert", "construction_line.frag");
 	t[SHADER_LINE] = make_program("line program", "line.vert", "rect.frag");
-	t[SHADER_TEXT] = make_program("Text program", "rect.vert", "text.frag");
+	t[SHADER_TEXT] = make_program("Text program", "rect_fade.vert", "text.frag");
 	t[SHADER_UI_BOX] = make_program("UI box program", "uibox.vert", "uibox.frag");
 	t[SHADER_TERRAIN_COMBINED_CLASSIC] = make_program("terrain decals program", "terrain_combined.vert", "terrain_combined_classic.frag", nullptr, nullptr, SPEC_SHADOW);
 	t[SHADER_TERRAIN_COMBINED_MEDIUM] = make_program("terrain decals program", "terrain_combined.vert", "terrain_combined_medium.frag", nullptr, nullptr, SPEC_SHADOW);

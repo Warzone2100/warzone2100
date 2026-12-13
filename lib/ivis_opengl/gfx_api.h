@@ -548,6 +548,10 @@ namespace gfx_api
 		// resolvable depth difference. (Vulkan: slopeFactor / constantFactor.)
 		virtual void set_polygon_offset(const float& factor, const float& units) = 0;
 		virtual void set_depth_range(const float& min, const float& max) = 0;
+		/// Cuts what the active pass draws next to a rectangle, given as fractions of its viewport (x0, y0, x1, y1, from
+		/// the top left), until called again (nullopt: no cut). The UI clip's safety net (pie_PushUIClip): it lasts until
+		/// the pass ends
+		virtual void set_ui_scissor(const optional<glm::vec4>& normalizedRect) { (void)normalizedRect; }
 		virtual int32_t get_context_value(const context_value property) = 0;
 		virtual uint64_t get_estimated_vram_mb(bool dedicatedOnly) = 0;
 		static context& get();

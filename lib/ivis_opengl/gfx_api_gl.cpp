@@ -3503,6 +3503,27 @@ void gl_context::set_polygon_offset(const float& factor, const float& units)
 	glPolygonOffset(factor, units);
 }
 
+void gl_context::set_ui_scissor(const optional<glm::vec4>& normalizedRect)
+{
+	if (!normalizedRect.has_value())
+	{
+		glDisable(GL_SCISSOR_TEST);
+		return;
+	}
+	// The viewport the pass draws to (GL's window coordinates start at the bottom left)
+	GLint viewport[4] = {0, 0, 0, 0};
+	glGetIntegerv(GL_VIEWPORT, viewport);
+	const glm::vec4 &rect = normalizedRect.value();
+	const float width = static_cast<float>(viewport[2]);
+	const float height = static_cast<float>(viewport[3]);
+	const GLint x0 = viewport[0] + static_cast<GLint>(std::floor(rect.x * width));
+	const GLint x1 = viewport[0] + static_cast<GLint>(std::ceil(rect.z * width));
+	const GLint y0 = viewport[1] + static_cast<GLint>(std::floor((1.f - rect.w) * height));
+	const GLint y1 = viewport[1] + static_cast<GLint>(std::ceil((1.f - rect.y) * height));
+	glEnable(GL_SCISSOR_TEST);
+	glScissor(x0, y0, std::max(x1 - x0, 0), std::max(y1 - y0, 0));
+}
+
 void gl_context::set_depth_range(const float& min, const float& max)
 {
 #if !defined(__EMSCRIPTEN__)
@@ -5300,6 +5321,7 @@ void gl_context::endPass(const gfx_api::CompiledPass* /*compiledPass*/)
 
 	applyAttachmentStoreOps(_activePassDesc, passWidth, passHeight);
 
+	glDisable(GL_SCISSOR_TEST); // (a UI clip's scissor ends with its pass)
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	_dynamicPassFBO = 0;
 	glViewport(0, 0, static_cast<GLsizei>(viewportWidth), static_cast<GLsizei>(viewportHeight));

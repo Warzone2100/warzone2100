@@ -8099,6 +8099,7 @@ void VkRoot::beginPass(const gfx_api::RenderPassDesc& pass, const gfx_api::Compi
 
 	const uint32_t passWidth = pass.viewportSize->first;
 	const uint32_t passHeight = pass.viewportSize->second;
+	_activePassExtent = vk::Extent2D(passWidth, passHeight);
 
 	size_t renderPassId = INVALID_RENDER_PASS_ID;
 	if (compiledPass != nullptr)
@@ -8652,6 +8653,28 @@ void VkRoot::set_polygon_offset(const float& factor, const float& units)
 	// vkCmdSetDepthBias takes (constantFactor, clamp, slopeFactor) - the reverse
 	// of this function's glPolygonOffset-style (factor, units) order
 	buffering_mechanism::get_current_resources().currentDrawCmdBuffer()->setDepthBias(units, (physDeviceFeatures.depthBiasClamp) ? 1.0f : 0.f, factor, vkDynLoader);
+}
+
+void VkRoot::set_ui_scissor(const optional<glm::vec4>& normalizedRect)
+{
+	if (!hasActivePass || _activePassExtent.width == 0 || _activePassExtent.height == 0)
+	{
+		return;
+	}
+	vk::Rect2D scissor = vk::Rect2D().setExtent(_activePassExtent);
+	if (normalizedRect.has_value())
+	{
+		const glm::vec4 &rect = normalizedRect.value();
+		const float width = static_cast<float>(_activePassExtent.width);
+		const float height = static_cast<float>(_activePassExtent.height);
+		const int32_t x0 = std::max(static_cast<int32_t>(std::floor(rect.x * width)), 0);
+		const int32_t y0 = std::max(static_cast<int32_t>(std::floor(rect.y * height)), 0);
+		const int32_t x1 = std::min(static_cast<int32_t>(std::ceil(rect.z * width)), static_cast<int32_t>(_activePassExtent.width));
+		const int32_t y1 = std::min(static_cast<int32_t>(std::ceil(rect.w * height)), static_cast<int32_t>(_activePassExtent.height));
+		scissor = vk::Rect2D(vk::Offset2D(x0, y0), vk::Extent2D(static_cast<uint32_t>(std::max(x1 - x0, 0)), static_cast<uint32_t>(std::max(y1 - y0, 0))));
+	}
+	const auto scissors = std::array<vk::Rect2D, 1> { scissor };
+	buffering_mechanism::get_current_resources().currentDrawCmdBuffer()->setScissor(0, scissors, vkDynLoader);
 }
 
 void VkRoot::set_depth_range(const float& min, const float& max)

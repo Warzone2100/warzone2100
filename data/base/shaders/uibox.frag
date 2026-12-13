@@ -18,6 +18,7 @@ layout(std140) uniform cbuffer {
 	float edgeSoftness;		// alpha fade width at the SDF edge, pixels (1.0 = crisp AA)
 	float dashLength;		// border dashes, pixels along each straight side, 0 = solid border
 	float dashGap;			// least gap between dashes, pixels
+	vec4 clipFade;			// fade lengths inside clipRect's edges, pixels: (top, bottom, left, right) - 0 = a crisp cut
 };
 
 #if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))
@@ -108,7 +109,8 @@ void main()
 
 	// Optional clip: cut the (full) shape at the clip rect's edges, with a
 	// crisp 1px AA cut - partially visible rounded corners render as
-	// truncated arcs, not reshaped ones
+	// truncated arcs, not reshaped ones. Edges with a fade length fade out
+	// over that many pixels inside the clip instead (a scrolling list's ends)
 	if (clipRect.z > clipRect.x && clipRect.w > clipRect.y)
 	{
 		vec2 pos = uv * size;
@@ -117,6 +119,10 @@ void main()
 		vec2 cq = abs(pos - clipCenter) - clipHalfExtent;
 		float clipDist = length(max(cq, vec2(0.0, 0.0))) + min(max(cq.x, cq.y), 0.0);
 		shaded.a *= clamp(0.5 - clipDist, 0.0, 1.0);
+		vec4 inset = vec4(pos.y - clipRect.y, clipRect.w - pos.y, pos.x - clipRect.x, clipRect.z - pos.x);
+		vec4 fade = clamp(inset / max(clipFade, vec4(0.001)), 0.0, 1.0);
+		fade = mix(vec4(1.0), fade, step(vec4(0.5), clipFade));
+		shaded.a *= fade.x * fade.y * fade.z * fade.w;
 	}
 
 	#if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))
