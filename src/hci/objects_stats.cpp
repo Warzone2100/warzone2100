@@ -48,7 +48,6 @@ static constexpr int PAGE_ROW_HEIGHT_OWN = 16;
 static constexpr int PAGE_ROW_VISUAL_HEIGHT = 13;
 static constexpr int HEADER_GAP = 4;
 static constexpr int HEADER_MENU_X = 4;
-static constexpr int HEADER_CONTROLS_TOP = 1;
 static constexpr int TOUCH_CLOSE_WIDTH = 24;
 static constexpr int PAGE_TABS_HEIGHT = 15;
 
@@ -991,7 +990,13 @@ void StatsForm::sizeHeaderButton(W_BUTTON &button, int grow, AtlasImage fallback
 
 WzRect StatsForm::layoutCompactHeaderRow(bool besidePages)
 {
-	WzRect header = layoutCompactHeader(0, 0, besidePages);
+	// Below the skin's frame, with the close button level with the other controls
+	const int top = hudCompactStatsHeaderTop();
+	WzRect header = layoutCompactHeader(top - STAT_SLDY, 0, besidePages);
+	if (headerMenu == nullptr && closeButton != nullptr)
+	{
+		closeButton->setGeometry(STAT_WIDTH - CLOSE_WIDTH, header.y() + (header.height() - CLOSE_HEIGHT) / 2, CLOSE_WIDTH, CLOSE_HEIGHT);
+	}
 	if (headerMenu != nullptr)
 	{
 		// The menu button replaces the header's buttons
@@ -1002,11 +1007,11 @@ WzRect StatsForm::layoutCompactHeaderRow(bool besidePages)
 				entry.button->hide();
 			}
 		}
-		header = WzRect(HEADER_MENU_X, HEADER_CONTROLS_TOP, HUD_HEADER_MENU_BUTTON_WIDTH, HUD_TOUCH_HEADER_CONTROL_HEIGHT);
+		header = WzRect(HEADER_MENU_X, top, HUD_HEADER_MENU_BUTTON_WIDTH, HUD_TOUCH_HEADER_CONTROL_HEIGHT);
 		headerMenu->setGeometry(header);
 		if (closeButton != nullptr)
 		{
-			closeButton->setGeometry(STAT_WIDTH - TOUCH_CLOSE_WIDTH, HEADER_CONTROLS_TOP, TOUCH_CLOSE_WIDTH, HUD_TOUCH_HEADER_CONTROL_HEIGHT);
+			closeButton->setGeometry(STAT_WIDTH - TOUCH_CLOSE_WIDTH, top, TOUCH_CLOSE_WIDTH, HUD_TOUCH_HEADER_CONTROL_HEIGHT);
 		}
 	}
 	return header;

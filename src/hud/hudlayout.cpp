@@ -27,7 +27,9 @@
 
 #include "hudlayout.h"
 #include "hud.h"
+#include "hudheadermenu.h"
 #include "hudsettings.h"
+#include "hudskin.h"
 
 #include "lib/ivis_opengl/pieclip.h"
 #include "lib/widget/widget.h"
@@ -47,8 +49,9 @@ namespace
 constexpr int AUTO_COMPACT_BELOW = 480;
 constexpr int AUTO_COMPACT_BELOW_LARGER_TARGETS = 510;
 constexpr int COMPACT_TOP = 2;
-constexpr int STATS_HEADER = 18;
-constexpr int STATS_HEADER_LARGER_TARGETS = 20;
+/// Compact: the stats panel's header controls' height (without Larger Touch Targets), and the gap below them
+constexpr int STATS_HEADER_CONTROLS = 13;
+constexpr int STATS_HEADER_GAP = 4;
 constexpr int STATS_ROW = STAT_BUTHEIGHT + STAT_GAP;
 constexpr int STATS_MAX_ROWS = 6;
 /// With the reticule's band: the rows its height gives back
@@ -193,9 +196,16 @@ int hudDesignTouchHeaderGrowth()
 	return hudLargerTouchTargets() ? TOUCH_HEADER_GROWTH : 0;
 }
 
+int hudCompactStatsHeaderTop()
+{
+	// (below the skin's frame)
+	return std::max(STAT_SLDY, currentHudSkin().panelTopPadding());
+}
+
 int hudCompactStatsHeaderHeight()
 {
-	return hudLargerTouchTargets() ? STATS_HEADER_LARGER_TARGETS : STATS_HEADER;
+	const int controls = hudLargerTouchTargets() ? HUD_TOUCH_HEADER_CONTROL_HEIGHT : STATS_HEADER_CONTROLS;
+	return hudCompactStatsHeaderTop() + controls + STATS_HEADER_GAP;
 }
 
 int hudCompactStatsRows()
