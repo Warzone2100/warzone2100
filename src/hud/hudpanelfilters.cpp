@@ -80,6 +80,9 @@ struct FilterState
 std::array<FilterState, 3> remembered;
 
 constexpr int PAD = 4;
+/// The band's controls, a pixel lower than PAD: as far above the header row as it is above the list
+constexpr int BAND_TOP = PAD + 1;
+constexpr int BAND_BOTTOM = PAD - 1;
 constexpr int GAP = 3;
 // The header button, when the filters don't fit above the panel
 constexpr int HEADER_BUTTON_WIDTH = 20;
@@ -232,7 +235,7 @@ public:
 		// Above the panel, when there's room (never in the Compact layout)
 		if (!hudCompactLayout())
 		{
-			const int needed = (panel == FilterPanel::Research ? HUD_CHIP_HEIGHT : layoutChips(panelWidth)) + PAD * 2;
+			const int needed = (panel == FilterPanel::Research ? HUD_CHIP_HEIGHT : layoutChips(panelWidth)) + BAND_TOP + BAND_BOTTOM;
 			if (needed <= availableHeightAbove)
 			{
 				compact = false;
@@ -279,8 +282,8 @@ protected:
 		{
 			const int laneWidth = HUD_CHIP_HEIGHT + 6;
 			const int right = width() - hudCloseButtonGutter();
-			searchBox->setGeometry(PAD, PAD, right - PAD - laneWidth - GAP, HUD_CHIP_HEIGHT);
-			laneButton->setGeometry(right - laneWidth, PAD, laneWidth, HUD_CHIP_HEIGHT);
+			searchBox->setGeometry(PAD, BAND_TOP, right - PAD - laneWidth - GAP, HUD_CHIP_HEIGHT);
+			laneButton->setGeometry(right - laneWidth, BAND_TOP, laneWidth, HUD_CHIP_HEIGHT);
 			return;
 		}
 		layoutChips(width());
@@ -520,7 +523,7 @@ private:
 	int layoutChips(int panelWidth)
 	{
 		std::vector<std::shared_ptr<WIDGET>> widgets(chips.begin(), chips.end());
-		return hudFlowLayout(widgets, PAD, PAD, panelWidth - PAD - hudCloseButtonGutter(), GAP, HUD_CHIP_HEIGHT);
+		return hudFlowLayout(widgets, PAD, BAND_TOP, panelWidth - PAD - hudCloseButtonGutter(), GAP, HUD_CHIP_HEIGHT);
 	}
 
 	void selectCategory(const std::string &category)
