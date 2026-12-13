@@ -190,6 +190,8 @@ static INPUT_STATE actualKeyState[KEY_MAXSCAN];	// the underlying key state (ign
 static Uint16 mouseXPos = 0;
 static Uint16 mouseYPos = 0;
 static Vector2i mouseWheelSpeed;
+static Vector2f mouseWheelSpeedPrecise(0.f, 0.f);
+static bool mouseWheelPrecise = false;
 static bool mouseInWindow = true;
 static bool windowHasFocus = true;
 
@@ -1679,6 +1681,8 @@ void inputNewFrame(void)
 	}
 	mousePresses.clear();
 	mouseWheelSpeed = Vector2i(0, 0);
+	mouseWheelSpeedPrecise = Vector2f(0.f, 0.f);
+	mouseWheelPrecise = false;
 
 	// handle gestures (consume any unconsumed updates)
 	std::ignore = consumeTouchTransform(TouchRoute::Ui);
@@ -1774,6 +1778,16 @@ bool wzMouseInWindow()
 Vector2i const& getMouseWheelSpeed()
 {
 	return mouseWheelSpeed;
+}
+
+Vector2f const& getMouseWheelSpeedPrecise()
+{
+	return mouseWheelSpeedPrecise;
+}
+
+bool mouseWheelIsPrecise()
+{
+	return mouseWheelPrecise;
 }
 
 Vector2i mousePressPos_DEPRECATED(MOUSE_KEY_CODE code)
@@ -1997,6 +2011,7 @@ void inputhandleText(SDL_TextInputEvent *Tevent)
 void inputAddMouseWheelScroll(Vector2i delta)
 {
 	mouseWheelSpeed += delta;
+	mouseWheelSpeedPrecise += Vector2f(delta);
 
 	if (delta.x > 0 || delta.y > 0)
 	{
@@ -2015,6 +2030,12 @@ static void inputHandleMouseWheelEvent(SDL_MouseWheelEvent *wheel)
 	wzGamepadNotifyNonGamepadInput();
 
 	inputAddMouseWheelScroll(Vector2i(wheel->integer_x, wheel->integer_y));
+	// (inputAddMouseWheelScroll() adds the whole notches)
+	mouseWheelSpeedPrecise += Vector2f(wheel->x, wheel->y) - Vector2f(static_cast<float>(wheel->integer_x), static_cast<float>(wheel->integer_y));
+	if (wheel->x != std::trunc(wheel->x) || wheel->y != std::trunc(wheel->y))
+	{
+		mouseWheelPrecise = true;
+	}
 
 	// sub-integer wheel movement still registers a direction press
 	if (wheel->x > 0 || wheel->y > 0)
