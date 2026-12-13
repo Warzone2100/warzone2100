@@ -453,7 +453,7 @@ bool intIsRefreshing();
 
 void intDemolishCancel();
 
-void makeObsoleteButton(const std::shared_ptr<WIDGET> &parent);  ///< Makes a button to toggle showing obsolete items.
+std::shared_ptr<WIDGET> makeObsoleteButton(const std::shared_ptr<WIDGET> &parent);  ///< Makes a button to toggle showing obsolete items.
 
 void chatDialog(int mode, bool startWithQuickChatFocused);
 bool isChatUp();

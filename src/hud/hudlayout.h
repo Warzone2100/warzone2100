@@ -56,6 +56,8 @@ WzRect hudReticuleBandButtonRect(int slot, int width, int height);
 
 /// Larger Touch Targets in the Standard layout: how much larger the panels' header controls and close buttons are
 int hudTouchHeaderGrowth();
+/// Larger Touch Targets on the Design screen: how much larger the template form's header button is
+int hudDesignTouchHeaderGrowth();
 
 /// The stats panel (build, manufacture, research): its Classic place, or the compact one
 WzRect hudStatsPanelRect();

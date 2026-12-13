@@ -177,6 +177,11 @@ int hudTouchHeaderGrowth()
 	return hudLargerTouchTargets() && !hudCompactLayout() ? TOUCH_HEADER_GROWTH : 0;
 }
 
+int hudDesignTouchHeaderGrowth()
+{
+	return hudLargerTouchTargets() ? TOUCH_HEADER_GROWTH : 0;
+}
+
 int hudCompactStatsHeaderHeight()
 {
 	return hudLargerTouchTargets() ? STATS_HEADER_LARGER_TARGETS : STATS_HEADER;
