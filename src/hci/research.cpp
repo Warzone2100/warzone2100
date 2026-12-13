@@ -107,6 +107,7 @@ void ResearchController::updateResearchOptionsList()
 
 		return a->id < b->id;
 	});
+	statsChanged();
 }
 
 RESEARCH *ResearchController::getObjectStatsAt(size_t objectIndex) const
@@ -150,6 +151,7 @@ void ResearchController::clearData()
 	facilities.clear();
 	setHighlightedObject(nullptr, false);
 	stats.clear();
+	statsChanged();
 }
 
 bool startResearchAt(STRUCTURE *facility, RESEARCH &research, uint32_t player)

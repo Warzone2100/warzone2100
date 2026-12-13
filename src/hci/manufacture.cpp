@@ -191,6 +191,7 @@ void ManufactureController::updateManufactureOptionsList()
 	{
 		stats.clear();
 	}
+	statsChanged();
 }
 
 DROID_TEMPLATE *ManufactureController::getObjectStatsAt(size_t objectIndex) const
@@ -214,6 +215,7 @@ void ManufactureController::clearData()
 	factories.clear();
 	setHighlightedObject(nullptr, false);
 	stats.clear();
+	statsChanged();
 }
 
 void ManufactureController::setHighlightedObject(BASE_OBJECT *object, bool jumpToHighlightedStatsObject)

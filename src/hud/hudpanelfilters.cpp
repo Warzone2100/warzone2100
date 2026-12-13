@@ -90,7 +90,6 @@ constexpr int MENU_SEARCH_HEIGHT = 22;
 // Larger Touch Targets: the menu's choices and search field
 constexpr int TOUCH_MENU_ITEM_HEIGHT = 36;
 constexpr size_t MAX_CATEGORIES = 4;
-constexpr uint32_t REFRESH_MS = 500;
 
 void displaySearchBox(WIDGET *widget, UDWORD xOffset, UDWORD yOffset)
 {
@@ -299,9 +298,8 @@ protected:
 
 	void display(int xOffset, int yOffset) override
 	{
-		if (realTime - lastRefresh >= REFRESH_MS)
+		if (optionsRebuilt())
 		{
-			lastRefresh = realTime;
 			refreshCategories();
 		}
 		if (searchBox && searchBox->getString() != state.search)
@@ -344,8 +342,26 @@ private:
 			laneButton->onPressed = [this](HudChip &, bool) { openMenu(laneButton); };
 			attach(laneButton);
 		}
+		optionsRebuilt();
 		refreshCategories();
 		apply();
+	}
+
+	/// Whether the controller has rebuilt its options since the last call
+	bool optionsRebuilt()
+	{
+		auto strongForm = form.lock();
+		if (strongForm == nullptr)
+		{
+			return false;
+		}
+		const uint32_t generation = strongForm->statsController().statsGeneration();
+		if (seenGeneration.has_value() && seenGeneration.value() == generation)
+		{
+			return false;
+		}
+		seenGeneration = generation;
+		return true;
 	}
 
 	std::vector<CategoryChoice> presentCategories()
@@ -608,7 +624,7 @@ private:
 	FilterPanel panel = FilterPanel::Build;
 	FilterState state;
 	bool compact = false;
-	uint32_t lastRefresh = 0;
+	optional<uint32_t> seenGeneration;
 	std::vector<CategoryChoice> categories;
 	std::vector<std::string> categoryIds;
 	std::vector<std::shared_ptr<HudChip>> chips;

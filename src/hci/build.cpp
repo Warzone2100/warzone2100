@@ -73,6 +73,7 @@ void BuildController::updateBuildOptionsList()
 	auto newBuildOptions = fillStructureList(gameWorld.objects, selectedPlayer, MAXSTRUCTURES - 1, shouldShowFavorites());
 
 	stats = std::vector<STRUCTURE_STATS *>(newBuildOptions.begin(), newBuildOptions.end());
+	statsChanged();
 }
 
 unsigned BuildController::constructionPointsPerSecond() const
@@ -177,6 +178,7 @@ void BuildController::clearData()
 	builders.clear();
 	setHighlightedObject(nullptr, false);
 	stats.clear();
+	statsChanged();
 }
 
 void BuildController::toggleBuilderSelection(DROID *droid)
