@@ -21,9 +21,11 @@
  * Functions for scroll bar.
  */
 
+#include <algorithm>
 #include <memory>
 #include "scrollbar.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
+#include "lib/gamelib/gtime.h"
 #include "src/intimage.h"
 
 static void displayScrollBar(WIDGET *widget, UDWORD xOffset, UDWORD yOffset)
@@ -47,6 +49,39 @@ static void displayScrollBar(WIDGET *widget, UDWORD xOffset, UDWORD yOffset)
 	pie_UniTransBoxFill(x0+2, sliderDrawY0, x0 + slider->width()-2, sliderDrawY1, slider->isEnabled() ? WZCOL_LBLUE : WZCOL_FORM_DISABLE);
 }
 
+/// The overlay thumb: a pill at the bar's right edge, as wide as the pointer's nearness makes it
+static void displayOverlayScrollBar(WIDGET *widget, UDWORD xOffset, UDWORD yOffset)
+{
+	auto slider = static_cast<W_SLIDER *>(widget);
+	auto bar = std::dynamic_pointer_cast<ScrollBarWidget>(slider->parent());
+	if (!bar)
+	{
+		return;
+	}
+	const float opacity = bar->overlayOpacity();
+	if (opacity <= 0.f || slider->numStops == 0)
+	{
+		return;
+	}
+	const ScrollBarOverlayLook &look = bar->overlayLook();
+	const float expansion = bar->overlayExpansion();
+	const float width = look.restWidth + (look.wideWidth - look.restWidth) * expansion;
+	const float x1 = static_cast<float>(slider->x() + static_cast<int>(xOffset) + slider->width()) - look.edgeInset;
+	const float x0 = x1 - width;
+	const float trackTop = static_cast<float>(slider->y() + static_cast<int>(yOffset)) + look.endInset;
+	const float trackHeight = std::max(static_cast<float>(slider->height()) - 2.f * look.endInset, 1.f);
+	const float scale = trackHeight / std::max(static_cast<float>(slider->height()), 1.f);
+	const float y0 = trackTop + static_cast<float>(bar->sliderTop()) * scale;
+	const float y1 = y0 + std::max(static_cast<float>(bar->sliderHeight()) * scale, 2.f * look.wideWidth);
+	PIELIGHT colour = look.thumb;
+	colour.byte.r = static_cast<uint8_t>(look.thumb.byte.r + (look.thumbActive.byte.r - look.thumb.byte.r) * expansion);
+	colour.byte.g = static_cast<uint8_t>(look.thumb.byte.g + (look.thumbActive.byte.g - look.thumb.byte.g) * expansion);
+	colour.byte.b = static_cast<uint8_t>(look.thumb.byte.b + (look.thumbActive.byte.b - look.thumb.byte.b) * expansion);
+	const float alpha = look.thumb.byte.a + (look.thumbActive.byte.a - look.thumb.byte.a) * expansion;
+	colour.byte.a = static_cast<uint8_t>(std::clamp(alpha * opacity, 0.f, 255.f));
+	pie_DrawRoundedBox(x0, y0, x1, std::min(y1, trackTop + trackHeight), colour, width / 2.f);
+}
+
 void ScrollBarWidget::initialize()
 {
 	W_SLDINIT sliderInit;
@@ -66,6 +101,88 @@ void ScrollBarWidget::geometryChanged()
 void ScrollBarWidget::setSliderDisplay(WIDGET_DISPLAY display)
 {
 	slider->displayFunction = display;
+}
+
+void ScrollBarWidget::setStyle(ScrollBarStyle newStyle)
+{
+	if (newStyle == barStyle)
+	{
+		return;
+	}
+	barStyle = newStyle;
+	slider->displayFunction = (barStyle == ScrollBarStyle::Overlay) ? displayOverlayScrollBar : displayScrollBar;
+	opacity = 0.f;
+	expansion = 0.f;
+}
+
+void ScrollBarWidget::setOverlayLook(const ScrollBarOverlayLook &look)
+{
+	overlay = look;
+}
+
+void ScrollBarWidget::noteActivity()
+{
+	lastActivity = realTime;
+	if (lastActivity == 0)
+	{
+		lastActivity = 1;
+	}
+}
+
+void ScrollBarWidget::setPointerOverList(bool over)
+{
+	if (over != pointerOverList)
+	{
+		pointerOverList = over;
+		noteActivity();
+	}
+}
+
+float ScrollBarWidget::overlayOpacity() const
+{
+	return opacity;
+}
+
+float ScrollBarWidget::overlayExpansion() const
+{
+	return expansion;
+}
+
+int ScrollBarWidget::sliderTop() const
+{
+	return slider->numStops > 0 ? static_cast<int>(static_cast<int64_t>(slider->height() - slider->barSize) * slider->pos / slider->numStops) : 0;
+}
+
+int ScrollBarWidget::sliderHeight() const
+{
+	return slider->barSize;
+}
+
+void ScrollBarWidget::run(W_CONTEXT *)
+{
+	if (barStyle != ScrollBarStyle::Overlay)
+	{
+		return;
+	}
+	if (slider->pos != lastPosition)
+	{
+		lastPosition = slider->pos;
+		noteActivity();
+	}
+	const bool active = slider->isHighlighted() || slider->isDragging();
+	if (active)
+	{
+		noteActivity();
+	}
+	const bool shown = pointerOverList || active || (lastActivity != 0 && realTime - lastActivity < overlay.lingerMs);
+	const uint32_t elapsed = (lastAnimationTime == 0) ? 0 : realTime - lastAnimationTime;
+	lastAnimationTime = realTime;
+	const float step = overlay.fadeMs > 0 ? static_cast<float>(elapsed) / static_cast<float>(overlay.fadeMs) : 1.f;
+	auto approach = [step](float value, float target) {
+		return (value < target) ? std::min(value + step, target) : std::max(value - step, target);
+	};
+	opacity = approach(opacity, shown ? 1.f : 0.f);
+	expansion = approach(expansion, active ? 1.f : 0.f);
 }
 
 uint32_t ScrollBarWidget::position() const

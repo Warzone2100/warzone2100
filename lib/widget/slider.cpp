@@ -181,6 +181,11 @@ bool W_SLIDER::isHighlighted() const
 	return (state & SLD_HILITE) != 0;
 }
 
+bool W_SLIDER::isDragging() const
+{
+	return (state & SLD_DRAG) != 0;
+}
+
 bool W_SLIDER::isEnabled() const
 {
 	return (state & SLD_DISABLED) == 0;
