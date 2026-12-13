@@ -104,14 +104,15 @@ void HudChip::setText(const WzString &text)
 	add(bodyEnd == utf8.size() ? utf8.size() : lastSpace + 1, utf8.size(), true);
 }
 
-void HudChip::setIcon(const std::string &iconName)
+void HudChip::setIcon(const std::string &iconName, bool everySkin)
 {
 	icon = iconName;
+	iconInEverySkin = everySkin;
 }
 
 bool HudChip::showsIcon()
 {
-	return !icon.empty() && currentHudSkin().hasNamedIcon(icon);
+	return !icon.empty() && (currentHudSkin().hasNamedIcon(icon) || (iconInEverySkin && hudHasIconFile(icon)));
 }
 
 void HudChip::setActive(bool newActive)
@@ -161,7 +162,8 @@ void HudChip::display(int xOffset, int yOffset)
 	if (showsIcon())
 	{
 		const int size = rect.height() - CHIP_ICON_INSET * 2;
-		if (skin.drawNamedIcon(icon, WzRect(rect.x() + (rect.width() - size) / 2, rect.y() + CHIP_ICON_INSET, size, size), ink))
+		const WzRect iconRect(rect.x() + (rect.width() - size) / 2, rect.y() + CHIP_ICON_INSET, size, size);
+		if (skin.drawNamedIcon(icon, iconRect, ink) || (iconInEverySkin && hudDrawIconFile(icon, iconRect, ink)))
 		{
 			return;
 		}

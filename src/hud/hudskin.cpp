@@ -38,6 +38,7 @@
 #include "../intdisplay.h"
 #include "../intimage.h"
 #include "../main.h"
+#include "../vectorimageloader.h"
 
 #include <algorithm>
 
@@ -331,4 +332,28 @@ void hudStyleScrollableList(ScrollableListWidget &list)
 		list.setScrollbarOverlayLook(skin.scrollbarOverlayLook());
 		list.setScrollbarWidth(HUD_OVERLAY_SCROLLBAR_WIDTH);
 	}
+}
+
+static bool validIconFileName(const std::string &name)
+{
+	return !name.empty() && std::all_of(name.begin(), name.end(), [](char c) {
+		return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+	});
+}
+
+bool hudHasIconFile(const std::string &name)
+{
+	return validIconFileName(name) && loadGameVectorImage("images/hud/icons/" + name + ".svg", true);
+}
+
+bool hudDrawIconFile(const std::string &name, const WzRect &rect, PIELIGHT color)
+{
+	if (!hudHasIconFile(name))
+	{
+		return false;
+	}
+	const float size = static_cast<float>(std::min(rect.width(), rect.height()));
+	const float x = static_cast<float>(rect.x()) + (static_cast<float>(rect.width()) - size) / 2.f;
+	const float y = static_cast<float>(rect.y()) + (static_cast<float>(rect.height()) - size) / 2.f;
+	return drawGameVectorImage("images/hud/icons/" + name + ".svg", x, y, size, size, color);
 }
