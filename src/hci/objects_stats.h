@@ -32,6 +32,7 @@
 #define STAT_BUTHEIGHT 46
 
 class StatsForm;
+class HudExtensionContent;
 class ObjectStatsForm;
 class HudPageControl;
 class HudScrollingGrid;
@@ -324,6 +325,8 @@ protected:
 	/// The header's buttons, for the header menu that takes their place (the Compact layout with Larger Touch Targets)
 	virtual std::vector<HudHeaderMenuEntry> headerMenuEntries() { return {}; }
 	bool usesHeaderMenu() const { return headerMenu != nullptr; }
+	/// The left edge of the panel filters' button, when it's in the header row
+	optional<int> headerFiltersLeft() const;
 
 	/// Only one of these is made (optionGrid with Scrolling Panel Lists)
 	std::shared_ptr<IntListTabWidget> optionList;
@@ -344,6 +347,8 @@ private:
 	/// Larger Touch Targets, Standard layout: the header's controls are this much taller, the panel this much higher
 	int headerGrowth() const;
 	void layoutHudHeader();
+	/// Puts the panel filters' button level with `header`, and returns its left edge
+	optional<int> placeHeaderFilters(const WzRect &header);
 	void updateButtons();
 	void updateFilteredButtons();
 	void removeAllButtons();
@@ -354,6 +359,8 @@ private:
 	bool gridHeaderDropped = false;
 	std::shared_ptr<HudPageControl> pageControl;
 	std::shared_ptr<HudHeaderMenuButton> headerMenu;
+	/// The panel filters
+	std::weak_ptr<HudExtensionContent> hudContent;
 	std::function<bool (BASE_STATS *)> optionFilter;
 	std::vector<size_t> shownIndices;
 	bool filteredLayout = false;

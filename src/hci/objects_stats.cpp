@@ -869,7 +869,6 @@ void StatsForm::addHudExtension()
 {
 	auto self = std::static_pointer_cast<StatsForm>(shared_from_this());
 	std::weak_ptr<StatsForm> weakSelf = self;
-	// (in the Compact layout there's no room above the panel for the filters: they fold into a tab beside it)
 	const bool compact = hudCompactLayout();
 	const bool touchHeader = !compact && hudLargerTouchTargets();
 	auto content = hudModuleActive(HudModuleId::PanelFilters) ? hudMakePanelFilters(self) : nullptr;
@@ -946,6 +945,7 @@ void StatsForm::addHudExtension()
 			return drop - strongSelf->headerGrowth();
 		};
 	}
+	hudContent = content;
 	hudExtendPanel(self, content, spec);
 }
 
@@ -1016,6 +1016,34 @@ WzRect StatsForm::layoutCompactHeaderRow(bool besidePages)
 	return header;
 }
 
+optional<int> StatsForm::headerFiltersLeft() const
+{
+	auto content = hudContent.lock();
+	const int width = content != nullptr ? content->headerWidth() : 0;
+	if (width <= 0 || closeButton == nullptr)
+	{
+		return nullopt;
+	}
+	// (the close button's parent is the panel, or its content anchor at the panel's left edge)
+	const int closeLeft = usesHeaderMenu() ? STAT_WIDTH - TOUCH_CLOSE_WIDTH : closeButton->x();
+	return closeLeft - HEADER_GAP - width;
+}
+
+optional<int> StatsForm::placeHeaderFilters(const WzRect &header)
+{
+	auto content = hudContent.lock();
+	const auto left = headerFiltersLeft();
+	if (content == nullptr || !left.has_value())
+	{
+		return nullopt;
+	}
+	// The header's controls are in the content anchor, the button is in the panel
+	const auto anchor = optionGrid != nullptr ? optionGrid->parent() : (optionList != nullptr ? optionList->parent() : nullptr);
+	const int anchorY = anchor != nullptr && anchor.get() != this ? anchor->y() : 0;
+	content->setGeometry(left.value(), anchorY + header.y(), content->headerWidth(), header.height());
+	return left;
+}
+
 void StatsForm::layoutHudHeader()
 {
 	const int grow = headerGrowth();
@@ -1027,15 +1055,15 @@ void StatsForm::layoutHudHeader()
 	{
 		if (hudCompactLayout())
 		{
-			layoutCompactHeaderRow(false);
+			placeHeaderFilters(layoutCompactHeaderRow(false));
 		}
 		else if (gridHeaderDropped)
 		{
-			layoutCompactHeader(COMPACT_HEADER_DROP, grow, true);
+			placeHeaderFilters(layoutCompactHeader(COMPACT_HEADER_DROP, grow, true));
 		}
 		else if (hudLargerTouchTargets())
 		{
-			layoutCompactHeader(0, grow, false);
+			placeHeaderFilters(layoutCompactHeader(0, grow, false));
 		}
 		return;
 	}
@@ -1043,27 +1071,29 @@ void StatsForm::layoutHudHeader()
 	const int listRight = optionList->x() + optionList->width();
 	if (hudCompactLayout())
 	{
-		// Always in the header's row (with arrows when its pages don't all fit), up to the close button
+		// In the header's row, up to the filters' button or the close button
 		const WzRect header = layoutCompactHeaderRow(true);
+		const auto filtersLeft = placeHeaderFilters(header);
 		pageControl->setVisualHeight(header.height());
 		const int left = header.width() > 0 ? header.x() + header.width() + HEADER_GAP : listLeft;
-		const int right = closeButton != nullptr ? closeButton->x() - HEADER_GAP : listRight;
+		const int right = filtersLeft.has_value() ? filtersLeft.value() - HEADER_GAP : (closeButton != nullptr ? closeButton->x() - HEADER_GAP : listRight);
 		pageControl->setGeometry(left, header.y() - PAGE_ROW_PAD, std::max(0, right - left), header.height() + PAGE_ROW_PAD * 2);
 		return;
 	}
 	if (!compactHeaderInRow())
 	{
-		layoutCompactHeader(0, grow, false);
+		placeHeaderFilters(layoutCompactHeader(0, grow, false));
 		pageControl->setVisualHeight(grow > 0 ? PAGE_ROW_HEIGHT_OWN : PAGE_ROW_VISUAL_HEIGHT);
 		pageControl->setGeometry(listLeft, STAT_TABFORMY - 1, listRight - listLeft, PAGE_ROW_HEIGHT_OWN);
 		return;
 	}
 	const WzRect header = layoutCompactHeader(COMPACT_HEADER_DROP, grow, true);
-	// As tall as the header's controls, and level with them (its hit area a little taller)
+	// Level with the header's controls, up to the filters' button
 	pageControl->setVisualHeight(header.height());
 	const int top = header.y() - PAGE_ROW_PAD;
 	const int rowHeight = header.height() + PAGE_ROW_PAD * 2;
-	int right = listRight;
+	const auto filtersLeft = placeHeaderFilters(header);
+	int right = filtersLeft.has_value() ? std::min(listRight, filtersLeft.value() - HEADER_GAP) : listRight;
 	// Short of the close button, when it's in this row (no band above the contents)
 	auto anchor = pageControl->parent();
 	if (anchor != nullptr && closeButton != nullptr && closeButton->parent() == anchor->parent())

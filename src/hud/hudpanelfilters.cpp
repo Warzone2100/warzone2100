@@ -81,10 +81,9 @@ std::array<FilterState, 3> remembered;
 
 constexpr int PAD = 4;
 constexpr int GAP = 3;
-constexpr int COMPACT_WIDTH = 22;
-// The Compact layout's tab beside the panel
-constexpr int TAB_WIDTH = 30;
-constexpr int TAB_GAP = 2;
+// The header button, when the filters don't fit above the panel
+constexpr int HEADER_BUTTON_WIDTH = 20;
+constexpr int TOUCH_HEADER_BUTTON_WIDTH = 24;
 constexpr int MENU_SEARCH_WIDTH = 150;
 constexpr int MENU_SEARCH_HEIGHT = 22;
 // Larger Touch Targets: the menu's choices and search field
@@ -220,41 +219,37 @@ public:
 		}
 	}
 
-	HudExtensionFit fit(int panelWidth, int panelHeight, int availableHeightAbove, int availableWidthRight) override
+	HudExtensionFit fit(int panelWidth, int, int availableHeightAbove, int) override
 	{
-		if (hudCompactLayout())
-		{
-			// A tab beside the header's row, which opens the menu
-			compact = true;
-			HudExtensionFit tab;
-			if ((panel == FilterPanel::Research || categories.size() >= 2) && availableWidthRight >= TAB_GAP + TAB_WIDTH)
-			{
-				tab.right = TAB_GAP + TAB_WIDTH;
-				tab.rightTabHeight = hudCompactStatsHeaderHeight();
-			}
-			return tab;
-		}
-		int needed = 0;
-		if (panel == FilterPanel::Research)
-		{
-			needed = HUD_CHIP_HEIGHT + PAD * 2;
-		}
-		else if (categories.size() >= 2)
-		{
-			needed = layoutChips(panelWidth) + PAD * 2;
-		}
-		compact = false;
 		HudExtensionFit result;
-		if (needed > 0 && needed <= availableHeightAbove)
+		inHeader = false;
+		const bool any = panel == FilterPanel::Research || categories.size() >= 2;
+		if (!any)
 		{
-			result.top = needed;
+			compact = false;
+			return result;
 		}
-		else if (needed > 0 && availableWidthRight >= COMPACT_WIDTH)
+		// Above the panel, when there's room (never in the Compact layout)
+		if (!hudCompactLayout())
 		{
-			compact = true;
-			result.right = COMPACT_WIDTH;
+			const int needed = (panel == FilterPanel::Research ? HUD_CHIP_HEIGHT : layoutChips(panelWidth)) + PAD * 2;
+			if (needed <= availableHeightAbove)
+			{
+				compact = false;
+				result.top = needed;
+				return result;
+			}
 		}
+		// Else a header button that opens the menu
+		compact = true;
+		inHeader = true;
+		result.header = hudLargerTouchTargets() ? TOUCH_HEADER_BUTTON_WIDTH : HEADER_BUTTON_WIDTH;
 		return result;
+	}
+
+	int headerWidth() const override
+	{
+		return inHeader ? (hudLargerTouchTargets() ? TOUCH_HEADER_BUTTON_WIDTH : HEADER_BUTTON_WIDTH) : 0;
 	}
 
 protected:
@@ -275,14 +270,9 @@ protected:
 		{
 			return;
 		}
-		if (compact && hudCompactLayout())
-		{
-			compactButton->setGeometry(TAB_GAP, 1, TAB_WIDTH, height() - 2);
-			return;
-		}
 		if (compact)
 		{
-			compactButton->setGeometry(2, hudCloseButtonGutter(), COMPACT_WIDTH - 4, HUD_CHIP_HEIGHT);
+			compactButton->setGeometry(0, 0, width(), height());
 			return;
 		}
 		if (searchBox)
@@ -314,10 +304,7 @@ private:
 	void initialize()
 	{
 		compactButton = HudChip::make(WzString::fromUtf8("▾"), panel == FilterPanel::Research ? _("Search and filter") : _("Filter"));
-		if (hudCompactLayout())
-		{
-			compactButton->setIcon(panel == FilterPanel::Research ? "search" : "filter", true);
-		}
+		compactButton->setIcon(panel == FilterPanel::Research ? "search" : "filter", true);
 		compactButton->onPressed = [this](HudChip &, bool) { openMenu(compactButton); };
 		attach(compactButton);
 		if (panel == FilterPanel::Research)
@@ -657,7 +644,9 @@ private:
 	std::weak_ptr<StatsForm> form;
 	FilterPanel panel = FilterPanel::Build;
 	FilterState state;
+	/// Folded into a button that opens the menu
 	bool compact = false;
+	bool inHeader = false;
 	optional<uint32_t> seenGeneration;
 	bool updateScheduled = false;
 	bool pendingCategories = false;
@@ -695,11 +684,6 @@ std::shared_ptr<HudExtensionContent> hudMakePanelFilters(const std::shared_ptr<S
 		return PanelFiltersContent::make(form, FilterPanel::Research);
 	}
 	return nullptr;
-}
-
-int hudPanelFiltersTabWidth()
-{
-	return hudCompactLayout() && hudModuleActive(HudModuleId::PanelFilters) ? TAB_GAP + TAB_WIDTH : 0;
 }
 
 void hudResetPanelFilters()

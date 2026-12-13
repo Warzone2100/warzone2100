@@ -45,6 +45,8 @@ struct HudExtensionFit
 	int right = 0;
 	/// The room to the right is a tab this high at the top, not a strip down the panel's side
 	int rightTabHeight = 0;
+	/// Width in the panel's header row, where the panel places the content itself (it doesn't grow for it)
+	int header = 0;
 };
 
 /// What a module puts in a panel extension
@@ -54,6 +56,8 @@ public:
 	/// Its size, given the panel's Classic size and the room above and to the right of it.
 	/// The content folds (or hides, returning nothing) when it doesn't fit.
 	virtual HudExtensionFit fit(int panelWidth, int panelHeight, int availableHeightAbove, int availableWidthRight) = 0;
+	/// Its width in the panel's header row, from the last fit(), or 0
+	virtual int headerWidth() const { return 0; }
 };
 
 struct HudPanelExtensionSpec
