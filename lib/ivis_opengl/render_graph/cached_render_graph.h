@@ -30,6 +30,7 @@
 #include "topology.h"
 #include "pipeline_prewarm.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -42,8 +43,10 @@ namespace gfx_api
 ///
 /// Owned by piemode (`pie_GetCachedFrameRenderGraph`). `ensureBuilt` rebuilds when
 /// `RenderTopologySnapshot::materializeHash` changes (includes topology, allocated sizes,
-/// SSAO divisors, and `backendEpoch`). `execute` records via `executeCompiledRenderGraph`; GPU submit and
-/// present are handled by `finishScreenFrame()` in piemode.
+/// SSAO divisors, and `backendEpoch`). A blueprint that samples history keeps two compiled
+/// variants, one per phase; every other blueprint keeps a single variant. `execute` records
+/// via `executeCompiledRenderGraph`; GPU submit and present are handled by `finishScreenFrame()`
+/// in piemode.
 /// </summary>
 class CachedRenderGraph
 {
@@ -55,9 +58,10 @@ public:
 	/// Draw callbacks keyed by `PassId`; reused across rematerializations.
 	void setRecordFuncs(RecordFuncTable funcs);
 
-	/// Rebuild or rematerialize if snapshot hashes differ; compile and warm backend layouts.
-	void ensureBuilt(const RenderTopologySnapshot& snapshot);
-	/// Record the cached pass list for the current frame (no submit/present).
+	/// Rebuild or rematerialize the variant for `historyPhase`; compile and warm backend layouts.
+	void ensureBuilt(const RenderTopologySnapshot& snapshot, uint32_t historyPhase);
+	/// Record the pass list for the phase of the last ensureBuilt call (no submit/present).
+	/// Taking no phase argument makes a mismatched ensure/execute pair unrepresentable.
 	void execute();
 	/// True when the current blueprint contains `id`.
 	/// Valid during `execute` (record callbacks may consult it to learn the frame's pass composition).
@@ -71,18 +75,27 @@ public:
 	PipelinePrewarmJob prewarmJob(const RenderTopologySnapshot& snapshot) const;
 
 private:
+	struct Variant
+	{
+		std::vector<RenderPassDesc> passes;
+		PassGraphCompileResult compileResult;
+		uint64_t materializeHash = 0;
+	};
+
 	PassGraphTopologyBlueprint _blueprint;
 	uint64_t _cachedTopologyHash = 0;
-	uint64_t _cachedMaterializeHash = 0;
 #if defined(DEBUG)
 	uint64_t _rebuildCount = 0;
 #endif
-	std::vector<RenderPassDesc> _passes;
-	PassGraphCompileResult _compileResult;
+	std::array<Variant, 2> _variants {};
+	/// Phase of the last ensureBuilt call: the variant execute() records.
+	uint32_t _ensuredPhase = 0;
 	BlueprintFactory _blueprintFactory;
 	RecordFuncTable _recordFuncs;
 	PassPipelineTable _passPipelines;
 
+	/// History blueprints alternate slots. Every other blueprint reuses variant 0.
+	size_t variantIndex(uint32_t phase) const { return _blueprint.usesHistory() ? (phase & 1u) : 0u; }
 	void invalidateCache(bool clearTopologyHash = true);
 };
 
