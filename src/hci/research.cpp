@@ -904,8 +904,12 @@ protected:
 	{
 		if (!besidePages)
 		{
-			// Across the top, as in Classic (Larger Touch Targets)
-			const int right = STAT_WIDTH - CLOSE_WIDTH - grow - RESEARCH_HEADER_PAD;
+			// On its own row, across the top, up to the filters' button if any
+			int right = STAT_WIDTH - CLOSE_WIDTH - grow - RESEARCH_HEADER_PAD;
+			if (const auto filtersLeft = headerFiltersLeft())
+			{
+				right = std::min(right, filtersLeft.value() - RESEARCH_HEADER_PAD);
+			}
 			viewTreeButton->setGeometry(RESEARCH_HEADER_PAD, (STAT_TABFORMY - RESEARCH_HEADER_BUTTON_HEIGHT) / 2 - grow,
 			                            std::max(10, right - RESEARCH_HEADER_PAD), RESEARCH_HEADER_BUTTON_HEIGHT + grow);
 			hudSetMovedPanelControl(viewTreeButton);

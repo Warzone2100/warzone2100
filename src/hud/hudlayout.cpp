@@ -27,7 +27,6 @@
 
 #include "hudlayout.h"
 #include "hud.h"
-#include "hudpanelfilters.h"
 #include "hudsettings.h"
 
 #include "lib/ivis_opengl/pieclip.h"
@@ -201,13 +200,8 @@ int hudCompactStatsHeaderHeight()
 
 int hudCompactStatsRows()
 {
-	int bottom = hudReticuleRect().y() - RETICULE_GAP;
-	const WzRect objects = hudObjectsPanelRect();
-	if (STAT_X + STAT_WIDTH + hudPanelFiltersTabWidth() > objects.x())
-	{
-		// (At 640 wide, with the filters' tab out, the column would reach the object row: it stops above it)
-		bottom = std::min(bottom, objects.y() - RETICULE_GAP);
-	}
+	// (the column is left of the object row, so it reaches down to the reticule)
+	const int bottom = hudReticuleRect().y() - RETICULE_GAP;
 	const int availableHeight = bottom - compactTop() - hudCompactStatsHeaderHeight() + STAT_GAP;
 	return std::max(1, std::min(hudCompactReticule() ? STATS_MAX_ROWS_RETICULE_BAND : STATS_MAX_ROWS, availableHeight / STATS_ROW));
 }
@@ -254,8 +248,8 @@ size_t hudRadarMaxSize()
 
 int hudTransporterButtonX(int classicX)
 {
-	// Out of the left column, which the stats panel takes from the top of the screen (and right of its filters' tab)
-	return hudCompactLayout() ? STAT_X + STAT_WIDTH + hudPanelFiltersTabWidth() + BASE_GAP : classicX;
+	// Right of the stats panel's column
+	return hudCompactLayout() ? STAT_X + STAT_WIDTH + BASE_GAP : classicX;
 }
 
 void hudLayoutSettingsChanged()

@@ -141,6 +141,10 @@ void hudExtendPanel(const std::shared_ptr<WIDGET> &panel, const std::shared_ptr<
 			{
 				content->setGeometry(0, 0, classic.width() + fit.right, band);
 			}
+			else if (fit.header > 0 && fit.right == 0)
+			{
+				// (the panel places it in its header row)
+			}
 			else
 			{
 				const int strip = fit.rightTabHeight > 0 ? std::min(fit.rightTabHeight, classic.height()) : classic.height();
