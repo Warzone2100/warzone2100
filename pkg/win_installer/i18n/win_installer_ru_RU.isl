@@ -13,9 +13,6 @@ HQTerrain=Высококачественные текстуры ландшафт
 AddonMusic=Музыкальное дополнение
 AddonCampaigns=Дополнительные кампании
 Videos=Видеоролики
-EnglishHQ=Английский (высокое качество)
-EnglishStd=Английский (стандартное качество)
-EnglishLQ=Английский (низкое качество)
 KeepExisting=Сохранить
 MSSysLibraries=Важные Microsoft Runtime DLL
 

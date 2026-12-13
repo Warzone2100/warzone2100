@@ -13,9 +13,6 @@ HQTerrain=Terreno di alta qualità
 AddonMusic=Musica addizionale
 AddonCampaigns=Campagne aggiuntive
 Videos=Video
-EnglishHQ=Inglese (Alta qualità)
-EnglishStd=Inglese (Standard)
-EnglishLQ=Inglese (Bassa qualità)
 KeepExisting=Mantieni esistente
 MSSysLibraries=DLL (Librerie Runtime) Importanti Di Microsoft
 

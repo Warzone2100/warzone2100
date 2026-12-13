@@ -13,9 +13,6 @@ HQTerrain=高画质地形
 AddonMusic=附加音乐包
 AddonCampaigns=战役扩展包
 Videos=动画
-EnglishHQ=英语（高画质）
-EnglishStd=英语（标准画质）
-EnglishLQ=英语（低画质）
 KeepExisting=保留现有
 MSSysLibraries=重要微软运行时库文件
 

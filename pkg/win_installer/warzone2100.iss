@@ -366,9 +366,8 @@ Name: "addons\terrain_hq"; Description: "{cm:HQTerrain}"; Types: full compact cu
 Name: "addons\campaigns"; Description: "{cm:AddonCampaigns}"; Types: full compact custom; Flags: disablenouninstallwarning
 Name: "addons\music"; Description: "{cm:AddonMusic}"; Types: full compact custom; Flags: disablenouninstallwarning
 Name: "videos"; Description: "{cm:Videos}"; Types: full custom; Flags: disablenouninstallwarning
-Name: "videos\english_hq"; Description: "{cm:EnglishHQ}"; Types: full custom; Flags: exclusive disablenouninstallwarning
-Name: "videos\english_std"; Description: "{cm:EnglishStd}"; Types: full custom; Flags: exclusive disablenouninstallwarning
-Name: "videos\english_lq"; Description: "{cm:EnglishLQ}"; Types: custom; Flags: exclusive disablenouninstallwarning
+Name: "videos\enhanced"; Description: "{cm:VideosEnhanced}"; Types: full custom; Flags: exclusive disablenouninstallwarning
+Name: "videos\compact"; Description: "{cm:VideosCompact}"; Types: custom; Flags: exclusive disablenouninstallwarning
 Name: "videos\keep_existing"; Description: "{cm:KeepExisting}"; Flags: exclusive fixed disablenouninstallwarning
 #ifdef MSVCRUNTIME
 Name: "vcruntime"; Description: "{cm:MSSysLibraries}"; Types: full compact custom; ExtraDiskSpaceRequired: 1048576; Flags: disablenouninstallwarning; Check: not IsWindows10OrLater()
@@ -423,9 +422,8 @@ Source: "{#WZ_DATADIR}\mods\*"; Excludes: "\campaign\wz2100_camclassic.wz,\campa
 // Addon Music
 Source: "{#WZ_DATADIR}\music\albums\*"; Excludes: "\original_soundtrack\*"; DestDir: "{app}\{#WZ_DATADIR}\music\albums"; Components: addons\music; Flags: ignoreversion recursesubdirs createallsubdirs
 // Sequences (only one will be selected and downloaded on-demand)
-Source: "{tmp}\sequences.wz"; DestDir: "{app}\{#WZ_DATADIR}"; DestName: "sequences.wz"; Components: videos/english_hq; ExternalSize: 964260204; Flags: external skipifsourcedoesntexist
-Source: "{tmp}\sequences.wz"; DestDir: "{app}\{#WZ_DATADIR}"; DestName: "sequences.wz"; Components: videos/english_std; ExternalSize: 585663488; Flags: external skipifsourcedoesntexist
-Source: "{tmp}\sequences.wz"; DestDir: "{app}\{#WZ_DATADIR}"; DestName: "sequences.wz"; Components: videos/english_lq; ExternalSize: 169657344; Flags: external skipifsourcedoesntexist
+Source: "{tmp}\sequences.wz"; DestDir: "{app}\{#WZ_DATADIR}"; DestName: "sequences.wz"; Components: videos/enhanced; ExternalSize: 520466146; Flags: external skipifsourcedoesntexist
+Source: "{tmp}\sequences.wz"; DestDir: "{app}\{#WZ_DATADIR}"; DestName: "sequences.wz"; Components: videos/compact; ExternalSize: 166816674; Flags: external skipifsourcedoesntexist
 
 [Icons]
 Name: "{autoprograms}\{code:InstallModes_AppInstallationName|{#MyAppName},{#MyAppVersion}}"; Filename: "{app}\{#WZ_BINDIR}\{#MyAppExeName}"; Check: not IsPortableMode and not WizardNoIcons
@@ -467,7 +465,7 @@ begin
     LatestDownloadProgressStartTick := GetTickCount();
     if CompareText(FileName, 'sequences.wz') = 0 then begin
       // Special handling for sequences downloads from SourceForge - check if download starts off too slow
-      LatestDownloadFailIfTooSlow := WildcardMatch(Url, 'https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos/*');
+      LatestDownloadFailIfTooSlow := WildcardMatch(Url, 'https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos-v5/*');
     end else begin
       LatestDownloadFailIfTooSlow := False;
     end;
@@ -494,25 +492,31 @@ begin
   OpenAdvancedInstallOptionsModal('{#MyAppName}', '{#MyAppVersion}');
 end;
 
-function HasExistingKeepableSequences(): Boolean;
+function ExistingSequencesSize(): Int64;
 var
   destinationSequencesPath: String;
   sequencesFilesize : Int64;
 begin
-  // Check if the destination install directory already contains a non-empty sequences.wz
+  // The size of the sequences.wz already in the destination install directory (0 if there's none)
   destinationSequencesPath := AddBackslash(WizardDirValue()) + '{#WZ_DATADIR}\sequences.wz';
-  if FileExists(destinationSequencesPath) and FileSize64(destinationSequencesPath, sequencesFilesize) and (sequencesFilesize > 0) then
+  if FileExists(destinationSequencesPath) and FileSize64(destinationSequencesPath, sequencesFilesize) then
   begin
-    // Future TODO: If ever updating the video packages, check if the existing file matches an expected size / hash
-    Result := True;
+    Result := sequencesFilesize;
   end else begin
-    Result := False;
+    Result := 0;
   end;
+end;
+
+function IsCurrentSequencesSize(Size: Int64): Boolean;
+begin
+  // The sizes of the Enhanced and Compact packages (an older version has another size)
+  Result := (Size = 520466146) or (Size = 166816674);
 end;
 
 procedure PrepComponents;
 var
   KeepExistingItemIndex: Integer;
+  ExistingSize: Int64;
 begin
   // Only re-process if the dir has changed
   if WizardDirValue() = ComponentsPrepLastDirConfigured then Exit;
@@ -525,16 +529,22 @@ begin
     if Debugging then Log('No Keep Existing component is present?');
     Exit;
   end;
-  // Check if the destination install directory already contains a non-empty sequences.wz
-  if HasExistingKeepableSequences() then
+  ExistingSize := ExistingSequencesSize();
+  if IsCurrentSequencesSize(ExistingSize) then
   begin
     // Default to "Keep Existing"
-    Log('An existing sequences.wz was found in the destination, defaulting to: Keep Existing');
+    Log('The current sequences.wz was found in the destination, defaulting to: Keep Existing');
     WizardSelectComponents('videos\keep_existing');
+    WizardForm.ComponentsList.ItemEnabled[KeepExistingItemIndex] := True;
+  end else if ExistingSize > 0 then
+  begin
+    // An older version (or one added by hand): replaced by default, but it can be kept
+    Log('An older sequences.wz was found in the destination, defaulting to: Enhanced');
+    WizardSelectComponents('videos\enhanced');
     WizardForm.ComponentsList.ItemEnabled[KeepExistingItemIndex] := True;
   end else begin
     if WizardIsComponentSelected('videos\keep_existing') then
-      WizardSelectComponents('videos\english_std');
+      WizardSelectComponents('videos\enhanced');
     WizardForm.ComponentsList.ItemEnabled[KeepExistingItemIndex] := False;
   end;
 end;
@@ -547,17 +557,13 @@ end;
 function WZHandleVideoDownload(MaxRetries: Integer): RetryableDownloadResult;
 begin
   DownloadPage.Clear;
-  if WizardIsComponentSelected('videos\english_hq') then
+  if WizardIsComponentSelected('videos\enhanced') then
   begin
-    Result := VideoDownloadWrapper(DownloadPage, ['https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos/high-quality-en/sequences.wz', 'https://github.com/Warzone2100/wz-sequences/releases/download/v3/high-quality-en-sequences.wz'], 'sequences.wz', '', MaxRetries);
+    Result := VideoDownloadWrapper(DownloadPage, ['https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos-v5/enhanced-quality/sequences.wz', 'https://github.com/Warzone2100/wz-sequences/releases/download/v5/enhanced-quality-sequences.wz'], 'sequences.wz', '31e15b2713265919e8b9d5a408880d37d7b080da7d23a6074ceb74d57e5234ed', MaxRetries);
   end
-  else if WizardIsComponentSelected('videos\english_std') then
+  else if WizardIsComponentSelected('videos\compact') then
   begin
-    Result := VideoDownloadWrapper(DownloadPage, ['https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos/standard-quality-en/sequences.wz', 'https://github.com/Warzone2100/wz-sequences/releases/download/v3/standard-quality-en-sequences.wz'], 'sequences.wz', '', MaxRetries);
-  end
-  else if WizardIsComponentSelected('videos\english_lq') then
-  begin
-    Result := VideoDownloadWrapper(DownloadPage, ['https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos/low-quality-en/sequences.wz', 'https://github.com/Warzone2100/wz-sequences/releases/download/v3/low-quality-en-sequences.wz'], 'sequences.wz', '', MaxRetries);
+    Result := VideoDownloadWrapper(DownloadPage, ['https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos-v5/low-quality/sequences.wz', 'https://github.com/Warzone2100/wz-sequences/releases/download/v5/low-quality-sequences.wz'], 'sequences.wz', '358bbde9ee92de49b3fb9737c5bf1f4c3a229d6fe184ed83858b985c8c391256', MaxRetries);
   end
   else
   // If nothing is selected, return success
