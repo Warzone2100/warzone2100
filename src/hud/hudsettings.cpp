@@ -64,7 +64,8 @@ const ModuleInfo moduleInfo[HUD_MODULE_COUNT] = {
 
 bool sameLook(const HudSettings &a, const HudSettings &b)
 {
-	return a.skin == b.skin && a.tooltips == b.tooltips && a.modules == b.modules && a.textOutline == b.textOutline;
+	return a.skin == b.skin && a.tooltips == b.tooltips && a.modules == b.modules && a.textOutline == b.textOutline
+		&& a.scrollingLists == b.scrollingLists;
 }
 
 }
@@ -89,6 +90,7 @@ HudSettings hudPresetSettings(HudPreset preset)
 	settings.skin = HudSkinId::Classic;
 	settings.tooltips = HudTooltips::Simple;
 	settings.textOutline = false;
+	settings.scrollingLists = false;
 	auto enable = [&settings](HudModuleId module) { settings.modules[static_cast<size_t>(module)] = true; };
 	switch (preset)
 	{
@@ -105,6 +107,7 @@ HudSettings hudPresetSettings(HudPreset preset)
 		settings.skin = HudSkinId::Modern;
 		settings.tooltips = HudTooltips::Detailed;
 		settings.textOutline = true;
+		settings.scrollingLists = true;
 		enable(HudModuleId::PowerDetails);
 		enable(HudModuleId::StatusLine);
 		enable(HudModuleId::ObjectBadges);
@@ -145,7 +148,7 @@ void hudSetSettings(const HudSettings &settings)
 		hudSkinChanged();
 	}
 	if (previous.skin != settings.skin || previous.modules != settings.modules || previous.tooltips != settings.tooltips
-		|| previous.showModulesInTutorial != settings.showModulesInTutorial)
+		|| previous.showModulesInTutorial != settings.showModulesInTutorial || previous.scrollingLists != settings.scrollingLists)
 	{
 		hudRequestRebuild();
 	}
@@ -199,6 +202,11 @@ bool hudDetailedTooltips()
 bool hudReduceMotion()
 {
 	return currentSettings.reduceMotion;
+}
+
+bool hudScrollingLists()
+{
+	return currentSettings.scrollingLists;
 }
 
 const char *hudModuleOptionKey(HudModuleId module)
@@ -292,6 +300,7 @@ void hudLoadSettings(const std::function<nonstd::optional<int> (const std::strin
 	settings.reticule = reticule >= 0 && reticule <= static_cast<int>(HudReticuleChoice::Compact) ? static_cast<HudReticuleChoice>(reticule) : HudReticuleChoice::Auto;
 	settings.largerTouchTargets = get("hudLargerTouchTargets", HudSettings().largerTouchTargets ? 1 : 0) != 0;
 	settings.showModulesInTutorial = get("hudModulesInTutorial", 0) != 0;
+	settings.scrollingLists = get("hudScrollingLists", settings.skin == HudSkinId::Modern ? 1 : 0) != 0;
 	const int orderTargetMarkers = get("hudOrderTargetMarkers", static_cast<int>(HudOrderTargetMarkers::Auto));
 	settings.orderTargetMarkers = orderTargetMarkers >= 0 && orderTargetMarkers <= static_cast<int>(HudOrderTargetMarkers::Off)
 		? static_cast<HudOrderTargetMarkers>(orderTargetMarkers) : HudOrderTargetMarkers::Auto;
@@ -320,6 +329,7 @@ void hudSaveSettings(const std::function<void (const std::string &key, int value
 	setInteger("hudReticule", static_cast<int>(currentSettings.reticule));
 	setInteger("hudLargerTouchTargets", currentSettings.largerTouchTargets ? 1 : 0);
 	setInteger("hudModulesInTutorial", currentSettings.showModulesInTutorial ? 1 : 0);
+	setInteger("hudScrollingLists", currentSettings.scrollingLists ? 1 : 0);
 	setInteger("hudOrderTargetMarkers", static_cast<int>(currentSettings.orderTargetMarkers));
 	setInteger("hudSpectatorStripLines", spectatorStripTwoLines ? 2 : 1);
 }

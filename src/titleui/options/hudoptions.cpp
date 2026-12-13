@@ -45,7 +45,7 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 				result.choices = {
 					{ _("Classic"), _("The classic look. Pixel-art, core functionality. Lacking some new interface affordances and features."), HudPreset::Classic },
 					{ _("Classic+"), _("The classic look, with detailed tooltips, Power Details, Object Badges and the Spectator Strip."), HudPreset::ClassicPlus },
-					{ _("Modern"), _("The Modern skin, with detailed tooltips, Text Outline and every addition below."), HudPreset::Modern },
+					{ _("Modern"), _("The Modern skin, with detailed tooltips, Text Outline, Scrolling Panel Lists and every addition below."), HudPreset::Modern },
 				};
 				if (!result.setCurrentIdxForValue(hudCurrentPreset()))
 				{
@@ -183,6 +183,27 @@ void addHudOptions(const std::shared_ptr<OptionsForm> &form)
 			[](const auto& newValue) -> bool {
 				HudSettings settings = hudSettings();
 				settings.largerTouchTargets = newValue;
+				hudSetSettings(settings);
+				return true;
+			}, true
+		);
+		form->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		auto optionInfo = OptionInfo("interface.hud.scrollingLists", N_("Scrolling Panel Lists"), N_("The build, manufacture and research panels list their items in one list that scrolls, instead of in pages."));
+		auto valueChanger = OptionsDropdown<bool>::make(
+			[]() {
+				OptionChoices<bool> result;
+				result.choices = {
+					{ _("Off"), _("Pages, with a tab for each."), false },
+					{ _("On"), _("One list: scroll it with the mouse wheel, the scroll bar or a drag."), true },
+				};
+				result.setCurrentIdxForValue(hudSettings().scrollingLists);
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				HudSettings settings = hudSettings();
+				settings.scrollingLists = newValue;
 				hudSetSettings(settings);
 				return true;
 			}, true

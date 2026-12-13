@@ -149,6 +149,8 @@ struct HudSettings
 	bool largerTouchTargets = false;
 #endif
 	bool showModulesInTutorial = false;
+	/// The build, manufacture and research panels scroll instead of turning pages
+	bool scrollingLists = false;
 	HudOrderTargetMarkers orderTargetMarkers = HudOrderTargetMarkers::Auto;
 
 	bool operator==(const HudSettings &other) const;
@@ -171,6 +173,7 @@ bool hudModuleEnabled(HudModuleId module);
 bool hudModuleActive(HudModuleId module);
 bool hudDetailedTooltips();
 bool hudReduceMotion();
+bool hudScrollingLists();
 
 /// How the objectives show (the Objectives option): the card (its module), a pop-up over the reticule, or neither
 enum class HudObjectivesShow : uint8_t
