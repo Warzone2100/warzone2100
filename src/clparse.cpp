@@ -26,6 +26,7 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/string_ext.h"
+#include "lib/framework/wzapp.h"
 #include "lib/ivis_opengl/screen.h"
 #include "lib/netplay/netplay.h"
 #include "lib/netplay/sync_debug.h"
@@ -407,6 +408,7 @@ typedef enum
 	CLI_TMP_PREFER_OLD_SAVE,
 	CLI_DRS_FRACTION,
 	CLI_RESOLUTION,
+	CLI_SAFE_AREA_INSETS,
 	CLI_SHADOWS,
 	CLI_NOSHADOWS,
 	CLI_SOUND,
@@ -535,6 +537,7 @@ static const struct poptOption *getOptionsTable()
 		{ "tmp-prefer-old-save", POPT_ARG_NONE, CLI_TMP_PREFER_OLD_SAVE, N_("Prefer the legacy load path for a save folder that has both the old and new-format data (temporary)"), nullptr },
 		{ "drs-fraction", POPT_ARG_STRING, CLI_DRS_FRACTION, N_("Pin the dynamic resolution scene render fraction for testing, bypassing GPU timing feedback"), N_("fraction 0.5 - 1.0") },
 		{ "resolution", POPT_ARG_STRING, CLI_RESOLUTION, N_("Set the resolution to use"),         N_("WIDTHxHEIGHT") },
+		{ "safe-area-insets", POPT_ARG_STRING, CLI_SAFE_AREA_INSETS, N_("Keep the interface this far from the screen's edges, as on a device with a camera cutout (for testing)"), N_("LEFT,TOP,RIGHT,BOTTOM") },
 		{ "shadows", POPT_ARG_NONE, CLI_SHADOWS,    N_("Enable shadows"),                    nullptr },
 		{ "noshadows", POPT_ARG_NONE, CLI_NOSHADOWS,  N_("Disable shadows"),                   nullptr },
 		{ "sound", POPT_ARG_NONE, CLI_SOUND,      N_("Enable sound"),                      nullptr },
@@ -1289,6 +1292,18 @@ bool ParseCommandLine(int argc, const char * const *argv)
 				// and update the configuration
 				war_SetWidth(width);
 				war_SetHeight(height);
+				break;
+			}
+		case CLI_SAFE_AREA_INSETS:
+			{
+				WzScreenInsets insets;
+				token = poptGetOptArg(poptCon);
+				if (token == nullptr || sscanf(token, "%d,%d,%d,%d", &insets.left, &insets.top, &insets.right, &insets.bottom) != 4
+					|| insets.left < 0 || insets.top < 0 || insets.right < 0 || insets.bottom < 0)
+				{
+					qFatal("Invalid parameter specified (format is LEFT,TOP,RIGHT,BOTTOM, in the interface's units, ex. 48,0,0,0)");
+				}
+				wzSetSafeAreaInsetsOverride(insets);
 				break;
 			}
 		case CLI_LOADSKIRMISH:
