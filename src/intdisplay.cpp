@@ -1156,7 +1156,14 @@ void IntFancyButton::displayIMD(AtlasImage image, ImdObject imdObject, int xOffs
 	{
 		// Just drawing a single IMD.
 
-		if (isDown())
+		// The Modern skin centers component and research models vertically (their origins vary)
+		const bool centerModel = currentHudSkin().id() == HudSkinId::Modern && (IMDType == IMDTYPE_COMPONENT || IMDType == IMDTYPE_RESEARCH);
+		if (centerModel)
+		{
+			const int imageWidth = isDown() ? iV_GetImageWidth(IntImages, buttonType == TOPBUTTON ? IMAGE_BUT0_DOWN : IMAGE_BUTB0_DOWN) : iV_GetImageWidth(IntImages, IMAGE_BUT0_UP);
+			pie_SetGeometricOffset(ButXPos + imageWidth / 2 + static_cast<int>(ox), ButYPos + height() / 2 + centeredModelDrop() + static_cast<int>(oy));
+		}
+		else if (isDown())
 		{
 			if (buttonType == TOPBUTTON)
 			{
@@ -1308,11 +1315,11 @@ void IntFancyButton::displayIMD(AtlasImage image, ImdObject imdObject, int xOffs
 		/* all non droid buttons */
 		if (IMDType == IMDTYPE_COMPONENT)
 		{
-			displayComponentButton((const BASE_STATS *)Object, &model.rotation, &model.position, model.scale);
+			displayComponentButton((const BASE_STATS *)Object, &model.rotation, &model.position, model.scale, centerModel);
 		}
 		else if (IMDType == IMDTYPE_RESEARCH)
 		{
-			displayResearchButton((const BASE_STATS *)Object, &model.rotation, &model.position, model.scale);
+			displayResearchButton((const BASE_STATS *)Object, &model.rotation, &model.position, model.scale, centerModel);
 		}
 		else if (IMDType == IMDTYPE_STRUCTURE)
 		{

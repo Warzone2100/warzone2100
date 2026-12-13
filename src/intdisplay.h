@@ -151,6 +151,8 @@ protected:
 	void displayBlank(int xOffset, int yOffset, bool withQuestionMark = true);
 	void displayIfHighlight(int xOffset, int yOffset);
 	HudFancyButtonLook hudLook(int xOffset, int yOffset) const;
+	/// With the Modern skin, how far below the button's middle a component or research model is centered
+	virtual int centeredModelDrop() const { return 0; }
 
 	struct
 	{
