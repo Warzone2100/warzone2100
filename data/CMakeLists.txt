@@ -759,11 +759,11 @@ COMPRESS_ZIP(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mp.wz"
 if(WZ_INCLUDE_VIDEOS)
 	set(_download_script_path "${PROJECT_SOURCE_DIR}/cmake/FetchURLRetry.cmake")
 	set(_sequences_dl_filename "sequences.wz")
-	set(_sequences_dl_urls "https://github.com/Warzone2100/wz-sequences/releases/download/v3/standard-quality-en-sequences.wz" "https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos/standard-quality-en/sequences.wz")
-	set(_sequences_dl_sha256 "142ae905be288cca33357a49f42b884c190e828fc0b1b1773ded5dff774f41a3")
+	set(_sequences_dl_urls "https://github.com/Warzone2100/wz-sequences/releases/download/v5/enhanced-quality-sequences.wz" "https://downloads.sourceforge.net/project/warzone2100/warzone2100/Videos-v5/enhanced-quality/sequences.wz")
+	set(_sequences_dl_sha256 "31e15b2713265919e8b9d5a408880d37d7b080da7d23a6074ceb74d57e5234ed")
 	set(_sequences_output_dir "${CMAKE_CURRENT_BINARY_DIR}")
 	set(_exstatus 1)
-	foreach(_sequences_dl_url "${_sequences_dl_urls}")
+	foreach(_sequences_dl_url ${_sequences_dl_urls})
 		execute_process(
 			COMMAND ${CMAKE_COMMAND}
 					-DFILENAME=${_sequences_dl_filename}
