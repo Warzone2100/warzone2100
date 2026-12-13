@@ -91,6 +91,38 @@ static glm::mat4 setMatrix(const Vector3i *Position, const Vector3i *Rotation, i
 		glm::scale(glm::vec3(scale / 100.f));
 }
 
+namespace
+{
+
+/// The bounding box of a button's models, in its model space
+struct ButtonModelBounds
+{
+	glm::vec3 min = glm::vec3(0.f);
+	glm::vec3 max = glm::vec3(0.f);
+	bool any = false;
+
+	void add(const iIMDShape *shape, const glm::vec3 &offset = glm::vec3(0.f))
+	{
+		if (shape == nullptr)
+		{
+			return;
+		}
+		const glm::vec3 shapeMin = glm::vec3(shape->min) + offset;
+		const glm::vec3 shapeMax = glm::vec3(shape->max) + offset;
+		min = any ? glm::min(min, shapeMin) : shapeMin;
+		max = any ? glm::max(max, shapeMax) : shapeMax;
+		any = true;
+	}
+
+	/// `matrix`, with the box's vertical center moved to its origin
+	glm::mat4 centering(const glm::mat4 &matrix) const
+	{
+		return any ? matrix * glm::translate(glm::vec3(0.f, -(min.y + max.y) / 2.f, 0.f)) : matrix;
+	}
+};
+
+}
+
 UDWORD getComponentDroidRadius(const DROID *)
 {
 	return 100;
@@ -302,7 +334,7 @@ void displayStructureStatButton(const STRUCTURE_STATS *Stats, const Vector3i *ro
 
 // Render a component given a BASE_STATS structure.
 //
-void displayComponentButton(const BASE_STATS *Stat, const Vector3i *Rotation, const Vector3i *Position, int scale)
+void displayComponentButton(const BASE_STATS *Stat, const Vector3i *Rotation, const Vector3i *Position, int scale, bool centered)
 {
 	const iIMDShape *ComponentIMD = nullptr;
 	const iIMDShape *MountIMD = nullptr;
@@ -317,6 +349,15 @@ void displayComponentButton(const BASE_STATS *Stat, const Vector3i *Rotation, co
 		return;
 	}
 	glm::mat4 matrix = setMatrix(Position, Rotation, scale);
+	if (centered)
+	{
+		// (the weapon hangs at the mount's connector)
+		ButtonModelBounds bounds;
+		bounds.add(MountIMD);
+		const glm::vec3 connector = (MountIMD != nullptr && !MountIMD->connectors.empty()) ? glm::vec3(MountIMD->connectors[0].xzy()) : glm::vec3(0.f);
+		bounds.add(ComponentIMD, connector);
+		matrix = bounds.centering(matrix);
+	}
 
 	/* VTOL bombs are only stats allowed to have NULL ComponentIMD */
 	if (StatIsComponent(Stat) != COMP_WEAPON
@@ -345,7 +386,7 @@ void displayComponentButton(const BASE_STATS *Stat, const Vector3i *Rotation, co
 
 // Render a research item given a BASE_STATS structure.
 //
-void displayResearchButton(const BASE_STATS *Stat, const Vector3i *Rotation, const Vector3i *Position, int scale)
+void displayResearchButton(const BASE_STATS *Stat, const Vector3i *Rotation, const Vector3i *Position, int scale, bool centered)
 {
 	ASSERT_OR_RETURN(, Stat != nullptr, "Stat is NULL");
 	const iIMDBaseShape *ResearchIMD = ((const RESEARCH *)Stat)->pIMD;
@@ -354,7 +395,14 @@ void displayResearchButton(const BASE_STATS *Stat, const Vector3i *Rotation, con
 	ASSERT(ResearchIMD, "ResearchIMD is NULL");
 	if (ResearchIMD)
 	{
-		const glm::mat4 &matrix = setMatrix(Position, Rotation, scale);
+		glm::mat4 matrix = setMatrix(Position, Rotation, scale);
+		if (centered)
+		{
+			ButtonModelBounds bounds;
+			bounds.add(ResearchIMD->displayModel());
+			bounds.add(MountIMD != nullptr ? MountIMD->displayModel() : nullptr);
+			matrix = bounds.centering(matrix);
+		}
 
 		if (MountIMD)
 		{

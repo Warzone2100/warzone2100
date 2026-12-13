@@ -66,8 +66,9 @@ UDWORD getStructureStatHeight(const STRUCTURE_STATS *psStat);
 void displayIMDButton(const iIMDShape *IMDShape, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayStructureButton(const STRUCTURE *psStructure, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayStructureStatButton(const STRUCTURE_STATS *Stats, const Vector3i *Rotation, const Vector3i *Position, int scale);
-void displayComponentButton(const BASE_STATS *Stat, const Vector3i *Rotation, const Vector3i *Position, int scale);
-void displayResearchButton(const BASE_STATS *Stat, const Vector3i *Rotation, const Vector3i *Position, int scale);
+/// `centered`: the model's bounding box vertically centered on Position, instead of its origin
+void displayComponentButton(const BASE_STATS *Stat, const Vector3i *Rotation, const Vector3i *Position, int scale, bool centered = false);
+void displayResearchButton(const BASE_STATS *Stat, const Vector3i *Rotation, const Vector3i *Position, int scale, bool centered = false);
 void displayComponentButtonTemplate(const DROID_TEMPLATE *psTemplate, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayComponentButtonObject(const DROID *psDroid, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
