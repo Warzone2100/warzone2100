@@ -211,9 +211,9 @@ modules:
     sources:
       @WZ_MAIN_MODULE_SOURCE@
       - type: file
-        url: https://github.com/Warzone2100/wz-sequences/releases/download/v3/standard-quality-en-sequences.wz
-        sha256: 142ae905be288cca33357a49f42b884c190e828fc0b1b1773ded5dff774f41a3
+        url: https://github.com/Warzone2100/wz-sequences/releases/download/v5/enhanced-quality-sequences.wz
+        sha256: 31e15b2713265919e8b9d5a408880d37d7b080da7d23a6074ceb74d57e5234ed
     post-install:
       - mkdir -p /app/share/icons/hicolor/128x128/apps
       - cp /app/share/icons/net.wz2100.wz2100*.png /app/share/icons/hicolor/128x128/apps/
-      - install -Dm644 ../standard-quality-en-sequences.wz /app/share/warzone2100${WZ_OUTPUT_NAME_SUFFIX}/sequences.wz
+      - install -Dm644 ../enhanced-quality-sequences.wz /app/share/warzone2100${WZ_OUTPUT_NAME_SUFFIX}/sequences.wz
