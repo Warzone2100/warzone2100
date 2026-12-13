@@ -13,9 +13,6 @@ HQTerrain=Magas minőségű domborzat
 AddonMusic=További zene
 AddonCampaigns=További hadjáratok
 Videos=Videók
-EnglishHQ=Angol (magas minőségű)
-EnglishStd=Angol (szokásos)
-EnglishLQ=Angol (alacsony minőségű)
 KeepExisting=Meglévő megtartása
 MSSysLibraries=Fontos Microsoft Runtime DDL-ek
 
