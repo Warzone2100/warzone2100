@@ -28,6 +28,7 @@
 
 #include "hudscrollinggrid.h"
 
+#include "hudsettings.h"
 #include "hudskin.h"
 
 #include "lib/widget/cliprect.h"
@@ -35,24 +36,26 @@
 
 #include <algorithm>
 
-static constexpr int CLASSIC_SCROLLBAR_WIDTH = 8;	///< fits beside the stats panels' two columns
+static constexpr int CLASSIC_SCROLLBAR_WIDTH = 8;	///< for a skin without the overlay scroll bar
 static constexpr float EDGE_FADE = 12.f;
+/// The overlay thumb at rest, in the room right of the rows
+static constexpr float REST_OPACITY = 0.5f;
+static constexpr float REST_WIDTH = 2.5f;
+static constexpr float EDGE_INSET = 1.f;
 
-/// A row of items, centered
+/// A row of items, left-aligned
 class HudScrollingGrid::Row : public WIDGET
 {
 public:
-	Row(size_t columns, int childWidth, int childHeight, int spacingX)
-		: columns(static_cast<int>(columns)), childWidth(childWidth), childHeight(childHeight), spacingX(spacingX) {}
+	Row(int childWidth, int childHeight, int spacingX)
+		: childWidth(childWidth), childHeight(childHeight), spacingX(spacingX) {}
 
 	void layoutItems()
 	{
 		const auto &items = children();
-		const int rowWidth = columns * childWidth + (columns - 1) * spacingX;
-		const int left = std::max(0, (width() - rowWidth) / 2);
 		for (size_t i = 0; i < items.size(); ++i)
 		{
-			items[i]->setGeometry(left + static_cast<int>(i) * (childWidth + spacingX), 0, childWidth, childHeight);
+			items[i]->setGeometry(static_cast<int>(i) * (childWidth + spacingX), 0, childWidth, childHeight);
 		}
 	}
 
@@ -78,7 +81,6 @@ protected:
 	}
 
 private:
-	const int columns;
 	const int childWidth;
 	const int childHeight;
 	const int spacingX;
@@ -97,6 +99,8 @@ std::shared_ptr<HudScrollingGrid> HudScrollingGrid::make(size_t columns, int chi
 	grid->attach(grid->list);
 	grid->list->setItemSpacing(static_cast<uint32_t>(std::max(spacingY, 0)));
 	grid->list->setEdgeFades(EDGE_FADE, EDGE_FADE);
+	grid->list->setEdgeFadesOnCutItems(true);
+	grid->list->setSettleOnItems(true);
 	grid->restyle();
 	return grid;
 }
@@ -106,12 +110,45 @@ void HudScrollingGrid::restyle()
 	// (an overlay bar ignores this)
 	list->setScrollbarWidth(CLASSIC_SCROLLBAR_WIDTH);
 	hudStyleScrollableList(*list);
+	if (list->getScrollbarStyle() == ScrollBarStyle::Overlay)
+	{
+		ScrollBarOverlayLook look = currentHudSkin().scrollbarOverlayLook();
+		look.restOpacity = REST_OPACITY;
+		look.restWidth = REST_WIDTH;
+		look.edgeInset = EDGE_INSET;
+		if (hudReduceMotion())
+		{
+			look.fadeMs = 0;
+		}
+		list->setScrollbarOverlayLook(look);
+	}
+	list->setAnimateScrolling(!hudReduceMotion());
 	list->setLayoutDirty();
 }
 
-int HudScrollingGrid::listWidthFor(int rowWidth) const
+void HudScrollingGrid::setFlashOnOpen(bool flash)
 {
-	return list->getScrollbarStyle() == ScrollBarStyle::Overlay ? rowWidth : rowWidth + list->getScrollbarWidth();
+	flashNext = flash;
+}
+
+void HudScrollingGrid::run(W_CONTEXT *)
+{
+	const bool scrollable = list->isScrollable();
+	if (scrollable && !wasScrollable)
+	{
+		if (flashNext)
+		{
+			list->flashScrollbar();
+		}
+		flashNext = true;
+	}
+	wasScrollable = scrollable;
+}
+
+int HudScrollingGrid::rowsInView() const
+{
+	const int pitch = std::max(childHeight + spacingY, 1);
+	return std::max(1, (list->height() + spacingY) / pitch);
 }
 
 void HudScrollingGrid::geometryChanged()
@@ -133,7 +170,7 @@ void HudScrollingGrid::addWidget(const std::shared_ptr<WIDGET> &widget)
 	auto row = lastRow();
 	if (row == nullptr || row->children().size() >= columns)
 	{
-		row = std::make_shared<Row>(columns, childWidth, childHeight, spacingX);
+		row = std::make_shared<Row>(childWidth, childHeight, spacingX);
 		row->setGeometry(0, 0, width(), childHeight);
 		list->addItem(row);
 	}
@@ -174,30 +211,28 @@ void HudScrollingGrid::scrollToChild(size_t index)
 		return;
 	}
 	// (the rows are all the same height, so their positions are known before the list lays them out)
-	const int64_t rowTop = static_cast<int64_t>(rowIndex) * (childHeight + spacingY);
-	const int64_t rowBottom = rowTop + childHeight;
-	const int64_t viewHeight = list->height();
-	const int64_t fade = static_cast<int64_t>(EDGE_FADE);
-	const int64_t position = list->getScrollPosition();
+	const int64_t pitch = childHeight + spacingY;
+	const int64_t rowTop = static_cast<int64_t>(rowIndex) * pitch;
+	const int64_t position = list->targetScrollPosition();
+	const int64_t lastRowShown = position + (rowsInView() - 1) * pitch;
 	int64_t target = position;
-	if (rowTop < position + (position > 0 ? fade : 0))
+	if (rowTop < position)
 	{
-		target = rowTop - fade;
+		target = rowTop;
 	}
-	else if (rowBottom > position + viewHeight - fade)
+	else if (rowTop > lastRowShown)
 	{
-		// (no fade at the end of the list, where setScrollPosition() stops)
-		target = rowBottom - viewHeight + fade;
+		target = rowTop - (rowsInView() - 1) * pitch;
 	}
 	if (target != position)
 	{
-		list->setScrollPosition(static_cast<uint32_t>(std::max<int64_t>(target, 0)));
+		list->scrollToPosition(static_cast<uint32_t>(std::max<int64_t>(target, 0)));
 	}
 }
 
 uint32_t HudScrollingGrid::scrollPosition() const
 {
-	return list->getScrollPosition();
+	return list->targetScrollPosition();
 }
 
 void HudScrollingGrid::setScrollPosition(uint32_t position)
