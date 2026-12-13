@@ -65,8 +65,13 @@ void ClipRectWidget::displayRecursive(const WidgetGraphicsContext &context)
 
 	auto childrenContext = context
 		.translatedBy(x() - offset.x, + y() - offset.y)
-		.clippedBy(WzRect(offset.x, offset.y, width(), height()));
+		.clippedBy(WzRect(offset.x, offset.y, width(), height()))
+		.setDrawPartiallyClipped(drawPartialChildren);
 
+	if (drawPartialChildren)
+	{
+		pie_PushUIClip(WzRect(context.getXOffset() + x(), context.getYOffset() + y(), width(), height()), fade);
+	}
 	for (auto child : children())
 	{
 		if (child->visible())
@@ -74,6 +79,20 @@ void ClipRectWidget::displayRecursive(const WidgetGraphicsContext &context)
 			child->displayRecursive(childrenContext);
 		}
 	}
+	if (drawPartialChildren)
+	{
+		pie_PopUIClip();
+	}
+}
+
+void ClipRectWidget::setDrawPartialChildren(bool value)
+{
+	drawPartialChildren = value;
+}
+
+void ClipRectWidget::setEdgeFade(const UiClipFade &newFade)
+{
+	fade = newFade;
 }
 
 bool ClipRectWidget::isChildVisible(const std::shared_ptr<WIDGET>& child)

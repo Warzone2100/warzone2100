@@ -1998,7 +1998,7 @@ void W_SCREEN::setReturn(const std::shared_ptr<WIDGET> &psWidget)
 
 void WIDGET::displayRecursive(WidgetGraphicsContext const &context)
 {
-	bool widgetIsClipped = !context.clipContains(geometry());
+	bool widgetIsClipped = context.drawsPartiallyClipped() ? !context.clipIntersects(geometry(), nullptr) : !context.clipContains(geometry());
 
 	if (!widgetIsClipped)
 	{
@@ -2231,6 +2231,13 @@ WidgetGraphicsContext WidgetGraphicsContext::setAllowChildDisplayRecursiveIfSelf
 	WidgetGraphicsContext newContext(*this);
 
 	newContext.allowChildDisplayIfSelfClipped = val;
+	return newContext;
+}
+
+WidgetGraphicsContext WidgetGraphicsContext::setDrawPartiallyClipped(bool val) const
+{
+	WidgetGraphicsContext newContext(*this);
+	newContext.drawPartiallyClipped = val;
 	return newContext;
 }
 
