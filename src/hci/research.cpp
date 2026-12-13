@@ -739,6 +739,7 @@ private:
 static constexpr int32_t RESEARCH_HEADER_PAD = 3;
 static constexpr int32_t RESEARCH_HEADER_BUTTON_HEIGHT = 14;
 static constexpr int32_t RESEARCH_COMPACT_VIEW_TREE_WIDTH = 70;
+static constexpr int32_t RESEARCH_HEADER_ROW_X = 4;
 /// View Tree's width when it shows the research tree's icon
 static constexpr int32_t RESEARCH_VIEW_TREE_ICON_WIDTH = 32;
 static const char *const RESEARCH_VIEW_TREE_ICON = "research-tree";
@@ -938,7 +939,7 @@ protected:
 		}
 		// As tall as the other panels' header buttons
 		const int width = icon ? RESEARCH_VIEW_TREE_ICON_WIDTH + grow : RESEARCH_COMPACT_VIEW_TREE_WIDTH;
-		viewTreeButton->setGeometry(RESEARCH_HEADER_PAD, STAT_SLDY + drop - grow, width, RESEARCH_COMPACT_HEADER_HEIGHT + grow);
+		viewTreeButton->setGeometry(RESEARCH_HEADER_ROW_X, STAT_SLDY + drop - grow, width, RESEARCH_COMPACT_HEADER_HEIGHT + grow);
 		viewTreeButton->centeredOnInk = true;
 		hudSetMovedPanelControl(viewTreeButton);
 		return viewTreeButton->geometry();
