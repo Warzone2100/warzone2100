@@ -48,6 +48,17 @@ public:
 	void drawCloseButton(int x, int y, int width, int height, bool highlighted) override;
 	void drawTimerBackground(int x, int y, uint16_t image, bool flashOn, uint16_t flashImage) override;
 	nonstd::optional<WzTipStyle> tooltipStyle() const override;
+	/// The overlay bar, in the classic scroll bar's light blue
+	ScrollBarStyle scrollbarStyle() const override { return ScrollBarStyle::Overlay; }
+	ScrollBarOverlayLook scrollbarOverlayLook() const override
+	{
+		ScrollBarOverlayLook look;
+		look.thumb = WZCOL_LBLUE;
+		look.thumb.byte.a = 150;
+		look.thumbActive = WZCOL_LBLUE;
+		look.thumbActive.byte.a = 255;
+		return look;
+	}
 
 	void drawCard(const WzRect &rect, HudCardState state) override;
 	void drawPill(const WzRect &rect, HudTone tone, bool filled) override;
