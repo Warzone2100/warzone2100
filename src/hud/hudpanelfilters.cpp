@@ -296,16 +296,17 @@ protected:
 		layoutChips(width());
 	}
 
-	void display(int xOffset, int yOffset) override
+	// The update creates and deletes widgets, so it's scheduled for after the widgets have run
+	void run(W_CONTEXT *) override
 	{
 		if (optionsRebuilt())
 		{
-			refreshCategories();
+			scheduleUpdate(true, false);
 		}
 		if (searchBox && searchBox->getString() != state.search)
 		{
 			state.search = searchBox->getString();
-			apply();
+			scheduleUpdate(false, true);
 		}
 	}
 
@@ -545,7 +546,40 @@ private:
 		{
 			state.category = category;
 		}
-		apply();
+		scheduleUpdate(false, true);
+	}
+
+	/// Refreshes the categories and/or applies the filter once the widgets have run
+	void scheduleUpdate(bool categoriesChanged, bool filterChanged)
+	{
+		pendingCategories = pendingCategories || categoriesChanged;
+		pendingApply = pendingApply || filterChanged;
+		if (updateScheduled)
+		{
+			return;
+		}
+		updateScheduled = true;
+		std::weak_ptr<PanelFiltersContent> weakSelf = std::static_pointer_cast<PanelFiltersContent>(shared_from_this());
+		widgScheduleTask([weakSelf]() {
+			auto self = weakSelf.lock();
+			if (self == nullptr)
+			{
+				return;
+			}
+			self->updateScheduled = false;
+			const bool refresh = self->pendingCategories;
+			const bool reapply = self->pendingApply;
+			self->pendingCategories = false;
+			self->pendingApply = false;
+			if (refresh)
+			{
+				self->refreshCategories();
+			}
+			if (reapply)
+			{
+				self->apply();
+			}
+		});
 	}
 
 	void openMenu(const std::shared_ptr<WIDGET> &anchor)
@@ -625,6 +659,9 @@ private:
 	FilterState state;
 	bool compact = false;
 	optional<uint32_t> seenGeneration;
+	bool updateScheduled = false;
+	bool pendingCategories = false;
+	bool pendingApply = false;
 	std::vector<CategoryChoice> categories;
 	std::vector<std::string> categoryIds;
 	std::vector<std::shared_ptr<HudChip>> chips;
