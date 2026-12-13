@@ -32,6 +32,7 @@
 typedef std::function<void (const int)> playerCallbackFunc; // callback function (that receives the player)
 
 #include "lib/framework/types.h"
+#include "lib/framework/wzapp.h"
 #include "lib/ivis_opengl/pieclip.h"
 
 #include "message.h"
@@ -67,6 +68,12 @@ enum  				  // Reticule button indecies.
 #define D_W	((pie_GetVideoBufferWidth() - BASE_COORDS_X)/2)
 #define D_H ((pie_GetVideoBufferHeight() - BASE_COORDS_Y)/2)
 
+// The safe area's insets (wzGetSafeAreaInsets), which the HUD's elements at the screen's edges stay inside
+#define SAFE_LEFT	(wzGetSafeAreaInsets().left)
+#define SAFE_TOP	(wzGetSafeAreaInsets().top)
+#define SAFE_RIGHT	(wzGetSafeAreaInsets().right)
+#define SAFE_BOTTOM	(wzGetSafeAreaInsets().bottom)
+
 #define IDRET_FORM				1		// The reticule form
 #define IDRET_OPTIONS			2		// option button
 #define IDRET_BUILD				3		// build button
@@ -100,8 +107,8 @@ enum  				  // Reticule button indecies.
 #define IDSTAT_PRODEND			4699
 
 // Reticule position.
-#define RET_X				6
-#define RET_Y				(324+E_H)
+#define RET_X				(6 + SAFE_LEFT)
+#define RET_Y				(324 + E_H - SAFE_BOTTOM)
 #define RET_FORMWIDTH		132
 #define RET_FORMHEIGHT		132
 
@@ -157,8 +164,8 @@ enum  				  // Reticule button indecies.
 #define CLOSE_SIZE		15
 
 // Stat screen position. [aka, the 'dialog' of items you research/create]
-#define STAT_X			6
-#define STAT_Y			(E_H)
+#define STAT_X			(6 + SAFE_LEFT)
+#define STAT_Y			(E_H - SAFE_BOTTOM)
 #define STAT_WIDTH			RET_FORMWIDTH	// Width of the tab form.
 #define STAT_HEIGHT		322			// Height of the tab form.
 #define STAT_TABWIDTH		15

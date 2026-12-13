@@ -224,13 +224,13 @@ static void radarSize(int ZoomLevel)
 	}
 	if (rotateRadar)
 	{
-		radarCenterX = pie_GetVideoBufferWidth() - BASE_GAP * 4 - static_cast<int>(MAX(radarHeight, radarWidth)) / 2;
-		radarCenterY = pie_GetVideoBufferHeight() - BASE_GAP * 4 - static_cast<int>(MAX(radarWidth, radarHeight)) / 2;
+		radarCenterX = pie_GetVideoBufferWidth() - SAFE_RIGHT - BASE_GAP * 4 - static_cast<int>(MAX(radarHeight, radarWidth)) / 2;
+		radarCenterY = pie_GetVideoBufferHeight() - SAFE_BOTTOM - BASE_GAP * 4 - static_cast<int>(MAX(radarWidth, radarHeight)) / 2;
 	}
 	else
 	{
-		radarCenterX = pie_GetVideoBufferWidth() - BASE_GAP * 4 - static_cast<int>(radarWidth) / 2;
-		radarCenterY = pie_GetVideoBufferHeight() - BASE_GAP * 4 - static_cast<int>(radarHeight) / 2;
+		radarCenterX = pie_GetVideoBufferWidth() - SAFE_RIGHT - BASE_GAP * 4 - static_cast<int>(radarWidth) / 2;
+		radarCenterY = pie_GetVideoBufferHeight() - SAFE_BOTTOM - BASE_GAP * 4 - static_cast<int>(radarHeight) / 2;
 	}
 	debug(LOG_WZ, "radar=(%u,%u) tex=(%zu,%zu) size=(%zu,%zu)", radarCenterX, radarCenterY, radarTexWidth, radarTexHeight, radarWidth, radarHeight);
 

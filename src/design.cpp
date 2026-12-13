@@ -140,7 +140,8 @@ static DES_PROPMODE desPropMode;
 char StringBuffer[STRING_BUFFER_SIZE];
 
 /* Design screen positions */
-#define DESIGN_Y				(59 + D_H)	//the top left y value for all forms on the design screen
+#define DESIGN_Y				(59 + D_H - SAFE_BOTTOM)	// the forms' top, clear of the groups and power bars below
+#define DES_RIGHTFORMY			(59 + D_H + SAFE_TOP)	// the right form's top, clear of the in-game options button
 
 #define DES_TABBUTGAP		2
 #define DES_TABBUTWIDTH		60
@@ -1989,7 +1990,7 @@ static ListTabWidget *intAddComponentForm()
 	parent->attach(rightBase);
 	rightBase->id = IDDES_RIGHTBASE;
 	rightBase->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		psWidget->setGeometry(RADTLX - 2, DESIGN_Y, RET_FORMWIDTH, DES_RIGHTFORMHEIGHT);
+		psWidget->setGeometry(RADTLX - 2, DES_RIGHTFORMY, RET_FORMWIDTH, DES_RIGHTFORMHEIGHT);
 	}));
 
 	//now a single form

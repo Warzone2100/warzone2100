@@ -63,7 +63,7 @@ def is_panel(widget):
     return (key.count("/") == 1 and "#" not in key) or (key.startswith("#") and "/" not in key)
 
 
-def check_state(state, width, height, larger_targets):
+def check_state(state, width, height, larger_targets, safe_area):
     problems = []
     for widget in state["widgets"] + state.get("overlayWidgets", []):
         if widget["rect"][2] > 0 and widget["rect"][3] > 0 and not inside(widget["rect"], width, height):
@@ -74,6 +74,11 @@ def check_state(state, width, height, larger_targets):
         for b in panels[i + 1:]:
             if overlap(a["rect"], b["rect"]):
                 problems.append("panels %s %s and %s %s overlap" % (a["key"], a["rect"], b["key"], b["rect"]))
+    left, top, right, bottom = safe_area
+    for panel in panels:
+        x, y, w, h = panel["rect"]
+        if not inside((x - left, y - top, w, h), width - left - right, height - top - bottom):
+            problems.append("panel %s %s is not inside the safe area" % (panel["key"], panel["rect"]))
     if larger_targets:
         prefix = "/%d" % IDSTAT_FORM
         header = {prefix + "/%d" % IDHUD_STATS_MENU: "menu button", prefix + "/%d" % IDHUD_STATS_PAGES: "page control",
@@ -101,6 +106,8 @@ def main():
         width = dump["screen"]["width"]
         height = dump["screen"]["height"]
         states = dump["states"]
+        safe = dump["screen"].get("safeArea", {})
+        safe_area = tuple(safe.get(edge, 0) for edge in ("left", "top", "right", "bottom"))
     except (OSError, ValueError, KeyError) as error:
         print("compact: %s: %s" % (path, error))
         return 2
@@ -110,7 +117,7 @@ def main():
             if not args.quiet:
                 print("%s: %s: not available, skipped" % (path, state["name"]))
             continue
-        problems = check_state(state, width, height, args.larger_targets)
+        problems = check_state(state, width, height, args.larger_targets, safe_area)
         for problem in problems:
             print("%s: %s: %s" % (path, state["name"], problem))
         failed = failed or bool(problems)

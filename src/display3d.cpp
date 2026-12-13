@@ -5181,17 +5181,17 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 		const bool statusLine = hudStatusLineShown();
 		if (!statusLine)
 		{
-			currentHudSkin().drawOverlayText(txtLevelName, RET_X + 134, 410 + E_H, WZCOL_TEXT_MEDIUM);
+			currentHudSkin().drawOverlayText(txtLevelName, RET_X + 134, RET_Y + 86, WZCOL_TEXT_MEDIUM);
 		}
 		const DebugInputManager& dbgInputManager = gInputManager.debugManager();
 		if (dbgInputManager.debugMappingsAllowed())
 		{
-			txtDebugStatus.render(RET_X + 134, 436 + E_H, WZCOL_TEXT_MEDIUM);
+			txtDebugStatus.render(RET_X + 134, RET_Y + 112, WZCOL_TEXT_MEDIUM);
 		}
 		if (!statusLine)
 		{
 			txtCurrentTime.setText(buildInfo, font_small);
-			currentHudSkin().drawOverlayText(txtCurrentTime, RET_X + 134, 422 + E_H, WZCOL_TEXT_MEDIUM);
+			currentHudSkin().drawOverlayText(txtCurrentTime, RET_X + 134, RET_Y + 98, WZCOL_TEXT_MEDIUM);
 		}
 	}
 }

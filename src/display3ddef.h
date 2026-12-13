@@ -29,7 +29,8 @@
 #define VISIBLE_XTILES 64
 #define VISIBLE_YTILES 64
 
-#define	RADTLX		(OBJ_BACKX + OBJ_BACKWIDTH + BASE_GAP + 1 +D_W)	// Paul's settings (492+12)
+// From the right edge, inside the safe area (OBJ_BACKX includes its left inset)
+#define	RADTLX		(OBJ_BACKX + OBJ_BACKWIDTH + BASE_GAP + 1 +D_W - SAFE_LEFT - SAFE_RIGHT)	// Paul's settings (492+12)
 #define	RADTLY		(RET_Y + 1)									// Paul's settings (332-17)
 #define	RADWIDTH	128
 #define RADHEIGHT	128

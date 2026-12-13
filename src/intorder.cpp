@@ -36,15 +36,15 @@
 #include <algorithm>
 
 
-#define ORDER_X			6
+#define ORDER_X			(6 + SAFE_LEFT)
 #define ORDER_Y			45
 #define ORDER_WIDTH		RET_FORMWIDTH
 #define ORDER_HEIGHT	273
 #define ORDER_BUTX		8
 #define ORDER_BUTY		16
 #define ORDER_BUTGAP	4
-#define ORDER_BOTTOMY	318	+ E_H
-#define ORDER_COMPACT_TOP	2
+#define ORDER_BOTTOMY	(318 + E_H - SAFE_BOTTOM)
+#define ORDER_COMPACT_TOP	(2 + SAFE_TOP)
 #define ORDER_COLUMN_OFFSET	(ORDER_WIDTH - ORDER_BUTX / 2)
 
 #define MAX_DISPLAYABLE_ORDERS 11	// Max number of displayable orders.
