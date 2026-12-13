@@ -65,6 +65,7 @@
 #include "sdl_touch.h"
 #include "sdl_pen.h"
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <locale.h>
 #include <atomic>
@@ -2291,6 +2292,63 @@ void handleWindowSizeChange(unsigned int oldWidth, unsigned int oldHeight, unsig
 	gfx_api::context::get().handleWindowSizeChange(oldWidth, oldHeight, newWidth, newHeight);
 }
 
+static optional<WzScreenInsets> safeAreaInsetsOverride;
+static WzScreenInsets laidOutSafeAreaInsets;
+
+WzScreenInsets wzGetSafeAreaInsets()
+{
+	if (safeAreaInsetsOverride.has_value())
+	{
+		return safeAreaInsetsOverride.value();
+	}
+	SDL_Rect safe;
+	int width = 0, height = 0;
+	if (WZwindow == nullptr || !SDL_GetWindowSafeArea(WZwindow, &safe) || !SDL_GetWindowSize(WZwindow, &width, &height) || safe.w <= 0 || safe.h <= 0)
+	{
+		return {};
+	}
+	// In window units: divided by the display scale as for the game's screen size (handleWindowSizeChange), rounded up
+	auto toScreen = [](int windowUnits) -> int {
+		const float units = static_cast<float>(std::max(windowUnits, 0));
+		return static_cast<int>(std::ceil((current_displayScaleFactor > 1.0f) ? units / current_displayScaleFactor : units));
+	};
+	WzScreenInsets insets;
+	insets.left = toScreen(safe.x);
+	insets.top = toScreen(safe.y);
+	insets.right = toScreen(width - (safe.x + safe.w));
+	insets.bottom = toScreen(height - (safe.y + safe.h));
+	return insets;
+}
+
+/// The insets changed without the screen's size changing: lay the game out again
+static void safeAreaInsetsMayHaveChanged()
+{
+	const WzScreenInsets insets = wzGetSafeAreaInsets();
+	if (insets == laidOutSafeAreaInsets)
+	{
+		return;
+	}
+	debug(LOG_WZ, "Safe area insets: left %d, top %d, right %d, bottom %d", insets.left, insets.top, insets.right, insets.bottom);
+	laidOutSafeAreaInsets = insets;
+	if (WZwindow != nullptr)
+	{
+		handleGameScreenSizeChange(screenWidth, screenHeight, screenWidth, screenHeight);
+	}
+}
+
+void wzSetSafeAreaInsetsOverride(optional<WzScreenInsets> insets)
+{
+	if (insets.has_value())
+	{
+		insets->left = std::max(insets->left, 0);
+		insets->top = std::max(insets->top, 0);
+		insets->right = std::max(insets->right, 0);
+		insets->bottom = std::max(insets->bottom, 0);
+	}
+	safeAreaInsetsOverride = insets;
+	safeAreaInsetsMayHaveChanged();
+}
+
 void wzProcessPendingWindowChanges()
 {
 	if (queuedWindowModeChange.has_value())
@@ -4172,6 +4230,9 @@ static void handleActiveEvent(SDL_Event *event)
 		case SDL_EVENT_WINDOW_DISPLAY_CHANGED :
 			debug(LOG_WZ, "Window %d moved to display %d", event->window.windowID, (int)event->window.data1);
 			markDisplayRefreshRateCacheDirty();
+			break;
+		case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED :
+			safeAreaInsetsMayHaveChanged();
 			break;
 		default:
 			debug(LOG_WZ, "Window %d got unknown event %d", event->window.windowID, event->window.type);

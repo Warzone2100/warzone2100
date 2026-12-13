@@ -93,6 +93,26 @@ unsigned int wzGetCurrentDisplayScale();
 /// The active refresh rate of the display the window is currently on (0 when unknown)
 float wzGetCurrentDisplayRefreshRate();
 void wzGetWindowResolution(int *screen, unsigned int *width, unsigned int *height);
+
+/// Insets from each edge of the game's screen, in the units it's laid out in (pie_GetVideoBufferWidth/Height)
+struct WzScreenInsets
+{
+	int left = 0;
+	int top = 0;
+	int right = 0;
+	int bottom = 0;
+
+	bool operator==(const WzScreenInsets& other) const { return left == other.left && top == other.top && right == other.right && bottom == other.bottom; }
+	bool operator!=(const WzScreenInsets& other) const { return !(*this == other); }
+};
+/// The safe area: insets from the screen's edges where content can be covered or hard to reach, ex. by a camera
+/// cutout, a notch, rounded corners or system bars. Keep important and interactive content inside them, but keep
+/// drawing (ex. the 3D view) to the edges. When they change, the game is laid out again as after a resize
+/// (gameScreenSizeDidChange, with the same size). Main thread only.
+WzScreenInsets wzGetSafeAreaInsets();
+/// Replaces the platform's safe area (ex. to try layouts for a camera cutout on a desktop), or with nullopt returns to it
+void wzSetSafeAreaInsetsOverride(optional<WzScreenInsets> insets);
+
 bool wzHasClipboardText();
 WzString wzGetClipboardText();
 bool wzSetClipboardText(const char *text);
