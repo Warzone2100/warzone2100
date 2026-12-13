@@ -58,7 +58,8 @@ enum class CampaignVideosSource
 {
 	None,       // not installed
 	Downloaded, // downloaded and installed by the game
-	Other       // installed some other way (ex. with the game, or by hand)
+	Other,      // installed some other way (ex. with the game, or by hand)
+	Older       // an older version, installed some other way (the packages here replace it)
 };
 
 // "Compact", "Enhanced" (translated)
@@ -87,6 +88,8 @@ CampaignVideosSource campaignVideosSource();
 optional<CampaignVideoQuality> campaignVideosInstalledQuality();
 // Where the downloaded videos are installed (a native path)
 std::string campaignVideosInstallPath();
+// Whether a download replaces videos the game didn't download, at the same place (ex. added by hand)
+bool campaignVideosDownloadReplacesOthers();
 
 // The download (in progress, paused, verifying or failed)
 WzDownloadStatus campaignVideosDownloadStatus();

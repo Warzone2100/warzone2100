@@ -546,6 +546,11 @@ void CampaignVideosProgressCard::update(const WzDownloadStatus &status, nonstd::
 		noticeText = astringf(_("%s stays installed until this download is ready."), qualityTitle(installedQuality.value()).c_str());
 		noticeTone = nonstd::nullopt;
 	}
+	else if (noticeText.empty() && campaignVideosSource() == CampaignVideosSource::Older)
+	{
+		noticeText = _("The older version stays installed until this download is ready.");
+		noticeTone = nonstd::nullopt;
+	}
 	const WzString newNotice = fromUtf8(noticeText);
 	notice->show(!noticeText.empty());
 	notice->setText(newNotice);
@@ -795,7 +800,7 @@ class CampaignVideosForm : public WIDGET
 public:
 	enum class View : uint8_t
 	{
-		Choose,    ///< not installed: a quality to download
+		Choose,    ///< not installed, or an older version: a quality to download
 		Active,    ///< downloading (or paused, checking, failed)
 		Installed, ///< installed (by the game, or some other way)
 	};
@@ -1059,7 +1064,12 @@ CampaignVideosForm::View CampaignVideosForm::currentView() const
 	{
 		return View::Active;
 	}
-	return (campaignVideosSource() == CampaignVideosSource::None) ? View::Choose : View::Installed;
+	const CampaignVideosSource source = campaignVideosSource();
+	if (source == CampaignVideosSource::None || (source == CampaignVideosSource::Older && campaignVideoDownloadsAvailable()))
+	{
+		return View::Choose;
+	}
+	return View::Installed;
 }
 
 void CampaignVideosForm::applyView(View newView)
@@ -1078,10 +1088,19 @@ void CampaignVideosForm::applyView(View newView)
 	installedCard->show(view == View::Installed);
 	installedCard->update();
 	const bool available = campaignVideoDownloadsAvailable();
-	info->show(goesOn || (view == View::Choose && !available));
+	const bool older = view == View::Choose && campaignVideosSource() == CampaignVideosSource::Older;
+	info->show(goesOn || (view == View::Choose && (!available || older)));
 	if (view == View::Choose && !available)
 	{
 		info->setText(_("The videos can't be downloaded in this version of the game."));
+	}
+	else if (older && campaignVideosDownloadReplacesOthers())
+	{
+		info->setText(_("An older version of the videos is installed. The remastered videos are in higher quality, and replace it once downloaded."));
+	}
+	else if (older)
+	{
+		info->setText(_("An older version of the videos is installed. The remastered videos are in higher quality, and play in its place once downloaded."));
 	}
 	else
 	{
@@ -1122,7 +1141,15 @@ void CampaignVideosForm::updateStatus()
 	switch (view)
 	{
 		case View::Choose:
-			label = _("Not installed");
+			if (campaignVideosSource() == CampaignVideosSource::Older)
+			{
+				label = _("Older version");
+				tone = MenuTone::Gold;
+			}
+			else
+			{
+				label = _("Not installed");
+			}
 			break;
 		case View::Installed:
 			label = _("Installed");
@@ -1726,7 +1753,13 @@ void CampaignVideosOptionsCard::refresh()
 				}
 				action = _("Manage");
 			}
-			else if (source == CampaignVideosSource::Other)
+			else if (source == CampaignVideosSource::Older && available)
+			{
+				text = _("An older version is installed");
+				action = _("Upgrade");
+				kind = MenuButtonKind::Primary;
+			}
+			else if (source == CampaignVideosSource::Other || source == CampaignVideosSource::Older)
 			{
 				installed = true;
 #if defined(__EMSCRIPTEN__)

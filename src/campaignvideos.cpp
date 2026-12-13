@@ -270,7 +270,18 @@ CampaignVideosSource campaignVideosSource()
 	{
 		return CampaignVideosSource::Downloaded;
 	}
+	// The older versions have only Theora videos, the packages here are WebM
+	if (PHYSFS_exists("sequences/devastation.ogg") && !PHYSFS_exists("sequences/devastation.webm"))
+	{
+		return CampaignVideosSource::Older;
+	}
 	return (seq_hasVideos()) ? CampaignVideosSource::Other : CampaignVideosSource::None;
+}
+
+bool campaignVideosDownloadReplacesOthers()
+{
+	auto& manager = WzDownloadManager::instance();
+	return manager.initialized() && !manager.installedFile(CAMPAIGN_VIDEOS_DOWNLOAD_ID).has_value() && manager.fileExists(CAMPAIGN_VIDEOS_FILENAME);
 }
 
 optional<CampaignVideoQuality> campaignVideosInstalledQuality()
