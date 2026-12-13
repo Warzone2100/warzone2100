@@ -34,8 +34,9 @@ import argparse
 import json
 import sys
 
-# The stats panel (src/hci.h), and its header's page control and menu button (src/hud/hudids.h)
+# The stats panel (src/hci.h), and its header's panel filters button, page control and menu button (src/hud/hudids.h)
 IDSTAT_FORM = 14000
+IDHUD_STATS_EXTENSION = 0x7E000110
 IDHUD_STATS_PAGES = 0x7E000112
 IDHUD_STATS_MENU = 0x7E000113
 # The minimum heights with Larger Touch Targets
@@ -79,14 +80,19 @@ def check_state(state, width, height, larger_targets, safe_area):
         x, y, w, h = panel["rect"]
         if not inside((x - left, y - top, w, h), width - left - right, height - top - bottom):
             problems.append("panel %s %s is not inside the safe area" % (panel["key"], panel["rect"]))
+    prefix = "/%d" % IDSTAT_FORM
+    header = {prefix + "/%d" % IDHUD_STATS_MENU: "menu button", prefix + "/%d" % IDHUD_STATS_PAGES: "page control",
+              prefix + "/%d" % IDHUD_STATS_EXTENSION: "filters' button", prefix + "#0": "close button"}
+    controls = [(header[w["key"]], w["rect"]) for w in state["widgets"]
+                if w["key"] in header and w["rect"][2] > 0 and w["rect"][3] > 0]
+    for i, (a_name, a_rect) in enumerate(controls):
+        for b_name, b_rect in controls[i + 1:]:
+            if overlap(a_rect, b_rect):
+                problems.append("the stats panel's %s %s and %s %s overlap" % (a_name, a_rect, b_name, b_rect))
     if larger_targets:
-        prefix = "/%d" % IDSTAT_FORM
-        header = {prefix + "/%d" % IDHUD_STATS_MENU: "menu button", prefix + "/%d" % IDHUD_STATS_PAGES: "page control",
-                  prefix + "#0": "close button"}
-        for widget in state["widgets"]:
-            name = header.get(widget["key"])
-            if name is not None and widget["rect"][3] < HEADER_MIN:
-                problems.append("the stats panel's %s %s is less than %d px high" % (name, widget["rect"], HEADER_MIN))
+        for name, rect in controls:
+            if rect[3] < HEADER_MIN:
+                problems.append("the stats panel's %s %s is less than %d px high" % (name, rect, HEADER_MIN))
         for widget in state.get("overlayWidgets", []):
             if widget.get("class", "").endswith(MENU_ITEM_CLASSES) and widget["rect"][3] < MENU_ITEM_MIN:
                 problems.append("menu item %s %s is less than %d px high" % (widget["key"], widget["rect"], MENU_ITEM_MIN))
