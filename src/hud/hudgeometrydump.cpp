@@ -47,6 +47,7 @@
 #include "lib/ivis_opengl/screen.h"
 #include "lib/widget/widget.h"
 #include "lib/widget/form.h"
+#include "lib/widget/cliprect.h"
 
 #include "../console.h"
 #include "../hci.h"
@@ -449,8 +450,15 @@ private:
 		std::stable_partition(children.begin(), children.end(), [](const std::shared_ptr<WIDGET> &child) {
 			return hudIsMovedCloseButton(*child);
 		});
+		// (children outside a clip widget's view can't be seen or clicked)
+		const bool clips = dynamic_cast<const ClipRectWidget *>(widget.get()) != nullptr;
+		const WzRect clipRect = widget->screenGeometry();
 		for (auto const &child : children)
 		{
+			if (clips && !child->screenGeometry().intersects(clipRect))
+			{
+				continue;
+			}
 			walkWidget(child, childPath, addition, replacedTabs);
 		}
 	}
