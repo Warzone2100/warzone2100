@@ -73,7 +73,7 @@ mkdir -p "$CFG" "$OUTBASE.shots"
 	# The Classic HUD's settings, except those the config lines set
 	for line in hudSkin=0 hudTooltips=0 hudTextOutline=0 hud.powerDetails=0 hud.statusLine=0 hud.objectBadges=0 \
 		hud.idleIndicators=0 hud.rowSummary=0 hud.selectionReadout=0 hud.readableBars=0 hud.panelFilters=0 \
-		hud.spectatorStrip=0; do
+		hud.spectatorStrip=0 hudScrollingLists=0; do
 		case " $* " in
 		*" ${line%%=*}="*) ;;
 		*) echo "$line" ;;
