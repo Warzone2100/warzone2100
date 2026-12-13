@@ -764,6 +764,16 @@ public:
 
 	bool drawsProductionRunBadge() const override { return true; }
 
+	ScrollBarStyle scrollbarStyle() const override { return ScrollBarStyle::Overlay; }
+
+	ScrollBarOverlayLook scrollbarOverlayLook() const override
+	{
+		ScrollBarOverlayLook look;
+		look.thumb = withAlpha(palette.textSecondary, 110);
+		look.thumbActive = withAlpha(palette.accent, 200);
+		return look;
+	}
+
 	int panelTopPadding() const override
 	{
 		return static_cast<int>(std::ceil(params.accentEdge)) + 2;
