@@ -208,6 +208,10 @@ uint16_t mouseX() WZ_DECL_PURE;
 uint16_t mouseY() WZ_DECL_PURE;
 
 Vector2i const& getMouseWheelSpeed();
+/// This frame's wheel movement, unrounded
+Vector2f const& getMouseWheelSpeedPrecise();
+/// Whether this frame's wheel movement had a fractional part (ex. a trackpad)
+bool mouseWheelIsPrecise();
 
 /// Returns true iff the mouse is on the window.
 bool wzMouseInWindow();
