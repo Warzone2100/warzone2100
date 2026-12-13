@@ -97,6 +97,21 @@ public:
 	void displayStatsForm();
 	static void scheduleDisplayStatsForm(const std::shared_ptr<BaseStatsController>& controller);
 	virtual BASE_STATS *getStatsAt(size_t) const = 0;
+	/// Changes whenever the options list may have changed
+	uint32_t statsGeneration() const
+	{
+		return generation;
+	}
+
+protected:
+	/// Call after rebuilding or clearing the options list
+	void statsChanged()
+	{
+		++generation;
+	}
+
+private:
+	uint32_t generation = 0;
 };
 
 class BaseObjectsStatsController: public BaseStatsController, public BaseObjectsController
