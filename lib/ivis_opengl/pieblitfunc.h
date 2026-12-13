@@ -39,6 +39,7 @@
 #include "lib/framework/geometry.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
+#include <nonstd/optional.hpp>
 #include "piedef.h"
 #include "ivisdef.h"
 #include "pietypes.h"
@@ -309,6 +310,24 @@ void pie_DrawGradientRoundedBox(float x0, float y0, float x1, float y1, PIELIGHT
 // reshapes the corners). Draws nothing when the rect is fully outside.
 void pie_DrawRoundedBoxClipped(float x0, float y0, float x1, float y1, PIELIGHT fill, float cornerRadius, PIELIGHT borderColour, float borderWidth, const WzRect& clipRect);
 void pie_DrawGradientRoundedBoxClipped(float x0, float y0, float x1, float y1, PIELIGHT from, PIELIGHT to, bool horizontalGradient, float falloffExponent, const glm::vec4& cornerRadii, PIELIGHT borderColour, float borderWidth, const WzRect& clipRect);
+/// Edge fades for a clipped region (ex. a scrolling list's ends): how far in from each edge drawing fades out, in
+/// pixels (0 = a crisp cut)
+struct UiClipFade
+{
+	float top = 0.f;
+	float bottom = 0.f;
+	float left = 0.f;
+	float right = 0.f;
+};
+/// Clips what is drawn after it - the rounded boxes here, text and images (iV_DrawImage*, WzText) - to `rect` (screen
+/// space), fading out over the fade lengths inside its edges, until the matching pie_PopUIClip. Nested clips intersect
+/// (each edge fades as the clip it comes from asks). Other draws are cut at the rect's edges by a scissor rectangle,
+/// without a fade.
+void pie_PushUIClip(const WzRect &rect, const UiClipFade &fade = {});
+void pie_PopUIClip();
+/// The clip in force (pie_PushUIClip), if any
+nonstd::optional<WzRect> pie_CurrentUIClip();
+
 // Rounded box with a dashed border (whole dashes on the straight sides, at least dashGap apart, and whole corners)
 void pie_DrawDashedRoundedBox(float x0, float y0, float x1, float y1, PIELIGHT fill, float cornerRadius, PIELIGHT borderColour, float borderWidth, float dashLength, float dashGap);
 // Rounded box with a wide, soft alpha falloff at the edge (ex. glowing dots/motes)

@@ -15,6 +15,7 @@ layout(std140) uniform cbuffer {
 	float edgeSoftness;
 	float dashLength;
 	float dashGap;
+	vec4 clipFade;
 };
 
 #if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))

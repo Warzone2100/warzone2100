@@ -28,6 +28,8 @@
 #include "lib/framework/fixedpoint.h"
 #include "lib/gamelib/gtime.h"
 #include <time.h>
+#include <algorithm>
+#include <vector>
 
 #include "lib/ivis_opengl/bitimage.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
@@ -537,13 +539,169 @@ void pie_UniTransBoxFill(float x0, float y0, float x1, float y1, PIELIGHT light)
 	pie_DrawRect<gfx_api::UniTransBoxPSO>(x0, y0, x1, y1, light);
 }
 
-static void pie_DrawUIBoxWithMVP(const glm::mat4& mvp, float w, float h, PIELIGHT from, PIELIGHT to, glm::vec2 gradientDir, float falloffExponent, glm::vec4 cornerRadii, PIELIGHT borderColour, float borderWidth, float edgeSoftness = 1.f, glm::vec4 clipRectLocal = glm::vec4(0.f), glm::vec2 dash = glm::vec2(0.f))
+namespace
 {
-	gfx_api::UIBoxPSO::get().bind();
-	gfx_api::UIBoxPSO::get().bind_constants({ mvp, Vector2f(w, h), gradientDir,
+
+/// The UI clip stack (pie_PushUIClip): each entry is its rect intersected with the one below, with each edge's fade
+/// taken from the clip that edge comes from
+struct UiClipEntry
+{
+	WzRect rect;
+	UiClipFade fade;
+};
+std::vector<UiClipEntry> uiClipStack;
+
+/// The quad-local clip (x0, y0, x1, y1) and fade lengths for a box at (x0, y0)-(x1, y1), from an explicit clip and the
+/// UI clip in force. False if nothing of it shows
+bool uiBoxClip(float x0, float y0, float x1, float y1, const WzRect *screenClip, glm::vec4 &clipRectLocal, glm::vec4 &clipFade)
+{
+	clipRectLocal = glm::vec4(0.f); // (x1 <= x0): clipping disabled
+	clipFade = glm::vec4(0.f);
+	float cx0 = x0, cy0 = y0, cx1 = x1, cy1 = y1;
+	bool clipping = false;
+	if (screenClip != nullptr)
+	{
+		cx0 = std::max(static_cast<float>(screenClip->x()), cx0);
+		cy0 = std::max(static_cast<float>(screenClip->y()), cy0);
+		cx1 = std::min(static_cast<float>(screenClip->x() + screenClip->width()), cx1);
+		cy1 = std::min(static_cast<float>(screenClip->y() + screenClip->height()), cy1);
+		clipping = true;
+	}
+	if (!uiClipStack.empty())
+	{
+		const UiClipEntry &clip = uiClipStack.back();
+		const float ux0 = static_cast<float>(clip.rect.left());
+		const float uy0 = static_cast<float>(clip.rect.top());
+		const float ux1 = static_cast<float>(clip.rect.right());
+		const float uy1 = static_cast<float>(clip.rect.bottom());
+		// An edge fades where the UI clip's edge is the one that cuts (and the box reaches into its fade)
+		if (uy0 >= cy0) { cy0 = uy0; clipFade.x = clip.fade.top; }
+		if (uy1 <= cy1) { cy1 = uy1; clipFade.y = clip.fade.bottom; }
+		if (ux0 >= cx0) { cx0 = ux0; clipFade.z = clip.fade.left; }
+		if (ux1 <= cx1) { cx1 = ux1; clipFade.w = clip.fade.right; }
+		if (y0 >= cy0 + clipFade.x) { clipFade.x = 0.f; }
+		if (y1 <= cy1 - clipFade.y) { clipFade.y = 0.f; }
+		if (x0 >= cx0 + clipFade.z) { clipFade.z = 0.f; }
+		if (x1 <= cx1 - clipFade.w) { clipFade.w = 0.f; }
+		clipping = true;
+	}
+	if (!clipping)
+	{
+		return true;
+	}
+	if (cx0 >= cx1 || cy0 >= cy1)
+	{
+		return false; // fully clipped away
+	}
+	const bool fades = clipFade.x > 0.f || clipFade.y > 0.f || clipFade.z > 0.f || clipFade.w > 0.f;
+	if (fades || cx0 > x0 || cy0 > y0 || cx1 < x1 || cy1 < y1)
+	{
+		clipRectLocal = glm::vec4(cx0 - x0, cy0 - y0, cx1 - x0, cy1 - y0); // quad-local pixels
+	}
+	// else: fully visible - leave clipping disabled
+	return true;
+}
+
+}
+
+/// The UI clip in clip space, for the text and image shaders: (edge, where its fade ends, opposite edge, where its fade
+/// ends) across (x) or down (y). The edges sit half a pixel out, so a crisp edge (a fade of 1 pixel) is anti-aliased
+/// like the boxes' cut
+static glm::vec4 uiClipFadeAxis(bool across)
+{
+	if (uiClipStack.empty())
+	{
+		return glm::vec4(0.f);
+	}
+	const UiClipEntry &clip = uiClipStack.back();
+	const glm::mat4 &projection = defaultProjectionMatrix();
+	auto toClipSpace = [&](float value) {
+		const glm::vec4 point = across ? glm::vec4(value, 0.f, 0.f, 1.f) : glm::vec4(0.f, value, 0.f, 1.f);
+		const glm::vec4 result = projection * point;
+		return across ? result.x / result.w : result.y / result.w;
+	};
+	const float start = static_cast<float>(across ? clip.rect.left() : clip.rect.top()) - 0.5f;
+	const float end = static_cast<float>(across ? clip.rect.right() : clip.rect.bottom()) + 0.5f;
+	const float startFade = std::max(across ? clip.fade.left : clip.fade.top, 1.f);
+	const float endFade = std::max(across ? clip.fade.right : clip.fade.bottom, 1.f);
+	return glm::vec4(toClipSpace(start), toClipSpace(start + startFade), toClipSpace(end), toClipSpace(end - endFade));
+}
+
+static glm::vec4 uiClipFadeX()
+{
+	return uiClipFadeAxis(true);
+}
+
+static glm::vec4 uiClipFadeY()
+{
+	return uiClipFadeAxis(false);
+}
+
+static void applyUIScissor()
+{
+	if (uiClipStack.empty())
+	{
+		gfx_api::context::get().set_ui_scissor(nullopt);
+		return;
+	}
+	const WzRect &rect = uiClipStack.back().rect;
+	const float width = static_cast<float>(std::max(pie_GetVideoBufferWidth(), 1));
+	const float height = static_cast<float>(std::max(pie_GetVideoBufferHeight(), 1));
+	gfx_api::context::get().set_ui_scissor(glm::vec4(rect.left() / width, rect.top() / height, rect.right() / width, rect.bottom() / height));
+}
+
+void pie_PushUIClip(const WzRect &rect, const UiClipFade &fade)
+{
+	UiClipEntry entry {rect, fade};
+	if (!uiClipStack.empty())
+	{
+		const UiClipEntry &parent = uiClipStack.back();
+		const int left = std::max(rect.left(), parent.rect.left());
+		const int top = std::max(rect.top(), parent.rect.top());
+		const int right = std::max(left, std::min(rect.right(), parent.rect.right()));
+		const int bottom = std::max(top, std::min(rect.bottom(), parent.rect.bottom()));
+		entry.rect = WzRect(left, top, right - left, bottom - top);
+		auto pick = [](int mine, int theirs, float myFade, float theirFade, bool larger) {
+			if (mine == theirs)
+			{
+				return std::max(myFade, theirFade);
+			}
+			return ((mine > theirs) == larger) ? myFade : theirFade;
+		};
+		entry.fade.top = pick(rect.top(), parent.rect.top(), fade.top, parent.fade.top, true);
+		entry.fade.left = pick(rect.left(), parent.rect.left(), fade.left, parent.fade.left, true);
+		entry.fade.bottom = pick(rect.bottom(), parent.rect.bottom(), fade.bottom, parent.fade.bottom, false);
+		entry.fade.right = pick(rect.right(), parent.rect.right(), fade.right, parent.fade.right, false);
+	}
+	uiClipStack.push_back(entry);
+	applyUIScissor();
+}
+
+void pie_PopUIClip()
+{
+	ASSERT_OR_RETURN(, !uiClipStack.empty(), "No UI clip to pop");
+	uiClipStack.pop_back();
+	applyUIScissor();
+}
+
+nonstd::optional<WzRect> pie_CurrentUIClip()
+{
+	if (uiClipStack.empty())
+	{
+		return nonstd::nullopt;
+	}
+	return uiClipStack.back().rect;
+}
+
+static void pie_DrawUIBoxWithMVP(const glm::mat4& mvp, float w, float h, PIELIGHT from, PIELIGHT to, glm::vec2 gradientDir, float falloffExponent, glm::vec4 cornerRadii, PIELIGHT borderColour, float borderWidth, float edgeSoftness = 1.f, glm::vec4 clipRectLocal = glm::vec4(0.f), glm::vec2 dash = glm::vec2(0.f), glm::vec4 clipFade = glm::vec4(0.f))
+{
+	gfx_api::constant_buffer_type<SHADER_UI_BOX> constants = { mvp, Vector2f(w, h), gradientDir,
 		pielightToRGBAVec4(from), pielightToRGBAVec4(to), pielightToRGBAVec4(borderColour),
 		cornerRadii, clipRectLocal, std::max(falloffExponent, 0.001f), borderWidth, std::max(edgeSoftness, 1.f),
-		std::max(dash.x, 0.f), std::max(dash.y, 0.f) });
+		std::max(dash.x, 0.f), std::max(dash.y, 0.f) };
+	constants.clip_fade = clipFade;
+	gfx_api::UIBoxPSO::get().bind();
+	gfx_api::UIBoxPSO::get().bind_constants(constants);
 	gfx_api::UIBoxPSO::get().bind_vertex_buffers(pie_internal::rectBuffer);
 	gfx_api::UIBoxPSO::get().draw(4, 0);
 	gfx_api::UIBoxPSO::get().unbind_vertex_buffers(pie_internal::rectBuffer);
@@ -551,7 +709,8 @@ static void pie_DrawUIBoxWithMVP(const glm::mat4& mvp, float w, float h, PIELIGH
 
 // screenClip (optional): the visible region in the same (screen) space as
 // x0/y0/x1/y1 - the box's shape is computed for the full rect, then cut at
-// the clip edges (partially visible corners render as truncated arcs)
+// the clip edges (partially visible corners render as truncated arcs).
+// The UI clip in force (pie_PushUIClip) cuts it too, and fades it at its edges.
 static void pie_DrawUIBox(float x0, float y0, float x1, float y1, PIELIGHT from, PIELIGHT to, glm::vec2 gradientDir, float falloffExponent, glm::vec4 cornerRadii, PIELIGHT borderColour, float borderWidth, float edgeSoftness = 1.f, const WzRect* screenClip = nullptr, glm::vec2 dash = glm::vec2(0.f))
 {
 	if (x0 > x1)
@@ -568,25 +727,14 @@ static void pie_DrawUIBox(float x0, float y0, float x1, float y1, PIELIGHT from,
 	{
 		return;
 	}
-	glm::vec4 clipRectLocal(0.f); // (x1 <= x0): clipping disabled
-	if (screenClip != nullptr)
+	glm::vec4 clipRectLocal;
+	glm::vec4 clipFade;
+	if (!uiBoxClip(x0, y0, x1, y1, screenClip, clipRectLocal, clipFade))
 	{
-		float cx0 = std::max(static_cast<float>(screenClip->x()), x0);
-		float cy0 = std::max(static_cast<float>(screenClip->y()), y0);
-		float cx1 = std::min(static_cast<float>(screenClip->x() + screenClip->width()), x1);
-		float cy1 = std::min(static_cast<float>(screenClip->y() + screenClip->height()), y1);
-		if (cx0 >= cx1 || cy0 >= cy1)
-		{
-			return; // fully clipped away
-		}
-		if (cx0 > x0 || cy0 > y0 || cx1 < x1 || cy1 < y1)
-		{
-			clipRectLocal = glm::vec4(cx0 - x0, cy0 - y0, cx1 - x0, cy1 - y0); // quad-local pixels
-		}
-		// else: fully visible - leave clipping disabled
+		return;
 	}
 	const auto& mvp = defaultProjectionMatrix() * glm::translate(Vector3f(x0, y0, 0.f)) * glm::scale(glm::vec3(w, h, 1.f));
-	pie_DrawUIBoxWithMVP(mvp, w, h, from, to, gradientDir, falloffExponent, cornerRadii, borderColour, borderWidth, edgeSoftness, clipRectLocal, dash);
+	pie_DrawUIBoxWithMVP(mvp, w, h, from, to, gradientDir, falloffExponent, cornerRadii, borderColour, borderWidth, edgeSoftness, clipRectLocal, dash, clipFade);
 }
 
 void pie_FillGradientBox(float x0, float y0, float x1, float y1, PIELIGHT from, PIELIGHT to, bool horizontal /*= false*/, float falloffExponent /*= 1.f*/)
@@ -687,7 +835,7 @@ static void iv_DrawImageImpl(gfx_api::texture& TextureID, Vector2f offset, Vecto
 	PSO::get().bind_constants({ transformMat,
 		TextureUV,
 		TextureSize,
-		pielightToRGBAVec4(colour), 0});
+		pielightToRGBAVec4(colour), uiClipFadeX(), uiClipFadeY()});
 	PSO::get().bind_textures(&TextureID);
 	PSO::get().bind_vertex_buffers(pie_internal::rectBuffer);
 	PSO::get().draw(4, 0);
@@ -728,6 +876,8 @@ void iV_DrawTextureRegions(gfx_api::texture& TextureID, Vector2i textureSize, co
 	const glm::mat4 &projection = modelViewProjection;
 	const float invWidth = 1.f / static_cast<float>(textureSize.x);
 	const float invHeight = 1.f / static_cast<float>(textureSize.y);
+	const glm::vec4 fadeX = uiClipFadeX();
+	const glm::vec4 fadeY = uiClipFadeY();
 	gfx_api::DrawImagePSO::get().bind();
 	gfx_api::DrawImagePSO::get().bind_textures(&TextureID);
 	gfx_api::DrawImagePSO::get().bind_vertex_buffers(pie_internal::rectBuffer);
@@ -738,7 +888,7 @@ void iV_DrawTextureRegions(gfx_api::texture& TextureID, Vector2i textureSize, co
 			Vector2f(region.texturePosition.x * invWidth, region.texturePosition.y * invHeight),
 			Vector2f(region.textureSize.x * invWidth, region.textureSize.y * invHeight),
 			pielightToRGBAVec4(region.colour),
-			0
+			fadeX, fadeY
 		});
 		gfx_api::DrawImagePSO::get().draw(4, 0);
 	}
@@ -814,7 +964,7 @@ static void pie_DrawMultipleImages(const std::list<PieDrawImageRequest>& request
 			TextureUV,
 			TextureSize,
 			pielightToRGBAVec4(request.colour),
-			0
+			uiClipFadeX(), uiClipFadeY()
 		});
 
 		gfx_api::DrawImagePSO::get().bind_textures(&TextureID);

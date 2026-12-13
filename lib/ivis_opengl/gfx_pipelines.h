@@ -589,8 +589,12 @@ namespace gfx_api
 		glm::vec2 offset;
 		glm::vec2 size;
 		glm::vec4 color;
-		int texture; // IGNORED
+		// The UI clip's edges and edge fades (pie_PushUIClip), in clip space: (edge, where its fade ends, opposite
+		// edge, where its fade ends) across and down. All 0: none (shaders/rect_fade_common.glsl)
+		glm::vec4 fade_x = glm::vec4(0.f);
+		glm::vec4 fade_y = glm::vec4(0.f);
 	};
+	static_assert(offsetof(constant_buffer_type<SHADER_TEXT>, fade_x) == 96, "Must match std140 layout");
 
 	using DrawImageTextPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_TEXT, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangle_strip, index_type::u16,
 	std::tuple<constant_buffer_type<SHADER_TEXT>>,
@@ -638,13 +642,15 @@ namespace gfx_api
 		float edge_softness;		// alpha fade width at the SDF edge, in pixels (1.0 = crisp AA)
 		float dash_length = 0.f;	// border dashes along each straight side, in pixels, 0 = solid border
 		float dash_gap = 0.f;		// least gap between dashes, in pixels
-		float _padding[3] = {};		// std140 block size alignment
+		float _padding[3] = {};		// std140 alignment of clip_fade
+		glm::vec4 clip_fade = glm::vec4(0.f); // fade lengths inside clip_rect's edges, in pixels: (top, bottom, left, right) - 0 = a crisp cut
 	};
 	static_assert(sizeof(constant_buffer_type<SHADER_UI_BOX>) % 16 == 0, "Must match std140 layout size");
 	static_assert(offsetof(constant_buffer_type<SHADER_UI_BOX>, colour_a) == 80, "Must match std140 layout");
 	static_assert(offsetof(constant_buffer_type<SHADER_UI_BOX>, corner_radii) == 128, "Must match std140 layout");
 	static_assert(offsetof(constant_buffer_type<SHADER_UI_BOX>, gradient_exponent) == 160, "Must match std140 layout");
 	static_assert(offsetof(constant_buffer_type<SHADER_UI_BOX>, dash_gap) == 176, "Must match std140 layout");
+	static_assert(offsetof(constant_buffer_type<SHADER_UI_BOX>, clip_fade) == 192, "Must match std140 layout");
 
 	using UIBoxPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_ALPHA, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::back>, primitive_type::triangle_strip, index_type::u16,
 	std::tuple<constant_buffer_type<SHADER_UI_BOX>>,
@@ -659,8 +665,12 @@ namespace gfx_api
 		glm::vec2 offset;
 		glm::vec2 size;
 		glm::vec4 color;
-		int texture; // IGNORED
+		// The UI clip's edges and edge fades (pie_PushUIClip), in clip space: (edge, where its fade ends, opposite
+		// edge, where its fade ends) across and down. All 0: none (shaders/rect_fade_common.glsl)
+		glm::vec4 fade_x = glm::vec4(0.f);
+		glm::vec4 fade_y = glm::vec4(0.f);
 	};
+	static_assert(offsetof(constant_buffer_type<SHADER_TEXRECT>, fade_x) == 96, "Must match std140 layout");
 
 	using DrawImagePSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_ALPHA, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::back>, primitive_type::triangle_strip, index_type::u16,
 	std::tuple<constant_buffer_type<SHADER_TEXRECT>>,

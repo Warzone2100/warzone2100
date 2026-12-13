@@ -1171,6 +1171,7 @@ public:
 	virtual void endPipelinePrewarm() override;
 	virtual void set_polygon_offset(const float& factor, const float& units) override;
 	virtual void set_depth_range(const float& min, const float& max) override;
+	virtual void set_ui_scissor(const optional<glm::vec4>& normalizedRect) override;
 private:
 	enum class SwapchainAcquireStatus
 	{
@@ -1372,6 +1373,7 @@ private:
 	float _viewportMinDepth = 0.f;
 	float _viewportMaxDepth = 1.f;
 	bool _activePassTargetsSwapchain = false;
+	vk::Extent2D _activePassExtent;
 	vk::Framebuffer _activeDynamicFramebuffer;
 };
 
