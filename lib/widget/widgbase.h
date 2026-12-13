@@ -132,6 +132,7 @@ private:
 	WzRect clipRect = {0, 0, 0, 0};
 	bool clipped = false;
 	bool allowChildDisplayIfSelfClipped = false;
+	bool drawPartiallyClipped = false;
 
 public:
 	int32_t getXOffset() const
@@ -149,6 +150,12 @@ public:
 		return allowChildDisplayIfSelfClipped;
 	}
 
+	/// Widgets draw where they are cut by the clip, not only where they fit in it (a UI clip, pie_PushUIClip, cuts them)
+	bool drawsPartiallyClipped() const
+	{
+		return drawPartiallyClipped;
+	}
+
 	bool clipContains(WzRect const& rect) const;
 
 	bool clipIntersects(WzRect const& rect, WzRect* output_intersection) const;
@@ -158,6 +165,8 @@ public:
 	WidgetGraphicsContext clippedBy(WzRect const &newRect) const;
 
 	WidgetGraphicsContext setAllowChildDisplayRecursiveIfSelfClipped(bool val) const;
+
+	WidgetGraphicsContext setDrawPartiallyClipped(bool val) const;
 };
 
 struct WidgetHelp

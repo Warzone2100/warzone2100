@@ -21,12 +21,15 @@
  * Definitions for clip rect functions.
  *
  * This widget will render only the childrens that are visible, and whose rectangle is contained in the clip rect's rectangle.
+ * With setDrawPartialChildren, it renders the ones that only reach into it too, cut at its edges (and faded at them, with
+ * setEdgeFade) by a UI clip (pie_PushUIClip).
  */
 
 #ifndef __INCLUDED_LIB_WIDGET_CLIPRECT_H__
 #define __INCLUDED_LIB_WIDGET_CLIPRECT_H__
 
 #include "widget.h"
+#include "lib/ivis_opengl/pieblitfunc.h"
 
 class ClipRectWidget : public WIDGET
 {
@@ -42,9 +45,17 @@ public:
 	bool isChildVisible(const std::shared_ptr<WIDGET>& child);
 	int parentRelativeXOffset(int coord) const override;
 	int parentRelativeYOffset(int coord) const override;
+	/// Children cut by its edges draw too, cut there (by a UI clip) instead of not at all
+	void setDrawPartialChildren(bool value);
+	bool drawsPartialChildren() const { return drawPartialChildren; }
+	/// With partial children: how far in from each edge they fade out, in pixels
+	void setEdgeFade(const UiClipFade &fade);
+	const UiClipFade &edgeFade() const { return fade; }
 
 private:
 	glm::ivec2 offset = {0, 0};
+	bool drawPartialChildren = false;
+	UiClipFade fade;
 };
 
 #endif // __INCLUDED_LIB_WIDGET_CLIPRECT_H__
