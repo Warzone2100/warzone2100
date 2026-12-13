@@ -51,6 +51,8 @@ public:
 	void enable();
 	void disable();
 	bool isHighlighted() const;
+	/// The bar is being dragged
+	bool isDragging() const;
 	bool isEnabled() const;
 
 	std::string getTip() override;

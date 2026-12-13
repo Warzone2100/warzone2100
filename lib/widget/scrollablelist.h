@@ -81,6 +81,11 @@ public:
 	// ScrollBarWidget::setMinimumSliderSize. Useful for very long lists.
 	void setScrollbarMinimumSliderSize(uint32_t value);
 	void setExpandWhenScrollbarInvisible(bool expandWidth);
+	/// The scroll bar's style (ScrollBarStyle). Overlay: it takes no width from the items, and draws over their right edge
+	/// in an area scrollbarWidth wide (where the pointer widens it)
+	void setScrollbarStyle(ScrollBarStyle newStyle);
+	ScrollBarStyle getScrollbarStyle() const;
+	void setScrollbarOverlayLook(const ScrollBarOverlayLook &look);
 	/// Items cut by the list's edges draw cut there instead of not at all, fading out over these lengths (in pixels) at
 	/// the top and bottom while there is more to scroll that way (the fade grows in over the first pixels scrolled).
 	/// Turns off snapping to items (setSnapOffset)

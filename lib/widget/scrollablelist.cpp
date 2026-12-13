@@ -53,6 +53,10 @@ void ScrollableListWidget::run(W_CONTEXT *psContext)
 	runTouchScroll();
 	// (while a touch moves it, the content follows the finger: an item crossing the edge is hidden until it settles)
 	listView->setTopOffset((snapOffset && !touchScrollMoving()) ? snappedOffset() : scrollBar->position());
+	if (scrollBar->style() == ScrollBarStyle::Overlay)
+	{
+		scrollBar->setPointerOverList(screenGeometry().contains(static_cast<int>(mouseX()), static_cast<int>(mouseY())) || touchDragging);
+	}
 	updateEdgeFades();
 }
 
@@ -68,6 +72,36 @@ void ScrollableListWidget::updateEdgeFades()
 	fade.top = std::min(edgeFadeTop, static_cast<float>(offset));
 	fade.bottom = std::min(edgeFadeBottom, static_cast<float>(maxOffset > offset ? maxOffset - offset : 0));
 	listView->setEdgeFade(fade);
+}
+
+void ScrollableListWidget::setScrollbarStyle(ScrollBarStyle newStyle)
+{
+	if (newStyle == scrollBar->style())
+	{
+		return;
+	}
+	scrollBar->setStyle(newStyle);
+	// The overlay draws over the items (and the pointer finds it first), so it goes after them
+	detach(scrollBar);
+	if (newStyle == ScrollBarStyle::Overlay)
+	{
+		attach(scrollBar);
+	}
+	else
+	{
+		attach(scrollBar, ChildZPos::Back);
+	}
+	layoutDirty = true;
+}
+
+ScrollBarStyle ScrollableListWidget::getScrollbarStyle() const
+{
+	return scrollBar->style();
+}
+
+void ScrollableListWidget::setScrollbarOverlayLook(const ScrollBarOverlayLook &look)
+{
+	scrollBar->setOverlayLook(look);
 }
 
 void ScrollableListWidget::setEdgeFades(float top, float bottom)
@@ -335,7 +369,8 @@ void ScrollableListWidget::updateLayout()
 	layoutDirty = false;
 
 	auto listViewWidthWithoutScrollBar = calculateListViewWidth();
-	auto widthOfScrollbar = scrollBar->width();
+	// (an overlay scroll bar takes no width)
+	auto widthOfScrollbar = (scrollBar->style() == ScrollBarStyle::Overlay) ? 0 : scrollBar->width();
 	auto listViewWidthWithScrollBar = listViewWidthWithoutScrollBar;
 	if (widthOfScrollbar > padding.right)
 	{
