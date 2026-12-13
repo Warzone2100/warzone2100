@@ -90,6 +90,20 @@ public:
 	/// the top and bottom while there is more to scroll that way (the fade grows in over the first pixels scrolled).
 	/// Turns off snapping to items (setSnapOffset)
 	void setEdgeFades(float top, float bottom);
+	/// With edge fades, fade only the items the edges cut, by no more than they're cut
+	void setEdgeFadesOnCutItems(bool value);
+	/// Come to rest on item edges: a wheel notch scrolls one item,
+	/// and after a drag, a touch scroll or setScrollPosition() the list settles on the nearest one
+	void setSettleOnItems(bool value);
+	void setAnimateScrolling(bool value);
+	/// Scrolls to `position` (animated, unless setAnimateScrolling is off)
+	void scrollToPosition(uint32_t position);
+	/// The scroll position it's at, or scrolling to
+	uint32_t targetScrollPosition() const;
+	/// Flashes the overlay scroll bar (ScrollBarWidget::flash)
+	void flashScrollbar();
+	/// Whether the content is taller than the list
+	bool isScrollable();
 	uint32_t getScrollPosition() const;
 	void setScrollPosition(uint32_t newPosition);
 	void scrollToItem(size_t itemNum);
@@ -123,6 +137,10 @@ private:
 	float flingVelocity = 0.f;
 	uint32_t flingLastTime = 0;
 	bool settling = false;
+	bool settleOnItems = false;
+	bool animateScrolling = true;
+	bool edgeFadesOnCutItems = false;
+	uint32_t lastSettledPosition = 0;
 	uint32_t settleFrom = 0;
 	uint32_t settleTo = 0;
 	uint32_t settleStart = 0;
@@ -131,6 +149,12 @@ private:
 	void runTouchScroll();
 	void settleTouchScroll();
 	uint32_t nearestSnapPosition(uint32_t position);
+	/// The next item edge past `position`, down (direction > 0) or up
+	uint32_t nextSnapPosition(uint32_t position, int direction);
+	void startSettle(uint32_t to);
+	void settleIfIdle();
+	/// How much of the item across `y` (in the list's content) lies above it, and below it (0, 0 between items)
+	std::pair<uint32_t, uint32_t> itemCutAt(uint32_t y) const;
 
 	std::shared_ptr<ScrollBarWidget> scrollBar;
 	std::shared_ptr<ClipRectWidget> listView;

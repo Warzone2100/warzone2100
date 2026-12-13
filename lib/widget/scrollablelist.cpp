@@ -51,6 +51,7 @@ void ScrollableListWidget::run(W_CONTEXT *psContext)
 {
 	updateLayout();
 	runTouchScroll();
+	settleIfIdle();
 	// (while a touch moves it, the content follows the finger: an item crossing the edge is hidden until it settles)
 	listView->setTopOffset((snapOffset && !touchScrollMoving()) ? snappedOffset() : scrollBar->position());
 	if (scrollBar->style() == ScrollBarStyle::Overlay)
@@ -71,6 +72,14 @@ void ScrollableListWidget::updateEdgeFades()
 	UiClipFade fade;
 	fade.top = std::min(edgeFadeTop, static_cast<float>(offset));
 	fade.bottom = std::min(edgeFadeBottom, static_cast<float>(maxOffset > offset ? maxOffset - offset : 0));
+	if (edgeFadesOnCutItems)
+	{
+		// (no more than the cut item shows or hides)
+		const auto top = itemCutAt(offset);
+		fade.top = std::min(fade.top, static_cast<float>(std::min(top.first, top.second)));
+		const auto bottom = itemCutAt(offset + static_cast<uint32_t>(std::max(listView->height(), 0)));
+		fade.bottom = std::min(fade.bottom, static_cast<float>(std::min(bottom.first, bottom.second)));
+	}
 	listView->setEdgeFade(fade);
 }
 
@@ -242,17 +251,118 @@ void ScrollableListWidget::runTouchScroll()
 void ScrollableListWidget::settleTouchScroll()
 {
 	settling = false;
-	if (!snapOffset)
+	if (!snapOffset && !settleOnItems)
 	{
 		return;
 	}
+	startSettle(nearestSnapPosition(scrollBar->position()));
+}
+
+void ScrollableListWidget::startSettle(uint32_t to)
+{
 	settleFrom = scrollBar->position();
-	settleTo = nearestSnapPosition(settleFrom);
-	if (settleTo != settleFrom)
+	settleTo = std::min(to, scrollBar->maxPosition());
+	settling = false;
+	if (settleTo == settleFrom)
 	{
-		settling = true;
-		settleStart = realTime;
+		return;
 	}
+	if (!animateScrolling)
+	{
+		scrollBar->setPosition(settleTo);
+		return;
+	}
+	settling = true;
+	settleStart = realTime;
+}
+
+void ScrollableListWidget::settleIfIdle()
+{
+	if (!settleOnItems || touchDragging || touchPressTaken || flingVelocity != 0.f || settling || scrollBar->isDragging())
+	{
+		return;
+	}
+	const uint32_t position = scrollBar->position();
+	if (position == lastSettledPosition)
+	{
+		return;
+	}
+	lastSettledPosition = nearestSnapPosition(position);
+	startSettle(lastSettledPosition);
+}
+
+uint32_t ScrollableListWidget::nextSnapPosition(uint32_t position, int direction)
+{
+	optional<uint32_t> next;
+	for (const auto& child : listView->children())
+	{
+		if (!child->visible())
+		{
+			continue;
+		}
+		const auto childOffsets = child->getScrollSnapOffsets().value_or(std::vector<uint32_t>{0});
+		for (const auto childOffset : childOffsets)
+		{
+			const auto y = static_cast<uint32_t>(std::max(0, child->y() + static_cast<int>(childOffset)));
+			if (direction > 0 ? (y > position && (!next.has_value() || y < next.value()))
+			                  : (y < position && (!next.has_value() || y > next.value())))
+			{
+				next = y;
+			}
+		}
+	}
+	return std::min(next.value_or(direction > 0 ? scrollBar->maxPosition() : 0), scrollBar->maxPosition());
+}
+
+std::pair<uint32_t, uint32_t> ScrollableListWidget::itemCutAt(uint32_t y) const
+{
+	const auto position = static_cast<int64_t>(y);
+	for (const auto& child : listView->children())
+	{
+		if (child->visible() && position > child->y() && position < child->y() + child->height())
+		{
+			return {static_cast<uint32_t>(position - child->y()), static_cast<uint32_t>(child->y() + child->height() - position)};
+		}
+	}
+	return {0, 0};
+}
+
+void ScrollableListWidget::setEdgeFadesOnCutItems(bool value)
+{
+	edgeFadesOnCutItems = value;
+}
+
+void ScrollableListWidget::setSettleOnItems(bool value)
+{
+	settleOnItems = value;
+	lastSettledPosition = UINT32_MAX;
+}
+
+void ScrollableListWidget::setAnimateScrolling(bool value)
+{
+	animateScrolling = value;
+}
+
+void ScrollableListWidget::scrollToPosition(uint32_t position)
+{
+	updateLayout();
+	startSettle(position);
+}
+
+uint32_t ScrollableListWidget::targetScrollPosition() const
+{
+	return settling ? settleTo : scrollBar->position();
+}
+
+void ScrollableListWidget::flashScrollbar()
+{
+	scrollBar->flash();
+}
+
+bool ScrollableListWidget::isScrollable()
+{
+	updateLayout();
+	return scrollBar->visible();
 }
 
 uint32_t ScrollableListWidget::nearestSnapPosition(uint32_t position)
@@ -449,7 +559,25 @@ std::shared_ptr<WIDGET> ScrollableListWidget::findMouseTargetRecursive(W_CONTEXT
 	}
 	if (!nestedScrollableHandlesWheel)
 	{
-		scrollBar->incrementPosition(-getMouseWheelSpeed().y * 20);
+		const int notches = -getMouseWheelSpeed().y;
+		if (settleOnItems)
+		{
+			// One item per notch
+			if (notches != 0 && scrollBar->isEnabled() && scrollBar->visible())
+			{
+				uint32_t target = targetScrollPosition();
+				for (int i = 0; i < std::abs(notches); ++i)
+				{
+					target = nextSnapPosition(target, notches);
+				}
+				startSettle(target);
+				lastSettledPosition = target;
+			}
+		}
+		else
+		{
+			scrollBar->incrementPosition(notches * 20);
+		}
 	}
 
 	return result;
