@@ -2110,8 +2110,8 @@ bool intAddInGameOptionsButton()
 			ASSERT_OR_RETURN(, psIngameOptButton != nullptr, "Wrong button type?");
 			int w = psWidget->width();
 			int h = psWidget->height();
-			int x0 = screenWidth - (w + psIngameOptButton->getMarginX());
-			int y0 = psIngameOptButton->getMarginTop();
+			int x0 = screenWidth - SAFE_RIGHT - (w + psIngameOptButton->getMarginX());
+			int y0 = SAFE_TOP + psIngameOptButton->getMarginTop();
 			psWidget->setGeometry(x0, y0, w, h);
 		}));
 		button->addOnClickHandler([](W_BUTTON&) {

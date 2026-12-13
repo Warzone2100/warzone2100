@@ -34,7 +34,8 @@
 #   groupmenu=0, hudSkin=1
 # Environment: TEST (default highground), AT (game time in ms, default 3000), STATES (default: the panel states),
 #   SEED (default 1), RENDER_RESOLUTION (the 3D view, in % of the window, default 50), HDR (HDR lighting: off, on or
-#   auto, default off), RUN_TIMEOUT (default 600 seconds).
+#   auto, default off), RUN_TIMEOUT (default 600 seconds), ARGS (more command-line options, ex.
+#   --safe-area-insets=48,0,0,0).
 # Exit status: 0 the dump was written, 2 the run failed (or no xvfb-run).
 set -u
 BIN=$(cd "$(dirname "${1:?binary}")" && pwd)/$(basename "$1")
@@ -88,7 +89,7 @@ SPEC="$OUTBASE.json,$AT"
 [ -n "$STATES" ] && SPEC="$SPEC,$STATES"
 timeout "$RUN_TIMEOUT" xvfb-run -a -s "-screen 0 $((WW + 16))x$((WH + 16))x24" "$BIN" --configdir="$CFG" --nosound --window \
 	--resolution="${WW}x${WH}" --autogame --skirmish="$TEST.json" --gamestate-test-seed="$SEED" \
-	--hud-geometry-dump="$SPEC" > "$OUTBASE.log" 2>&1
+	--hud-geometry-dump="$SPEC" ${ARGS:-} > "$OUTBASE.log" 2>&1
 RC=$?
 [ $RC -eq 0 ] && [ -s "$OUTBASE.json" ] || { echo "geometry: $OUTBASE: RUN FAILED (exit $RC; see $OUTBASE.log)"; exit 2; }
 cp "$CFG"/hudtest/*.png "$OUTBASE.shots/" 2> /dev/null

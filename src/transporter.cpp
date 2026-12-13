@@ -380,9 +380,9 @@ bool intAddTransporterLaunch(DROID *psDroid)
 	sButInit.id = IDTRANS_LAUNCH;
 	sButInit.style = WFORM_CLICKABLE | WFORM_NOCLICKMOVE;
 	sButInit.x = hudTransporterButtonX(RET_X);
-	sButInit.y = (SWORD)TIMER_Y;
+	sButInit.y = (SWORD)(TIMER_Y + SAFE_TOP);
 	sButInit.calcLayout = LAMBDA_CALCLAYOUT_SIMPLE({
-		psWidget->move(hudTransporterButtonX(RET_X), TIMER_Y);
+		psWidget->move(hudTransporterButtonX(RET_X), TIMER_Y + SAFE_TOP);
 	});
 	sButInit.width = (UWORD)(10 + iV_GetImageWidth(IntImages, IMAGE_LAUNCHUP));
 	sButInit.height = iV_GetImageHeight(IntImages, IMAGE_LAUNCHUP);

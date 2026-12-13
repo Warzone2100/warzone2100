@@ -119,7 +119,7 @@
 
 /* Transporter Timer form position */
 #define		TRAN_FORM_X			STAT_X
-#define		TRAN_FORM_Y			TIMER_Y
+#define		TRAN_FORM_Y			(TIMER_Y + SAFE_TOP)
 
 /* Transporter Timer position */
 #define		TRAN_TIMER_X			4
@@ -2132,9 +2132,9 @@ bool intAddMissionTimer()
 	sFormInit.width = iV_GetImageWidth(IntImages, IMAGE_MISSION_CLOCK); //TIMER_WIDTH;
 	sFormInit.height = iV_GetImageHeight(IntImages, IMAGE_MISSION_CLOCK); //TIMER_HEIGHT;
 	sFormInit.x = (SWORD)(RADTLX + RADWIDTH - sFormInit.width);
-	sFormInit.y = (SWORD)TIMER_Y;
+	sFormInit.y = (SWORD)(TIMER_Y + SAFE_TOP);
 	sFormInit.calcLayout = LAMBDA_CALCLAYOUT_SIMPLE({
-		psWidget->move((SWORD)(RADTLX + RADWIDTH - psWidget->width() - 18), TIMER_Y);
+		psWidget->move((SWORD)(RADTLX + RADWIDTH - psWidget->width() - 18), TIMER_Y + SAFE_TOP);
 	});
 	sFormInit.UserData = PACKDWORD_TRI(0, IMAGE_MISSION_CLOCK, IMAGE_MISSION_CLOCK_UP);
 	sFormInit.pDisplay = intDisplayMissionClock;

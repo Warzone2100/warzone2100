@@ -75,7 +75,7 @@ WzRect hudStatusLineRect()
 		return WzRect();
 	}
 	const int x = std::max(zone.x(), RET_X + 134);
-	const int y = 400 + E_H;
+	const int y = RET_Y + 76;
 	return WzRect(x, y, zone.right() - x, LINE_HEIGHT * 2);
 }
 

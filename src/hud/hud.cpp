@@ -234,7 +234,7 @@ WzRect hudStatusZone()
 	const int x0 = RET_X + RET_FORMWIDTH + 4;
 	const int x1 = OBJ_BACKX - 4;
 	const int y0 = RET_Y + 4;
-	const int y1 = pie_GetVideoBufferHeight() - 2;
+	const int y1 = pie_GetVideoBufferHeight() - SAFE_BOTTOM - 2;
 	if (x1 - x0 < 60)
 	{
 		return WzRect();
@@ -245,8 +245,8 @@ WzRect hudStatusZone()
 WzRect hudTopZone()
 {
 	constexpr int margin = 60;
-	const int width = static_cast<int>(pie_GetVideoBufferWidth());
-	return WzRect(margin, 3, std::max(0, width - margin * 2), 30);
+	const int width = static_cast<int>(pie_GetVideoBufferWidth()) - SAFE_LEFT - SAFE_RIGHT;
+	return WzRect(SAFE_LEFT + margin, SAFE_TOP + 3, std::max(0, width - margin * 2), 30);
 }
 
 WzRect hudRadarZone()

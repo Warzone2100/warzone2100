@@ -79,6 +79,18 @@ struct ReticuleBand
 	float height;
 };
 
+/// The screen's height inside the safe area
+int safeHeight()
+{
+	return static_cast<int>(pie_GetVideoBufferHeight()) - SAFE_TOP - SAFE_BOTTOM;
+}
+
+/// Compact: the stats panel's top
+int compactTop()
+{
+	return COMPACT_TOP + SAFE_TOP;
+}
+
 ReticuleBand reticuleBand()
 {
 	// Across a slanted edge the next hex is (0.75w, h/2) along, plus the gap in that direction
@@ -109,7 +121,7 @@ bool hudCompactLayout()
 		break;
 	}
 	const int below = hudLargerTouchTargets() ? AUTO_COMPACT_BELOW_LARGER_TARGETS : AUTO_COMPACT_BELOW;
-	return static_cast<int>(pie_GetVideoBufferHeight()) < below;
+	return safeHeight() < below;
 }
 
 bool hudLargerTouchTargets()
@@ -196,7 +208,7 @@ int hudCompactStatsRows()
 		// (At 640 wide, with the filters' tab out, the column would reach the object row: it stops above it)
 		bottom = std::min(bottom, objects.y() - RETICULE_GAP);
 	}
-	const int availableHeight = bottom - COMPACT_TOP - hudCompactStatsHeaderHeight() + STAT_GAP;
+	const int availableHeight = bottom - compactTop() - hudCompactStatsHeaderHeight() + STAT_GAP;
 	return std::max(1, std::min(hudCompactReticule() ? STATS_MAX_ROWS_RETICULE_BAND : STATS_MAX_ROWS, availableHeight / STATS_ROW));
 }
 
@@ -206,7 +218,7 @@ WzRect hudStatsPanelRect()
 	{
 		return WzRect(STAT_X, STAT_Y, STAT_WIDTH, STAT_HEIGHT);
 	}
-	return WzRect(STAT_X, COMPACT_TOP, STAT_WIDTH, hudCompactStatsHeaderHeight() + hudCompactStatsRows() * STATS_ROW);
+	return WzRect(STAT_X, compactTop(), STAT_WIDTH, hudCompactStatsHeaderHeight() + hudCompactStatsRows() * STATS_ROW);
 }
 
 WzRect hudGroupsPanelRect()
@@ -237,7 +249,7 @@ size_t hudRadarMaxSize()
 	{
 		return 0;
 	}
-	return static_cast<size_t>(static_cast<float>(pie_GetVideoBufferHeight()) * RADAR_MAX_FRACTION);
+	return static_cast<size_t>(static_cast<float>(safeHeight()) * RADAR_MAX_FRACTION);
 }
 
 int hudTransporterButtonX(int classicX)

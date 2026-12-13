@@ -757,7 +757,9 @@ void hudGeometryDumpAfterMessages()
 	PHYSFS_mkdir("hudtest");
 	result = nlohmann::json::object();
 	result["version"] = 1;
-	result["screen"] = {{"width", screenWidth}, {"height", screenHeight}, {"displayScale", wzGetCurrentDisplayScale()}};
+	const WzScreenInsets safe = wzGetSafeAreaInsets();
+	result["screen"] = {{"width", screenWidth}, {"height", screenHeight}, {"displayScale", wzGetCurrentDisplayScale()},
+		{"safeArea", {{"left", safe.left}, {"top", safe.top}, {"right", safe.right}, {"bottom", safe.bottom}}}};
 	result["gameTime"] = gameTime;
 	result["states"] = nlohmann::json::array();
 	stateIndex = 0;

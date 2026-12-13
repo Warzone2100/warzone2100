@@ -9,7 +9,7 @@ Under software rendering (Mesa llvmpipe) the 3D view may come out black, but the
 
 | Script | What it does |
 |---|---|
-| `geometry.sh <bin> <out> <logical WxH> <scale %> [<config line>...]` | Takes one dump: starts the `highground` skirmish test (`TEST`) at the given logical screen size and display scale, with any extra `[General]` config lines (ex. `groupmenu=0`, `hudSkin=1`) over the Classic HUD's settings, stops game time at 3000 ms (`AT`), puts the HUD in each state in turn (`STATES`, by default the panel states), and writes `<out>.json`, with one screenshot per state in `<out>.shots/`. |
+| `geometry.sh <bin> <out> <logical WxH> <scale %> [<config line>...]` | Takes one dump: starts the `highground` skirmish test (`TEST`) at the given logical screen size and display scale, with any extra `[General]` config lines (ex. `groupmenu=0`, `hudSkin=1`) over the Classic HUD's settings, stops game time at 3000 ms (`AT`), puts the HUD in each state in turn (`STATES`, by default the panel states), and writes `<out>.json`, with one screenshot per state in `<out>.shots/`. `ARGS` adds command-line options (ex. `--safe-area-insets=48,0,0,0`). |
 | `contract.sh <bin> [<variant>=<config line>[;<config line>...]]...` | The contract test. For each size of the matrix (`MATRIX=quick` or `full`, or a list like `1366x768@100`), with the groups bar on and off, it takes a Classic reference dump and checks each variant's dump against it with `contract.py`. `DETERMINISM=1` takes the reference twice and compares the two. `BASELINE=<dir>` compares the Classic dumps and screenshots with those in the `OUT` of a run of another build (ex. upstream master with only the commit that adds these tests): the Classic HUD must be pixel-identical. States the baseline build doesn't have (ex. `timers`) are skipped. |
 | `contract.py <reference.json> <candidate.json> [--top-band <px>] [--quiet] [--new-states]` | Checks a dump against a Classic reference dump of the same size and scale (below). `--new-states` skips the states the reference doesn't have. |
 | `compact.sh <bin>` | The compact test. For each size at the engine's minimum height (`SIZES`, default `640x480@200 854x480@200`; lower heights, ex. `640x360@200`, need `MIN_WZ_GAMESCREEN_HEIGHT` lowered), in both skins, with Larger Touch Targets off and on (and with them the panel filters, whose tab goes beside the stats panel), it takes a dump in the Compact layout and checks it with `compact.py`. |
@@ -156,7 +156,9 @@ The Compact layout moves the Classic widgets, so it has rules of its own, checke
 2. The panels (the screen's top-level widgets) don't overlap, except the radar's square, which is as large as the map
    rotated by 45° and empty in its corners, and the console, which covers the screen but takes the mouse only on its
    lines.
-3. With Larger Touch Targets (`--larger-targets`), the stats panels' header controls (the menu button, the page
+3. The panels (but the radar and the console, as in 2) are inside the safe area the dump gives
+   (`screen.safeArea`, from `--safe-area-insets` through `ARGS`, or the platform's).
+4. With Larger Touch Targets (`--larger-targets`), the stats panels' header controls (the menu button, the page
    control, the close button) are at least 18 px high, and the items of their menus (the header menu, the panel
    filters' menu) at least 36 px.
 
