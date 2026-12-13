@@ -26,8 +26,8 @@
 */
 
 /** @file
- *  Panel extensions: a panel grows away from its anchor to hold a module's controls, while everything it already had
- *  keeps its screen position, inside a content anchor.
+ *  Panel extensions: a panel grows up to hold a module's controls, or puts them in its header row.
+ *  Its existing contents keep their screen position, inside a content anchor.
  */
 
 #ifndef __INCLUDED_SRC_HUD_HUDPANELEXTENSION_H__
@@ -42,9 +42,6 @@
 struct HudExtensionFit
 {
 	int top = 0;
-	int right = 0;
-	/// The room to the right is a tab this high at the top, not a strip down the panel's side
-	int rightTabHeight = 0;
 	/// Width in the panel's header row, where the panel places the content itself (it doesn't grow for it)
 	int header = 0;
 };
@@ -53,9 +50,9 @@ struct HudExtensionFit
 class HudExtensionContent : public WIDGET
 {
 public:
-	/// Its size, given the panel's Classic size and the room above and to the right of it.
+	/// Its size, given the panel's Classic size and the room above it.
 	/// The content folds (or hides, returning nothing) when it doesn't fit.
-	virtual HudExtensionFit fit(int panelWidth, int panelHeight, int availableHeightAbove, int availableWidthRight) = 0;
+	virtual HudExtensionFit fit(int panelWidth, int panelHeight, int availableHeightAbove) = 0;
 	/// Its width in the panel's header row, from the last fit(), or 0
 	virtual int headerWidth() const { return 0; }
 };
@@ -65,7 +62,6 @@ struct HudPanelExtensionSpec
 	uint32_t contentId = 0;
 	std::function<WzRect ()> classicRect;
 	std::function<int (const WzRect &classic)> availableHeightAbove;
-	std::function<int (const WzRect &classic)> availableWidthRight;
 	/// Moved to the extension's top-right corner, which the content leaves free (hudCloseButtonGutter)
 	std::shared_ptr<WIDGET> closeButton;
 	/// How much of the top of the panel's contents a band may cover: rows the content takes over (ex. page tabs)
@@ -80,7 +76,7 @@ struct HudPanelExtensionSpec
 /// Wraps the panel's children in a content anchor, and grows the panel for `content` (if any) on every layout,
 /// and up by the skin's panelTopPadding() when nothing else takes the room above the contents
 void hudExtendPanel(const std::shared_ptr<WIDGET> &panel, const std::shared_ptr<HudExtensionContent> &content, const HudPanelExtensionSpec &spec);
-/// The width a top extension leaves free at its right end, and the height a side one leaves free at its top
+/// The width a top extension leaves free at its right end, for the close button
 int hudCloseButtonGutter();
 /// A panel's close button that its extension moved
 bool hudIsMovedCloseButton(const WIDGET &widget);

@@ -115,13 +115,11 @@ void hudExtendPanel(const std::shared_ptr<WIDGET> &panel, const std::shared_ptr<
 		const int inset = layoutSpec.topInset ? std::max(-full.y(), std::min(layoutSpec.topInset(), full.height())) : 0;
 		const WzRect classic(full.x(), full.y() + inset, full.width(), full.height() - inset);
 		const int above = layoutSpec.availableHeightAbove ? std::max(0, layoutSpec.availableHeightAbove(classic)) : 0;
-		const int right = layoutSpec.availableWidthRight ? std::max(0, layoutSpec.availableWidthRight(classic)) : 0;
 		HudExtensionFit fit;
 		if (content != nullptr)
 		{
-			fit = content->fit(classic.width(), classic.height(), above + layoutSpec.bandOverlap, right);
+			fit = content->fit(classic.width(), classic.height(), above + layoutSpec.bandOverlap);
 			fit.top = std::max(0, std::min(fit.top, above + layoutSpec.bandOverlap));
-			fit.right = std::max(0, std::min(fit.right, right));
 		}
 		// Without a band of its own above the contents, the panel still grows by what its frame takes at the top
 		const int band = fit.top;
@@ -130,7 +128,7 @@ void hudExtendPanel(const std::shared_ptr<WIDGET> &panel, const std::shared_ptr<
 		{
 			fit.top = std::min(std::max(0, currentHudSkin().panelTopPadding()), above);
 		}
-		psWidget->setGeometry(classic.x(), classic.y() - fit.top, classic.width() + fit.right, classic.height() + fit.top);
+		psWidget->setGeometry(classic.x(), classic.y() - fit.top, classic.width(), classic.height() + fit.top);
 		if (anchor != nullptr)
 		{
 			anchor->setGeometry(0, fit.top - inset, full.width(), full.height());
@@ -139,46 +137,20 @@ void hudExtendPanel(const std::shared_ptr<WIDGET> &panel, const std::shared_ptr<
 		{
 			if (band > 0)
 			{
-				content->setGeometry(0, 0, classic.width() + fit.right, band);
+				content->setGeometry(0, 0, classic.width(), band);
 			}
-			else if (fit.header > 0 && fit.right == 0)
+			else if (fit.header <= 0)
 			{
-				// (the panel places it in its header row)
+				content->setGeometry(0, 0, 0, 0);
 			}
-			else
-			{
-				const int strip = fit.rightTabHeight > 0 ? std::min(fit.rightTabHeight, classic.height()) : classic.height();
-				content->setGeometry(classic.width(), fit.top, fit.right, fit.right > 0 ? strip : 0);
-			}
-		}
-		// A tab: the panel's frame and hits leave out the room under it
-		const bool tab = band == 0 && fit.right > 0 && fit.rightTabHeight > 0;
-		if (auto form = dynamic_cast<IntFormAnimated *>(psWidget))
-		{
-			form->setFrameRightTrim(tab ? fit.right : 0);
-		}
-		if (tab)
-		{
-			const int bodyWidth = classic.width();
-			const int tabBottom = fit.top + fit.rightTabHeight;
-			psWidget->setCustomHitTest([bodyWidth, tabBottom](const WIDGET *widget, int x, int y) {
-				return x - widget->x() < bodyWidth || y - widget->y() < tabBottom;
-			});
-		}
-		else
-		{
-			psWidget->setCustomHitTest(nullptr);
+			// (else the panel places it in its header row)
 		}
 		if (auto closeButton = weakCloseButton.lock())
 		{
-			const int width = classic.width() + fit.right;
+			const int width = classic.width();
 			if (band > 0)
 			{
 				closeButton->setGeometry(width - closeSize() - CLOSE_INSET, std::max(0, std::min((band - closeSize()) / 2, CLOSE_INSET + 1)), closeSize(), closeSize());
-			}
-			else if (fit.right > 0)
-			{
-				closeButton->setGeometry(width - (fit.right + closeSize()) / 2, fit.top + CLOSE_INSET, closeSize(), closeSize());
 			}
 			else
 			{

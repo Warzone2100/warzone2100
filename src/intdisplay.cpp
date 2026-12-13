@@ -737,7 +737,7 @@ bool IntFormAnimated::isClosing() const
 
 void IntFormAnimated::display(int xOffset, int yOffset)
 {
-	WzRect aOpen(xOffset + x(), yOffset + y(), std::max(0, width() - frameRightTrim), height());
+	WzRect aOpen(xOffset + x(), yOffset + y(), width(), height());
 	WzRect aClosed(aOpen.x() + aOpen.width() / 4, aOpen.y() + aOpen.height() / 2 - 4, aOpen.width() / 2, 8);
 	WzRect aBegin;
 	WzRect aEnd;

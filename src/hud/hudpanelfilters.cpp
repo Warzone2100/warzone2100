@@ -219,7 +219,7 @@ public:
 		}
 	}
 
-	HudExtensionFit fit(int panelWidth, int, int availableHeightAbove, int) override
+	HudExtensionFit fit(int panelWidth, int, int availableHeightAbove) override
 	{
 		HudExtensionFit result;
 		inHeader = false;

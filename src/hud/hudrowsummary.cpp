@@ -157,7 +157,7 @@ public:
 		return content;
 	}
 
-	HudExtensionFit fit(int panelWidth, int panelHeight, int availableHeightAbove, int availableWidthRight) override
+	HudExtensionFit fit(int panelWidth, int panelHeight, int availableHeightAbove) override
 	{
 		HudExtensionFit result;
 		const int needed = HUD_CHIP_HEIGHT + PAD * 2;
