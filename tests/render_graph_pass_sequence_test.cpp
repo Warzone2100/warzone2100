@@ -52,6 +52,111 @@ void wzDisplayDialog(DialogType, const char*, const char*)
 {
 }
 
+// ivis and framework call into the game for screenshots, crash dumps, and the
+// frame-graph query. Those translation units are not linked into this test.
+void wzResetGfxSettingsOnFailure()
+{
+}
+
+void wzDisplayFatalGfxBackendFailure(const std::string&)
+{
+}
+
+bool wzPromptToChangeGfxBackendOnFailure(const std::string&)
+{
+	return false;
+}
+
+void wzProcessPendingWindowChanges()
+{
+}
+
+uint32_t wzGetTicks()
+{
+	return 0;
+}
+
+void inputInitialise()
+{
+}
+
+void addDumpInfo(const char*)
+{
+}
+
+void debugOutputSearchPaths()
+{
+}
+
+void debugOutputSearchPathMountErrors()
+{
+}
+
+unsigned screenWidth = 0;
+unsigned screenHeight = 0;
+
+enum CONSOLE_TEXT_JUSTIFICATION
+{
+	LEFT_JUSTIFY,
+	DEFAULT_JUSTIFY = LEFT_JUSTIFY,
+	RIGHT_JUSTIFY,
+	CENTRE_JUSTIFY
+};
+
+char ConsoleString[255];
+
+bool addConsoleMessage(const char*, CONSOLE_TEXT_JUSTIFICATION, int, bool, unsigned)
+{
+	return true;
+}
+
+WZ_THREAD* wzThreadCreate(int (*)(void*), void*, const char*)
+{
+	return nullptr;
+}
+
+void wzThreadDetach(WZ_THREAD*)
+{
+}
+
+void pie_ResetInGame3DFrameContextForFrame()
+{
+}
+
+namespace
+{
+class StubTopologyQuery final : public gfx_api::IRenderTopologyQuery
+{
+public:
+	bool isTitleScreenActive() const override { return false; }
+	ShadowMode shadowMode() const override { return ShadowMode::Fallback_Stencil_Shadows; }
+	bool hasBackdrop() const override { return false; }
+	bool headlessOrSkipDrawing() const override { return true; }
+	bool isLoadingScreenActive() const override { return false; }
+	bool isVideoPlaybackActive() const override { return false; }
+	uint32_t numDepthPasses() const override { return 0; }
+	bool sceneMsaa() const override { return false; }
+	bool swapchainMsaa() const override { return false; }
+	uint64_t backendEpoch() const override { return 0; }
+	std::pair<uint32_t, uint32_t> drawableDimensions() const override { return {0, 0}; }
+	std::pair<uint32_t, uint32_t> sceneColorDimensions() const override { return {0, 0}; }
+	bool sceneUpscaleActive() const override { return false; }
+	bool smaaActive() const override { return false; }
+	bool smaaIntermediateActive() const override { return false; }
+	bool hdrSceneActive() const override { return false; }
+	gfx_api::SceneEffectSurfaces sceneEffectSurfaces() const override { return {}; }
+	uint32_t shadowMapSize() const override { return 0; }
+	bool debugOverlaysEnabled() const override { return false; }
+	bool inGameWorldFrozen() const override { return false; }
+};
+} // namespace
+
+gfx_api::IRenderTopologyQuery& gfx_api::getGameRenderTopologyQuery()
+{
+	static StubTopologyQuery query;
+	return query;
+}
+
 using gfx_api::PassId;
 using gfx_api::RenderFeatures;
 using gfx_api::RenderScreenKind;
