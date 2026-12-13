@@ -339,6 +339,8 @@ private:
 	std::function<bool (BASE_STATS *)> optionFilter;
 	std::vector<size_t> shownIndices;
 	bool filteredLayout = false;
+	/// The controller's statsGeneration() when shownIndices was filtered
+	optional<uint32_t> filteredGeneration;
 };
 
 class ObjectStatsForm: public StatsForm
