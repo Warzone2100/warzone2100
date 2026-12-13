@@ -32,6 +32,7 @@
 #include "../screens/researchtreescreen.h"
 #include "../hud/hudbadges.h"
 #include "../hud/huddetailcontents.h"
+#include "../hud/hudlayout.h"
 #include "../hud/hudpanelextension.h"
 #include "../hud/hudskin.h"
 #include "../intfac.h"
@@ -925,7 +926,7 @@ protected:
 		const bool filtersInRow = headerFiltersLeft().has_value();
 		const bool icon = (besidePages || filtersInRow) && hudHasIconFile(RESEARCH_VIEW_TREE_ICON);
 		viewTreeButton->setIcon(icon ? RESEARCH_VIEW_TREE_ICON : std::string());
-		if (!besidePages)
+		if (!besidePages && !hudCompactLayout())
 		{
 			// On its own row, across the top
 			const int right = STAT_WIDTH - CLOSE_WIDTH - grow - RESEARCH_HEADER_PAD;
@@ -935,7 +936,7 @@ protected:
 			hudSetMovedPanelControl(viewTreeButton);
 			return viewTreeButton->geometry();
 		}
-		// As tall as the other panels' header buttons, in the same row
+		// As tall as the other panels' header buttons
 		const int width = icon ? RESEARCH_VIEW_TREE_ICON_WIDTH + grow : RESEARCH_COMPACT_VIEW_TREE_WIDTH;
 		viewTreeButton->setGeometry(RESEARCH_HEADER_PAD, STAT_SLDY + drop - grow, width, RESEARCH_COMPACT_HEADER_HEIGHT + grow);
 		viewTreeButton->centeredOnInk = true;

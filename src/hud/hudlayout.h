@@ -63,7 +63,8 @@ int hudDesignTouchHeaderGrowth();
 WzRect hudStatsPanelRect();
 /// Compact with Larger Touch Targets: the stats panels' header buttons are in one menu
 bool hudCompactHeaderMenu();
-/// Compact: the stats panel's header row, above its list
+/// Compact: the top of the stats panel's header controls, and the header row's height down to the list
+int hudCompactStatsHeaderTop();
 int hudCompactStatsHeaderHeight();
 /// Compact: the stats list's rows (the page control in the header's row, no page tabs)
 int hudCompactStatsRows();
