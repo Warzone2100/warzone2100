@@ -33,7 +33,8 @@
 # usage: compact.sh <warzone2100 binary>
 # Environment: OUT (default /tmp/hud-compact), SIZES (default 640x480@200 854x480@200; lower heights need the
 #   engine's minimum, MIN_WZ_GAMESCREEN_HEIGHT, lowered), STATES (by default the panel states but the design screen,
-#   the selections, and the header menu and panel filters opened), and those of geometry.sh.
+#   the selections, and the header menu and panel filters opened), SCROLL (1: with Scrolling Panel Lists, default 0),
+#   and those of geometry.sh.
 # Exit status: 0 every check passed, 1 a check failed, 2 a run failed.
 set -u
 BIN=${1:?binary}
@@ -54,7 +55,8 @@ for size in $SIZES; do
 		for targets in 0 1; do
 			TAG="$RES@$SCALE.skin$skin.targets$targets"
 			STATES=${STATES:-$DEFAULT_STATES} "$HERE/geometry.sh" "$BIN" "$OUT/$TAG" "$RES" "$SCALE" "hudSkin=$skin" "hudLayout=2" \
-				"hudLargerTouchTargets=$targets" "hud.panelFilters=$targets" || { note_fail 2; continue; }
+				"hudLargerTouchTargets=$targets" "hud.panelFilters=$targets" \
+				"hudScrollingLists=${SCROLL:-0}" || { note_fail 2; continue; }
 			FLAGS="--quiet"
 			[ "$targets" = 1 ] && FLAGS="$FLAGS --larger-targets"
 			# shellcheck disable=SC2086
