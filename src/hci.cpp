@@ -2299,7 +2299,7 @@ void intRemoveStatsNoAnim()
 	setSecondaryWindowUp(false);
 }
 
-void makeObsoleteButton(const std::shared_ptr<WIDGET> &parent)
+std::shared_ptr<WIDGET> makeObsoleteButton(const std::shared_ptr<WIDGET> &parent)
 {
 	auto obsoleteButton = std::make_shared<HudIconChoiceButton>();
 	parent->attach(obsoleteButton);
@@ -2313,6 +2313,7 @@ void makeObsoleteButton(const std::shared_ptr<WIDGET> &parent)
 	obsoleteButton->setImages(true,  MultipleChoiceButton::Images(AtlasImage(IntImages, IMAGE_OBSOLETE_SHOW_UP), AtlasImage(IntImages, IMAGE_OBSOLETE_SHOW_UP), AtlasImage(IntImages, IMAGE_OBSOLETE_SHOW_HI)));
 	obsoleteButton->setTip(true, _("Showing Obsolete Tech"));
 	obsoleteButton->move(4 + AtlasImage(IntImages, IMAGE_FDP_UP).width() + 4, STAT_SLDY);
+	return obsoleteButton;
 }
 
 /* Add the stats widgets to the widget screen */

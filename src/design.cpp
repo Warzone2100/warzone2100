@@ -71,6 +71,8 @@
 #include "animation.h"
 #include "hud/huddesign.h"
 #include "hud/hudgeometrydump.h"
+#include "hud/hudlayout.h"
+#include "hud/hudpanelextension.h"
 
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wcast-align"	// TODO: FIXME!
@@ -1089,11 +1091,27 @@ static bool intAddTemplateForm(DROID_TEMPLATE *psSelected)
 	parent->attach(templbaseForm);
 	templbaseForm->id = IDDES_TEMPLBASE;
 	templbaseForm->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		psWidget->setGeometry(RET_X, DESIGN_Y, RET_FORMWIDTH, DES_LEFTFORMHEIGHT);
+		// Grows up when there's room above, else down
+		const int grow = hudDesignTouchHeaderGrowth();
+		const int raise = DESIGN_Y - hudTopBand() >= grow ? grow : 0;
+		psWidget->setGeometry(RET_X, DESIGN_Y - raise, RET_FORMWIDTH, DES_LEFTFORMHEIGHT + grow);
 	}));
 
 	// Add the obsolete items button.
-	makeObsoleteButton(templbaseForm);
+	auto obsoleteButton = makeObsoleteButton(templbaseForm);
+	obsoleteButton->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
+		auto button = static_cast<W_BUTTON *>(psWidget);
+		const int grow = hudDesignTouchHeaderGrowth();
+		const AtlasImage &image = button->images.normal;
+		if (grow > 0 && !image.isNull())
+		{
+			button->setImageButtonSize(image.width() + grow, image.height() + grow);
+		}
+		else
+		{
+			button->setImageButtonSize(0, 0);
+		}
+	}));
 
 	/* Add the design templates form */
 	auto templList = IntListTabWidget::make();
@@ -1107,7 +1125,8 @@ static bool intAddTemplateForm(DROID_TEMPLATE *psSelected)
 		if (auto templbaseForm = templList->parent())
 		{
 			int templListWidth = OBJ_BUTWIDTH * 2 + DES_TABBUTGAP;
-			templList->setGeometry((RET_FORMWIDTH - templListWidth) / 2, 18, templListWidth, templbaseForm->height() - 18);
+			const int templListY = 18 + hudDesignTouchHeaderGrowth();
+			templList->setGeometry((RET_FORMWIDTH - templListWidth) / 2, templListY, templListWidth, templbaseForm->height() - templListY);
 		}
 	}));
 
