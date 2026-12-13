@@ -668,6 +668,17 @@ void StatsForm::display(int xOffset, int yOffset)
 void StatsForm::updateLayout()
 {
 	updateButtons();
+	if (optionGrid != nullptr)
+	{
+		auto &controller = getController();
+		if (!scrollRestored)
+		{
+			// (before ObjectStatsForm jumps to the highlighted item, so the jump wins)
+			optionGrid->setScrollPosition(controller.statsScrollPosition);
+			scrollRestored = true;
+		}
+		controller.statsScrollPosition = optionGrid->scrollPosition();
+	}
 }
 
 void BaseObjectsStatsController::updateHighlightedObjectStats()
