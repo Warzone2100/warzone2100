@@ -96,6 +96,10 @@ public:
 	// (An attempt that got nothing moves on to the next URL instead, while there is one.)
 	static constexpr unsigned maxRetries = 5;
 
+	// A download slower than this over slowURLWindow moves on to its next URL, if it has one
+	static constexpr uint64_t slowURLBytesPerSecond = 100 * 1000;
+	static constexpr std::chrono::seconds slowURLWindow{30};
+
 	struct InstalledFile
 	{
 		std::string path;   ///< in the write directory
@@ -139,7 +143,8 @@ public:
 	// Whether the network new downloads use is metered, where the backend can tell
 	WzNetworkCost networkCost() const;
 
-	// Starts the retries that are due, and held downloads once the network is no longer metered (main loop)
+	// Starts the retries that are due, and held downloads once the network is no longer metered,
+	// and moves slow downloads on to their next URL (main loop)
 	void update();
 	// The same, as if it were `now` (for tests)
 	void update(std::chrono::steady_clock::time_point now);
@@ -176,6 +181,8 @@ private:
 		uint64_t bytesAtAttemptStart = 0;
 		std::chrono::steady_clock::time_point rateSampleTime;  ///< when bytesDone was last sampled for the rate
 		uint64_t rateSampleBytes = 0;
+		std::chrono::steady_clock::time_point slowSampleTime;  ///< when bytesDone was last sampled for a slow URL
+		uint64_t slowSampleBytes = 0;
 		WzDownloadStatus status;
 		uint64_t verifyGeneration = 0;
 	};
@@ -193,6 +200,7 @@ private:
 	// Continues the download from the next of its URLs (keeping the bytes downloaded so far)
 	void startNextURL(Download& download, const std::string& details);
 	void startHeldDownloads();
+	void leaveSlowURLs(std::chrono::steady_clock::time_point now);
 	void handleTransferStatus(WzDownloadBackend* backend, const std::string& transferId, const WzDownloadTransferStatus& status);
 	void verify(const std::string& id, const std::string& filePath);
 	void handleVerified(const std::string& id, uint64_t generation, const std::string& filePath, bool matches, const std::string& details);

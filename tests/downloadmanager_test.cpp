@@ -310,6 +310,36 @@ static void testNetworkFailureTriesTheNextURL()
 	manager.shutdown();
 }
 
+static void testSlowURL()
+{
+	auto &manager = WzDownloadManager::instance();
+	FakeBackend *backend = initialize();
+	const auto window = WzDownloadManager::slowURLWindow;
+	const uint64_t enough = WzDownloadManager::slowURLBytesPerSecond * static_cast<uint64_t>(window.count());
+	WzDownloadRequest request = makeRequest("slow", "contents");
+	request.size = 10 * enough;
+	manager.start(request);
+	const auto startedAt = std::chrono::steady_clock::now();
+
+	WzDownloadTransferStatus running;
+	running.bytesDone = 2 * enough;
+	backend->report(running);
+	manager.update(startedAt + window + std::chrono::seconds(1));
+	check(backend->started.size() == 1, "slow: kept while fast enough");
+
+	running.bytesDone = 2 * enough + 10;
+	backend->report(running);
+	manager.update(startedAt + 2 * window + std::chrono::seconds(2));
+	check(backend->started.size() == 2 && backend->last().url == request.urls[1], "slow: the next URL");
+	check(backend->cancelled.size() == 1, "slow: the slow transfer stopped");
+	check(manager.status("slow").state == WzDownloadState::Downloading, "slow: downloading");
+
+	manager.update(startedAt + 4 * window);
+	check(backend->started.size() == 2, "slow: kept on the last URL");
+	manager.cancel("slow");
+	manager.shutdown();
+}
+
 /// A request with a single URL
 static WzDownloadRequest makeSingleURLRequest(const std::string &id, const std::string &contents)
 {
@@ -404,8 +434,8 @@ static void testHeldOnAMeteredNetwork()
 {
 	auto &manager = WzDownloadManager::instance();
 	initialize();
-	manager.start(makeRequest("metered", "contents"));
-	manager.start(makeRequest("allowed", "contents"));
+	manager.start(makeSingleURLRequest("metered", "contents"));
+	manager.start(makeSingleURLRequest("allowed", "contents"));
 	manager.shutdown();
 
 	FakeBackend *backend = initialize(WzNetworkCost::Metered);
@@ -422,7 +452,7 @@ static void testHeldOnAMeteredNetwork()
 	check(backend->started.size() == 2 && !manager.status("metered").heldOnMeteredNetwork, "metered: starts once unmetered");
 
 	// A download the player starts isn't held
-	manager.start(makeRequest("player", "contents"));
+	manager.start(makeSingleURLRequest("player", "contents"));
 	check(backend->started.size() == 3, "metered: the player's download starts");
 	for (const char *id : {"metered", "allowed", "player"})
 	{
@@ -588,6 +618,7 @@ int main(int, char **argv)
 	testStartAndInstall();
 	testServerFailureTriesTheNextURL();
 	testNetworkFailureTriesTheNextURL();
+	testSlowURL();
 	testRetriesWithAGrowingDelay();
 	testProgressResetsTheRetries();
 	testPauseAcrossARestart();

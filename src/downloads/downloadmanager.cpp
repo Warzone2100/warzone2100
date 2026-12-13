@@ -374,6 +374,8 @@ bool WzDownloadManager::startTransfer(Download& download)
 	download.bytesAtAttemptStart = download.status.bytesDone;
 	download.rateSampleTime = std::chrono::steady_clock::now();
 	download.rateSampleBytes = download.status.bytesDone;
+	download.slowSampleTime = download.rateSampleTime;
+	download.slowSampleBytes = download.status.bytesDone;
 	download.status.bytesPerSecond = 0;
 	download.status.state = WzDownloadState::Downloading;
 	download.status.failure = WzDownloadFailure::None;
@@ -564,6 +566,53 @@ void WzDownloadManager::update(std::chrono::steady_clock::time_point now)
 	{
 		networkCheckedAt = now;
 		startHeldDownloads();
+	}
+
+	leaveSlowURLs(now);
+}
+
+void WzDownloadManager::leaveSlowURLs(std::chrono::steady_clock::time_point now)
+{
+	std::vector<std::string> slow;
+	for (auto& it : downloads)
+	{
+		Download& download = it.second;
+		if (download.transferId.empty() || download.urlIndex + 1 >= download.request.urls.size())
+		{
+			continue;
+		}
+		const uint64_t bytesDone = status(it.first).bytesDone;
+		if (download.status.state != WzDownloadState::Downloading)
+		{
+			// (only the time spent downloading counts)
+			download.slowSampleTime = now;
+			download.slowSampleBytes = bytesDone;
+			continue;
+		}
+		const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - download.slowSampleTime);
+		if (elapsed < slowURLWindow)
+		{
+			continue;
+		}
+		const uint64_t bytes = bytesDone - std::min(bytesDone, download.slowSampleBytes);
+		if (bytes < slowURLBytesPerSecond * static_cast<uint64_t>(elapsed.count()))
+		{
+			slow.push_back(it.first);
+			continue;
+		}
+		download.slowSampleTime = now;
+		download.slowSampleBytes = bytesDone;
+	}
+	for (const auto& id : slow)
+	{
+		Download& download = downloads[id];
+		WzDownloadBackend* backend = backendNamed(download.backendName);
+		if (backend)
+		{
+			backend->cancelTransfer(download.transferId);
+		}
+		download.transferId.clear();
+		startNextURL(download, "too slow");
 	}
 }
 
