@@ -32,6 +32,7 @@
 #include "../hud/hudpagecontrol.h"
 #include "../hud/hudpanelextension.h"
 #include "../hud/hudpanelfilters.h"
+#include "../hud/hudscrollinggrid.h"
 #include "../hud/hudrowsummary.h"
 #include "../hud/hudsettings.h"
 #include "../hud/hudskin.h"
@@ -607,6 +608,11 @@ void StatsForm::addCloseButton()
 
 void StatsForm::addTabList()
 {
+	if (hudScrollingLists())
+	{
+		addScrollingList();
+		return;
+	}
 	attach(optionList = IntListTabWidget::make());
 	optionList->setHudSkinned();
 	optionList->id = IDSTAT_TABFORM;
@@ -621,6 +627,36 @@ void StatsForm::addTabList()
 		return;
 	}
 	optionList->setGeometry((STAT_WIDTH - statListWidth) / 2, STAT_TABFORMY, statListWidth, STAT_HEIGHT - STAT_TABFORMY);
+}
+
+// Where the pages were, from the page tabs' row (or in the Compact layout, under the header)
+void StatsForm::addScrollingList()
+{
+	optionGrid = HudScrollingGrid::make(2, STAT_BUTWIDTH, STAT_BUTHEIGHT, STAT_GAP, STAT_GAP);
+	attach(optionGrid);
+	optionGrid->id = IDSTAT_TABFORM;
+	const int rowWidth = STAT_BUTWIDTH * 2 + STAT_GAP;
+	// Centered, or shifted left to fit a classic scroll bar
+	const int listWidth = std::min(optionGrid->listWidthFor(rowWidth), STAT_WIDTH - 2);
+	const int left = std::max(1, std::min((STAT_WIDTH - rowWidth) / 2, STAT_WIDTH - 1 - listWidth));
+	if (hudCompactLayout())
+	{
+		optionGrid->setGeometry(left, hudCompactStatsHeaderHeight(), listWidth, hudCompactStatsRows() * (STAT_BUTHEIGHT + STAT_GAP) - STAT_GAP);
+		return;
+	}
+	optionGrid->setGeometry(left, STAT_TABFORMY, listWidth, STAT_HEIGHT - STAT_TABFORMY);
+}
+
+void StatsForm::goToListPosition(size_t position)
+{
+	if (optionGrid != nullptr)
+	{
+		optionGrid->scrollToChild(position);
+	}
+	else
+	{
+		optionList->goToChildPage(position);
+	}
 }
 
 void StatsForm::display(int xOffset, int yOffset)
@@ -674,7 +710,7 @@ void ObjectStatsForm::goToHighlightedTab()
 		{
 			if (auto position = listPositionOf(i))
 			{
-				optionList->goToChildPage(position.value());
+				goToListPosition(position.value());
 			}
 			return;
 		}
@@ -696,11 +732,16 @@ void StatsForm::setOptionFilter(const std::function<bool (BASE_STATS *)> &filter
 	optionFilter = filter;
 	filteredGeneration.reset();
 	updateButtons();
-	optionList->goToChildPage(0);
+	goToListPosition(0);
 }
 
 void StatsForm::removeAllButtons()
 {
+	if (optionGrid != nullptr)
+	{
+		optionGrid->clear();
+		buttonsCount = 0;
+	}
 	while (buttonsCount > 0)
 	{
 		removeLastButton();
@@ -728,12 +769,18 @@ void StatsForm::updateFilteredButtons()
 	{
 		return;
 	}
+	// (setOptionFilter() scrolls to the top for a new filter)
+	const uint32_t scrollPosition = optionGrid != nullptr ? optionGrid->scrollPosition() : 0;
 	removeAllButtons();
 	filteredLayout = true;
 	shownIndices = wanted;
 	for (size_t index : shownIndices)
 	{
 		addNewButton(index);
+	}
+	if (optionGrid != nullptr)
+	{
+		optionGrid->setScrollPosition(scrollPosition);
 	}
 }
 
@@ -770,14 +817,25 @@ void StatsForm::addNewButton(size_t buttonIndex)
 {
 	buttonsCount++;
 	auto button = makeOptionButton(buttonIndex);
-	optionList->addWidgetToLayout(button);
+	if (optionGrid != nullptr)
+	{
+		optionGrid->addWidget(button);
+	}
+	else
+	{
+		optionList->addWidgetToLayout(button);
+	}
 	button->style |= WFORM_SECONDARY;
 }
 
 void StatsForm::removeLastButton()
 {
 	buttonsCount--;
-	if (auto listWidget = optionList->listWidget())
+	if (optionGrid != nullptr)
+	{
+		optionGrid->removeLastWidget();
+	}
+	else if (auto listWidget = optionList->listWidget())
 	{
 		auto lastButton = listWidget->children().back();
 		listWidget->detach(lastButton);
@@ -799,9 +857,13 @@ void StatsForm::addHudExtension()
 	const bool compact = hudCompactLayout();
 	const bool touchHeader = !compact && hudLargerTouchTargets();
 	auto content = hudModuleActive(HudModuleId::PanelFilters) ? hudMakePanelFilters(self) : nullptr;
+	const bool pages = optionGrid == nullptr;
 	if (compact)
 	{
-		addPageControl();
+		if (pages)
+		{
+			addPageControl();
+		}
 		if (hudCompactHeaderMenu() && !headerMenuEntries().empty())
 		{
 			headerMenu = HudHeaderMenuButton::make([weakSelf]() {
@@ -810,7 +872,10 @@ void StatsForm::addHudExtension()
 			});
 			headerMenu->id = IDHUD_STATS_MENU;
 			attach(headerMenu);
-			pageControl->setSingleSegment(true);
+			if (pageControl != nullptr)
+			{
+				pageControl->setSingleSegment(true);
+			}
 		}
 	}
 	if (content == nullptr && currentHudSkin().panelTopPadding() <= 0 && !touchHeader)
@@ -846,11 +911,11 @@ void StatsForm::addHudExtension()
 			}
 		};
 	}
-	if (content != nullptr && !compact)
+	if (content != nullptr && !compact && pages)
 	{
 		addPageControl();
 	}
-	if ((content != nullptr && !compact) || touchHeader)
+	if ((content != nullptr && !compact && pages) || touchHeader)
 	{
 		// (raised by the taller header's growth)
 		spec.topInset = [weakSelf]() {
@@ -887,7 +952,7 @@ void StatsForm::addPageControl()
 
 bool StatsForm::compactHeaderInRow() const
 {
-	return optionList->pages() <= compactHeaderMaxPages();
+	return optionList != nullptr && optionList->pages() <= compactHeaderMaxPages();
 }
 
 int StatsForm::headerGrowth() const
@@ -910,6 +975,29 @@ void StatsForm::sizeHeaderButton(W_BUTTON &button, int grow, AtlasImage fallback
 	}
 }
 
+WzRect StatsForm::layoutCompactHeaderRow(bool besidePages)
+{
+	WzRect header = layoutCompactHeader(0, 0, besidePages);
+	if (headerMenu != nullptr)
+	{
+		// The menu button replaces the header's buttons
+		for (const auto &entry : headerMenuEntries())
+		{
+			if (entry.button != nullptr)
+			{
+				entry.button->hide();
+			}
+		}
+		header = WzRect(HEADER_MENU_X, HEADER_CONTROLS_TOP, HUD_HEADER_MENU_BUTTON_WIDTH, HUD_TOUCH_HEADER_CONTROL_HEIGHT);
+		headerMenu->setGeometry(header);
+		if (closeButton != nullptr)
+		{
+			closeButton->setGeometry(STAT_WIDTH - TOUCH_CLOSE_WIDTH, HEADER_CONTROLS_TOP, TOUCH_CLOSE_WIDTH, HUD_TOUCH_HEADER_CONTROL_HEIGHT);
+		}
+	}
+	return header;
+}
+
 void StatsForm::layoutHudHeader()
 {
 	const int grow = headerGrowth();
@@ -919,7 +1007,11 @@ void StatsForm::layoutHudHeader()
 	}
 	if (pageControl == nullptr)
 	{
-		if (!hudCompactLayout() && hudLargerTouchTargets())
+		if (hudCompactLayout())
+		{
+			layoutCompactHeaderRow(false);
+		}
+		else if (hudLargerTouchTargets())
 		{
 			layoutCompactHeader(0, grow, false);
 		}
@@ -930,24 +1022,7 @@ void StatsForm::layoutHudHeader()
 	if (hudCompactLayout())
 	{
 		// Always in the header's row (with arrows when its pages don't all fit), up to the close button
-		WzRect header = layoutCompactHeader(0, 0, true);
-		if (headerMenu != nullptr)
-		{
-			// The menu button in place of the header's buttons, all of them as tall
-			for (const auto &entry : headerMenuEntries())
-			{
-				if (entry.button != nullptr)
-				{
-					entry.button->hide();
-				}
-			}
-			header = WzRect(HEADER_MENU_X, HEADER_CONTROLS_TOP, HUD_HEADER_MENU_BUTTON_WIDTH, HUD_TOUCH_HEADER_CONTROL_HEIGHT);
-			headerMenu->setGeometry(header);
-			if (closeButton != nullptr)
-			{
-				closeButton->setGeometry(STAT_WIDTH - TOUCH_CLOSE_WIDTH, HEADER_CONTROLS_TOP, TOUCH_CLOSE_WIDTH, HUD_TOUCH_HEADER_CONTROL_HEIGHT);
-			}
-		}
+		const WzRect header = layoutCompactHeaderRow(true);
 		pageControl->setVisualHeight(header.height());
 		const int left = header.width() > 0 ? header.x() + header.width() + HEADER_GAP : listLeft;
 		const int right = closeButton != nullptr ? closeButton->x() - HEADER_GAP : listRight;

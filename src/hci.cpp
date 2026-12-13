@@ -904,7 +904,11 @@ void intDoScreenRefresh()
 		}
 		if (StatsWasUp)
 		{
-			statMajor = ((ListTabWidget *)widgGetFromID(psWScreen, IDSTAT_TABFORM))->currentPage();
+			// (not with Scrolling Panel Lists)
+			if (auto tabs = dynamic_cast<ListTabWidget *>(widgGetFromID(psWScreen, IDSTAT_TABFORM)))
+			{
+				statMajor = tabs->currentPage();
+			}
 		}
 		// now make sure the stats screen isn't up
 		if (widgGetFromID(psWScreen, IDSTAT_FORM) != nullptr)
@@ -928,9 +932,9 @@ void intDoScreenRefresh()
 			((ListTabWidget *)widgGetFromID(psWScreen, IDOBJ_TABFORM))->setCurrentPage(objMajor);
 		}
 
-		if (widgGetFromID(psWScreen, IDSTAT_TABFORM) != nullptr)
+		if (auto tabs = dynamic_cast<ListTabWidget *>(widgGetFromID(psWScreen, IDSTAT_TABFORM)))
 		{
-			((ListTabWidget *)widgGetFromID(psWScreen, IDSTAT_TABFORM))->setCurrentPage(statMajor);
+			tabs->setCurrentPage(statMajor);
 		}
 
 		if (psFlag != nullptr)

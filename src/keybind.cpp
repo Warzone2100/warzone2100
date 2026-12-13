@@ -2762,7 +2762,8 @@ void kf_NoAssert()
 void kf_BuildPrevPage()
 {
 	ASSERT_OR_RETURN(, psWScreen != nullptr, " Invalid screen pointer!");
-	ListTabWidget *psTForm = (ListTabWidget *)widgGetFromID(psWScreen, IDSTAT_TABFORM);
+	// (not with Scrolling Panel Lists, which scroll themselves)
+	ListTabWidget *psTForm = dynamic_cast<ListTabWidget *>(widgGetFromID(psWScreen, IDSTAT_TABFORM));
 	if (psTForm == nullptr)
 	{
 		return;
@@ -2781,7 +2782,8 @@ void kf_BuildPrevPage()
 void kf_BuildNextPage()
 {
 	ASSERT_OR_RETURN(, psWScreen != nullptr, " Invalid screen pointer!");
-	ListTabWidget *psTForm = (ListTabWidget *)widgGetFromID(psWScreen, IDSTAT_TABFORM);
+	// (not with Scrolling Panel Lists, which scroll themselves)
+	ListTabWidget *psTForm = dynamic_cast<ListTabWidget *>(widgGetFromID(psWScreen, IDSTAT_TABFORM));
 	if (psTForm == nullptr)
 	{
 		return;
