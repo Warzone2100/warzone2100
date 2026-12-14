@@ -467,7 +467,10 @@ namespace gfx_api
 		}
 	};
 
-	struct context
+	/// gfx_api::context implements SurfaceGenerationSource through its existing
+	/// pipelineSurfaceGeneration() virtual, so the history registry can read slot
+	/// generations without a concrete backend.
+	struct context : public SurfaceGenerationSource
 	{
 		enum class buffer_storage_hint
 		{
@@ -607,6 +610,8 @@ namespace gfx_api
 		virtual gfx_api::abstract_texture* getPipelineSurface(PipelineSurfaceId id) { return nullptr; }
 		/// Generation of the live GPU object for `id`. Changes on create and destroy. 0 when the backend has no store.
 		virtual uint64_t pipelineSurfaceGeneration(PipelineSurfaceId) const { return 0; }
+		HistoryRegistry& historyRegistry() { return _historyRegistry; }
+		const HistoryRegistry& historyRegistry() const { return _historyRegistry; }
 		virtual PipelineSurfaceUsage pipelineSurfaceUsage(PipelineSurfaceId id) const;
 		virtual const ResolvedSurfaceSpec& resolvedPipelineSurface(PipelineSurfaceId id) const;
 		bool isPipelineSurfaceDepthRole(PipelineSurfaceId id) const
@@ -917,6 +922,7 @@ namespace gfx_api
 
 	private:
 		bool _pipelineMissReporting = false;
+		HistoryRegistry _historyRegistry;
 		uint32_t _frameUniformGeneration = 0;
 		bool _renderGraphExecuting = false;
 		bool _computePassActive = false;

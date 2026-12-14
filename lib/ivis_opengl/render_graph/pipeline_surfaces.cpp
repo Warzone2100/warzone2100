@@ -860,6 +860,20 @@ void collectPipelineSurfaceIdsByLifetime(SurfaceLifetimePolicy policy,
 	}
 }
 
+std::vector<TrackedHistorySurface> collectHistorySurfaces()
+{
+	std::vector<TrackedHistorySurface> tracked;
+	for (size_t i = 0; i < PIPELINE_SURFACE_COUNT; ++i)
+	{
+		const PipelineSurfaceId id = static_cast<PipelineSurfaceId>(i);
+		if (isHistorySurface(id))
+		{
+			tracked.push_back(TrackedHistorySurface{ id, PIPELINE_SURFACE_CATALOG[i].historyPartner });
+		}
+	}
+	return tracked;
+}
+
 bool context::syncPipelineSurfaces()
 {
 	const PipelineSurfaceSyncInputs inputs = pipelineSurfaceSyncInputs();
