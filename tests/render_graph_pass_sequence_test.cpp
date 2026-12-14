@@ -26,11 +26,13 @@
 #include "lib/framework/wzapp.h"
 #include "render_graph/blueprint.h"
 #include "render_graph/pipeline_prewarm.h"
+#include "render_graph/history_registry.h"
 #include "render_graph/topology.h"
 
 #include <cstdarg>
 #include <cstdio>
 #include <initializer_list>
+#include <map>
 #include <source_location>
 #include <sstream>
 #include <string>
@@ -627,10 +629,209 @@ static void expectPrewarmTotal(const char* name, bool withTransparent, size_t ex
 	std::printf("FAIL %s\n  expected %zu pipelines, got %zu (built %zu)\n", name, expected, job.total(), job.built());
 }
 
+// ---------------------------------------------------------------------------
+// Ping-pong history machinery: pure slot math, registry state machine, catalog state.
+
+static void expectTrue(const char* name, bool condition,
+	std::source_location loc = std::source_location::current())
+{
+	noteCheck();
+	if (!condition)
+	{
+		failAt(loc, "%s", name);
+	}
+}
+
+static void expectState(const char* name, const gfx_api::HistoryRegistry& registry,
+	gfx_api::PipelineSurfaceId id, bool valid, uint32_t frames,
+	gfx_api::HistoryInvalidReason reason = gfx_api::HistoryInvalidReason::NotCommitted,
+	std::source_location loc = std::source_location::current())
+{
+	noteCheck();
+	const gfx_api::HistoryState state = registry.state(id);
+	if (state.valid != valid || state.framesAccumulated != frames || state.reason != reason)
+	{
+		failAt(loc, "%s: surface %u valid=%d frames=%u reason=%d, expected valid=%d frames=%u reason=%d",
+			name, static_cast<unsigned>(id),
+			state.valid ? 1 : 0, state.framesAccumulated, static_cast<int>(state.reason),
+			valid ? 1 : 0, frames, static_cast<int>(reason));
+	}
+}
+
+/// historyPhysicalSurface: parity flips the physical slot, non-history is the identity.
+static void expectPhysical(const char* name, gfx_api::SurfaceHistoryPolicy policy,
+	gfx_api::PipelineSurfaceId partner, gfx_api::HistorySlot slot, uint32_t phase,
+	gfx_api::PipelineSurfaceId logical, gfx_api::PipelineSurfaceId expected,
+	std::source_location loc = std::source_location::current())
+{
+	noteCheck();
+	gfx_api::PipelineSurfaceCatalogEntry cat;
+	cat.historyPolicy = policy;
+	cat.historyPartner = partner;
+	const gfx_api::PipelineSurfaceId got = gfx_api::historyPhysicalSurface(cat, logical, slot, phase);
+	if (got != expected)
+	{
+		failAt(loc, "%s: got %u, expected %u", name,
+			static_cast<unsigned>(got), static_cast<unsigned>(expected));
+	}
+}
+
+static void historyPhysicalSurfaceTable()
+{
+	using gfx_api::HistorySlot;
+	using gfx_api::PipelineSurfaceId;
+	using gfx_api::SurfaceHistoryPolicy;
+	// Logical and partner are roles the catalog entry under test declares for itself,
+	// not a relationship between the two ids: in a real setup the partner is the hidden
+	// PingPongPartner row, a separate catalog entry. Any two ids stand in for the pair
+	// here because the entry-based overload never consults the catalog.
+	const PipelineSurfaceId logical = PipelineSurfaceId::SSAORaw;
+	const PipelineSurfaceId partner = PipelineSurfaceId::SSAOBlurH;
+	// Even phase: the logical row is Current.
+	expectPhysical("ping-pong phase 0 current", SurfaceHistoryPolicy::PingPong, partner,
+		HistorySlot::Current, 0, logical, logical);
+	expectPhysical("ping-pong phase 0 previous", SurfaceHistoryPolicy::PingPong, partner,
+		HistorySlot::Previous, 0, logical, partner);
+	// Odd phase: the partner row is Current.
+	expectPhysical("ping-pong phase 1 current", SurfaceHistoryPolicy::PingPong, partner,
+		HistorySlot::Current, 1, logical, partner);
+	expectPhysical("ping-pong phase 1 previous", SurfaceHistoryPolicy::PingPong, partner,
+		HistorySlot::Previous, 1, logical, logical);
+	// Parity repeats.
+	expectPhysical("ping-pong phase 2 current", SurfaceHistoryPolicy::PingPong, partner,
+		HistorySlot::Current, 2, logical, logical);
+	expectPhysical("ping-pong phase 3 previous", SurfaceHistoryPolicy::PingPong, partner,
+		HistorySlot::Previous, 3, logical, logical);
+	// Non-history entries are their own physical surface on every phase.
+	expectPhysical("none current", SurfaceHistoryPolicy::None, PipelineSurfaceId::Count,
+		HistorySlot::Current, 0, logical, logical);
+	expectPhysical("none current odd phase", SurfaceHistoryPolicy::None, PipelineSurfaceId::Count,
+		HistorySlot::Current, 1, logical, logical);
+}
+
+/// SurfaceGenerationSource stub: per-id counters the test bumps to simulate recreations.
+class StubGenerations final : public gfx_api::SurfaceGenerationSource
+{
+public:
+	uint64_t pipelineSurfaceGeneration(gfx_api::PipelineSurfaceId id) const override
+	{
+		const auto it = generations.find(id);
+		return it != generations.end() ? it->second : 0;
+	}
+	void bump(gfx_api::PipelineSurfaceId id)
+	{
+		++generations[id];
+	}
+
+private:
+	std::map<gfx_api::PipelineSurfaceId, uint64_t> generations;
+};
+
+static void historyRegistryLifecycle()
+{
+	using gfx_api::PipelineSurfaceId;
+	const PipelineSurfaceId A = PipelineSurfaceId::SSAORaw;
+	const PipelineSurfaceId B = PipelineSurfaceId::SsrRaw;
+	const PipelineSurfaceId Bp = PipelineSurfaceId::SsrBlurH;
+
+	// A/Ap and B/Bp are arbitrary stand-ins: the registry knows only the injected
+	// pairs, and a real setup pairs each logical row with its hidden partner slot.
+	const PipelineSurfaceId Ap = PipelineSurfaceId::SSAOBlurH;
+	StubGenerations generations;
+	gfx_api::HistoryRegistry registry;
+	registry.setHistorySurfaces({ {A, Ap}, {B, Bp} });
+
+	// Frame 1: nothing committed yet.
+	registry.beginFrame(generations);
+	expectState("uncommitted", registry, A, false, 0);
+	expectTrue("uncommitted config key", !registry.configMatches(A, 42));
+	expectTrue("phase tracks the frame index", registry.phase() == 1u);
+
+	// A commit this frame seeds the next frame only.
+	registry.commit(A, 42, generations);
+	expectState("commit seeds the next frame", registry, A, false, 0);
+
+	// Frame 2: valid, one frame accumulated, config key recorded.
+	registry.beginFrame(generations);
+	expectState("first valid frame", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
+	expectTrue("matching config key", registry.configMatches(A, 42));
+	expectTrue("different config key", !registry.configMatches(A, 43));
+	expectState("never-committed surface", registry, B, false, 0);
+
+	// Consecutive commits accumulate.
+	registry.commit(A, 42, generations);
+	registry.beginFrame(generations);
+	expectState("second consecutive frame", registry, A, true, 2, gfx_api::HistoryInvalidReason::None);
+
+	// Recreating either slot invalidates (commit first, so the streak is otherwise intact).
+	registry.commit(A, 42, generations);
+	generations.bump(Ap);
+	registry.beginFrame(generations);
+	expectState("partner slot recreated", registry, A, false, 0, gfx_api::HistoryInvalidReason::SlotRecreated);
+
+	// A frame without a commit breaks the streak.
+	registry.commit(A, 42, generations);
+	registry.beginFrame(generations);
+	expectState("valid after recommit", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
+	registry.beginFrame(generations);
+	expectState("frame without a commit", registry, A, false, 0);
+
+	// invalidateAll is mid-frame only: a cut frame's commit still seeds the next frame.
+	registry.beginFrame(generations);
+	registry.commit(A, 42, generations);
+	registry.beginFrame(generations);
+	expectState("valid before the cut", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
+	registry.invalidateAll(gfx_api::HistoryInvalidReason::CameraCut);
+	expectState("cut drops this frame", registry, A, false, 0, gfx_api::HistoryInvalidReason::CameraCut);
+	registry.commit(A, 43, generations);
+	registry.beginFrame(generations);
+	expectState("cut frame seeds the next one", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
+	expectTrue("config key after the cut", registry.configMatches(A, 43));
+	expectTrue("stale config key after the cut", !registry.configMatches(A, 42));
+
+	// invalidate() drops one surface; the other keeps its history.
+	registry.commit(A, 43, generations);
+	registry.commit(B, 7, generations);
+	registry.beginFrame(generations);
+	expectState("both surfaces valid", registry, A, true, 2, gfx_api::HistoryInvalidReason::None);
+	expectState("second surface valid", registry, B, true, 1, gfx_api::HistoryInvalidReason::None);
+	registry.invalidate(A, gfx_api::HistoryInvalidReason::Explicit);
+	expectState("explicit invalidate", registry, A, false, 0, gfx_api::HistoryInvalidReason::Explicit);
+	expectState("other surface survives", registry, B, true, 1, gfx_api::HistoryInvalidReason::None);
+}
+
+static void catalogHasNoHistoryRows()
+{
+	for (size_t i = 0; i < static_cast<size_t>(gfx_api::PipelineSurfaceId::Count); ++i)
+	{
+		const gfx_api::PipelineSurfaceId id = static_cast<gfx_api::PipelineSurfaceId>(i);
+		noteCheck();
+		if (gfx_api::isHistorySurface(id) || gfx_api::isHistoryPartnerSurface(id))
+		{
+			failAt(std::source_location::current(), "surface %u should not be a history row", static_cast<unsigned>(id));
+		}
+		noteCheck();
+		if (gfx_api::historyPhysicalSurface(id, gfx_api::HistorySlot::Current, 0) != id
+			|| gfx_api::historyPhysicalSurface(id, gfx_api::HistorySlot::Current, 1) != id)
+		{
+			failAt(std::source_location::current(), "surface %u should be its own physical row", static_cast<unsigned>(id));
+		}
+	}
+	noteCheck();
+	if (!gfx_api::collectHistorySurfaces().empty())
+	{
+		failAt(std::source_location::current(), "the catalog should track no history pairs");
+	}
+}
+
 int main()
 {
 	expectPrewarmTotal("prewarm: with a transparent pass", true, 3);
 	expectPrewarmTotal("prewarm: transparents in the scene pass", false, 4);
+
+	historyPhysicalSurfaceTable();
+	historyRegistryLifecycle();
+	catalogHasNoHistoryRows();
 
 	expectInGame("bare", inGameBase(), {PassId::ScenePass, PassId::SceneBlit});
 
