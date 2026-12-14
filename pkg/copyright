@@ -550,6 +550,7 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        lib/ivis_opengl/png_util_spng.cpp
        lib/ivis_opengl/render_graph/attachment.h
        lib/ivis_opengl/render_graph/blueprint_materializer.*
+       lib/ivis_opengl/render_graph/history_registry.*
        lib/ivis_opengl/render_graph/layout_subresource.*
        lib/ivis_opengl/render_graph/layout_timeline.*
        lib/ivis_opengl/render_graph/pass_resolve.*

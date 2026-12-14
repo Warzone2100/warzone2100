@@ -468,6 +468,25 @@ bool isHistorySurface(PipelineSurfaceId id);
 /// True for the hidden partner row of a ping-pong pair.
 bool isHistoryPartnerSurface(PipelineSurfaceId id);
 
+/// One ping-pong pair the history registry tracks: the logical row and its hidden partner.
+struct TrackedHistorySurface
+{
+	PipelineSurfaceId logical = PipelineSurfaceId::Count;
+	PipelineSurfaceId partner = PipelineSurfaceId::Count;
+};
+
+/// Logical history surfaces in the catalog, paired with their hidden partner slots.
+std::vector<TrackedHistorySurface> collectHistorySurfaces();
+
+/// Read-only view of per-surface GPU object generations. `gfx_api::context` implements it
+/// through its existing pipelineSurfaceGeneration() virtual; tests install a stub instead.
+class SurfaceGenerationSource
+{
+public:
+	virtual ~SurfaceGenerationSource() = default;
+	virtual uint64_t pipelineSurfaceGeneration(PipelineSurfaceId id) const = 0;
+};
+
 /// Runtime identity produced by resolve; consumed by ensure / matches.
 struct ResolvedSurfaceSpec
 {

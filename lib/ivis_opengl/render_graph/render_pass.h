@@ -33,6 +33,7 @@
 #include "attachment.h"
 #include "pipeline_surfaces.h"
 #include "render_pass_id.h"
+#include "history_registry.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -236,6 +237,15 @@ public:
 
 	/// Stable id from `RenderPassDesc::passId`.
 	PassId passId() const { return _desc.passId; }
+
+	/// Writer-only. Asserts this pass writes `logical`'s Current slot.
+	/// Valid when frame N-1 committed, generations are unchanged, and `configKey` matches.
+	/// `configKey` must hash only inputs that change the *meaning* of the accumulated data
+	/// (grid dimensions, shader constants); hashing a per-frame value such as the camera or
+	/// the clock keeps the history permanently invalid.
+	[[nodiscard]] HistoryAccess acquireHistory(PipelineSurfaceId logical, uint64_t configKey) const;
+	/// Reader-side query. Asserts this pass reads the Previous slot.
+	HistoryState peekHistory(PipelineSurfaceId logical) const;
 
 private:
 	const RenderPassDesc& _desc;

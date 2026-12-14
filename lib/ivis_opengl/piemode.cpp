@@ -131,6 +131,7 @@ void pie_ScreenFrameRenderBegin()
 	{
 		gfx_api::context::get().reconcileSwapchainAtFrameOpen();
 		gfx_api::context::get().beginScreenFrame();
+		gfx_api::context::get().historyRegistry().beginFrame(gfx_api::context::get());
 	}
 
 	if (!gfx_api::context::isInitialized() || gfx_api::context::get().consumeScreenGeometryDirty())
@@ -165,9 +166,9 @@ void pie_ScreenFrameRenderEnd()
 				beforeFrameGraphHook(snapshot);
 			}
 			gfx_api::CachedRenderGraph& graph = pie_GetCachedFrameRenderGraph();
-			// Phase stays 0 until a blueprint samples history; the history registry
-			// supplies the live phase.
-			constexpr uint32_t historyPhase = 0;
+			const uint32_t historyPhase = gfx_api::context::isInitialized()
+				? gfx_api::context::get().historyRegistry().phase()
+				: 0u;
 			graph.ensureBuilt(snapshot, historyPhase);
 			graph.execute();
 			screenDoDumpToDiskIfRequired();

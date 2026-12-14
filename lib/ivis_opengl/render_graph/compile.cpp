@@ -268,4 +268,55 @@ const AttachmentDesc& RenderPassContext::writeAttachment(size_t index) const
 	return _desc.colorAttachments[index];
 }
 
+namespace
+{
+
+const PassHistoryBinding* findHistoryBinding(const RenderPassDesc& desc, PipelineSurfaceId logical)
+{
+	for (const PassHistoryBinding& binding : desc.histories)
+	{
+		if (binding.logical == logical)
+		{
+			return &binding;
+		}
+	}
+	return nullptr;
+}
+
+} // anonymous namespace
+
+HistoryAccess RenderPassContext::acquireHistory(PipelineSurfaceId logical, uint64_t configKey) const
+{
+	const PassHistoryBinding* binding = findHistoryBinding(_desc, logical);
+	ASSERT(binding != nullptr && binding->writesCurrent,
+		"acquireHistory: pass \"%s\" does not write surface %u",
+		_desc.debugName.c_str(), static_cast<unsigned>(logical));
+	if (binding == nullptr || !binding->writesCurrent)
+	{
+		return HistoryAccess(nullptr, nullptr, logical, configKey, HistoryInvalidReason::NotCommitted, 0);
+	}
+	HistoryRegistry& registry = context::get().historyRegistry();
+	const HistoryState recorded = registry.state(logical);
+	HistoryInvalidReason reason = recorded.reason;
+	if (recorded.valid && !registry.configMatches(logical, configKey))
+	{
+		reason = HistoryInvalidReason::ConfigMismatch;
+	}
+	return HistoryAccess(&registry, &context::get(), logical, configKey, reason,
+		reason == HistoryInvalidReason::None ? recorded.framesAccumulated : 0u);
+}
+
+HistoryState RenderPassContext::peekHistory(PipelineSurfaceId logical) const
+{
+	const PassHistoryBinding* binding = findHistoryBinding(_desc, logical);
+	ASSERT(binding != nullptr && binding->readsPrevious,
+		"peekHistory: pass \"%s\" does not read surface %u",
+		_desc.debugName.c_str(), static_cast<unsigned>(logical));
+	if (binding == nullptr || !binding->readsPrevious)
+	{
+		return {};
+	}
+	return context::get().historyRegistry().state(logical);
+}
+
 } // namespace gfx_api
