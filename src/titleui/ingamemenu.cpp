@@ -66,6 +66,7 @@ private:
 	std::shared_ptr<W_SCREEN> dialog;
 	uint32_t skinGeneration = UINT32_MAX;
 	int laidOutX = -1;
+	int laidOutY = -1;
 	int laidOutWidth = -1;
 	int laidOutHeight = -1;
 };
@@ -253,12 +254,14 @@ void InGameMenuPanel::run(W_CONTEXT *)
 	MenuSkin &skin = currentMenuSkin();
 	const MenuLayout &layout = MenuLayout::current();
 	const WzRect left = layout.panelRect(MenuPanelWidth::Column);
-	const WzRect column((layout.screenWidth() - left.width()) / 2, left.y(), left.width(), left.height());
+	const WzRect safe = layout.safeArea();
+	const WzRect column(safe.x() + (safe.width() - left.width()) / 2, left.y(), left.width(), left.height());
 	const int h = std::min(contentHeight(), column.height());
-	if (skin.generation() != skinGeneration || column.x() != laidOutX || column.width() != laidOutWidth || h != laidOutHeight)
+	if (skin.generation() != skinGeneration || column.x() != laidOutX || column.y() != laidOutY || column.width() != laidOutWidth || h != laidOutHeight)
 	{
 		skinGeneration = skin.generation();
 		laidOutX = column.x();
+		laidOutY = column.y();
 		laidOutWidth = column.width();
 		laidOutHeight = h;
 		setGeometry(column.x(), column.y() + (column.height() - h) / 2, column.width(), h);

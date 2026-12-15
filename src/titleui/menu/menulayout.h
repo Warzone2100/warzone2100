@@ -42,6 +42,7 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/geometry.h"
+#include "lib/framework/wzapp.h"
 
 #include "menuskin.h"
 
@@ -60,11 +61,16 @@ class MenuLayout
 public:
 	/// The layout for the screen's current size
 	static const MenuLayout &current();
-	/// The layout for a screen of w x h UI pixels (for tests)
-	static MenuLayout forScreen(int width, int height);
+	/// The layout for a screen of w x h UI pixels, with the safe area's insets (for tests)
+	static MenuLayout forScreen(int width, int height, const WzScreenInsets &insets = WzScreenInsets());
 
 	int screenWidth() const { return width; }
 	int screenHeight() const { return height; }
+	/// The screen less the safe area's insets (wzGetSafeAreaInsets()): the menus lay out in it, and only the Design
+	/// Bay and the scrims go past it
+	WzRect safeArea() const;
+	/// The safe area less the margin at each side: where panels, dialogs and popovers go
+	WzRect area() const;
 	MenuSize size() const { return menuSize; }
 	bool compact() const { return menuSize == MenuSize::Compact; }
 	int margin() const { return screenMargin; }
@@ -78,12 +84,15 @@ public:
 	/// Tells the Design Bay, for this frame, where the panel is (and any other boxes in front of it)
 	void publishHints(const WzRect &panel, MenuPanelWidth panelWidth, const std::vector<WzRect> &others = {}) const;
 	/// Where a dialog `dialogWidth` wide goes across: centered on the panel showing now (the one last published, if it
-	/// was published lately and the dialog fits on it), else on the screen
+	/// was published lately and the dialog fits on it), else on the safe area
 	int dialogX(int dialogWidth) const;
+	/// Where a dialog `dialogHeight` high goes down: centered on the safe area
+	int dialogY(int dialogHeight) const;
 
 private:
 	int width = 0;
 	int height = 0;
+	WzScreenInsets insets;
 	MenuSize menuSize = MenuSize::Regular;
 	int screenMargin = 20;
 	int columnWidth = 400;

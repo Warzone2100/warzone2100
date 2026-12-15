@@ -65,6 +65,7 @@ private:
 	uint32_t skinGeneration = UINT32_MAX;
 	int laidOutWidth = -1;
 	int laidOutHeight = -1;
+	WzRect laidOutSafeArea;
 	bool closing = false;
 };
 
@@ -110,27 +111,28 @@ void LobbyHostOptionsPanel::layOut()
 	MenuSkin &skin = currentMenuSkin();
 	const MenuMetrics &m = skin.metrics();
 	const MenuLayout &layout = MenuLayout::current();
-	const int w = std::min(layout.screenWidth() - 2 * layout.margin(), static_cast<int>(560 * m.scale));
+	const int w = std::min(layout.area().width(), static_cast<int>(560 * m.scale));
 	const int innerW = w - 2 * m.panelPadX;
 	const int titleH = iV_GetTextLineSize(skin.font(MenuFont::Title));
 	const int subtitleH = subtitle.lineSize(skin);
 	const int top = m.panelPadTop + titleH + subtitleH + m.headerGap / 2;
 	const int bottom = m.barGap + m.buttonHeight + m.panelPadBottom;
 	form->setGeometry(m.panelPadX, top, innerW, std::max(1, form->height()));
-	const int h = std::min(layout.screenHeight() - 2 * layout.margin(), top + form->idealHeight() + bottom);
-	setGeometry(layout.dialogX(w), (layout.screenHeight() - h) / 2, w, h);
+	const int h = std::min(layout.area().height(), top + form->idealHeight() + bottom);
+	setGeometry(layout.dialogX(w), layout.dialogY(h), w, h);
 	form->setGeometry(m.panelPadX, top, innerW, std::max(0, h - top - bottom));
 	const int bw = std::max(done->idealWidth(), static_cast<int>(96 * m.scale));
 	done->setGeometry(w - m.panelPadX - bw, h - m.panelPadBottom - m.buttonHeight, bw, m.buttonHeight);
 	skinGeneration = skin.generation();
 	laidOutWidth = layout.screenWidth();
 	laidOutHeight = layout.screenHeight();
+	laidOutSafeArea = layout.safeArea();
 }
 
 void LobbyHostOptionsPanel::run(W_CONTEXT *)
 {
 	const MenuLayout &layout = MenuLayout::current();
-	if (currentMenuSkin().generation() != skinGeneration || layout.screenWidth() != laidOutWidth || layout.screenHeight() != laidOutHeight)
+	if (currentMenuSkin().generation() != skinGeneration || layout.screenWidth() != laidOutWidth || layout.screenHeight() != laidOutHeight || !(layout.safeArea() == laidOutSafeArea))
 	{
 		layOut();
 	}

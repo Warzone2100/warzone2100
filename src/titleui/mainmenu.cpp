@@ -1012,6 +1012,7 @@ private:
 	uint32_t skinGeneration = UINT32_MAX;
 	int laidOutWidth = -1;
 	int laidOutHeight = -1;
+	WzRect laidOutSafeArea;
 	uint32_t updateCheckedAt = 0;
 };
 
@@ -1277,8 +1278,9 @@ static WzRect mainMenuPanelRectFor(const MenuLayout &layout)
 		width = std::min(width, static_cast<int>(static_cast<float>(layout.screenWidth()) * COLUMN_SCREEN_SHARE));
 		width = std::min(std::max(width, need), m.panelMaxWidth);
 	}
-	width = std::max(0, std::min(width, layout.screenWidth() - 2 * m.margin));
-	return WzRect(m.margin, m.margin, width, std::max(0, layout.screenHeight() - 2 * m.margin));
+	const WzRect safe = layout.safeArea();
+	width = std::max(0, std::min(width, safe.width() - 2 * m.margin));
+	return WzRect(safe.x() + m.margin, safe.y() + m.margin, width, std::max(0, safe.height() - 2 * m.margin));
 }
 
 void MainMenuForm::layOut()
@@ -1288,6 +1290,7 @@ void MainMenuForm::layOut()
 	const MainMenuMetrics &mm = currentMetrics();
 	laidOutWidth = layout.screenWidth();
 	laidOutHeight = layout.screenHeight();
+	laidOutSafeArea = layout.safeArea();
 	skinGeneration = skin.generation();
 	if (list && layout.size() != MenuSize::Compact)
 	{
@@ -1432,25 +1435,26 @@ void MainMenuForm::layOut()
 	list->setGeometry(x0, listTop, w, std::max(0, y - listTop));
 
 	// The info card, top right (only where it doesn't run into the panel)
+	const WzRect safe = layout.safeArea();
 	if (info)
 	{
 		const WzSize size = info->contentSize();
-		const int room = layout.screenWidth() - panel.right() - 2 * mm.margin;
+		const int room = safe.right() - panel.right() - 2 * mm.margin;
 		const int iw = std::min(size.width(), std::max(0, room));
-		info->setGeometry(layout.screenWidth() - mm.margin - iw, mm.margin, iw, size.height());
+		info->setGeometry(safe.right() - mm.margin - iw, safe.top() + mm.margin, iw, size.height());
 		info->show(room >= size.width() / 2);
 	}
-	// The copyright line: centered on the screen, or on the space right of the panel when that would overlap it
+	// The copyright line: centered on the safe area, or on the space right of the panel when that would overlap it
 	if (legal)
 	{
 		const int lw = legal->idealWidth();
 		const int lh = legal->idealHeight();
-		int lx = (layout.screenWidth() - lw) / 2;
+		int lx = safe.left() + (safe.width() - lw) / 2;
 		if (lx < panel.right() + mm.margin)
 		{
-			lx = panel.right() + (layout.screenWidth() - panel.right() - lw) / 2;
+			lx = panel.right() + (safe.right() - panel.right() - lw) / 2;
 		}
-		legal->setGeometry(std::max(panel.right() + 4, lx), layout.screenHeight() - mm.legalBottom - lh, std::min(lw, std::max(0, layout.screenWidth() - panel.right() - 8)), lh);
+		legal->setGeometry(std::max(panel.right() + 4, lx), safe.bottom() - mm.legalBottom - lh, std::min(lw, std::max(0, safe.right() - panel.right() - 8)), lh);
 	}
 	updateDividers();
 }
@@ -1725,7 +1729,7 @@ void MainMenuForm::run(W_CONTEXT *)
 			});
 		}
 	}
-	else if (skin.generation() != skinGeneration || layout.screenWidth() != laidOutWidth || layout.screenHeight() != laidOutHeight)
+	else if (skin.generation() != skinGeneration || layout.screenWidth() != laidOutWidth || layout.screenHeight() != laidOutHeight || !(layout.safeArea() == laidOutSafeArea))
 	{
 		layOut();
 	}

@@ -62,14 +62,20 @@ uint32_t publishedPanelAt = 0;
 
 }
 
-MenuLayout MenuLayout::forScreen(int width, int height)
+MenuLayout MenuLayout::forScreen(int width, int height, const WzScreenInsets &screenInsets)
 {
 	MenuLayout layout;
 	layout.width = std::max(1, width);
 	layout.height = std::max(1, height);
-	// How the screen compares with 1280 x 720 (the layouts' design size), by its tighter side
-	const float fit = std::min(static_cast<float>(layout.width) / 1280.f, static_cast<float>(layout.height) / 720.f);
-	if (layout.height < 480 || fit < 0.6f)
+	// (insets that leave less than a pixel are ignored)
+	if (screenInsets.left + screenInsets.right < layout.width && screenInsets.top + screenInsets.bottom < layout.height)
+	{
+		layout.insets = screenInsets;
+	}
+	const WzRect safe = layout.safeArea();
+	// How the safe area compares with 1280 x 720 (the layouts' design size), by its tighter side
+	const float fit = std::min(static_cast<float>(safe.width()) / 1280.f, static_cast<float>(safe.height()) / 720.f);
+	if (safe.height() < 480 || fit < 0.6f)
 	{
 		layout.menuSize = MenuSize::Compact;
 		layout.screenMargin = 10;
@@ -88,13 +94,13 @@ MenuLayout MenuLayout::forScreen(int width, int height)
 		layout.wideWidth = scaled(780);
 	}
 	// A narrow screen: the column takes at most half of it (but not less than fits a row), and Wide what fits
-	const int inner = layout.width - 2 * layout.screenMargin;
+	const int inner = safe.width() - 2 * layout.screenMargin;
 	layout.columnWidth = std::max(std::min(layout.columnWidth, inner), std::min(layout.columnWidth, std::max(inner / 2, 240)));
 	layout.wideWidth = std::min(layout.wideWidth, inner);
 	// Wide at the left grows with the screen: 61% of its width (780 of 1280, 940 of 1536), the Design Bay framed in
 	// the rest. At least the centered panel's width (780, 663 in Small), at most 1200, and only where the bay keeps
 	// a third of the screen
-	const int besideBay = layout.width - layout.screenMargin - (layout.width + 2) / 3;
+	const int besideBay = std::min(layout.width - (layout.width + 2) / 3 - safe.left() - layout.screenMargin, inner);
 	const int grown = std::min(std::max(layout.width * 61 / 100, layout.wideWidth), 1200);
 	layout.wideLeftWidth = (besideBay >= layout.wideWidth) ? std::min(grown, besideBay) : 0;
 	return layout;
@@ -105,11 +111,12 @@ const MenuLayout &MenuLayout::current()
 	static MenuLayout layout;
 	const int w = static_cast<int>(pie_GetVideoBufferWidth());
 	const int h = static_cast<int>(pie_GetVideoBufferHeight());
-	if (w != layout.width || h != layout.height)
+	const WzScreenInsets insets = wzGetSafeAreaInsets();
+	if (w != layout.width || h != layout.height || insets != layout.insets)
 	{
 		const MenuSize before = layout.menuSize;
 		const bool first = layout.width == 0;
-		layout = forScreen(w, h);
+		layout = forScreen(w, h, insets);
 		if (first || layout.menuSize != before)
 		{
 			debug(LOG_WZ, "Menu size: %s for %dx%d", menuSizeName(layout.menuSize), w, h);
@@ -123,24 +130,35 @@ MenuSize menuLayoutSize()
 	return MenuLayout::current().size();
 }
 
+WzRect MenuLayout::safeArea() const
+{
+	return WzRect(insets.left, insets.top, std::max(1, width - insets.left - insets.right), std::max(1, height - insets.top - insets.bottom));
+}
+
+WzRect MenuLayout::area() const
+{
+	const WzRect safe = safeArea();
+	return WzRect(safe.x() + screenMargin, safe.y() + screenMargin, std::max(0, safe.width() - 2 * screenMargin), std::max(0, safe.height() - 2 * screenMargin));
+}
+
 WzRect MenuLayout::panelRect(MenuPanelWidth panelWidth) const
 {
-	const int top = screenMargin;
-	const int panelHeight = height - 2 * screenMargin;
+	const WzRect safe = safeArea();
+	const WzRect inner = area();
 	switch (panelWidth)
 	{
 	case MenuPanelWidth::Column:
-		return WzRect(screenMargin, top, columnWidth, panelHeight);
+		return WzRect(inner.x(), inner.y(), columnWidth, inner.height());
 	case MenuPanelWidth::Wide:
-		if (wideWidth >= width - 2 * screenMargin - 40)
+		if (wideWidth >= inner.width() - 40)
 		{
 			break; // (as good as Full)
 		}
 		if (wideAtLeft())
 		{
-			return WzRect(screenMargin, top, wideLeftWidth, panelHeight);
+			return WzRect(inner.x(), inner.y(), wideLeftWidth, inner.height());
 		}
-		return WzRect((width - wideWidth) / 2, top, wideWidth, panelHeight);
+		return WzRect(safe.x() + (safe.width() - wideWidth) / 2, inner.y(), wideWidth, inner.height());
 	case MenuPanelWidth::Full:
 		break;
 	case MenuPanelWidth::Dialog:
@@ -151,12 +169,12 @@ WzRect MenuLayout::panelRect(MenuPanelWidth panelWidth) const
 		{
 			// The inset shrinks to the screen margin where the screen has less room than 1280 x 720 gives the panel
 			const float scale = menuSizeScale(menuSize);
-			const int insetX = std::max(screenMargin, std::min(static_cast<int>(90 * scale), (width - static_cast<int>(1100 * scale)) / 2));
-			const int insetY = std::max(screenMargin, std::min(static_cast<int>(50 * scale), (height - static_cast<int>(620 * scale)) / 2));
-			return WzRect(insetX, insetY, width - 2 * insetX, height - 2 * insetY);
+			const int insetX = std::max(screenMargin, std::min(static_cast<int>(90 * scale), (safe.width() - static_cast<int>(1100 * scale)) / 2));
+			const int insetY = std::max(screenMargin, std::min(static_cast<int>(50 * scale), (safe.height() - static_cast<int>(620 * scale)) / 2));
+			return WzRect(safe.x() + insetX, safe.y() + insetY, safe.width() - 2 * insetX, safe.height() - 2 * insetY);
 		}
 	}
-	return WzRect(screenMargin, top, width - 2 * screenMargin, panelHeight);
+	return inner;
 }
 
 bool MenuLayout::wideAtLeft() const
@@ -168,14 +186,14 @@ bool MenuLayout::baySideBySide(MenuPanelWidth panelWidth) const
 {
 	if (panelWidth == MenuPanelWidth::Wide)
 	{
-		return wideAtLeft() && wideWidth < width - 2 * screenMargin - 40;
+		return wideAtLeft() && wideWidth < area().width() - 40;
 	}
 	if (panelWidth != MenuPanelWidth::Column)
 	{
 		return false;
 	}
 	// The bay needs a fair share of the screen beside the column
-	return width - (screenMargin + columnWidth) >= width / 3;
+	return width - (area().x() + columnWidth) >= width / 3;
 }
 
 int MenuLayout::dialogX(int dialogWidth) const
@@ -185,7 +203,14 @@ int MenuLayout::dialogX(int dialogWidth) const
 	{
 		return publishedPanel.left() + (publishedPanel.width() - dialogWidth) / 2;
 	}
-	return (width - dialogWidth) / 2;
+	const WzRect safe = safeArea();
+	return safe.x() + (safe.width() - dialogWidth) / 2;
+}
+
+int MenuLayout::dialogY(int dialogHeight) const
+{
+	const WzRect safe = safeArea();
+	return safe.y() + (safe.height() - dialogHeight) / 2;
 }
 
 void MenuLayout::publishHints(const WzRect &panel, MenuPanelWidth panelWidth, const std::vector<WzRect> &others) const

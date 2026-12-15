@@ -2322,9 +2322,9 @@ void OptionsForm::openHelpPopover(const OptionInfo& optionInfo, const std::vecto
 	if (menuStyled)
 	{
 		// On a short screen, wider and so shorter, to fit under the control
-		const int32_t margin = currentMenuSkin().metrics().screenMargin;
-		const int32_t roomBelow = static_cast<int32_t>(screenHeight) - (parent->screenPosY() + parent->height()) - margin;
-		const int32_t widest = static_cast<int32_t>(screenWidth) - 2 * margin;
+		const WzRect area = MenuLayout::current().area();
+		const int32_t roomBelow = area.bottom() - (parent->screenPosY() + parent->height());
+		const int32_t widest = area.width();
 		while (helpWidget->height() > roomBelow && paragraphWidth < widest)
 		{
 			paragraphWidth = std::min(widest, paragraphWidth * 3 / 2);

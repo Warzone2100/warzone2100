@@ -111,15 +111,15 @@ void MenuDialogPanel::layOut()
 	MenuSkin &skin = currentMenuSkin();
 	const MenuMetrics &m = skin.metrics();
 	const MenuLayout &layout = MenuLayout::current();
-	const int maxW = layout.screenWidth() - 2 * layout.margin();
+	const int maxW = layout.area().width();
 	const int w = std::min(maxW, static_cast<int>(420 * m.scale) + (skin.size() == MenuSize::Compact ? 80 : 0));
 	const int innerW = w - 2 * m.panelPadX;
 	message->setGeometry(m.panelPadX, 0, innerW, 10);
 	const int titleH = iV_GetTextLineSize(skin.font(MenuFont::Title));
 	const int messageH = message->idealHeight();
 	const int buttonH = m.buttonHeight;
-	const int h = std::min(layout.screenHeight() - 2 * layout.margin(), m.panelPadTop + titleH + m.headerGap / 2 + messageH + m.barGap + m.gap + buttonH + m.panelPadBottom);
-	setGeometry(layout.dialogX(w), (layout.screenHeight() - h) / 2, w, h);
+	const int h = std::min(layout.area().height(), m.panelPadTop + titleH + m.headerGap / 2 + messageH + m.barGap + m.gap + buttonH + m.panelPadBottom);
+	setGeometry(layout.dialogX(w), layout.dialogY(h), w, h);
 	message->setGeometry(m.panelPadX, m.panelPadTop + titleH + m.headerGap / 2, innerW, std::max(0, h - m.panelPadTop - titleH - m.headerGap / 2 - buttonH - m.barGap - m.panelPadBottom));
 	int x = w - m.panelPadX;
 	for (auto &button : {confirm, cancel})

@@ -1148,6 +1148,7 @@ private:
 	uint32_t skinGeneration = UINT32_MAX;
 	int laidOutScreenW = 0;
 	int laidOutScreenH = 0;
+	WzRect laidOutSafeArea;
 	bool closed = false;
 };
 
@@ -1210,18 +1211,20 @@ void CampaignDialog::layOut()
 	const MenuLayout &layout = MenuLayout::current();
 	const bool compact = layout.compact();
 	skinGeneration = skin.generation();
+	const WzRect safe = layout.safeArea();
 	laidOutScreenW = layout.screenWidth();
 	laidOutScreenH = layout.screenHeight();
+	laidOutSafeArea = safe;
 	WzRect rect;
 	if (compact)
 	{
-		rect = WzRect(8, 8, std::max(0, layout.screenWidth() - 16), std::max(0, layout.screenHeight() - 16));
+		rect = WzRect(safe.x() + 8, safe.y() + 8, std::max(0, safe.width() - 16), std::max(0, safe.height() - 16));
 	}
 	else
 	{
-		const int w = std::min(layout.screenWidth() - 2 * layout.margin(), scaled(640, m));
-		const int marginY = std::min(scaled(50, m), layout.screenHeight() / 10);
-		rect = WzRect(layout.dialogX(w), marginY, w, std::max(0, layout.screenHeight() - 2 * marginY));
+		const int w = std::min(layout.area().width(), scaled(640, m));
+		const int marginY = std::min(scaled(50, m), safe.height() / 10);
+		rect = WzRect(layout.dialogX(w), safe.y() + marginY, w, std::max(0, safe.height() - 2 * marginY));
 	}
 	const int pad = m.panelPadX;
 	const MenuHeaderLines lines = MenuHeaderLines::make(skin, true);
@@ -1234,7 +1237,7 @@ void CampaignDialog::layOut()
 		const int needed = listTop + list->idealHeight() + m.barGap + barH + m.panelPadBottom;
 		if (needed < rect.height())
 		{
-			rect = WzRect(rect.x(), (layout.screenHeight() - needed) / 2, rect.width(), needed);
+			rect = WzRect(rect.x(), layout.dialogY(needed), rect.width(), needed);
 		}
 	}
 	setGeometry(rect.x(), rect.y(), rect.width(), rect.height());
@@ -1305,7 +1308,7 @@ void CampaignDialog::moveFocus(int direction)
 void CampaignDialog::run(W_CONTEXT *)
 {
 	const MenuLayout &layout = MenuLayout::current();
-	if (currentMenuSkin().generation() != skinGeneration || layout.screenWidth() != laidOutScreenW || layout.screenHeight() != laidOutScreenH)
+	if (currentMenuSkin().generation() != skinGeneration || layout.screenWidth() != laidOutScreenW || layout.screenHeight() != laidOutScreenH || !(layout.safeArea() == laidOutSafeArea))
 	{
 		layOut();
 	}

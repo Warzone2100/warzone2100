@@ -34,6 +34,7 @@
 #include "form.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/framework/input.h"
+#include "lib/framework/wzapp.h"
 
 #include <algorithm>
 
@@ -65,9 +66,12 @@ std::shared_ptr<PopoverWidget> PopoverWidget::makePopover(const std::shared_ptr<
 
 void PopoverWidget::repositionOnScreenRelativeToParent(const std::shared_ptr<WIDGET>& parent)
 {
-	// (the offset applies before the popover is kept on screen)
-	const int screenW = static_cast<int>(screenWidth);
-	const int screenH = static_cast<int>(screenHeight);
+	// (the offset applies before the popover is kept on screen, inside the safe area)
+	const WzScreenInsets safe = wzGetSafeAreaInsets();
+	const int left = safe.left;
+	const int top = safe.top;
+	const int right = static_cast<int>(screenWidth) - safe.right;
+	const int bottom = static_cast<int>(screenHeight) - safe.bottom;
 	int popOverX0 = 0;
 	switch (align)
 	{
@@ -81,16 +85,16 @@ void PopoverWidget::repositionOnScreenRelativeToParent(const std::shared_ptr<WID
 			break;
 	}
 	// Ensure full visibility on-screen (or, if it's wider than the screen, its left side's)
-	popOverX0 = std::max(0, std::min(popOverX0, screenW - width()));
+	popOverX0 = std::max(left, std::min(popOverX0, right - width()));
 
 	// (Ideally, with its top aligned with the bottom of the "parent" widget)
 	int popOverY0 = parent->screenPosY() + parent->height() + positionOffset.y;
-	if (popOverY0 + height() > screenH)
+	if (popOverY0 + height() > bottom)
 	{
 		// It doesn't fit below: above the "parent" widget, if it fits there
 		const int aboveY0 = parent->screenPosY() - positionOffset.y - height();
 		// Otherwise, as low as it fits (or, if it's taller than the screen, at the top)
-		popOverY0 = (aboveY0 >= 0) ? aboveY0 : std::max(0, screenH - height());
+		popOverY0 = (aboveY0 >= top) ? aboveY0 : std::max(top, bottom - height());
 	}
 	move(popOverX0, popOverY0);
 }
