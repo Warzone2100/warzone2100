@@ -35,6 +35,8 @@
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/ivis_opengl/piepalette.h"
 
+#include "../menu/menulayout.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -66,10 +68,10 @@ static void drawCaption()
 	{
 		return;
 	}
-	const WzRect& rect = s.hints.sceneRect;
+	const WzRect rect = s.hints.sceneRect.intersectionWith(MenuLayout::current().safeArea());
 	const int margin = 44;
 
-	// Measure: "BODY · PROPULSION · WEAPON", right-aligned at the bottom of the scene rect
+	// Measure: "BODY · PROPULSION · WEAPON", right-aligned at the bottom of the scene rect (its part in the safe area)
 	// (in the smaller font if it doesn't fit, not at all if that doesn't fit either)
 	auto measure = [](std::vector<std::unique_ptr<WzText>>& words, WzText& separator) {
 		int width = 0;
@@ -269,7 +271,8 @@ static std::vector<LabelPlacement> layoutPartLabels()
 		requests.push_back(request);
 		++index;
 	}
-	return layoutLabels(requests, s.hints.sceneRect, s.hints.occluders);
+	const WzRect area = s.hints.sceneRect.intersectionWith(MenuLayout::current().safeArea());
+	return layoutLabels(requests, area, s.hints.occluders);
 }
 
 static void drawLabels()

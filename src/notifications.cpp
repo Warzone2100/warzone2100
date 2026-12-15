@@ -985,7 +985,7 @@ void W_NOTIFICATION::buildInMenuSkin(bool canOfferDoNotShowAgain)
 	const MenuMetrics &m = skin.metrics();
 	const MenuLayout &layout = MenuLayout::current();
 	// (as the menus' dialogs: a little wider in the compact size)
-	const int w = std::max(1, std::min(layout.screenWidth() - 2 * layout.margin(), menuScaled(m, MENU_NOTIFICATION_WIDTH) + (skin.size() == MenuSize::Compact ? 80 : 0)));
+	const int w = std::max(1, std::min(layout.area().width(), menuScaled(m, MENU_NOTIFICATION_WIDTH) + (skin.size() == MenuSize::Compact ? 80 : 0)));
 	const int padX = menuNotificationPadX(m, isModal);
 	const int padTop = menuNotificationPadTop(m, isModal);
 	const int padBottom = menuScaled(m, isModal ? MENU_NOTIFICATION_MODAL_PAD_BOTTOM : MENU_NOTIFICATION_PAD_Y);
@@ -1129,16 +1129,17 @@ void W_NOTIFICATION::buildInMenuSkin(bool canOfferDoNotShowAgain)
 
 int W_NOTIFICATION::restingY() const
 {
+	const WzScreenInsets safe = wzGetSafeAreaInsets();
 	if (!inMenuSkin)
 	{
-		return isModal ? WZ_NOTIFICATION_TOP_MODAL_PADDING : WZ_NOTIFICATION_TOP_PADDING;
+		return safe.top + (isModal ? WZ_NOTIFICATION_TOP_MODAL_PADDING : WZ_NOTIFICATION_TOP_PADDING);
 	}
 	if (isModal)
 	{
-		// (a dialog: in the middle of the screen)
-		return std::max(0, (static_cast<int>(screenHeight) - height()) / 2);
+		// (a dialog: in the middle of the safe area)
+		return std::max(safe.top, MenuLayout::current().dialogY(height()));
 	}
-	return menuScaled(currentMenuSkin().metrics(), MENU_NOTIFICATION_TOP);
+	return safe.top + menuScaled(currentMenuSkin().metrics(), MENU_NOTIFICATION_TOP);
 }
 
 bool W_NOTIFICATION::doNotShowAgainChecked() const
@@ -1290,8 +1291,9 @@ bool W_NOTIFICATION::calculateNotificationWidgetPos()
 		return false;
 	}
 
-	// center horizontally in window
-	int x = std::max<int>((screenWidth - width()) / 2, 0);
+	// center horizontally in the safe area
+	const WzScreenInsets safe = wzGetSafeAreaInsets();
+	int x = std::max<int>(safe.left + (static_cast<int>(screenWidth) - safe.left - safe.right - width()) / 2, safe.left);
 	int y = 0; // set below
 	const int endingYPosition = restingY();
 

@@ -1310,8 +1310,9 @@ void OptionsBrowserForm::updateHelp()
 	const MenuLayout& layout = MenuLayout::current();
 	const WzRect anchor = helpAnchor ? helpAnchor() : WzRect(screenPosX(), screenPosY(), width(), height());
 	const int gap = static_cast<int>(std::lround(12.f * m.scale));
-	const int roomRight = layout.screenWidth() - layout.margin() - (anchor.right() + gap);
-	const int roomLeft = anchor.left() - gap - layout.margin();
+	const WzRect area = layout.area();
+	const int roomRight = area.right() - (anchor.right() + gap);
+	const int roomLeft = anchor.left() - gap - area.left();
 	const int minRoom = static_cast<int>(std::lround(200.f * m.scale));
 	// (beside the panel where there's room, at its right first)
 	const bool atRight = roomRight >= minRoom;
@@ -1348,8 +1349,8 @@ void OptionsBrowserForm::updateHelp()
 	// A card level with the row, as tall as its text, on the screen
 	const int room = atRight ? roomRight : roomLeft;
 	const int cardW = std::min(helpCard->idealWidth(), room);
-	const int screenTop = layout.margin();
-	const int screenBottom = layout.screenHeight() - layout.margin();
+	const int screenTop = area.top();
+	const int screenBottom = area.bottom();
 	const int cardH = helpCard->heightForWidth(cardW, screenBottom - screenTop);
 	// (kept within the panel's height when it fits there)
 	const int lowest = (cardH <= anchor.height() ? std::min(anchor.bottom(), screenBottom) : screenBottom) - cardH;

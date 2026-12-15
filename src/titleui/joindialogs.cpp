@@ -309,7 +309,7 @@ void JoinDialogPanel::layOut()
 	const MenuLayout &layout = MenuLayout::current();
 	skinGeneration = skin.generation();
 	const bool compact = layout.compact();
-	const int maxW = layout.screenWidth() - 2 * layout.margin();
+	const int maxW = layout.area().width();
 	const int w = std::max(0, std::min(maxW, compact ? 300 : scaled(480)));
 	const int pad = m.panelPadX;
 	const int innerW = std::max(0, w - 2 * pad);
@@ -396,7 +396,7 @@ void JoinDialogPanel::layOut()
 	y += compact ? m.gap : m.barGap + m.gap / 2;
 	const int buttonsTop = y;
 	y += buttonH + m.panelPadBottom;
-	const int maxH = layout.screenHeight() - 2 * layout.margin();
+	const int maxH = layout.area().height();
 	const int h = std::min(maxH, y);
 	const int shift = std::max(0, y - h);
 	int x = w - pad;
@@ -415,7 +415,7 @@ void JoinDialogPanel::layOut()
 		button->setGeometry(x - bw, buttonsTop - shift, bw, buttonH);
 		x -= bw + m.gap;
 	}
-	setGeometry(layout.dialogX(w), (layout.screenHeight() - h) / 2, w, h);
+	setGeometry(layout.dialogX(w), layout.dialogY(h), w, h);
 }
 
 void JoinDialogPanel::moveFocus(int direction)

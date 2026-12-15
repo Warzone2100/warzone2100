@@ -492,10 +492,11 @@ WzRect MenuScreenFrame::targetPanelRect() const
 	{
 		// (still centered, and inside the screen's margins)
 		const int preferred = static_cast<int>(preferredPanelWidth * currentMenuSkin().metrics().scale);
-		const int wanted = std::min(preferred, layout.screenWidth() - 2 * layout.margin());
+		const WzRect safe = layout.safeArea();
+		const int wanted = std::min(preferred, layout.area().width());
 		if (wanted > panel.width())
 		{
-			panel = WzRect((layout.screenWidth() - wanted) / 2, panel.y(), wanted, panel.height());
+			panel = WzRect(safe.x() + (safe.width() - wanted) / 2, panel.y(), wanted, panel.height());
 		}
 	}
 	if (maxPanelHeight > 0)

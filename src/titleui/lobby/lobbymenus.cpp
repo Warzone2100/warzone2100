@@ -35,6 +35,7 @@
 #include "lib/widget/paragraph.h"
 #include "lib/widget/widget.h"
 
+#include "src/titleui/menu/menulayout.h"
 #include "src/titleui/menu/menulist.h"
 
 #include <algorithm>
@@ -543,7 +544,7 @@ int32_t LobbyMenu::idealWidth()
 			width = std::max(width, row->idealWidth() + 2 * padding());
 		}
 	}
-	return std::min(width, static_cast<int>(screenWidth) - 2 * skin.metrics().screenMargin / 2);
+	return std::min(width, MenuLayout::current().safeArea().width() - skin.metrics().screenMargin);
 }
 
 int LobbyMenu::measureItems()
@@ -561,7 +562,7 @@ int LobbyMenu::measureItems()
 
 int32_t LobbyMenu::idealHeight()
 {
-	const int maxHeight = static_cast<int>(screenHeight) - currentMenuSkin().metrics().screenMargin;
+	const int maxHeight = MenuLayout::current().safeArea().height() - currentMenuSkin().metrics().screenMargin;
 	auto rows = shrinkingList.lock();
 	if (rows)
 	{

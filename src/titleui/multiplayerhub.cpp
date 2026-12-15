@@ -1610,7 +1610,7 @@ public:
 		const MenuMetrics &m = skin.metrics();
 		const MenuLayout &layout = MenuLayout::current();
 		const bool compact = layout.compact();
-		const int w = std::min(layout.screenWidth() - 2 * layout.margin(), compact ? 280 : scaled(340));
+		const int w = std::min(layout.area().width(), compact ? 280 : scaled(340));
 		const int pad = m.panelPadX;
 		rowH = compact ? std::max(m.toggleHeight + 4, 24) : m.toggleHeight + scaled(16);
 		int y = compact ? m.panelPadBottom : m.panelPadTop - scaled(4);
@@ -1631,7 +1631,7 @@ public:
 		chips->setGeometry(pad, y, w - 2 * pad, chips->height());
 		chips->setGeometry(pad, y, w - 2 * pad, chips->idealHeight());
 		y += chips->height() + m.panelPadBottom;
-		setGeometry(x(), this->y(), w, std::min(y, layout.screenHeight() - 2 * layout.margin()));
+		setGeometry(x(), this->y(), w, std::min(y, layout.area().height()));
 	}
 
 	/// Shows the filters (after a reset)
@@ -1807,7 +1807,7 @@ public:
 		const int buttonGap = compact ? 6 : scaled(8);
 		// (the buttons share the width evenly)
 		const int buttonsW = 2 * std::max(joinButton->idealWidth(), spectateButton->idealWidth()) + buttonGap;
-		const int w = std::min(layout.screenWidth() - 2 * layout.margin(), std::max(compact ? 320 : scaled(380), buttonsW + 2 * pad));
+		const int w = std::min(layout.area().width(), std::max(compact ? 320 : scaled(380), buttonsW + 2 * pad));
 		const int innerW = w - 2 * pad;
 		int y = padY;
 		titleY = y;
