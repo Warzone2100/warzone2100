@@ -137,6 +137,7 @@ struct MenuState
 	bool selected = false; ///< it is the chosen one (a row highlighted, a tab or segment that is on)
 	bool focused = false;  ///< keyboard or gamepad focus is on it (it gets the focus ring)
 	bool disabled = false;
+	bool lit = false;      ///< it asks for attention (ex. a new profile's name field): its border in the accent
 };
 
 enum class MenuButtonKind : uint8_t
@@ -379,8 +380,8 @@ public:
 	/// The text cursor in a field
 	virtual void drawCaret(int x, int y0, int y1) = 0;
 	/// Around a control that asks to be clicked (ex. Ready, once players should check it), at a strength from 0 to 1
-	/// that pulses
-	virtual void drawPulseRing(const WzRect &rect, MenuShapeKind kind, float strength) = 0;
+	/// that pulses, and `spread` pixels further out (a ring rippling out from it)
+	virtual void drawPulseRing(const WzRect &rect, MenuShapeKind kind, float strength, float spread = 0.f) = 0;
 	/// A thin line between list rows or sections
 	virtual void drawDivider(int x0, int x1, int y) = 0;
 	/// Around a control with keyboard or gamepad focus

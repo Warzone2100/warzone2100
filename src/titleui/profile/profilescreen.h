@@ -100,6 +100,7 @@ public:
 
 	void run(W_CONTEXT *psContext) override;
 	void display(int xOffset, int yOffset) override;
+	void displayRecursive(WidgetGraphicsContext const &context) override;
 	void geometryChanged() override;
 
 private:

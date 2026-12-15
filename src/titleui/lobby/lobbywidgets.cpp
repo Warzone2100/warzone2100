@@ -39,10 +39,12 @@
 #include "src/identitymarks.h"
 #include "src/init.h"
 #include "src/intimage.h"
+#include "src/titleui/menu/menulayout.h"
 #include "src/titleui/profile/profilewidgets.h"
 #include "src/vectorimageloader.h"
 
 #include <algorithm>
+#include <cmath>
 
 WzRect lobbyScreenRect(const WIDGET &widget, int xOffset, int yOffset)
 {
@@ -1104,6 +1106,14 @@ static void displayNoBox(WIDGET *, UDWORD, UDWORD)
 {
 }
 
+// A field that calls for attention
+constexpr uint32_t ATTENTION_PING_DELAY_MS = 300;
+constexpr uint32_t ATTENTION_PING_GAP_MS = 300;
+constexpr uint32_t ATTENTION_PING_MS = 900;
+constexpr int ATTENTION_PING_SPREAD = 12; ///< how far out a ring ripples (in the design's pixels)
+constexpr uint32_t ATTENTION_BREATH_MS = 2400;
+constexpr float ATTENTION_STEADY = 0.6f;  ///< the ring's strength with reduced motion
+
 std::shared_ptr<LobbyTextField> LobbyTextField::make(const WzString &placeholder, nonstd::optional<MenuIcon> icon, int maxLength)
 {
 	auto field = std::make_shared<LobbyTextField>();
@@ -1210,6 +1220,13 @@ void LobbyTextField::setOnCommit(const OnCommit &handler, bool onLeave)
 	}
 }
 
+void LobbyTextField::setCallsForAttention(bool value)
+{
+	asksForAttention = value;
+	attentionText = editBox->getString();
+	attentionStart = nonstd::nullopt;
+}
+
 bool LobbyTextField::editing() const
 {
 	return editBox->isEditing();
@@ -1261,6 +1278,42 @@ void LobbyTextField::run(W_CONTEXT *)
 	}
 	editBox->setTextColor(locked ? skin.colors().text2 : skin.colors().text);
 	editBox->setCursorColor(skin.colors().accentText);
+	if (asksForAttention && editBox->getString() != attentionText)
+	{
+		asksForAttention = false;
+	}
+}
+
+void LobbyTextField::drawAttentionRings(const WzRect &rect)
+{
+	MenuSkin &skin = currentMenuSkin();
+	if (menuReduceMotion())
+	{
+		skin.drawPulseRing(rect, focusShape(), ATTENTION_STEADY);
+		return;
+	}
+	const uint32_t now = wzGetTicks();
+	if (!attentionStart.has_value())
+	{
+		attentionStart = now;
+	}
+	const uint32_t t = now - attentionStart.value();
+	// two rings ripple out once (after the screen has settled), then a slow breath
+	for (uint32_t start : {ATTENTION_PING_DELAY_MS, ATTENTION_PING_DELAY_MS + ATTENTION_PING_GAP_MS})
+	{
+		if (t >= start && t < start + ATTENTION_PING_MS)
+		{
+			const float p = static_cast<float>(t - start) / static_cast<float>(ATTENTION_PING_MS);
+			const float out = 1.f - (1.f - p) * (1.f - p) * (1.f - p);
+			skin.drawPulseRing(rect, focusShape(), 0.95f * (1.f - p), out * static_cast<float>(scaled(skin, ATTENTION_PING_SPREAD)));
+		}
+	}
+	const uint32_t breathStart = ATTENTION_PING_DELAY_MS + ATTENTION_PING_GAP_MS + ATTENTION_PING_MS;
+	if (t >= breathStart)
+	{
+		const float phase = static_cast<float>((t - breathStart) % ATTENTION_BREATH_MS) / static_cast<float>(ATTENTION_BREATH_MS);
+		skin.drawPulseRing(rect, focusShape(), 0.12f + 0.48f * (0.5f - 0.5f * std::cos(phase * 6.2831853f)));
+	}
 }
 
 void LobbyTextField::display(int xOffset, int yOffset)
@@ -1271,6 +1324,7 @@ void LobbyTextField::display(int xOffset, int yOffset)
 	MenuState state = menuState();
 	state.focused = state.focused || editBox->isEditing();
 	state.disabled = state.disabled || locked;
+	state.lit = asksForAttention && !state.disabled;
 	skin.drawField(rect, state);
 	if (icon.has_value())
 	{

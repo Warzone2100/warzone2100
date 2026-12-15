@@ -399,6 +399,7 @@ void ProfileScreen::buildLeft()
 	typedNameKept.clear();
 	if (currentMode == ProfileScreenMode::Setup)
 	{
+		nameField->setCallsForAttention(nameField->getText().isEmpty());
 		nameField->setOnCommit([weakSelf](LobbyTextField &, const WzString &) {
 			if (auto self = weakSelf.lock())
 			{
@@ -895,6 +896,20 @@ void ProfileScreen::display(int xOffset, int yOffset)
 	MenuSkin &skin = currentMenuSkin();
 	const WzRect rect(xOffset + x() + paneRect.x(), yOffset + y() + paneRect.y(), paneRect.width(), paneRect.height());
 	skin.drawCard(rect, skin.colors().well, skin.colors().divider);
+}
+
+void ProfileScreen::displayRecursive(WidgetGraphicsContext const &context)
+{
+	WIDGET::displayRecursive(context);
+	// The name field's rings, over the list that would cut them, while the whole field shows
+	if (nameField && leftList && nameField->callsForAttention())
+	{
+		const WzRect field = nameField->screenGeometry();
+		if (field.width() > 0 && leftList->screenGeometry().contains(field))
+		{
+			nameField->drawAttentionRings(field);
+		}
+	}
 }
 
 // MARK: - The pickers
