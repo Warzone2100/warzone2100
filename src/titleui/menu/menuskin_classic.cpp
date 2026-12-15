@@ -241,7 +241,7 @@ public:
 
 	void drawField(const WzRect &rect, const MenuState &state) override
 	{
-		frame(rect, palette.wellSolid, state.focused || state.selected ? palette.litBorder : (state.hover ? palette.text2 : palette.divider), 1.f);
+		frame(rect, palette.wellSolid, state.lit ? palette.accent : (state.focused || state.selected ? palette.litBorder : (state.hover ? palette.text2 : palette.divider)), 1.f);
 	}
 
 	void drawCaret(int x, int y0, int y1) override
@@ -254,10 +254,10 @@ public:
 		pie_BoxFill(x0, y, x1, y + 1, palette.divider);
 	}
 
-	void drawPulseRing(const WzRect &rect, MenuShapeKind, float strength) override
+	void drawPulseRing(const WzRect &rect, MenuShapeKind, float strength, float spread) override
 	{
 		// As the old lobby's Ready box pulsed: its blue, from faint to full
-		const int gap = 2;
+		const int gap = 2 + static_cast<int>(std::lround(std::max(0.f, spread)));
 		PIELIGHT colour = pal_RGBA(3, 15, 252, 255);
 		colour.byte.a = static_cast<UBYTE>(std::round(std::max(0.f, std::min(1.f, strength)) * 255.f));
 		frame(WzRect(rect.left() - gap, rect.top() - gap, rect.width() + 2 * gap, rect.height() + 2 * gap), CLEAR, colour, 2.f);

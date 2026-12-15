@@ -456,7 +456,7 @@ public:
 	{
 		UiBoxStyle style = box(MenuShapeKind::Button, rect);
 		style.fill = palette.well;
-		style.border = state.focused || state.selected ? palette.litBorder : (state.hover ? palette.panelBorder : palette.divider);
+		style.border = state.lit ? palette.accent : (state.focused || state.selected ? palette.litBorder : (state.hover ? palette.panelBorder : palette.divider));
 		style.borderWidth = sizes.borderWidth;
 		draw(rect, style);
 	}
@@ -471,10 +471,10 @@ public:
 		pie_BoxFill(x0, y, x1, y + 1, palette.divider);
 	}
 
-	void drawPulseRing(const WzRect &rect, MenuShapeKind kind, float strength) override
+	void drawPulseRing(const WzRect &rect, MenuShapeKind kind, float strength, float spread) override
 	{
 		// The focus ring's shape, in the accent, from faint to full
-		const float gap = sizes.focusRingGap + sizes.focusRingWidth;
+		const float gap = sizes.focusRingGap + sizes.focusRingWidth + std::max(0.f, spread);
 		const float w = fx(rect.width()) + 2.f * gap;
 		const float h = fx(rect.height()) + 2.f * gap;
 		UiBoxStyle style = shape(kind, w, h);

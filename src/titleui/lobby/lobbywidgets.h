@@ -188,6 +188,12 @@ public:
 	void setOnTab(const std::function<void ()> &handler);
 	/// Called when Esc ends its editing (an Esc that only clears its text doesn't)
 	void setOnEscape(const std::function<void ()> &handler) { onEscape = handler; }
+	/// Asks to be filled in, until its text changes: its border in the accent, and the rings drawAttentionRings() draws
+	void setCallsForAttention(bool value);
+	bool callsForAttention() const { return asksForAttention; }
+	/// Two rings ripple out from it once, then a ring breathes around it. Its owner draws them over the screen, as a
+	/// list would cut them
+	void drawAttentionRings(const WzRect &rect);
 	bool editing() const;
 	void startEditing();
 	void activate() override;
@@ -208,6 +214,9 @@ private:
 	bool locked = false;
 	bool clearsOnCommit = false;
 	uint32_t skinGeneration = UINT32_MAX;
+	bool asksForAttention = false;
+	WzString attentionText;                   ///< the text when it started asking (a change ends it)
+	nonstd::optional<uint32_t> attentionStart; ///< when it was first drawn asking
 };
 
 /// A text field over several lines (ex. a note): the text wraps at the field's width, Enter types a new line, and
