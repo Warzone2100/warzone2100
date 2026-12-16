@@ -837,8 +837,17 @@ static void historyRegistryRegressions()
 		}
 		registry.beginFrame(generations);
 		expectTrue("config change restarts the history", !historyWriterFrame(registry, generations, A, 2));
+		const gfx_api::HistoryState readerAfterWriter = registry.state(A, 2);
+		expectTrue("reader after the writer, config changed", !readerAfterWriter.valid
+			&& readerAfterWriter.reason == gfx_api::HistoryInvalidReason::ConfigMismatch);
 		registry.beginFrame(generations);
 		expectState("frame after a config change", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
+
+		const gfx_api::HistoryState readerSameKey = registry.state(A, 2);
+		const gfx_api::HistoryState readerOldKey = registry.state(A, 1);
+		expectTrue("reader with the committed key", readerSameKey.valid);
+		expectTrue("reader with a stale key", !readerOldKey.valid
+			&& readerOldKey.reason == gfx_api::HistoryInvalidReason::ConfigMismatch);
 	}
 
 	{
