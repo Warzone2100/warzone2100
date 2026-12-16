@@ -708,6 +708,8 @@ static void historyPhysicalSurfaceTable()
 		HistorySlot::Current, 0, logical, logical);
 	expectPhysical("none current odd phase", SurfaceHistoryPolicy::None, PipelineSurfaceId::Count,
 		HistorySlot::Current, 1, logical, logical);
+	expectPhysical("partner named directly", SurfaceHistoryPolicy::PingPongPartner, logical,
+		HistorySlot::Previous, 0, partner, partner);
 }
 
 /// SurfaceGenerationSource stub: per-id counters the test bumps to simulate recreations.
