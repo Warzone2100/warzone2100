@@ -36,9 +36,12 @@ EOF
 # Exclusions:
 # - po/guide/* - don't want to include guide topics or extracted guide strings (handled separately below)
 # - data/mods/campaign/* - FOR NOW: exclude other campaign mods (until we decide how best to handle their strings)
+# - data/mp/multiplay/skirmish/wally* - Wally has no translatable strings, and xgettext (reading it as C++) warns about
+#   the apostrophes in its template literals
 find lib src data po -type f \
 	-not \( -path 'po/guide/*' -prune \) \
 	-not \( -path 'data/mods/campaign/*' -prune \) \
+	-not \( -path 'data/mp/multiplay/skirmish/wally*' -prune \) \
 	|
 	grep -e '\.c\(pp\|xx\)\?$' -e 'data.*strings.*\.txt$' -e 'data.*sequenceaudio.*\.tx.$' -e '\.slo$' -e '\.rmsg$' -e 'po/custom/.*\.txt' -e '\.js$' |
 	grep -v -e '\.lex\.c\(pp\|xx\)\?$' -e '\.tab\.c\(pp\|xx\)\?$' -e 'lib/netplay/miniupnpc/*' -e 'lib/betawidget/*' -e '_moc\.' -e 'po/custom/files.js' |
