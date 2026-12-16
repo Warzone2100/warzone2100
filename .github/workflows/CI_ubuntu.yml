@@ -93,7 +93,7 @@ jobs:
       - name: Build the Docker image
         working-directory: '${{ github.workspace }}/src'
         run: |
-          docker build --build-arg UID=$UID -f docker/${{ matrix.docker }}/Dockerfile -t ubuntu .
+          .ci/githubactions/docker_build_retry.sh --build-arg UID=$UID -f docker/${{ matrix.docker }}/Dockerfile -t ubuntu .
       - name: Compute build variables
         working-directory: '${{ github.workspace }}/src'
         run: |
@@ -455,7 +455,7 @@ jobs:
       - name: Build the Docker image
         working-directory: '${{ github.workspace }}/src'
         run: |
-          docker build --build-arg UID=$UID -f docker/ubuntu-24.04/Dockerfile -t ubuntu .
+          .ci/githubactions/docker_build_retry.sh --build-arg UID=$UID -f docker/ubuntu-24.04/Dockerfile -t ubuntu .
       - name: Prep Directories
         run: |
           mkdir -p "${{ github.workspace }}/build"
