@@ -8295,6 +8295,14 @@ void VkRoot::endPass(const gfx_api::CompiledPass* compiledPass)
 		{
 			perfSamplePassEnd(frameResources.drawCmdBuffer());
 			frameResources.endDrawCmdDebugLabel(perFrameResources_t::DebugLabelKind::Pass);
+			// Attachment writes get no pre-pass barrier, and the render passes' incoming dependencies don't cover compute.
+			if (_activePassDesc != nullptr && !_activePassDesc->sampledInputs.empty())
+			{
+				frameResources.drawCmdBuffer().pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+					vk::PipelineStageFlagBits::eEarlyFragmentTests | vk::PipelineStageFlagBits::eLateFragmentTests
+						| vk::PipelineStageFlagBits::eColorAttachmentOutput,
+					vk::DependencyFlags(), nullptr, nullptr, nullptr, vkDynLoader);
+			}
 		}
 		if (compiledPass != nullptr)
 		{
