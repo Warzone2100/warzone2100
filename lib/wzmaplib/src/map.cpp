@@ -408,7 +408,13 @@ static inline optional<uint32_t> jsonGetFileFormatVersion(const std::string& fil
 			debug(pCustomLogger, LOG_ERROR, "%s: \"version\" key is not a number", filename.c_str());
 			return nullopt;
 		}
-		fileFormatVersion = it_version->get<uint32_t>();
+		auto version = jsonGetIntegral<uint32_t>(*it_version);
+		if (!version.has_value())
+		{
+			debug(pCustomLogger, LOG_ERROR, "%s: \"version\" key is out of range", filename.c_str());
+			return nullopt;
+		}
+		fileFormatVersion = version.value();
 		if (fileFormatVersion == 1)
 		{
 			debug(pCustomLogger, LOG_ERROR, "%s: Unsupported file \"version\" (%" PRIu32 ") - version 1 lacks a \"version\" key", filename.c_str(), fileFormatVersion);
@@ -450,7 +456,7 @@ static inline optional<std::vector<T>> jsonGetListOfType(const nlohmann::json& o
 		}
 		// process non-array
 		try {
-			result.push_back(it->get<T>());
+			result.push_back(jsonGetIntegralOrThrow<T>(*it));
 		}
 		catch (const std::exception &e) {
 			debug(pCustomLogger, LOG_ERROR, "%s: Invalid \"%s\" (unable to convert to desired output type) for: %s; error: %s", jsonContext.filename, key.c_str(), jsonContext.jsonPath, e.what());
@@ -462,7 +468,7 @@ static inline optional<std::vector<T>> jsonGetListOfType(const nlohmann::json& o
 	try {
 		for (size_t idx = 0; idx < minItems; idx++)
 		{
-			result.push_back(it->at(idx).get<T>());
+			result.push_back(jsonGetIntegralOrThrow<T>(it->at(idx)));
 		}
 	}
 	catch (const std::exception &e) {
@@ -481,7 +487,7 @@ static inline optional<std::vector<T>> jsonGetListOfType(const nlohmann::json& o
 		try {
 			for (size_t idx = minItems; idx < it->size(); idx++)
 			{
-				if (it->at(idx).get<T>() != 0)
+				if (jsonGetIntegralOrThrow<T>(it->at(idx)) != 0)
 				{
 					debug(pCustomLogger, LOG_INFO_VERBOSE, "%s: Ignoring non-0 \"%s[%zu]\" for: %s", jsonContext.filename, key.c_str(), idx, jsonContext.jsonPath);
 				}
@@ -520,7 +526,7 @@ static optional<int8_t> jsonGetPlayerFromObj(const nlohmann::json& obj, MapType 
 				debug(pCustomLogger, LOG_INFO_VERBOSE, "Found \"player\" for non-campaign/savegame.");
 				// however, proceed anyway (for now)
 			}
-			return it->get<int8_t>();
+			return jsonGetIntegral<int8_t>(*it);
 		}
 		// otherwise, invalid json type
 		return nullopt;
@@ -537,7 +543,7 @@ static optional<int8_t> jsonGetPlayerFromObj(const nlohmann::json& obj, MapType 
 			// invalid json type
 			return nullopt;
 		}
-		return it->get<int8_t>();
+		return jsonGetIntegral<int8_t>(*it);
 	}
 	// No player info found!
 	return nullopt;
@@ -607,7 +613,13 @@ static inline bool jsonGetBaseMapObjectInfo(T& mapObj, uint32_t jsonFileVersion,
 			debug(pCustomLogger, LOG_ERROR, "%s: Unexpected type of \"id\" key (expecting number) for: %s", jsonContext.filename, jsonContext.jsonPath);
 			return false;
 		}
-		uint32_t id = jsonObj["id"].get<uint32_t>();
+		auto idOpt = jsonGetIntegral<uint32_t>(*it_id);
+		if (!idOpt.has_value())
+		{
+			debug(pCustomLogger, LOG_ERROR, "%s: \"id\" value is out of range for: %s", jsonContext.filename, jsonContext.jsonPath);
+			return false;
+		}
+		uint32_t id = idOpt.value();
 		if (id > 0)
 		{
 			mapObj.id = id;

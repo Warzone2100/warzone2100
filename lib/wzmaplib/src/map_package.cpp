@@ -628,7 +628,7 @@ optional<LevelDetails> loadLevelDetails_JSON(const std::string& levelJsonFile, I
 			return nullopt;
 		}
 		details.type = typeOpt.value();
-		auto playersNum = mRoot.at("players").get<unsigned>();
+		auto playersNum = jsonGetIntegralOrThrow<unsigned>(mRoot.at("players"));
 		if (playersNum < 1 || playersNum > MAX_PLAYERS)
 		{
 			debug(pCustomLogger, LOG_ERROR, "Invalid \"players\" value: %u", playersNum);
@@ -985,17 +985,17 @@ static optional<GamInfo> loadGamFile_JSON(const std::string& filePath, IOProvide
 
 	try {
 		// Get required properties
-		version = mRoot.at("version").get<uint32_t>();
+		version = jsonGetIntegralOrThrow<uint32_t>(mRoot.at("version"));
 		if (version < 7)
 		{
 			debug(pCustomLogger, LOG_WARNING, "Unexpected gam.json version (%" PRIu32 ") in: %s", version, filePath.c_str());
 		}
-		gamInfo.gameTime = mRoot.at("gameTime").get<uint32_t>();
-		gamInfo.GameType = mRoot.at("GameType").get<uint32_t>();
-		gamInfo.ScrollMinX = mRoot.at("ScrollMinX").get<int32_t>();
-		gamInfo.ScrollMinY = mRoot.at("ScrollMinY").get<int32_t>();
-		gamInfo.ScrollMaxX = mRoot.at("ScrollMaxX").get<uint32_t>();
-		gamInfo.ScrollMaxY = mRoot.at("ScrollMaxY").get<uint32_t>();
+		gamInfo.gameTime = jsonGetIntegralOrThrow<uint32_t>(mRoot.at("gameTime"));
+		gamInfo.GameType = jsonGetIntegralOrThrow<uint32_t>(mRoot.at("GameType"));
+		gamInfo.ScrollMinX = jsonGetIntegralOrThrow<int32_t>(mRoot.at("ScrollMinX"));
+		gamInfo.ScrollMinY = jsonGetIntegralOrThrow<int32_t>(mRoot.at("ScrollMinY"));
+		gamInfo.ScrollMaxX = jsonGetIntegralOrThrow<uint32_t>(mRoot.at("ScrollMaxX"));
+		gamInfo.ScrollMaxY = jsonGetIntegralOrThrow<uint32_t>(mRoot.at("ScrollMaxY"));
 		auto levelNameStr = mRoot.at("levelName").get<std::string>();
 		strncpy(gamInfo.levelName, levelNameStr.c_str(), OLD_MAX_LEVEL_SIZE - 1);
 		gamInfo.levelName[OLD_MAX_LEVEL_SIZE - 1] = '\0';

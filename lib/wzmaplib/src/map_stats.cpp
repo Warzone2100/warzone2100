@@ -566,7 +566,7 @@ bool MapStatsConfiguration::loadFromStructureJSON(const std::string& structureJS
 		if (width_it != it.value().end() && width_it->is_number())
 		{
 			try {
-				sizeInfo.baseWidth = width_it->get<uint32_t>();
+				sizeInfo.baseWidth = jsonGetIntegralOrThrow<uint32_t>(*width_it);
 			} catch (std::exception&) {
 				continue;
 			}
@@ -575,7 +575,7 @@ bool MapStatsConfiguration::loadFromStructureJSON(const std::string& structureJS
 		if (breadth_it != it.value().end() && breadth_it->is_number())
 		{
 			try {
-				sizeInfo.baseBreadth = breadth_it->get<uint32_t>();
+				sizeInfo.baseBreadth = jsonGetIntegralOrThrow<uint32_t>(*breadth_it);
 			} catch (std::exception&) {
 				continue;
 			}

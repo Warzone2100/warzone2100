@@ -28,6 +28,10 @@
 #pragma once
 
 #include <string>
+#include <cmath>
+#include <cstdint>
+#include <stdexcept>
+#include <type_traits>
 
 #include <nlohmann/json.hpp>
 #include <nonstd/optional.hpp>
@@ -41,5 +45,45 @@ class LoggingProtocol;
 
 optional<nlohmann::json> loadJsonObjectFromFile(const std::string& filename, WzMap::IOProvider& mapIO, WzMap::LoggingProtocol* pCustomLogger = nullptr);
 bool saveOrderedJsonObjectToFile(const nlohmann::ordered_json& jsonObj, const std::string& filename, IOProvider& mapIO, LoggingProtocol* pCustomLogger = nullptr);
+
+// Convert a JSON number to integral type T, truncating a float toward zero.
+// Returns nullopt if the value is not a number, or is a float that is not finite or outside int64_t range.
+template <typename T>
+optional<T> jsonGetIntegral(const nlohmann::json& j)
+{
+	static_assert(std::is_integral<T>::value && sizeof(T) <= sizeof(int64_t), "T must be an integral type of at most 64 bits");
+	if (!j.is_number())
+	{
+		return nullopt;
+	}
+	if (!j.is_number_float())
+	{
+		return j.get<T>();
+	}
+	const double d = j.get<double>();
+	// [-2^63, 2^63) is exactly the range of doubles whose truncation fits in int64_t
+	if (!std::isfinite(d) || d < -9223372036854775808.0 || d >= 9223372036854775808.0)
+	{
+		return nullopt;
+	}
+	return static_cast<T>(static_cast<int64_t>(d));
+}
+
+// Like jsonGetIntegral, but throws like get<T>() instead of returning nullopt.
+// For use inside existing try/catch blocks.
+template <typename T>
+T jsonGetIntegralOrThrow(const nlohmann::json& j)
+{
+	if (!j.is_number())
+	{
+		return j.get<T>();
+	}
+	auto result = jsonGetIntegral<T>(j);
+	if (!result.has_value())
+	{
+		throw std::out_of_range("JSON number is out of range");
+	}
+	return result.value();
+}
 
 } // namespace WzMap
