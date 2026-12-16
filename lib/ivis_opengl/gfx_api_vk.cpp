@@ -7974,7 +7974,7 @@ void VkRoot::warmCompiledRenderGraph(std::vector<gfx_api::RenderPassDesc>& passe
 
 	for (gfx_api::CompiledPass& compiledPass : compiledPasses)
 	{
-		if (compiledPass.skipped)
+		if (compiledPass.skipped || compiledPass.desc.kind == gfx_api::PassKind::Compute)
 		{
 			continue;
 		}
