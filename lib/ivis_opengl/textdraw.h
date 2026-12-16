@@ -215,6 +215,8 @@ int iV_GetTextLineSize(iV_fonts fontID);
 unsigned int iV_GetTextWidth(const WzString& String, iV_fonts fontID);
 unsigned int iV_GetCountedTextWidth(const char *string, size_t string_length, iV_fonts fontID);
 unsigned int iV_GetCharWidth(uint32_t charCode, iV_fonts fontID);
+// Whether the font (or the face it uses for the character's script) has a glyph for the character
+bool iV_CanDrawCharacter(uint32_t charCode, iV_fonts fontID);
 
 unsigned int iV_GetTextHeight(const char *string, iV_fonts fontID);
 void iV_SetTextColour(PIELIGHT colour);
