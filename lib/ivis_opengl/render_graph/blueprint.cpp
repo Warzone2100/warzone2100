@@ -192,12 +192,13 @@ bool validateHistoryUsage(const std::vector<BlueprintPass>& passes)
 		}
 		for (const BlueprintHistoryRead& read : pass.historyReads)
 		{
-			readsPrevious[static_cast<size_t>(read.surface)] = true;
 			if (!isHistorySurface(read.surface) || writerPass[static_cast<size_t>(read.surface)] < 0)
 			{
 				ASSERT(false, "Graphics history read of surface %u has no writer", static_cast<unsigned>(read.surface));
 				ok = false;
+				continue;
 			}
+			readsPrevious[static_cast<size_t>(read.surface)] = true;
 		}
 	}
 
