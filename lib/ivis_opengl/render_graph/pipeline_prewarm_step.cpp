@@ -53,7 +53,9 @@ bool PipelinePrewarmJob::step(std::chrono::microseconds budget)
 		// The pipelines of one pass (as many as the budget allows), in its render pass
 		const size_t compiledIndex = _items[_next].compiledIndex;
 		const CompiledPass& compiled = _compileResult.passes[compiledIndex];
-		if (!ctx.beginPipelinePrewarm(_passes[compiled.graphIndex], compiled))
+		// Compute pipelines don't depend on a render pass.
+		const bool compute = compiled.desc.kind == PassKind::Compute;
+		if (!compute && !ctx.beginPipelinePrewarm(_passes[compiled.graphIndex], compiled))
 		{
 			// (its layout can't be made: its frames will build what they bind)
 			while (!finished() && _items[_next].compiledIndex == compiledIndex)
@@ -68,7 +70,10 @@ bool PipelinePrewarmJob::step(std::chrono::microseconds budget)
 			++_next;
 		} while (!finished() && _items[_next].compiledIndex == compiledIndex
 			&& std::chrono::steady_clock::now() - start < budget);
-		ctx.endPipelinePrewarm();
+		if (!compute)
+		{
+			ctx.endPipelinePrewarm();
+		}
 		if (std::chrono::steady_clock::now() - start >= budget)
 		{
 			break;
