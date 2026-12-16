@@ -83,6 +83,13 @@ bool HistoryRegistry::findTracked(PipelineSurfaceId logical, size_t& index, Pipe
 	return false;
 }
 
+bool HistoryRegistry::slotsUnchangedSinceCommit(const Entry& entry, PipelineSurfaceId logical,
+	PipelineSurfaceId partner, const SurfaceGenerationSource& generations)
+{
+	return entry.generationA == generations.pipelineSurfaceGeneration(logical)
+		&& entry.generationB == generations.pipelineSurfaceGeneration(partner);
+}
+
 void HistoryRegistry::setHistorySurfaces(std::vector<TrackedHistorySurface> surfaces)
 {
 	ASSERT_OR_RETURN(, _frameIndex == 0, "install the history surface set before the first beginFrame");
@@ -93,6 +100,7 @@ void HistoryRegistry::setHistorySurfaces(std::vector<TrackedHistorySurface> surf
 void HistoryRegistry::beginFrame(const SurfaceGenerationSource& generations)
 {
 	++_frameIndex;
+	_generations = &generations;
 	for (const TrackedHistorySurface& surface : _tracked)
 	{
 		const size_t index = static_cast<size_t>(surface.logical);
@@ -140,7 +148,15 @@ HistoryState HistoryRegistry::state(PipelineSurfaceId logical) const
 	size_t index = 0;
 	PipelineSurfaceId partner = PipelineSurfaceId::Count;
 	ASSERT_OR_RETURN({}, findTracked(logical, index, partner), "state on non-history surface %u", static_cast<unsigned>(logical));
-	return _entries[index].thisFrame;
+	const Entry& entry = _entries[index];
+	if (entry.thisFrame.valid && _generations != nullptr
+		&& !slotsUnchangedSinceCommit(entry, logical, partner, *_generations))
+	{
+		HistoryState recreated {};
+		recreated.reason = HistoryInvalidReason::SlotRecreated;
+		return recreated;
+	}
+	return entry.thisFrame;
 }
 
 bool HistoryRegistry::configMatches(PipelineSurfaceId logical, uint64_t configKey)
@@ -175,7 +191,13 @@ void HistoryRegistry::commit(PipelineSurfaceId logical, uint64_t configKey, bool
 	{
 		return;
 	}
-	const bool continued = continuedHistory && entry.thisFrame.valid;
+	const bool slotsUnchanged = slotsUnchangedSinceCommit(entry, logical, partner, generations);
+	const bool continued = continuedHistory && entry.thisFrame.valid && slotsUnchanged;
+	if (entry.thisFrame.valid && !slotsUnchanged)
+	{
+		entry.thisFrame = {};
+		entry.thisFrame.reason = HistoryInvalidReason::SlotRecreated;
+	}
 	entry.framesAccumulated = continued ? entry.framesAccumulated + 1u : 1u;
 	entry.lastCommitFrame = _frameIndex;
 	entry.generationA = generations.pipelineSurfaceGeneration(logical);
