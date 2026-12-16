@@ -544,6 +544,21 @@ static constexpr bool catalogRowsEquivalentIgnoringHistory(const PipelineSurface
 		&& a.extentDivisor == b.extentDivisor;
 }
 
+// Not constexpr, so a failing rule stops constant evaluation at its marker and the compile error names it.
+[[maybe_unused]] static bool catalogRule_allocateRowNeedsStorageKind(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_wsiRowHasNoStorageKind(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_gpuUsageMatchesStorageKind(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_onlyShadowMapIsPersistent(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_matchCompanionNeedsPrecedingCompanion(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_scenePostEffectRowNeedsSceneEffect(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_contactShadowsRowOwnership(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_sceneEffectOnlyOnEffectRows(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_blurRowNeedsBlurOwner(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_historyRowNeedsPartner(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_historyPairRules(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_nonHistoryRowNamesNoPartner(size_t) { return false; }
+[[maybe_unused]] static bool catalogRule_exactlyOnePersistentRow(size_t) { return false; }
+
 /// Every catalog rule, evaluated at compile time. Returns false on the first violation;
 /// the static_assert below pins the whole table.
 static constexpr bool pipelineSurfaceCatalogIsValid()
@@ -556,12 +571,12 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 		{
 			if (cat.storageKind == SurfaceStorageKind::None)
 			{
-				return false; // Allocate row must set storageKind
+				return catalogRule_allocateRowNeedsStorageKind(i);
 			}
 		}
 		else if (cat.storageKind != SurfaceStorageKind::None)
 		{
-			return false; // WSI row must use storageKind None
+			return catalogRule_wsiRowHasNoStorageKind(i);
 		}
 
 		SurfaceGpuUsage expected = SurfaceGpuUsage::None;
@@ -589,7 +604,7 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 		}
 		if (cat.gpuUsage != expected)
 		{
-			return false; // gpuUsage must match storageKind
+			return catalogRule_gpuUsageMatchesStorageKind(i);
 		}
 
 		if (cat.lifetimePolicy == SurfaceLifetimePolicy::Persistent)
@@ -597,7 +612,7 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 			++persistentCount;
 			if (static_cast<PipelineSurfaceId>(i) != PipelineSurfaceId::ShadowMap)
 			{
-				return false; // only ShadowMap is Persistent
+				return catalogRule_onlyShadowMapIsPersistent(i);
 			}
 		}
 
@@ -606,7 +621,7 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 			if (cat.formatCompanion == PipelineSurfaceId::Count
 				|| static_cast<size_t>(cat.formatCompanion) >= i)
 			{
-				return false; // MatchCompanion needs a preceding formatCompanion
+				return catalogRule_matchCompanionNeedsPrecedingCompanion(i);
 			}
 		}
 
@@ -614,7 +629,7 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 		{
 			if (cat.sceneEffect == ScenePostEffectId::Count)
 			{
-				return false; // ScenePostEffect row requires sceneEffect
+				return catalogRule_scenePostEffectRowNeedsSceneEffect(i);
 			}
 		}
 		else if (cat.enablePolicy == SurfaceEnablePolicy::ContactShadows)
@@ -622,14 +637,14 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 			if (cat.sceneEffect != ScenePostEffectId::Count
 				|| cat.blurOwner != BlurOwnerId::ContactShadows)
 			{
-				return false; // ContactShadows row: no sceneEffect, blurOwner ContactShadows
+				return catalogRule_contactShadowsRowOwnership(i); // ContactShadows row: no sceneEffect, blurOwner ContactShadows
 			}
 		}
 		else if (cat.enablePolicy != SurfaceEnablePolicy::SeparateBlurBuffers)
 		{
 			if (cat.sceneEffect != ScenePostEffectId::Count)
 			{
-				return false; // sceneEffect is only valid for effect-owned rows
+				return catalogRule_sceneEffectOnlyOnEffectRows(i);
 			}
 		}
 		if (cat.blurResolutionStage != BlurResolutionStage::None
@@ -637,7 +652,7 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 		{
 			if (cat.blurOwner == BlurOwnerId::None)
 			{
-				return false; // blur row requires blurOwner
+				return catalogRule_blurRowNeedsBlurOwner(i);
 			}
 		}
 
@@ -646,7 +661,7 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 			if (cat.historyPartner == PipelineSurfaceId::Count
 				|| static_cast<size_t>(cat.historyPartner) >= PIPELINE_SURFACE_COUNT)
 			{
-				return false; // history row needs a partner
+				return catalogRule_historyRowNeedsPartner(i);
 			}
 			const PipelineSurfaceCatalogEntry& partner = PIPELINE_SURFACE_CATALOG[static_cast<size_t>(cat.historyPartner)];
 			if (partner.historyPartner != static_cast<PipelineSurfaceId>(i)
@@ -657,15 +672,15 @@ static constexpr bool pipelineSurfaceCatalogIsValid()
 				|| (cat.storageKind != SurfaceStorageKind::StorageColor2D
 					&& cat.storageKind != SurfaceStorageKind::SampledColor2D))
 			{
-				return false; // history pair rules: symmetric partners, mirrored fields, single-sample, sampled color kind
+				return catalogRule_historyPairRules(i); // history pair rules: symmetric partners, mirrored fields, single-sample, sampled color kind
 			}
 		}
 		else if (cat.historyPartner != PipelineSurfaceId::Count)
 		{
-			return false; // non-history row must not name a partner
+			return catalogRule_nonHistoryRowNamesNoPartner(i);
 		}
 	}
-	return persistentCount == 1;
+	return persistentCount == 1 || catalogRule_exactlyOnePersistentRow(persistentCount);
 }
 
 static_assert(pipelineSurfaceCatalogIsValid(),
