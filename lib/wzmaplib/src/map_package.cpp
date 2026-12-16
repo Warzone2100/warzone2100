@@ -46,7 +46,7 @@ static std::string gamFilePathFromMapFolderPath(const std::string& mapFolderPath
 {
 	// Remove any trailing slash(es) and append .gam on the end of the mapFolderPath
 	std::string gamFilePath = mapFolderPath;
-	while (!gamFilePath.empty() && strEndsWith(mapFolderPath, pathSeparator))
+	while (!gamFilePath.empty() && strEndsWith(gamFilePath, pathSeparator))
 	{
 		gamFilePath.pop_back();
 	}
@@ -498,7 +498,7 @@ optional<LevelDetails> loadLevelDetails_LEV(const std::string& levelFile, IOProv
 			}
 			else
 			{
-				debug(pCustomLogger, LOG_ERROR, "Unknown / unsupported license in .lev file: \"%s\"", license.c_str());
+				debug(pCustomLogger, LOG_ERROR, "Unknown / unsupported license in .lev file: \"%s\"", licenseIdentifier.c_str());
 			}
 		}
 	};
