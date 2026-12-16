@@ -122,7 +122,6 @@ std::vector<RenderPassDesc> BlueprintMaterializer::materialize(const PassGraphTo
 		auto& ctx = gfx_api::context::get();
 		const auto resolveComputeImage = [this, &ctx](const BlueprintComputeImage& image) {
 			ComputeImageUse use;
-			use.texture = ctx.getPipelineSurface(image.surface);
 			use.arrayLayer = image.arrayLayer;
 			use.mipLevel = image.mipLevel;
 			const PipelineSurfaceId physical = historyPhysicalSurface(image.surface,
