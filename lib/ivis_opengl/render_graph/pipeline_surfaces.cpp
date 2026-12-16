@@ -825,7 +825,8 @@ PipelineSurfaceId historyPhysicalSurface(const PipelineSurfaceCatalogEntry& cat,
 		ASSERT(slot == HistorySlot::Current, "Previous slot requested for non-history surface %u", static_cast<unsigned>(logical));
 		return logical;
 	}
-	ASSERT(cat.historyPolicy == SurfaceHistoryPolicy::PingPong, "History partner %u named directly", static_cast<unsigned>(logical));
+	ASSERT_OR_RETURN(logical, cat.historyPolicy == SurfaceHistoryPolicy::PingPong,
+		"History partner %u named directly", static_cast<unsigned>(logical));
 	const bool partner = ((phase & 1u) != 0u) != (slot == HistorySlot::Previous);
 	return partner ? cat.historyPartner : logical;
 }
