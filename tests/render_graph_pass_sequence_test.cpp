@@ -31,6 +31,7 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <initializer_list>
 #include <map>
 #include <source_location>
@@ -810,6 +811,15 @@ static bool historyWriterFrame(gfx_api::HistoryRegistry& registry, const gfx_api
 	return continued;
 }
 
+static int historyMismatchDiagnostics = 0;
+static void countHistoryMismatchDiagnostic(void**, const char* msg, code_part)
+{
+	if (std::strstr(msg, "config-mismatched") != nullptr)
+	{
+		++historyMismatchDiagnostics;
+	}
+}
+
 static void historyRegistryRegressions()
 {
 	using gfx_api::PipelineSurfaceId;
@@ -829,6 +839,20 @@ static void historyRegistryRegressions()
 		expectTrue("config change restarts the history", !historyWriterFrame(registry, generations, A, 2));
 		registry.beginFrame(generations);
 		expectState("frame after a config change", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
+	}
+
+	{
+		debug_enable_switch("error"); // debug_init never runs in this binary
+		debug_register_callback(countHistoryMismatchDiagnostic, nullptr, nullptr, nullptr);
+		StubGenerations generations;
+		gfx_api::HistoryRegistry registry;
+		registry.setHistorySurfaces({ {A, Ap} });
+		for (uint64_t frame = 0; frame < 400; ++frame)
+		{
+			registry.beginFrame(generations);
+			historyWriterFrame(registry, generations, A, 1000 + frame);
+		}
+		expectTrue("a per-frame config key is diagnosed once", historyMismatchDiagnostics == 1);
 	}
 }
 

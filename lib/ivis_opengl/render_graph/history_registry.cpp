@@ -156,7 +156,7 @@ bool HistoryRegistry::configMatches(PipelineSurfaceId logical, uint64_t configKe
 	}
 	if (entry.thisFrame.valid && ++entry.configMismatchStreak == kConfigMismatchWarnFrames)
 	{
-		debug(LOG_3D, "History surface %u stays config-mismatched for %u frames: the config key "
+		debug(LOG_ERROR, "History surface %u stays config-mismatched for %u frames: the config key "
 			"likely hashes a per-frame input such as the camera or the clock",
 			static_cast<unsigned>(logical), static_cast<unsigned>(kConfigMismatchWarnFrames));
 	}
@@ -181,7 +181,6 @@ void HistoryRegistry::commit(PipelineSurfaceId logical, uint64_t configKey, bool
 	entry.generationA = generations.pipelineSurfaceGeneration(logical);
 	entry.generationB = generations.pipelineSurfaceGeneration(partner);
 	entry.configKey = configKey;
-	entry.configMismatchStreak = 0;
 	entry.committedThisFrame = true;
 }
 
