@@ -3949,11 +3949,15 @@ bool gl_context::getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> c
 	auto image = std::make_unique<iV_Image>();
 	auto width = m_viewport[2];
 	auto height = m_viewport[3];
-	bool allocateResult = image->allocate(width, height, channelsPerPixel); // RGB
+	bool allocateResult = image->allocate(width, height, (gles) ? 4 : channelsPerPixel); // RGB (or RGBA)
 	ASSERT_OR_RETURN(false, allocateResult, "Failed to allocate buffer");
 
 	glPixelStorei(GL_PACK_ALIGNMENT, 1);
-	glReadPixels(0, 0, image->width(), image->height(), GL_RGB, GL_UNSIGNED_BYTE, image->bmp_w());
+	glReadPixels(0, 0, image->width(), image->height(), (gles) ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, image->bmp_w());
+	if (gles)
+	{
+		ASSERT_OR_RETURN(false, image->convert_channels({0, 1, 2}), "Failed to convert the screenshot to RGB");
+	}
 
 	callback(std::move(image));
 
