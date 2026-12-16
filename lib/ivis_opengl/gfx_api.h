@@ -1508,6 +1508,12 @@ namespace gfx_api
 			dispatch(groups(threadsX, local.x), groups(threadsY, local.y), groups(threadsZ, local.z));
 		}
 
+		/// Build this pipeline ahead of its first use
+		static void prewarm()
+		{
+			get();
+		}
+
 		bool recompile()
 		{
 			ASSERT(shader_is_compute(shader_catalog(Shader)), "compute_pipeline_helper requires a compute catalog row");
