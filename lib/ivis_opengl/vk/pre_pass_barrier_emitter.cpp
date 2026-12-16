@@ -148,11 +148,8 @@ void PrePassBarrierEmitter::emitBatch(const gfx_api::ExecutionBatch& batch,
 			if (barrierOp.producerScope == gfx_api::ReadProducerScope::External)
 			{
 				const TrackedImageState tracked = _tracker.state(subresource);
-				if (tracked.stages)
-				{
-					recipe.srcStage = tracked.stages;
-					recipe.srcAccess = tracked.writeAccess;
-				}
+				recipe.srcStage |= tracked.stages;
+				recipe.srcAccess |= tracked.writeAccess;
 			}
 			appendImageBarrier(_scratch, srcStage, dstStage,
 				barrierOp.texture, barrierOp.arrayLayer, barrierOp.mipLevel,
