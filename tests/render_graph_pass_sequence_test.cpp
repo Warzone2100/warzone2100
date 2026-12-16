@@ -748,7 +748,7 @@ static void historyRegistryLifecycle()
 	expectTrue("phase tracks the frame index", registry.phase() == 1u);
 
 	// A commit this frame seeds the next frame only.
-	registry.commit(A, 42, generations);
+	registry.commit(A, 42, true, generations);
 	expectState("commit seeds the next frame", registry, A, false, 0);
 
 	// Frame 2: valid, one frame accumulated, config key recorded.
@@ -759,18 +759,18 @@ static void historyRegistryLifecycle()
 	expectState("never-committed surface", registry, B, false, 0);
 
 	// Consecutive commits accumulate.
-	registry.commit(A, 42, generations);
+	registry.commit(A, 42, true, generations);
 	registry.beginFrame(generations);
 	expectState("second consecutive frame", registry, A, true, 2, gfx_api::HistoryInvalidReason::None);
 
 	// Recreating either slot invalidates (commit first, so the streak is otherwise intact).
-	registry.commit(A, 42, generations);
+	registry.commit(A, 42, true, generations);
 	generations.bump(Ap);
 	registry.beginFrame(generations);
 	expectState("partner slot recreated", registry, A, false, 0, gfx_api::HistoryInvalidReason::SlotRecreated);
 
 	// A frame without a commit breaks the streak.
-	registry.commit(A, 42, generations);
+	registry.commit(A, 42, true, generations);
 	registry.beginFrame(generations);
 	expectState("valid after recommit", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
 	registry.beginFrame(generations);
@@ -778,26 +778,58 @@ static void historyRegistryLifecycle()
 
 	// invalidateAll is mid-frame only: a cut frame's commit still seeds the next frame.
 	registry.beginFrame(generations);
-	registry.commit(A, 42, generations);
+	registry.commit(A, 42, true, generations);
 	registry.beginFrame(generations);
 	expectState("valid before the cut", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
 	registry.invalidateAll(gfx_api::HistoryInvalidReason::CameraCut);
 	expectState("cut drops this frame", registry, A, false, 0, gfx_api::HistoryInvalidReason::CameraCut);
-	registry.commit(A, 43, generations);
+	registry.commit(A, 43, true, generations);
 	registry.beginFrame(generations);
 	expectState("cut frame seeds the next one", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
 	expectTrue("config key after the cut", registry.configMatches(A, 43));
 	expectTrue("stale config key after the cut", !registry.configMatches(A, 42));
 
 	// invalidate() drops one surface; the other keeps its history.
-	registry.commit(A, 43, generations);
-	registry.commit(B, 7, generations);
+	registry.commit(A, 43, true, generations);
+	registry.commit(B, 7, true, generations);
 	registry.beginFrame(generations);
 	expectState("both surfaces valid", registry, A, true, 2, gfx_api::HistoryInvalidReason::None);
 	expectState("second surface valid", registry, B, true, 1, gfx_api::HistoryInvalidReason::None);
 	registry.invalidate(A, gfx_api::HistoryInvalidReason::Explicit);
 	expectState("explicit invalidate", registry, A, false, 0, gfx_api::HistoryInvalidReason::Explicit);
 	expectState("other surface survives", registry, B, true, 1, gfx_api::HistoryInvalidReason::None);
+}
+
+/// The decision RenderPassContext::acquireHistory makes, followed by HistoryAccess::commit.
+static bool historyWriterFrame(gfx_api::HistoryRegistry& registry, const gfx_api::SurfaceGenerationSource& generations,
+	gfx_api::PipelineSurfaceId logical, uint64_t configKey)
+{
+	const gfx_api::HistoryState recorded = registry.state(logical);
+	const bool continued = recorded.valid && registry.configMatches(logical, configKey);
+	registry.commit(logical, configKey, continued, generations);
+	return continued;
+}
+
+static void historyRegistryRegressions()
+{
+	using gfx_api::PipelineSurfaceId;
+	const PipelineSurfaceId A = PipelineSurfaceId::SSAORaw;
+	const PipelineSurfaceId Ap = PipelineSurfaceId::SSAOBlurH;
+
+	{
+		StubGenerations generations;
+		gfx_api::HistoryRegistry registry;
+		registry.setHistorySurfaces({ {A, Ap} });
+		for (int frame = 0; frame < 4; ++frame)
+		{
+			registry.beginFrame(generations);
+			historyWriterFrame(registry, generations, A, 1);
+		}
+		registry.beginFrame(generations);
+		expectTrue("config change restarts the history", !historyWriterFrame(registry, generations, A, 2));
+		registry.beginFrame(generations);
+		expectState("frame after a config change", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
+	}
 }
 
 static void catalogHasNoHistoryRows()
@@ -831,6 +863,7 @@ int main()
 
 	historyPhysicalSurfaceTable();
 	historyRegistryLifecycle();
+	historyRegistryRegressions();
 	catalogHasNoHistoryRows();
 
 	expectInGame("bare", inGameBase(), {PassId::ScenePass, PassId::SceneBlit});
