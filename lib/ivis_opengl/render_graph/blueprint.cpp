@@ -217,6 +217,48 @@ bool validateHistoryUsage(const std::vector<BlueprintPass>& passes)
 	return ok;
 }
 
+/// True when no compute pass uses a surface as a storage image that a render pass attaches.
+/// NOTE: Vulkan would need tracked attachment barriers for that (the layout and the compute writes).
+bool validateComputeStorageUsage(const std::vector<BlueprintPass>& passes)
+{
+	std::array<bool, PIPELINE_SURFACE_COUNT> attached {};
+	const auto noteAttachment = [&](const BlueprintAttachment& attachment) {
+		if (attachment.surfaceId < PipelineSurfaceId::Count)
+		{
+			attached[static_cast<size_t>(attachment.surfaceId)] = true;
+		}
+	};
+	for (const BlueprintPass& pass : passes)
+	{
+		for (const BlueprintAttachment& attachment : pass.colorAttachments)
+		{
+			noteAttachment(attachment);
+		}
+		if (pass.depthAttachment.has_value())
+		{
+			noteAttachment(*pass.depthAttachment);
+		}
+		if (pass.resolveAttachment.has_value())
+		{
+			noteAttachment(*pass.resolveAttachment);
+		}
+	}
+	bool ok = true;
+	for (const BlueprintPass& pass : passes)
+	{
+		for (const BlueprintComputeImage& image : pass.storageImages)
+		{
+			if (image.surface < PipelineSurfaceId::Count && attached[static_cast<size_t>(image.surface)])
+			{
+				ASSERT(false, "Compute pass \"%s\" uses surface %u as a storage image, which a render pass attaches",
+					pass.debugName.c_str(), static_cast<unsigned>(image.surface));
+				ok = false;
+			}
+		}
+	}
+	return ok;
+}
+
 } // anonymous namespace
 
 BlueprintBuilder& BlueprintBuilder::beginPass(PassId id, std::string debugName)
@@ -324,7 +366,7 @@ BlueprintBuilder& BlueprintBuilder::useStorageImage(PipelineSurfaceId surface, u
 
 PassGraphTopologyBlueprint BlueprintBuilder::build()
 {
-	if (!validateHistoryUsage(_passes))
+	if (!validateHistoryUsage(_passes) || !validateComputeStorageUsage(_passes))
 	{
 		_passes.clear();
 		_current = nullptr;

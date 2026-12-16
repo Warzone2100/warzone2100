@@ -914,6 +914,27 @@ static void historyRegistryRegressions()
 	}
 }
 
+static void computeStorageOfAttachedSurfaces()
+{
+	using gfx_api::PipelineSurfaceId;
+	const gfx_api::PassGraphTopologyBlueprint storageOnly = gfx_api::BlueprintBuilder()
+		.beginComputePass(PassId::SSAOGenerate, "write").useStorageImage(PipelineSurfaceId::SSAORaw)
+		.build();
+	expectTrue("compute storage image of an unattached surface", storageOnly.passes().size() == 1);
+	const gfx_api::PassGraphTopologyBlueprint storageAndColor = gfx_api::BlueprintBuilder()
+		.beginComputePass(PassId::SSAOGenerate, "write").useStorageImage(PipelineSurfaceId::SSAORaw)
+		.beginPass(PassId::SSAODownsample, "draw")
+		.color(PipelineSurfaceId::SSAORaw, gfx_api::AttachmentLoadOp::Load, gfx_api::AttachmentStoreOp::Store)
+		.build();
+	expectTrue("compute storage image of a color attachment", storageAndColor.passes().empty());
+	const gfx_api::PassGraphTopologyBlueprint storageAndDepth = gfx_api::BlueprintBuilder()
+		.beginPass(PassId::SSAODownsample, "depth")
+		.depth(PipelineSurfaceId::ScenePrepassDepth, gfx_api::AttachmentLoadOp::Clear, gfx_api::AttachmentStoreOp::Store)
+		.beginComputePass(PassId::SSAOGenerate, "write").useStorageImage(PipelineSurfaceId::ScenePrepassDepth)
+		.build();
+	expectTrue("compute storage image of a depth attachment", storageAndDepth.passes().empty());
+}
+
 static void graphicsHistoryReadOfCount()
 {
 	const gfx_api::PassGraphTopologyBlueprint bp = gfx_api::BlueprintBuilder()
@@ -957,6 +978,7 @@ int main()
 	historyRegistryLifecycle();
 	historyRegistryRegressions();
 	graphicsHistoryReadOfCount();
+	computeStorageOfAttachedSurfaces();
 	catalogHasNoHistoryRows();
 
 	expectInGame("bare", inGameBase(), {PassId::ScenePass, PassId::SceneBlit});
