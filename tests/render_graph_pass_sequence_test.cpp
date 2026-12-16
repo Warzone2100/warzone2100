@@ -912,6 +912,16 @@ static void historyRegistryRegressions()
 	}
 }
 
+static void graphicsHistoryReadOfCount()
+{
+	const gfx_api::PassGraphTopologyBlueprint bp = gfx_api::BlueprintBuilder()
+		.beginPass(PassId::SSAODownsample, "draw")
+		.color(gfx_api::PipelineSurfaceId::SSAORaw, gfx_api::AttachmentLoadOp::Load, gfx_api::AttachmentStoreOp::Store)
+		.readHistory(gfx_api::PipelineSurfaceId::Count)
+		.build();
+	expectTrue("graphics history read of Count", bp.passes().empty());
+}
+
 static void catalogHasNoHistoryRows()
 {
 	for (size_t i = 0; i < static_cast<size_t>(gfx_api::PipelineSurfaceId::Count); ++i)
@@ -944,6 +954,7 @@ int main()
 	historyPhysicalSurfaceTable();
 	historyRegistryLifecycle();
 	historyRegistryRegressions();
+	graphicsHistoryReadOfCount();
 	catalogHasNoHistoryRows();
 
 	expectInGame("bare", inGameBase(), {PassId::ScenePass, PassId::SceneBlit});
