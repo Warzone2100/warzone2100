@@ -49,6 +49,8 @@
 #include "perfcounters.h"
 
 #include <algorithm>
+#include <functional>
+#include <vector>
 
 // the initial value for the object ID
 #define OBJ_ID_INIT 20000
@@ -145,28 +147,60 @@ static const char* getObjDebugDescriptiveName(const BASE_OBJECT *psObj)
 #define BADREF(func, line, obj) "Illegal reference to p%d:%s:%d (%s) in %s[%u] (%s:%d - %s)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player, objTypeToStr(obj->type), obj->id, getObjDebugDescriptiveName(obj)
 #endif
 
-#define ASSERT_OR_RETURN_REPORT(retval, expr, ...) \
+/// The objects about to be freed, for checkReferences().
+class ReferenceVictims
+{
+public:
+	explicit ReferenceVictims(const DestroyedObjectsList &objects)
+		: unreferenced(objects.begin(), objects.end())
+	{
+		std::sort(unreferenced.begin(), unreferenced.end(), std::less<const BASE_OBJECT *>());
+	}
+
+	/// The victim that psRef points to, if nothing was found referring to it yet (and psRef isn't psOwner itself).
+	BASE_OBJECT *find(const BASE_OBJECT *psRef, const BASE_OBJECT *psOwner) const
+	{
+		if (psRef == nullptr || psRef == psOwner)
+		{
+			return nullptr;
+		}
+		auto it = std::lower_bound(unreferenced.begin(), unreferenced.end(), psRef, std::less<const BASE_OBJECT *>());
+		return it != unreferenced.end() && *it == psRef ? *it : nullptr;
+	}
+
+	void markReferenced(BASE_OBJECT *psVictim)
+	{
+		unreferenced.erase(std::lower_bound(unreferenced.begin(), unreferenced.end(), psVictim, std::less<const BASE_OBJECT *>()));
+		referenced.push_back(psVictim);
+	}
+
+	bool isReferenced(const BASE_OBJECT *psObj) const
+	{
+		return std::find(referenced.begin(), referenced.end(), psObj) != referenced.end();
+	}
+
+private:
+	std::vector<BASE_OBJECT *> unreferenced;  ///< Sorted by address.
+	std::vector<BASE_OBJECT *> referenced;
+};
+
+/// Reports ref if it points to one of victims' objects not yet reported.
+#define CHECK_REFERENCE(owner, ref, ...) \
 do { \
-	bool _wzeval = debug_likely(expr); \
-	if (!_wzeval) { \
-		ASSERT_FAILURE(expr, #expr, AT_MACRO, __FUNCTION__, __VA_ARGS__); \
-		crashHandlingProviderCaptureException(__FUNCTION__, #expr, astringf(__VA_ARGS__), false, true); \
-		return retval; \
+	if (BASE_OBJECT *psVictim = victims.find(ref, owner)) { \
+		victims.markReferenced(psVictim); \
+		ASSERT_FAILURE((ref) != psVictim, #ref " != psVictim", AT_MACRO, __FUNCTION__, __VA_ARGS__); \
+		crashHandlingProviderCaptureException(__FUNCTION__, #ref " != psVictim", astringf(__VA_ARGS__), false, true); \
 	} \
 } while (0)
 
-static bool _checkStructReferences(BASE_OBJECT *psVictim, const StructureList& psPlayerStructList, unsigned player, const char* listName)
+static void _checkStructReferences(ReferenceVictims &victims, const StructureList& psPlayerStructList, unsigned player, const char* listName)
 {
 	for (const STRUCTURE *psStruct : psPlayerStructList)
 	{
-		if (psStruct == psVictim)
-		{
-			continue;  // Don't worry about self references.
-		}
-
 		for (unsigned i = 0; i < MAX_WEAPONS; ++i)
 		{
-			ASSERT_OR_RETURN_REPORT(false, psStruct->psTarget[i] != psVictim, BADREF(psStruct->targetFunc[i], psStruct->targetLine[i], psStruct));
+			CHECK_REFERENCE(psStruct, psStruct->psTarget[i], BADREF(psStruct->targetFunc[i], psStruct->targetLine[i], psStruct));
 		}
 
 		if (psStruct->pFunctionality && psStruct->pStructureType)
@@ -178,7 +212,7 @@ static bool _checkStructReferences(BASE_OBJECT *psVictim, const StructureList& p
 				case REF_VTOL_FACTORY:
 				{
 					FACTORY *psFactory = &psStruct->pFunctionality->factory;
-					ASSERT_OR_RETURN_REPORT(false, psFactory->psCommander != psVictim, "Illegal reference to p%d:%s:%" PRIu32 " (%s) in FACTORY.psCommander in %s[%u]", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player);
+					CHECK_REFERENCE(psStruct, psFactory->psCommander, "Illegal reference to p%d:%s:%" PRIu32 " (%s) in FACTORY.psCommander in %s[%u]", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player);
 					break;
 				}
 				case REF_POWER_GEN:
@@ -186,26 +220,26 @@ static bool _checkStructReferences(BASE_OBJECT *psVictim, const StructureList& p
 					POWER_GEN *powerGen = &psStruct->pFunctionality->powerGenerator;
 					for (int i = 0; i < NUM_POWER_MODULES; ++i)
 					{
-						ASSERT_OR_RETURN_REPORT(false, powerGen->apResExtractors[i] != psVictim, "Illegal reference to p%d:%s:%" PRIu32 " (%s) in POWER_GEN.apResExtractors[%d] in %s[%u]", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), i, listName, player);
+						CHECK_REFERENCE(psStruct, powerGen->apResExtractors[i], "Illegal reference to p%d:%s:%" PRIu32 " (%s) in POWER_GEN.apResExtractors[%d] in %s[%u]", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), i, listName, player);
 					}
 					break;
 				}
 				case REF_RESOURCE_EXTRACTOR:
 				{
 					RES_EXTRACTOR *psResExtracter = &psStruct->pFunctionality->resourceExtractor;
-					ASSERT_OR_RETURN_REPORT(false, psResExtracter->psPowerGen != psVictim, "Illegal reference to p%d:%s:%" PRIu32 " (%s) in RES_EXTRACTOR.psPowerGen in %s[%u]", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player);
+					CHECK_REFERENCE(psStruct, psResExtracter->psPowerGen, "Illegal reference to p%d:%s:%" PRIu32 " (%s) in RES_EXTRACTOR.psPowerGen in %s[%u]", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player);
 					break;
 				}
 				case REF_REPAIR_FACILITY:
 				{
 					REPAIR_FACILITY *psRepairFac = &psStruct->pFunctionality->repairFacility;
-					ASSERT_OR_RETURN_REPORT(false, psRepairFac->psObj != psVictim, "Illegal reference to p%d:%s:%" PRIu32 " (%s) in REPAIR_FACILITY.psObj in %s[%u] (state=%d) (struct.status: %d)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player, (int)psRepairFac->state, (int)psStruct->status);
+					CHECK_REFERENCE(psStruct, psRepairFac->psObj, "Illegal reference to p%d:%s:%" PRIu32 " (%s) in REPAIR_FACILITY.psObj in %s[%u] (state=%d) (struct.status: %d)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player, (int)psRepairFac->state, (int)psStruct->status);
 					break;
 				}
 				case REF_REARM_PAD:
 				{
 					REARM_PAD *psReArmPad = &psStruct->pFunctionality->rearmPad;
-					ASSERT_OR_RETURN_REPORT(false, psReArmPad->psObj != psVictim, "Illegal reference to p%d:%s:%" PRIu32 " (%s) in REARM_PAD.psObj in %s[%u] (struct.status: %d)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player, (int)psStruct->status);
+					CHECK_REFERENCE(psStruct, psReArmPad->psObj, "Illegal reference to p%d:%s:%" PRIu32 " (%s) in REARM_PAD.psObj in %s[%u] (struct.status: %d)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player, (int)psStruct->status);
 					break;
 				}
 				default:
@@ -213,63 +247,51 @@ static bool _checkStructReferences(BASE_OBJECT *psVictim, const StructureList& p
 			}
 		}
 	}
-	return true;
 }
 
-static bool _checkDroidReferences(BASE_OBJECT *psVictim, const DroidList& psPlayerDroidList, unsigned player, const char* listName)
+static void _checkDroidReferences(ReferenceVictims &victims, const DroidList& psPlayerDroidList, unsigned player, const char* listName)
 {
 	for (const DROID *psDroid : psPlayerDroidList)
 	{
-		if (psDroid == psVictim)
-		{
-			continue;  // Don't worry about self references.
-		}
+		CHECK_REFERENCE(psDroid, psDroid->order.psObj, "Illegal reference to p%d:%s:%d (%s) in order.psObj in %s[%u] (%s:%d - %s) (order.type: %s)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player, objTypeToStr(psDroid->type), psDroid->id, getObjDebugDescriptiveName(psDroid), getDroidOrderName(psDroid->order.type));
 
-		ASSERT_OR_RETURN_REPORT(false, psDroid->order.psObj != psVictim, "Illegal reference to p%d:%s:%d (%s) in order.psObj in %s[%u] (%s:%d - %s) (order.type: %s)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player, objTypeToStr(psDroid->type), psDroid->id, getObjDebugDescriptiveName(psDroid), getDroidOrderName(psDroid->order.type));
-
-		ASSERT_OR_RETURN_REPORT(false, psDroid->psBaseStruct != psVictim, "Illegal reference to p%d:%s:%d (%s) in psBaseStruct in %s[%u] (%s:%d - %s)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player, objTypeToStr(psDroid->type), psDroid->id, getObjDebugDescriptiveName(psDroid));
+		CHECK_REFERENCE(psDroid, psDroid->psBaseStruct, "Illegal reference to p%d:%s:%d (%s) in psBaseStruct in %s[%u] (%s:%d - %s)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), listName, player, objTypeToStr(psDroid->type), psDroid->id, getObjDebugDescriptiveName(psDroid));
 
 		for (unsigned i = 0; i < MAX_WEAPONS; ++i)
 		{
-			if (psDroid->psActionTarget[i] == psVictim)
-			{
-				ASSERT_OR_RETURN_REPORT(false, psDroid->psActionTarget[i] != psVictim, BADREF(psDroid->actionTargetFunc[i], psDroid->actionTargetLine[i], psDroid));
-			}
+			CHECK_REFERENCE(psDroid, psDroid->psActionTarget[i], BADREF(psDroid->actionTargetFunc[i], psDroid->actionTargetLine[i], psDroid));
 		}
 
 		for (size_t i = 0; i < psDroid->asOrderList.size(); ++i)
 		{
 			const DROID_ORDER_DATA &queued = psDroid->asOrderList[i];
-			ASSERT_OR_RETURN_REPORT(false, queued.psObj != psVictim, "Illegal reference to p%d:%s:%d (%s) in asOrderList[%zu] in %s[%u] (%s:%d - %s) (order.type: %s)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), i, listName, player, objTypeToStr(psDroid->type), psDroid->id, getObjDebugDescriptiveName(psDroid), getDroidOrderName(queued.type));
+			CHECK_REFERENCE(psDroid, queued.psObj, "Illegal reference to p%d:%s:%d (%s) in asOrderList[%zu] in %s[%u] (%s:%d - %s) (order.type: %s)", (int)psVictim->player, objTypeToStr(psVictim->type), psVictim->id, getObjDebugDescriptiveName(psVictim), i, listName, player, objTypeToStr(psDroid->type), psDroid->id, getObjDebugDescriptiveName(psDroid), getDroidOrderName(queued.type));
 		}
 	}
-	return true;
 }
 
-#define checkPlrStructReferences(psVictim, psPerPlayerStructLists) \
-	_checkStructReferences(psVictim, psPerPlayerStructLists[plr], plr, #psPerPlayerStructLists)
+#define checkPlrStructReferences(victims, psPerPlayerStructLists) \
+	_checkStructReferences(victims, psPerPlayerStructLists[plr], plr, #psPerPlayerStructLists)
 
-#define checkPlrDroidReferences(psVictim, psPerPlayerDroidLists) \
-	_checkDroidReferences(psVictim, psPerPlayerDroidLists[plr], plr, #psPerPlayerDroidLists)
+#define checkPlrDroidReferences(victims, psPerPlayerDroidLists) \
+	_checkDroidReferences(victims, psPerPlayerDroidLists[plr], plr, #psPerPlayerDroidLists)
 
-static bool checkReferences(BASE_OBJECT *psVictim)
+/// Reports each of victims' objects that something still refers to (at the first reference found).
+static void checkReferences(ReferenceVictims &victims)
 {
 	WZ_PERF_SCOPE(T_checkReferences);
 	for (unsigned plr = 0; plr < MAX_PLAYERS; ++plr)
 	{
-		if (!checkPlrStructReferences(psVictim, gameWorld.objects.structures)) { return false; }
-		if (!checkPlrStructReferences(psVictim, mission.gameWorld.objects.structures)) { return false; }
+		checkPlrStructReferences(victims, gameWorld.objects.structures);
+		checkPlrStructReferences(victims, mission.gameWorld.objects.structures);
 
-		if (!checkPlrDroidReferences(psVictim, gameWorld.objects.droids)) { return false; }
-		if (!checkPlrDroidReferences(psVictim, mission.gameWorld.objects.droids)) { return false; }
-		if (!checkPlrDroidReferences(psVictim, apsLimboDroids)) { return false; }
+		checkPlrDroidReferences(victims, gameWorld.objects.droids);
+		checkPlrDroidReferences(victims, mission.gameWorld.objects.droids);
+		checkPlrDroidReferences(victims, apsLimboDroids);
 	}
-	return true;
 }
 
-/* Remove an object from the destroyed list, finally freeing its memory
- * Hopefully by this time, no pointers still refer to it! */
-bool objmemDestroy(BASE_OBJECT *psObj, bool checkRefs)
+static void prepareToFree(BASE_OBJECT *psObj)
 {
 	gridMarkDirty();  // The grid may still point to it
 	switch (psObj->type)
@@ -292,11 +314,10 @@ bool objmemDestroy(BASE_OBJECT *psObj, bool checkRefs)
 
 	// Make sure to get rid of some final references in the sound code to this object first
 	audio_RemoveObj(psObj);
+}
 
-	if (checkRefs && !checkReferences(psObj))
-	{
-		return false;
-	}
+static bool freeObject(BASE_OBJECT *psObj)
+{
 	if (psObj->type == OBJ_DROID)
 	{
 		// Droids are managed by a separate droid container.
@@ -332,6 +353,44 @@ bool objmemDestroy(BASE_OBJECT *psObj, bool checkRefs)
 	return true;
 }
 
+/* Remove an object from the destroyed list, finally freeing its memory
+ * Hopefully by this time, no pointers still refer to it! */
+bool objmemDestroy(BASE_OBJECT *psObj, bool checkRefs)
+{
+	prepareToFree(psObj);
+	if (checkRefs)
+	{
+		ReferenceVictims victims(DestroyedObjectsList{psObj});
+		checkReferences(victims);
+		if (victims.isReferenced(psObj))
+		{
+			return false;
+		}
+	}
+	return freeObject(psObj);
+}
+
+void objmemDestroyObjects(const DestroyedObjectsList &objects)
+{
+	if (objects.empty())
+	{
+		return;
+	}
+	for (BASE_OBJECT *psObj : objects)
+	{
+		prepareToFree(psObj);
+	}
+	ReferenceVictims victims(objects);
+	checkReferences(victims);
+	for (BASE_OBJECT *psObj : objects)
+	{
+		if (!victims.isReferenced(psObj))
+		{
+			freeObject(psObj);
+		}
+	}
+}
+
 /* General housekeeping for the object system */
 void objmemUpdate()
 {
@@ -352,13 +411,13 @@ void objmemUpdate()
 	   were destroyed before this turn */
 
 	/* First remove the objects from the start of the list */
+	DestroyedObjectsList expired;
 	DestroyedObjectsList::iterator it = psDestroyedObj.begin();
 	while (it != psDestroyedObj.end())
 	{
 		if ((*it)->died <= gameTime - deltaGameTime)
 		{
-			objmemDestroy(*it, true);
-			it = psDestroyedObj.erase(it);
+			expired.splice(expired.end(), psDestroyedObj, it++);
 		}
 		else
 		{
@@ -366,6 +425,7 @@ void objmemUpdate()
 			triggerEventDestroyed(*it++);
 		}
 	}
+	objmemDestroyObjects(expired);
 }
 
 uint32_t deathTimeNow()
@@ -382,10 +442,7 @@ void objmemFreeAllDestroyed()
 {
 	flushPendingVisRemoval(gameWorld);
 	flushPendingVisRemoval(mission.gameWorld);
-	for (BASE_OBJECT *psObj : psDestroyedObj)
-	{
-		objmemDestroy(psObj, true);
-	}
+	objmemDestroyObjects(psDestroyedObj);
 	psDestroyedObj.clear();
 }
 

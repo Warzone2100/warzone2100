@@ -82,6 +82,10 @@ void flushPendingVisRemoval(GameWorld& world);
  * Hopefully by this time, no pointers still refer to it! */
 bool objmemDestroy(BASE_OBJECT* psObj, bool checkRefs);
 
+/* Free the given destroyed objects (the caller removes them from psDestroyedObj), checking once for all of them
+ * that nothing still refers to them. A destroyed object that something does still reference is reported and not freed. */
+void objmemDestroyObjects(const DestroyedObjectsList &objects);
+
 /// Generates a new, (hopefully) unique object id.
 uint32_t generateNewObjectId();
 /// Generates a new, (hopefully) unique object id, which all clients agree on.
