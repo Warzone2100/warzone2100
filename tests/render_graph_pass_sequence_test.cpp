@@ -872,6 +872,35 @@ static void historyRegistryRegressions()
 		registry.beginFrame(generations);
 		expectState("frame after a mid-frame recreation", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
 	}
+
+	{
+		StubGenerations generations;
+		gfx_api::HistoryRegistry registry;
+		registry.setHistorySurfaces({ {A, Ap} });
+		for (int frame = 0; frame < 3; ++frame)
+		{
+			registry.beginFrame(generations);
+			historyWriterFrame(registry, generations, A, 1);
+			registry.endFrame();
+		}
+		registry.invalidateAll(gfx_api::HistoryInvalidReason::SceneReset);
+		registry.beginFrame(generations);
+		expectState("invalidateAll between frames", registry, A, false, 0, gfx_api::HistoryInvalidReason::SceneReset);
+		historyWriterFrame(registry, generations, A, 1);
+		registry.endFrame();
+		registry.invalidate(A, gfx_api::HistoryInvalidReason::Explicit);
+		registry.beginFrame(generations);
+		expectState("invalidate between frames", registry, A, false, 0, gfx_api::HistoryInvalidReason::Explicit);
+		historyWriterFrame(registry, generations, A, 1);
+		registry.endFrame();
+		registry.beginFrame(generations);
+		expectState("frame after deferred invalidations", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
+		historyWriterFrame(registry, generations, A, 1);
+		registry.invalidateAll(gfx_api::HistoryInvalidReason::SceneReset);
+		registry.endFrame();
+		registry.beginFrame(generations);
+		expectState("invalidateAll after the writer's commit", registry, A, false, 0, gfx_api::HistoryInvalidReason::SceneReset);
+	}
 }
 
 static void catalogHasNoHistoryRows()

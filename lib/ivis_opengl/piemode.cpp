@@ -178,6 +178,7 @@ void pie_ScreenFrameRenderEnd()
 	if (gfx_api::context::isInitialized())
 	{
 		gfx_api::context::get().finishScreenFrame();
+		gfx_api::context::get().historyRegistry().endFrame();
 	}
 
 	renderingFrame = false;
