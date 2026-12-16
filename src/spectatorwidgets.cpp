@@ -958,18 +958,6 @@ std::shared_ptr<SpectatorStatsView> SpectatorStatsView::make()
 			specStatsViewClose();
 		});
 	});
-	result->closeButton->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		auto psParent = std::dynamic_pointer_cast<SpectatorStatsView>(psWidget->parent());
-		ASSERT_OR_RETURN(, psParent != nullptr, "No parent");
-		if (psParent->asPanel)
-		{
-			// The skin's close button is a square, a pixel inside the top and bottom and two inside the right
-			const int size = SPEC_STATS_PANEL_BUTTON_SIZE + 2;
-			psWidget->setGeometry(psParent->width() - SPEC_STATS_PANEL_BUTTON_INSET - size + 2, SPEC_STATS_PANEL_BUTTON_INSET - 1, size, size);
-			return;
-		}
-		psWidget->setGeometry(psParent->width() - CLOSE_WIDTH, 0, CLOSE_WIDTH, CLOSE_HEIGHT);
-	}));
 
 	if (selectedPlayer >= NetPlay.players.size() || !NetPlay.players[selectedPlayer].isSpectator || !NetPlay.players[realSelectedPlayer].isSpectator) { return nullptr; }
 
@@ -1044,6 +1032,19 @@ std::shared_ptr<SpectatorStatsView> SpectatorStatsView::make()
 		});
 		result->attach(result->closeButton);
 	}
+	// (set once the close button is attached: as a panel, it's attached after the table, to be above it)
+	result->closeButton->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
+		auto psParent = std::dynamic_pointer_cast<SpectatorStatsView>(psWidget->parent());
+		ASSERT_OR_RETURN(, psParent != nullptr, "No parent");
+		if (psParent->asPanel)
+		{
+			// The skin's close button is a square, a pixel inside the top and bottom and two inside the right
+			const int size = SPEC_STATS_PANEL_BUTTON_SIZE + 2;
+			psWidget->setGeometry(psParent->width() - SPEC_STATS_PANEL_BUTTON_INSET - size + 2, SPEC_STATS_PANEL_BUTTON_INSET - 1, size, size);
+			return;
+		}
+		psWidget->setGeometry(psParent->width() - CLOSE_WIDTH, 0, CLOSE_WIDTH, CLOSE_HEIGHT);
+	}));
 	result->table->setBackgroundColor(result->asPanel ? pal_RGBA(0, 0, 0, 0) : pal_RGBA(0, 0, 0, 25));
 	result->table->setMinimumColumnWidths(minimumColumnWidths);
 
