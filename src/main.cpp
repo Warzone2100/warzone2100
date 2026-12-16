@@ -960,6 +960,10 @@ bool startGameAfterLevelLoad()
 /// The end of loading a game: its pipelines built ahead (game_pipeline_prewarm.h), the loading screen still up
 LoadingTask<> prewarmGamePipelinesTask(ResourceLoadingController &controller)
 {
+	if (headlessGameMode())
+	{
+		co_return load_ok();
+	}
 	gamePipelinePrewarm_Start();
 	while (!gamePipelinePrewarm_Step(std::chrono::milliseconds(25)))
 	{
