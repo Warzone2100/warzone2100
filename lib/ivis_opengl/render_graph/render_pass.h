@@ -245,7 +245,8 @@ public:
 	/// the clock keeps the history permanently invalid.
 	[[nodiscard]] HistoryAccess acquireHistory(PipelineSurfaceId logical, uint64_t configKey) const;
 	/// Reader-side query. Asserts this pass reads the Previous slot.
-	HistoryState peekHistory(PipelineSurfaceId logical) const;
+	/// `configKey` is the writer's config key for the data this reader expects.
+	HistoryState peekHistory(PipelineSurfaceId logical, uint64_t configKey) const;
 
 private:
 	const RenderPassDesc& _desc;

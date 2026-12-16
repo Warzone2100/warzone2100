@@ -181,6 +181,17 @@ HistoryState HistoryRegistry::state(PipelineSurfaceId logical) const
 	return entry.thisFrame;
 }
 
+HistoryState HistoryRegistry::state(PipelineSurfaceId logical, uint64_t configKey) const
+{
+	HistoryState recorded = state(logical);
+	if (recorded.valid && _entries[static_cast<size_t>(logical)].configKey != configKey)
+	{
+		recorded = {};
+		recorded.reason = HistoryInvalidReason::ConfigMismatch;
+	}
+	return recorded;
+}
+
 bool HistoryRegistry::configMatches(PipelineSurfaceId logical, uint64_t configKey)
 {
 	size_t index = 0;
@@ -214,11 +225,12 @@ void HistoryRegistry::commit(PipelineSurfaceId logical, uint64_t configKey, bool
 		return;
 	}
 	const bool slotsUnchanged = slotsUnchangedSinceCommit(entry, logical, partner, generations);
-	const bool continued = continuedHistory && entry.thisFrame.valid && slotsUnchanged;
-	if (entry.thisFrame.valid && !slotsUnchanged)
+	const bool configUnchanged = entry.configKey == configKey;
+	const bool continued = continuedHistory && entry.thisFrame.valid && slotsUnchanged && configUnchanged;
+	if (entry.thisFrame.valid && !(slotsUnchanged && configUnchanged))
 	{
 		entry.thisFrame = {};
-		entry.thisFrame.reason = HistoryInvalidReason::SlotRecreated;
+		entry.thisFrame.reason = slotsUnchanged ? HistoryInvalidReason::ConfigMismatch : HistoryInvalidReason::SlotRecreated;
 	}
 	entry.framesAccumulated = continued ? entry.framesAccumulated + 1u : 1u;
 	entry.lastCommitFrame = _frameIndex;

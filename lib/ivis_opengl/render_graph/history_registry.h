@@ -97,6 +97,9 @@ public:
 	void invalidateAll(HistoryInvalidReason reason);
 	void invalidate(PipelineSurfaceId logical, HistoryInvalidReason reason);
 	HistoryState state(PipelineSurfaceId logical) const;
+	/// As state(), but also invalid when `configKey` differs from the last commit's
+	/// (unlike configMatches, not counted toward the mismatch diagnostic).
+	HistoryState state(PipelineSurfaceId logical, uint64_t configKey) const;
 	/// True when `configKey` is the key stored by the last commit of `logical`.
 	/// Counts consecutive mismatches while the surface is otherwise valid and logs once
 	/// when they persist: the usual cause is a config key that hashes a per-frame input.

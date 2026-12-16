@@ -306,7 +306,7 @@ HistoryAccess RenderPassContext::acquireHistory(PipelineSurfaceId logical, uint6
 		reason == HistoryInvalidReason::None ? recorded.framesAccumulated : 0u);
 }
 
-HistoryState RenderPassContext::peekHistory(PipelineSurfaceId logical) const
+HistoryState RenderPassContext::peekHistory(PipelineSurfaceId logical, uint64_t configKey) const
 {
 	const PassHistoryBinding* binding = findHistoryBinding(_desc, logical);
 	ASSERT(binding != nullptr && binding->readsPrevious,
@@ -316,7 +316,7 @@ HistoryState RenderPassContext::peekHistory(PipelineSurfaceId logical) const
 	{
 		return {};
 	}
-	return context::get().historyRegistry().state(logical);
+	return context::get().historyRegistry().state(logical, configKey);
 }
 
 } // namespace gfx_api
