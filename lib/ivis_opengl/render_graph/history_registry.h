@@ -99,7 +99,9 @@ public:
 	/// Records this frame's write. `configKey` must hash only inputs that change the
 	/// *meaning* of the accumulated data (grid dimensions, shader constants); hashing a
 	/// per-frame value such as the camera or the clock keeps the history permanently invalid.
-	void commit(PipelineSurfaceId logical, uint64_t configKey, const SurfaceGenerationSource& generations);
+	/// `continuedHistory` is false when this frame's write didn't build on the Previous slot.
+	void commit(PipelineSurfaceId logical, uint64_t configKey, bool continuedHistory,
+		const SurfaceGenerationSource& generations);
 
 private:
 	struct Entry

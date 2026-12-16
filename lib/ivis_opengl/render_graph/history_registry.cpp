@@ -163,7 +163,8 @@ bool HistoryRegistry::configMatches(PipelineSurfaceId logical, uint64_t configKe
 	return false;
 }
 
-void HistoryRegistry::commit(PipelineSurfaceId logical, uint64_t configKey, const SurfaceGenerationSource& generations)
+void HistoryRegistry::commit(PipelineSurfaceId logical, uint64_t configKey, bool continuedHistory,
+	const SurfaceGenerationSource& generations)
 {
 	size_t index = 0;
 	PipelineSurfaceId partner = PipelineSurfaceId::Count;
@@ -174,7 +175,8 @@ void HistoryRegistry::commit(PipelineSurfaceId logical, uint64_t configKey, cons
 	{
 		return;
 	}
-	entry.framesAccumulated = entry.thisFrame.valid ? entry.framesAccumulated + 1u : 1u;
+	const bool continued = continuedHistory && entry.thisFrame.valid;
+	entry.framesAccumulated = continued ? entry.framesAccumulated + 1u : 1u;
 	entry.lastCommitFrame = _frameIndex;
 	entry.generationA = generations.pipelineSurfaceGeneration(logical);
 	entry.generationB = generations.pipelineSurfaceGeneration(partner);
@@ -217,7 +219,7 @@ void HistoryAccess::commit()
 		return;
 	}
 	ASSERT_OR_RETURN(, _generations != nullptr, "HistoryAccess::commit without a generation source");
-	_registry->commit(_logical, _configKey, *_generations);
+	_registry->commit(_logical, _configKey, _reason == HistoryInvalidReason::None, *_generations);
 	_committed = true;
 }
 
