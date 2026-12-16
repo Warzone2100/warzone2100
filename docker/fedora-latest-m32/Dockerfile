@@ -1,5 +1,5 @@
-#FROM fedora:latest
-FROM fedora:44
+#FROM quay.io/fedora/fedora:latest
+FROM quay.io/fedora/fedora:44
 
 RUN cat /etc/fedora-release
 

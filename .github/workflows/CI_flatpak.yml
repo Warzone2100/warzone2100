@@ -454,7 +454,7 @@ jobs:
       WZ_TARGET_ARCH: ${{ matrix.arch }}
       WZ_FLATPAK_TARGET_ARCH: ${{ matrix.flatpak-arch }}
     container:
-      image: fedora:latest
+      image: quay.io/fedora/fedora:latest
       options: --privileged
     steps:
       - name: Install Dependencies
