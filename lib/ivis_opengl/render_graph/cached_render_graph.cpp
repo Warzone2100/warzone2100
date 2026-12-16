@@ -43,6 +43,7 @@ void CachedRenderGraph::invalidateCache(bool clearTopologyHash)
 	if (clearTopologyHash)
 	{
 		_cachedTopologyHash = 0;
+		_blueprintFailed = false;
 	}
 }
 
@@ -105,6 +106,18 @@ void CachedRenderGraph::ensureBuilt(const RenderTopologySnapshot& snapshot, uint
 		{
 			variant = {};
 		}
+		_blueprintFailed = _blueprint.passes().empty();
+		if (_blueprintFailed)
+		{
+			debug(LOG_ERROR, "CachedRenderGraph: no passes for topology 0x%llx, skipping frames until it changes",
+				static_cast<unsigned long long>(topologyHash));
+			_cachedTopologyHash = topologyHash;
+			return;
+		}
+	}
+	if (_blueprintFailed)
+	{
+		return;
 	}
 
 	Variant& variant = _variants[variantIndex(historyPhase)];

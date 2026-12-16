@@ -84,6 +84,7 @@ private:
 
 	PassGraphTopologyBlueprint _blueprint;
 	uint64_t _cachedTopologyHash = 0;
+	bool _blueprintFailed = false;
 #if defined(DEBUG)
 	uint64_t _rebuildCount = 0;
 #endif
