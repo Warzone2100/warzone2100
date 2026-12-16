@@ -854,6 +854,24 @@ static void historyRegistryRegressions()
 		}
 		expectTrue("a per-frame config key is diagnosed once", historyMismatchDiagnostics == 1);
 	}
+
+	{
+		StubGenerations generations;
+		gfx_api::HistoryRegistry registry;
+		registry.setHistorySurfaces({ {A, Ap} });
+		for (int frame = 0; frame < 3; ++frame)
+		{
+			registry.beginFrame(generations);
+			historyWriterFrame(registry, generations, A, 1);
+		}
+		registry.beginFrame(generations);
+		generations.bump(Ap);
+		expectState("slot recreated after beginFrame", registry, A, false, 0, gfx_api::HistoryInvalidReason::SlotRecreated);
+		registry.commit(A, 1, true, generations);
+		expectState("reader after the writer, slot recreated", registry, A, false, 0, gfx_api::HistoryInvalidReason::SlotRecreated);
+		registry.beginFrame(generations);
+		expectState("frame after a mid-frame recreation", registry, A, true, 1, gfx_api::HistoryInvalidReason::None);
+	}
 }
 
 static void catalogHasNoHistoryRows()

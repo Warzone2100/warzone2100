@@ -85,6 +85,7 @@ public:
 	/// Must run before the first beginFrame.
 	void setHistorySurfaces(std::vector<TrackedHistorySurface> surfaces);
 	/// Once per screen frame. Advances the phase and freezes each surface's validity.
+	/// Keeps a pointer to `generations`, which must stay valid while the registry is used.
 	void beginFrame(const SurfaceGenerationSource& generations);
 	uint64_t frameIndex() const { return _frameIndex; }
 	uint32_t phase() const { return static_cast<uint32_t>(_frameIndex & 1u); }
@@ -118,11 +119,14 @@ private:
 
 	/// True with `index`/`partner` filled when `logical` is a tracked history surface.
 	bool findTracked(PipelineSurfaceId logical, size_t& index, PipelineSurfaceId& partner) const;
+	static bool slotsUnchangedSinceCommit(const Entry& entry, PipelineSurfaceId logical, PipelineSurfaceId partner,
+		const SurfaceGenerationSource& generations);
 
 	std::array<Entry, PIPELINE_SURFACE_COUNT> _entries {};
 	/// The catalog's history pairs by default; setHistorySurfaces replaces them for tests.
 	std::vector<TrackedHistorySurface> _tracked = collectHistorySurfaces();
 	uint64_t _frameIndex = 0;
+	const SurfaceGenerationSource* _generations = nullptr;
 };
 
 /// Move-only right to commit the Current slot of one ping-pong surface.
