@@ -139,7 +139,7 @@ private:
 	bool _inFrame = false;
 };
 
-/// Move-only right to commit the Current slot of one ping-pong surface.
+/// Move-only right to commit the Current slot of one ping-pong surface, in the frame it was acquired.
 /// Destroying it without `commit` leaves the surface invalid next frame.
 class HistoryAccess
 {
@@ -158,7 +158,8 @@ public:
 private:
 	friend class RenderPassContext;
 	HistoryAccess(HistoryRegistry* registry, const SurfaceGenerationSource* generations,
-		PipelineSurfaceId logical, uint64_t configKey, HistoryInvalidReason reason, uint32_t frames);
+		PipelineSurfaceId logical, uint64_t configKey, HistoryInvalidReason reason, uint32_t frames,
+		uint64_t frameIndex);
 
 	HistoryRegistry* _registry = nullptr;
 	const SurfaceGenerationSource* _generations = nullptr;
@@ -166,6 +167,7 @@ private:
 	uint64_t _configKey = 0;
 	HistoryInvalidReason _reason = HistoryInvalidReason::None;
 	uint32_t _frames = 0;
+	uint64_t _frameIndex = 0;
 	bool _committed = false;
 };
 

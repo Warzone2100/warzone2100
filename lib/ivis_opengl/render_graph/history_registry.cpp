@@ -241,13 +241,15 @@ void HistoryRegistry::commit(PipelineSurfaceId logical, uint64_t configKey, bool
 }
 
 HistoryAccess::HistoryAccess(HistoryRegistry* registry, const SurfaceGenerationSource* generations,
-	PipelineSurfaceId logical, uint64_t configKey, HistoryInvalidReason reason, uint32_t frames)
+	PipelineSurfaceId logical, uint64_t configKey, HistoryInvalidReason reason, uint32_t frames,
+	uint64_t frameIndex)
 	: _registry(registry)
 	, _generations(generations)
 	, _logical(logical)
 	, _configKey(configKey)
 	, _reason(reason)
 	, _frames(frames)
+	, _frameIndex(frameIndex)
 {
 }
 
@@ -260,6 +262,7 @@ HistoryAccess::HistoryAccess(HistoryAccess&& other) noexcept
 	, _configKey(other._configKey)
 	, _reason(other._reason)
 	, _frames(other._frames)
+	, _frameIndex(other._frameIndex)
 	, _committed(other._committed)
 {
 	other._registry = nullptr;
@@ -274,6 +277,10 @@ void HistoryAccess::commit()
 		return;
 	}
 	ASSERT_OR_RETURN(, _generations != nullptr, "HistoryAccess::commit without a generation source");
+	ASSERT_OR_RETURN(, _registry->frameIndex() == _frameIndex,
+		"HistoryAccess for surface %u acquired in frame %llu, committed in frame %llu",
+		static_cast<unsigned>(_logical), static_cast<unsigned long long>(_frameIndex),
+		static_cast<unsigned long long>(_registry->frameIndex()));
 	_registry->commit(_logical, _configKey, _reason == HistoryInvalidReason::None, *_generations);
 	_committed = true;
 }

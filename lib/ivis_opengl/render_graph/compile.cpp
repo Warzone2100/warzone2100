@@ -293,7 +293,7 @@ HistoryAccess RenderPassContext::acquireHistory(PipelineSurfaceId logical, uint6
 		_desc.debugName.c_str(), static_cast<unsigned>(logical));
 	if (binding == nullptr || !binding->writesCurrent)
 	{
-		return HistoryAccess(nullptr, nullptr, logical, configKey, HistoryInvalidReason::NotCommitted, 0);
+		return HistoryAccess(nullptr, nullptr, logical, configKey, HistoryInvalidReason::NotCommitted, 0, 0);
 	}
 	HistoryRegistry& registry = context::get().historyRegistry();
 	const HistoryState recorded = registry.state(logical);
@@ -303,7 +303,7 @@ HistoryAccess RenderPassContext::acquireHistory(PipelineSurfaceId logical, uint6
 		reason = HistoryInvalidReason::ConfigMismatch;
 	}
 	return HistoryAccess(&registry, &context::get(), logical, configKey, reason,
-		reason == HistoryInvalidReason::None ? recorded.framesAccumulated : 0u);
+		reason == HistoryInvalidReason::None ? recorded.framesAccumulated : 0u, registry.frameIndex());
 }
 
 HistoryState RenderPassContext::peekHistory(PipelineSurfaceId logical, uint64_t configKey) const
