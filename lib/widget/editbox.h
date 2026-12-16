@@ -129,6 +129,9 @@ private:
 	void delCharLeft();
 	bool insertChar(WzUniCodepoint ch);
 	bool overwriteChar(WzUniCodepoint ch);
+	/// Whether the character can go in the text: one the font can draw, a line break in a multiline box, or anything
+	/// in a masked box (its bullets are drawn, not its characters)
+	bool canTake(uint32_t codepoint) const;
 	void fitStringStart();  // Calculate how much of the start of a string can fit into the edit box
 	void fitStringEnd();
 	void setCursorPosPixels(int xPos);

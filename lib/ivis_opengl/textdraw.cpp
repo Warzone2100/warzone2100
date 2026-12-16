@@ -1900,6 +1900,12 @@ unsigned int iV_GetCharWidth(uint32_t charCode, iV_fonts fontID)
 	return width_pixelsToPoints(getFTFace(fontID, hb_unicode_script(m_unicode_funcs_hb, charCode)).getGlyphWidth(charCode) >> 6);
 }
 
+bool iV_CanDrawCharacter(uint32_t charCode, iV_fonts fontID)
+{
+	FT_Face face = getFTFace(fontID, hb_unicode_script(m_unicode_funcs_hb, charCode));
+	return FT_Get_Char_Index(face, charCode) != 0;
+}
+
 int metricsHeight_PixelsToPoints(int heightMetric)
 {
 	float ptMetric = (float)heightMetric / _vertScaleFactor;

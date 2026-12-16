@@ -131,10 +131,15 @@ void W_EDITBOX::initialise()
 }
 
 
+bool W_EDITBOX::canTake(uint32_t codepoint) const
+{
+	return masked || (multiline && codepoint == '\n') || iV_CanDrawCharacter(codepoint, FontID);
+}
+
 /* Insert a character into a text buffer */
 bool W_EDITBOX::insertChar(WzUniCodepoint ch)
 {
-	if (ch.isNull())
+	if (ch.isNull() || !canTake(ch.UTF32()))
 	{
 		return false;
 	}
@@ -162,7 +167,7 @@ bool W_EDITBOX::insertChar(WzUniCodepoint ch)
 /* Put a character into a text buffer overwriting any text under the cursor */
 bool W_EDITBOX::overwriteChar(WzUniCodepoint ch)
 {
-	if (ch.isNull())
+	if (ch.isNull() || !canTake(ch.UTF32()))
 	{
 		return false;
 	}
@@ -341,6 +346,15 @@ void W_EDITBOX::pasteFromClipboard()
 		clipText.replace(WzUniCodepoint::fromASCII('\r'), "");
 		clipText.replace(WzUniCodepoint::fromASCII('\n'), "");
 	}
+	std::vector<uint32_t> kept;
+	for (uint32_t codepoint : clipText.toUtf32())
+	{
+		if (canTake(codepoint))
+		{
+			kept.push_back(codepoint);
+		}
+	}
+	clipText = WzString::fromUtf32(kept);
 	// Truncate the clipboard text if it will overflow
 	int newLength = aText.length() + clipText.length();
 	if (newLength >= maxStringSize)
