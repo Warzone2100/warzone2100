@@ -82,10 +82,12 @@ void inputSetTouchGestureTunables(const TouchGestureTunables &tunables)
 	}
 }
 
+#if defined(WZ_SDL_PINCH_EVENTS_SUPPORTED)
 static bool anyTouchFingerDown()
 {
 	return !lanes[0].recognizer.idle() || !lanes[1].recognizer.idle();
 }
+#endif
 
 std::vector<TouchGesture> inputTakeTouchGestures()
 {
