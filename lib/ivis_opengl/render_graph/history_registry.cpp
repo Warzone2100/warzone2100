@@ -101,6 +101,7 @@ void HistoryRegistry::beginFrame(const SurfaceGenerationSource& generations)
 {
 	++_frameIndex;
 	_generations = &generations;
+	_inFrame = true;
 	for (const TrackedHistorySurface& surface : _tracked)
 	{
 		const size_t index = static_cast<size_t>(surface.logical);
@@ -116,19 +117,41 @@ void HistoryRegistry::beginFrame(const SurfaceGenerationSource& generations)
 				: HistoryInvalidReason::NotCommitted);
 		entry.thisFrame.framesAccumulated = entry.thisFrame.valid ? entry.framesAccumulated : 0;
 		entry.committedThisFrame = false;
+		if (entry.pendingInvalidation != HistoryInvalidReason::None)
+		{
+			entry.thisFrame = {};
+			entry.thisFrame.reason = entry.pendingInvalidation;
+			entry.pendingInvalidation = HistoryInvalidReason::None;
+		}
 	}
 #if defined(DEBUG)
 	ASSERT(phase() == static_cast<uint32_t>(_frameIndex & 1u), "history phase drifted from the frame index");
 #endif
 }
 
+void HistoryRegistry::endFrame()
+{
+	_inFrame = false;
+}
+
+void HistoryRegistry::invalidateEntry(Entry& entry, HistoryInvalidReason reason)
+{
+	if (!_inFrame || entry.committedThisFrame)
+	{
+		entry.pendingInvalidation = reason;
+	}
+	if (_inFrame)
+	{
+		entry.thisFrame = {};
+		entry.thisFrame.reason = reason;
+	}
+}
+
 void HistoryRegistry::invalidateAll(HistoryInvalidReason reason)
 {
 	for (const TrackedHistorySurface& surface : _tracked)
 	{
-		Entry& entry = _entries[static_cast<size_t>(surface.logical)];
-		entry.thisFrame = {};
-		entry.thisFrame.reason = reason;
+		invalidateEntry(_entries[static_cast<size_t>(surface.logical)], reason);
 	}
 	debug(LOG_3D, "Ping-pong history invalidated (%s)", historyInvalidReasonName(reason));
 }
@@ -138,8 +161,7 @@ void HistoryRegistry::invalidate(PipelineSurfaceId logical, HistoryInvalidReason
 	size_t index = 0;
 	PipelineSurfaceId partner = PipelineSurfaceId::Count;
 	ASSERT_OR_RETURN(, findTracked(logical, index, partner), "invalidate on non-history surface %u", static_cast<unsigned>(logical));
-	_entries[index].thisFrame = {};
-	_entries[index].thisFrame.reason = reason;
+	invalidateEntry(_entries[index], reason);
 	debug(LOG_3D, "Ping-pong history invalidated for surface %u (%s)", static_cast<unsigned>(logical), historyInvalidReasonName(reason));
 }
 

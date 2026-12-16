@@ -87,9 +87,13 @@ public:
 	/// Once per screen frame. Advances the phase and freezes each surface's validity.
 	/// Keeps a pointer to `generations`, which must stay valid while the registry is used.
 	void beginFrame(const SurfaceGenerationSource& generations);
+	/// Invalidations requested between endFrame and the next beginFrame apply to that next frame.
+	void endFrame();
 	uint64_t frameIndex() const { return _frameIndex; }
 	uint32_t phase() const { return static_cast<uint32_t>(_frameIndex & 1u); }
-	/// Drops every history for the rest of this frame. The next commit starts again at one frame.
+	/// Drops every history for the rest of this frame, and for the next one when called between frames
+	/// or after the surface's commit.
+	/// The next commit starts again at one frame.
 	void invalidateAll(HistoryInvalidReason reason);
 	void invalidate(PipelineSurfaceId logical, HistoryInvalidReason reason);
 	HistoryState state(PipelineSurfaceId logical) const;
@@ -115,10 +119,12 @@ private:
 		uint32_t configMismatchStreak = 0;
 		HistoryState thisFrame {};
 		bool committedThisFrame = false;
+		HistoryInvalidReason pendingInvalidation = HistoryInvalidReason::None;
 	};
 
 	/// True with `index`/`partner` filled when `logical` is a tracked history surface.
 	bool findTracked(PipelineSurfaceId logical, size_t& index, PipelineSurfaceId& partner) const;
+	void invalidateEntry(Entry& entry, HistoryInvalidReason reason);
 	static bool slotsUnchangedSinceCommit(const Entry& entry, PipelineSurfaceId logical, PipelineSurfaceId partner,
 		const SurfaceGenerationSource& generations);
 
@@ -127,6 +133,7 @@ private:
 	std::vector<TrackedHistorySurface> _tracked = collectHistorySurfaces();
 	uint64_t _frameIndex = 0;
 	const SurfaceGenerationSource* _generations = nullptr;
+	bool _inFrame = false;
 };
 
 /// Move-only right to commit the Current slot of one ping-pong surface.
