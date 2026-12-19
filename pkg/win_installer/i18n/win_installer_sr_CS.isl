@@ -13,6 +13,9 @@ HQTerrain=Teren Visokog Kvaliteta
 AddonMusic=Dodatna Muzika
 AddonCampaigns=Dodatne Kampanje
 Videos=Video snimci
+EnglishHQ=Engleski (Visok Kvalitet)
+EnglishStd=Engleski (Standardni Kvalitet)
+EnglishLQ=Engleski (Nizak Kvalitet)
 KeepExisting=Zadrži Postojeće
 MSSysLibraries=Važne Microsoft Runtime DLL datoteke
 

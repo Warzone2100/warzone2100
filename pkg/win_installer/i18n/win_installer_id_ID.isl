@@ -13,6 +13,9 @@ HQTerrain=Data Tekstur Kualitas Tinggi
 AddonMusic=Data Musik Tambahan
 AddonCampaigns=Data Misi Tambahan
 Videos=Data Video
+EnglishHQ=Suara Inggris (Kualitas Tinggi)
+EnglishStd=Suara Inggris (Standar)
+EnglishLQ=Suara Inggris (Kualitas Rendah)
 KeepExisting=Gunakan Yang Sudah Ada
 MSSysLibraries=DLL Microsoft Runtime Penting
 
