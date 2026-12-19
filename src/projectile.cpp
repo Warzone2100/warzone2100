@@ -585,7 +585,7 @@ static PROJECTILE* proj_SendProjectileAngledInternal(WEAPON* psWeap, SIMPLE_OBJE
 		int minHeight = std::min(std::max(maxHeight + 2 * LINE_OF_FIRE_MINIMUM - areaOfFire(psAttacker, psTarget, weapon_slot, true), 0), maxHeight);
 		scoreUpdateVar(WD_SHOTS_ON_TARGET);
 
-		proj.dst.z = psTarget->pos.z + minHeight + static_cast<int>(gameRand(std::max(maxHeight - minHeight, 1)));
+		proj.dst.z = target.z + minHeight + static_cast<int>(gameRand(std::max(maxHeight - minHeight, 1)));
 		/* store visible part (LOCK ON this part for homing :) */
 		proj.partVisible = maxHeight - minHeight;
 	}

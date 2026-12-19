@@ -309,7 +309,8 @@ bool combFire(WEAPON *psWeap, BASE_OBJECT *psAttacker, BASE_OBJECT *psTarget, in
 		predict += Vector3i(iSinCosR(psDroid->sMove.moveDir, psDroid->sMove.speed * flightTime / GAME_TICKS_PER_SEC), 0);
 		if (!psDroid->isFlying() && !psDroid->isFlightBasedTransporter())
 		{
-			predict.z = map_Height(gameWorld.map, predict.xy());  // Predict that the object will be on the ground.
+			// Predict that the object will stay on the ground, rising or falling with the terrain.
+			predict.z += map_Height(gameWorld.map, predict.xy()) - map_Height(gameWorld.map, psDroid->pos.xy());
 		}
 	}
 
