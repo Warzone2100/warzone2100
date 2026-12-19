@@ -23,6 +23,7 @@
  */
 
 #include "optionsforms.h"
+#include "../widgets/optionspickers.h"
 
 #include "../../warzoneconfig.h"
 #include "../../terrain.h"
@@ -136,7 +137,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Terrain:
 	result->addSection(OptionsSection(N_("Terrain"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.terrainAppearance", N_("Terrain Appearance"), "");
+		auto optionInfo = OptionInfo("gfx.terrainAppearance", N_("Terrain Appearance"), N_("Choose the appearance of terrain."));
 		auto valueChanger = OptionsDropdown<TerrainShaderQuality>::make(
 			[]() {
 				OptionChoices<TerrainShaderQuality> result;
@@ -168,7 +169,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		auto optionInfo = OptionInfo("gfx.terrainShadingQuality", N_("Terrain Shading Quality"), N_("The quality of terrain shading (normal maps, specular highlights, etc). Higher settings improve terrain details at the expense of performance and memory usage."));
 		optionInfo.addAvailabilityCondition(IsNotInGame);
 		optionInfo.addAvailabilityCondition(TerrainShadingQualityAvailable);
-		auto valueChanger = OptionsDropdown<int32_t>::make(
+		auto valueChanger = OptionsPicker<int32_t>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<int32_t> result;
 				result.choices = {
@@ -192,7 +193,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	{
 		auto optionInfo = OptionInfo("gfx.terrainDetail", N_("Terrain Detail"), N_("The geometric detail of the terrain. Higher settings smooth the terrain mesh, at the expense of memory usage and map load time."));
 		optionInfo.addAvailabilityCondition(TerrainDetailAvailable);
-		auto valueChanger = OptionsDropdown<int32_t>::make(
+		auto valueChanger = OptionsPicker<int32_t>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<int32_t> result;
 				result.choices = {
@@ -222,8 +223,8 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Shadows:
 	result->addSection(OptionsSection(N_("Shadows"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.drawShadows", N_("Draw Shadows"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto optionInfo = OptionInfo("gfx.drawShadows", N_("Draw Shadows"), N_("Whether to draw shadows."));
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -244,7 +245,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		auto optionInfo = OptionInfo("gfx.drawShadowsTerrain", N_("Terrain Shadows"), N_("Whether terrain casts shadows."));
 		optionInfo.addAvailabilityCondition(ShadowsEnabled);
 		optionInfo.addAvailabilityCondition(SupportsShadowMapping);
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -265,7 +266,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		auto optionInfo = OptionInfo("gfx.shadowResolution", N_("Shadow Resolution"), N_("The internal resolution used to render shadow maps. Higher values improve shadow appearance at the expense of performance and memory usage."));
 		optionInfo.addAvailabilityCondition(ShadowsEnabled);
 		optionInfo.addAvailabilityCondition(SupportsShadowMapping);
-		auto valueChanger = OptionsDropdown<uint32_t>::make(
+		auto valueChanger = OptionsPicker<uint32_t>::make(OptionsPickerWidget::Style::Stepper,
 			[]() {
 				OptionChoices<uint32_t> result;
 				result.choices = {
@@ -301,7 +302,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		auto optionInfo = OptionInfo("gfx.shadowFiltering", N_("Shadow Filtering"), N_("How much filtering / smoothing is applied to shadow appearance. Higher settings smooth shadows more at the expense of performance."));
 		optionInfo.addAvailabilityCondition(ShadowsEnabled);
 		optionInfo.addAvailabilityCondition(SupportsShadowMapping);
-		auto valueChanger = OptionsDropdown<uint32_t>::make(
+		auto valueChanger = OptionsPicker<uint32_t>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<uint32_t> result;
 				result.choices = {
@@ -364,10 +365,10 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Lighting:
 	result->addSection(OptionsSection(N_("Lighting"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.pointLights", N_("Point Lights"), "");
+		auto optionInfo = OptionInfo("gfx.pointLights", N_("Point Lights"), N_("How point lights are rendered in the game."));
 		optionInfo.addAvailabilityCondition(IsNotInGame);
 		optionInfo.addAvailabilityCondition(PerPixelLightingAvailable);
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsPicker<bool>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -402,7 +403,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	{
 		auto optionInfo = OptionInfo("gfx.muzzleFlashLights", N_("Muzzle Flash Lights"), N_("Whether firing weapons light up their surroundings. Rapid fire makes these flicker, which some may prefer to turn off."));
 		optionInfo.addAvailabilityCondition(PerPixelLightingEnabled);
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -422,7 +423,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	{
 		auto optionInfo = OptionInfo("gfx.projectileLights", N_("Projectile Lights"), N_("Whether burning and glowing projectiles light what they pass. (May impact performance. Requires a more powerful GPU.)"));
 		optionInfo.addAvailabilityCondition(PerPixelLightingEnabled);
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -443,7 +444,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		auto optionInfo = OptionInfo("gfx.hdrLighting", N_("HDR Lighting"), N_("Lights blend more naturally, and bright highlights fade smoothly instead of clipping to white. No HDR display needed."));
 		optionInfo.addAvailabilityCondition(HdrLightingSupported);
 		optionInfo.setRequiresRestart(true);
-		auto valueChanger = OptionsDropdown<HDR_LIGHTING_MODE>::make(
+		auto valueChanger = OptionsPicker<HDR_LIGHTING_MODE>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<HDR_LIGHTING_MODE> result;
 				// Show what Auto currently resolves to (it follows the Point Lights setting)
@@ -467,7 +468,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	{
 		auto optionInfo = OptionInfo("gfx.bloom", N_("Bloom"), N_("Bright lights and highlights glow softly into their surroundings."));
 		optionInfo.addAvailabilityCondition(HdrSceneInEffect);
-		auto valueChanger = OptionsDropdown<BLOOM_MODE>::make(
+		auto valueChanger = OptionsPicker<BLOOM_MODE>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<BLOOM_MODE> result;
 				result.choices = {
@@ -491,8 +492,8 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Effects:
 	result->addSection(OptionsSection(N_("Effects"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.fog", N_("Fog"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto optionInfo = OptionInfo("gfx.fog", N_("Fog"), N_("Enables an atmospheric fog effect that increases over distance."));
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -520,7 +521,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	}
 	{
 		auto optionInfo = OptionInfo("gfx.ssao", N_("SSAO"), N_("Screen-space ambient occlusion. Darkens creases and contact areas for stronger depth cues. May impact performance."));
-		auto valueChanger = OptionsDropdown<SSAO_MODE>::make(
+		auto valueChanger = OptionsPicker<SSAO_MODE>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<SSAO_MODE> result;
 				result.choices = {
@@ -544,7 +545,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	{
 		auto optionInfo = OptionInfo("gfx.ssr", N_("SSR"), N_("Screen-space reflections (water). May impact performance."));
 		optionInfo.addAvailabilityCondition(RemasteredTerrainAppearanceAvailable);
-		auto valueChanger = OptionsDropdown<SSR_MODE>::make(
+		auto valueChanger = OptionsPicker<SSR_MODE>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<SSR_MODE> result;
 				result.choices = {
@@ -566,8 +567,8 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("gfx.screenShake", N_("Screen Shake"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto optionInfo = OptionInfo("gfx.screenShake", N_("Screen Shake"), N_("The screen shakes for certain large explosions and large structure destructions."));
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -586,7 +587,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	}
 	{
 		auto optionInfo = OptionInfo("gfx.weather", N_("Weather"), N_("Show weather effects, like rain and snow, on maps that use them."));
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -609,7 +610,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	{
 		auto optionInfo = OptionInfo("gfx.textureSizeLimit", N_("Texture Size Limit"), N_("Textures larger than the configured limit will be downsampled. Unless running on a system with limited available memory, this should usually be set to the maximum value."));
 		optionInfo.addAvailabilityCondition(IsNotInGame);
-		auto valueChanger = OptionsDropdown<uint32_t>::make(
+		auto valueChanger = OptionsPicker<uint32_t>::make(OptionsPickerWidget::Style::Stepper,
 			[]() {
 				OptionChoices<uint32_t> result;
 				result.choices = {
@@ -640,7 +641,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		auto optionInfo = OptionInfo("gfx.lodDistance", lodDistanceString.c_str(), N_("How level of detail (in textures) is preserved as distance increases."));
 		optionInfo.addAvailabilityCondition(IsNotInGame);
 		optionInfo.setRequiresRestart(true);
-		auto valueChanger = OptionsDropdown<int>::make(
+		auto valueChanger = OptionsPicker<int>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<int> result;
 				result.choices = {
@@ -667,7 +668,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Advanced:
 	result->addSection(OptionsSection(N_("Advanced"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.backend", N_("Graphics Backend"), "");
+		auto optionInfo = OptionInfo("gfx.backend", N_("Graphics Backend"), N_("The graphics backend used by the game for rendering."));
 		optionInfo.addAvailabilityCondition(IsNotInGame);
 		optionInfo.setRequiresRestart(true);
 		auto valueChanger = OptionsDropdown<video_backend>::make(
@@ -676,7 +677,19 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 				OptionChoices<video_backend> result;
 				for (const auto& backend : availableBackends)
 				{
-					result.choices.push_back({ WzString::fromUtf8(to_display_string(backend)), "", backend });
+					WzString description;
+					switch (backend)
+					{
+					case video_backend::vulkan:
+						description = _("Modern graphics API, supporting all features and effects. If your system supports it, this should usually be your first choice.");
+						break;
+					case video_backend::opengl:
+						description = _("An older graphics API that may work better on older graphics hardware or systems that don't support Vulkan. Supports most features and effects.");
+						break;
+					default:
+						break;
+					}
+					result.choices.push_back({ WzString::fromUtf8(to_display_string(backend)), description, backend });
 				}
 				auto currValue = war_getGfxBackend();
 				if (!result.setCurrentIdxForValue(currValue))
@@ -696,7 +709,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	}
 	{
 		auto optionInfo = OptionInfo("gfx.renderResolution", N_("Render Resolution"), N_("The percentage of the display resolution used to render the 3D world, which is then upscaled to your display. Lower values improve performance at the cost of sharpness. The interface is always rendered at full resolution."));
-		auto valueChanger = OptionsDropdown<uint32_t>::make(
+		auto valueChanger = OptionsPicker<uint32_t>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<uint32_t> result;
 				result.choices = {
@@ -734,7 +747,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	}
 	{
 		auto optionInfo = OptionInfo("gfx.upscaling", N_("Upscaling"), N_("How the 3D world is upscaled to your display when Render Resolution is below Native. FSR 1.0 (AMD FidelityFX Super Resolution) preserves edges and detail better than bilinear filtering."));
-		auto valueChanger = OptionsDropdown<SCENE_UPSCALING_MODE>::make(
+		auto valueChanger = OptionsPicker<SCENE_UPSCALING_MODE>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<SCENE_UPSCALING_MODE> result;
 				result.choices = {
@@ -762,7 +775,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	{
 		auto optionInfo = OptionInfo("gfx.upscalingSharpness", N_("Upscaling Sharpness"), N_("How much sharpening FSR 1.0 applies to the upscaled image."));
 		optionInfo.addAvailabilityCondition(UpscalingSharpnessAvailable);
-		auto valueChanger = OptionsDropdown<int>::make(
+		auto valueChanger = OptionsPicker<int>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<int> result;
 				result.choices = {
@@ -789,10 +802,10 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true, 1);
 	}
 	{
-		auto optionInfo = OptionInfo("gfx.antialiasing", N_("Antialiasing"), "");
+		auto optionInfo = OptionInfo("gfx.antialiasing", N_("Antialiasing"), N_("MSAA (Multisample Anti-Aliasing). Smooths jagged edges at the cost of performance."));
 		optionInfo.addAvailabilityCondition(IsNotInGame);
 		optionInfo.setRequiresRestart(true);
-		auto valueChanger = OptionsDropdown<int>::make(
+		auto valueChanger = OptionsPicker<int>::make(OptionsPickerWidget::Style::Stepper,
 			[]() {
 				const auto maxAA = pie_GetMaxAntialiasing();
 				OptionChoices<int> result;
@@ -820,7 +833,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	}
 	{
 		auto optionInfo = OptionInfo("gfx.smaa", N_("SMAA"), N_("Post-process antialiasing over the 3D world. Works alongside Antialiasing and improves FSR 1.0 upscaling quality."));
-		auto valueChanger = OptionsDropdown<SMAA_MODE>::make(
+		auto valueChanger = OptionsPicker<SMAA_MODE>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<SMAA_MODE> result;
 				result.choices = {
@@ -846,8 +859,8 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("gfx.vsync", N_("Vertical Sync"), "");
-		auto valueChanger = OptionsDropdown<gfx_api::context::swap_interval_mode>::make(
+		auto optionInfo = OptionInfo("gfx.vsync", N_("Vertical Sync"), N_("Vertical Sync (V-Sync) synchronizes the game's frame rate with your monitor's refresh rate to eliminate screen tearing, and avoid wasted GPU cycles."));
+		auto valueChanger = OptionsPicker<gfx_api::context::swap_interval_mode>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<gfx_api::context::swap_interval_mode> result;
 				result.choices = {

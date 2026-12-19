@@ -313,8 +313,29 @@ HudSkin &hudSkinForSetting()
 	return hudSettings().skin == HudSkinId::Modern ? modernHudSkin() : classicHudSkin();
 }
 
+namespace
+{
+/// The skin a HudSkinScope chose, if any
+HudSkin *scopedSkin = nullptr;
+}
+
+HudSkinScope::HudSkinScope(HudSkin &skin)
+	: previous(scopedSkin)
+{
+	scopedSkin = &skin;
+}
+
+HudSkinScope::~HudSkinScope()
+{
+	scopedSkin = previous;
+}
+
 HudSkin &currentHudSkin()
 {
+	if (scopedSkin)
+	{
+		return *scopedSkin;
+	}
 	if (hudSettings().skin == HudSkinId::Modern && GetGameMode() == GS_NORMAL)
 	{
 		return modernHudSkin();

@@ -41,6 +41,7 @@
 #include "nettypes.h"
 #include "netqueue.h"
 #include "netlog.h"
+#include "netsessions.h"
 #include "src/order.h"
 #include <cstring>
 #include <limits>
@@ -62,7 +63,6 @@ static NetQueuePair *tmpQueues[MAX_TMP_SOCKETS] = {nullptr};
 /// Sending a message to the broadcast queue is equivalent to sending the message to the net queues of all other players.
 static NetQueue *broadcastQueue = nullptr;
 
-static std::array<std::unique_ptr<SessionKeys>, MAX_CONNECTED_PLAYERS> netSessionKeys;
 
 static bool bIsReplay = false;
 
@@ -357,39 +357,6 @@ MessageReader NETbeginDecode(NETQUEUE queue, uint8_t type)
 	return res;
 }
 
-void NETsetSessionKeys(uint8_t player, SessionKeys&& keys)
-{
-	ASSERT_OR_RETURN(, player < netSessionKeys.size(), "Invalid player: %u", static_cast<unsigned>(player));
-	netSessionKeys[player] = std::make_unique<SessionKeys>(std::move(keys));
-}
-
-void NETclearSessionKeys()
-{
-	for (auto& key : netSessionKeys)
-	{
-		key.reset();
-	}
-}
-
-void NETclearSessionKeys(uint8_t player)
-{
-	ASSERT_OR_RETURN(, player < netSessionKeys.size(), "Invalid player: %u", static_cast<unsigned>(player));
-	netSessionKeys[player].reset();
-}
-
-bool NETisExpectedSecuredMessageType(uint8_t type)
-{
-	switch (type)
-	{
-		case NET_TEAM_STRATEGY:
-			return true;
-		case NET_QUICK_CHAT_MSG:
-			return true;
-		default:
-			return false;
-	}
-}
-
 // For encoding a secured net message, for a *specific player*
 // Returns `false` on failure
 // Notes:
@@ -398,9 +365,12 @@ optional<MessageWriter> NETbeginEncodeSecured(NETQUEUE queue, uint8_t type)
 {
 	ASSERT_OR_RETURN(nullopt, type < NET_MAX_TYPE, "Message type %u is >= NET_MAX_TYPE", static_cast<unsigned>(type));
 	ASSERT_OR_RETURN(nullopt, queue.index != realSelectedPlayer, "Secured messages are for other players, not ourselves.");
-	ASSERT_OR_RETURN(nullopt, queue.index < MAX_PLAYERS || queue.index == NetPlay.hostPlayer, "Invalid recipient (queue.index == %u)", static_cast<unsigned>(queue.index));
-	ASSERT_OR_RETURN(nullopt, netSessionKeys[queue.index] != nullptr, "Lacking session key for recipient: %u", static_cast<unsigned>(queue.index));
-	ASSERT(NETisExpectedSecuredMessageType(type), "Message type is not expected to be secured, and will be ignored on receipt");
+	ASSERT_OR_RETURN(nullopt, queue.index < MAX_CONNECTED_PLAYERS, "Invalid recipient (queue.index == %u)", static_cast<unsigned>(queue.index));
+	ASSERT_OR_RETURN(nullopt, NETsessionsTypeMayBeSecured(type), "Message type %s can't be secured", messageTypeToString(type));
+	if (!NETsessionsHasSession(static_cast<uint8_t>(queue.index)))
+	{
+		return nullopt;
+	}
 
 	auto w = NETbeginEncode(queue, type);
 	w.bSecretMessageWrap = true;
@@ -416,8 +386,7 @@ optional<MessageWriter> NETbeginEncodeSecured(NETQUEUE queue, uint8_t type)
 optional<MessageReader> NETbeginDecodeSecured(NETQUEUE queue, uint8_t type, bool* pNotSecured)
 {
 	ASSERT_OR_RETURN(nullopt, type < NET_MAX_TYPE, "Message type %u is >= NET_MAX_TYPE", static_cast<unsigned>(type));
-	if (queue.index == realSelectedPlayer
-		|| (queue.index >= MAX_PLAYERS && queue.index != NetPlay.hostPlayer))
+	if (queue.index == realSelectedPlayer || queue.index >= MAX_CONNECTED_PLAYERS)
 	{
 		return nullopt;
 	}
@@ -434,57 +403,40 @@ optional<MessageReader> NETbeginDecodeSecured(NETQUEUE queue, uint8_t type, bool
 	return NETbeginDecode(queue, type);
 }
 
+bool NETcurrentMessageWasDecrypted(NETQUEUE queue)
+{
+	return receiveQueue(queue)->currentMessageWasDecrypted();
+}
+
 // Decrypts a secured net message in a queue *and replaces it with the decrypted message*
 // If message is successfully decrypted:
 //	- Returns true, updates the current message in queue to be the decrypted message, updates `type`
 // Otherwise returns false and sets `failureReason`
 bool NETdecryptSecuredNetMessage(NETQUEUE queue, uint8_t& type, const char*& failureReason)
 {
-	if ((queue.index >= MAX_PLAYERS && queue.index != NetPlay.hostPlayer) || queue.index >= netSessionKeys.size() || netSessionKeys[queue.index] == nullptr)
+	ASSERT_OR_RETURN(false, type == NET_SECURED_NET_MESSAGE, "Not a secured message?");
+	if (queue.index >= MAX_CONNECTED_PLAYERS)
 	{
-		failureReason = "no session key";
+		failureReason = "no session";
 		return false;
 	}
-	ASSERT_OR_RETURN(false, type == NET_SECURED_NET_MESSAGE, "Not a secured message?");
 
 	auto pReceiveQueue = receiveQueue(queue);
-
-	// Get & decrypt message raw data
-	const auto& encryptedMessage = pReceiveQueue->getMessage();
-	ASSERT_OR_RETURN(false, encryptedMessage.type() == NET_SECURED_NET_MESSAGE, "Not a secured message?");
-	std::vector<uint8_t> decryptedMessageRawData;
-	if (!netSessionKeys[queue.index]->decryptMessageFromOther(encryptedMessage.payload(), encryptedMessage.payloadSize(), decryptedMessageRawData))
+	const auto& securedMessage = pReceiveQueue->getMessage();
+	ASSERT_OR_RETURN(false, securedMessage.type() == NET_SECURED_NET_MESSAGE, "Not a secured message?");
+	auto opened = NETsessionsOpen(static_cast<uint8_t>(queue.index), securedMessage.payload(), securedMessage.payloadSize(), failureReason);
+	if (!opened.has_value())
 	{
-		failureReason = "decryption failed";
 		return false;
 	}
 
-	auto decryptedMessage = NetMessage::tryFromRawData(decryptedMessageRawData.data(), decryptedMessageRawData.size());
-	if (!decryptedMessage)
-	{
-		failureReason = "invalid decrypted message";
-		return false;
-	}
+	NetMessageBuilder inner(opened->first, opened->second.size());
+	inner.append(opened->second.data(), opened->second.size());
 
-	if (!(decryptedMessage->type() > NET_MIN_TYPE && decryptedMessage->type() < NET_MAX_TYPE))
-	{
-		debug(LOG_NET, "Not a secured NET_* message? (type: %s) - ignoring", messageTypeToString(decryptedMessage->type()));
-		failureReason = "not a NET_* message";
-		return false;
-	}
+	NETlogPacket(NET_SECURED_NET_MESSAGE, static_cast<uint32_t>(securedMessage.rawData().size()), true);
 
-	if (!NETisExpectedSecuredMessageType(decryptedMessage->type()))
-	{
-		// Ignore message types that aren't expected to be secured
-		debug(LOG_NET, "Not a message type that's expected to be secured: (type: %s) - ignoring", messageTypeToString(decryptedMessage->type()));
-		failureReason = "message type not expected to be secured";
-		return false;
-	}
-
-	NETlogPacket(NET_SECURED_NET_MESSAGE, static_cast<uint32_t>(encryptedMessage.rawData().size()), true);
-
-	type = decryptedMessage->type(); // must update type!
-	pReceiveQueue->replaceCurrentWithDecrypted(std::move(*decryptedMessage));
+	type = opened->first; // must update type!
+	pReceiveQueue->replaceCurrentWithDecrypted(inner.build());
 	return true;
 }
 
@@ -520,7 +472,6 @@ bool NETend(MessageReader& r)
 	return result;
 }
 
-static std::vector<uint8_t> tmpMessageRawDataBuffer;
 
 bool NETcount(MessageWriter& w, uint32_t count, uint32_t maxCount, size_t minElemBytes)
 {
@@ -552,20 +503,17 @@ bool NETend(MessageWriter& w)
 	auto msg = w.msgBuilder.build();
 	if (shouldWrapSecretMessage)
 	{
-		// Need to actually encrypt and wrap the current net message in a NET_SECURED_NET_MESSAGE message
+		// Wrap the current net message in a NET_SECURED_NET_MESSAGE (decoded in NETprocessSystemMessage in netplay.cpp)
 		ASSERT(msg.type() < NET_MAX_TYPE, "Message type %u is >= NET_MAX_TYPE", static_cast<unsigned>(msg.type()));
-		ASSERT(w.queueInfo.index < MAX_PLAYERS || w.queueInfo.index == NetPlay.hostPlayer, "Invalid recipient (queue.index == %u)", static_cast<unsigned>(w.queueInfo.index));
-		ASSERT(netSessionKeys[w.queueInfo.index] != nullptr, "Lacking session key for recipient: %u", static_cast<unsigned>(w.queueInfo.index));
-
-		// Decoded in NETprocessSystemMessage in netplay.cpp.
-		// Encrypt the serialized message (including type and size)
-		tmpMessageRawDataBuffer.clear();
-		msg.rawDataAppendToVector(tmpMessageRawDataBuffer);
-
-		auto encryptedData = netSessionKeys[w.queueInfo.index]->encryptMessageForOther(tmpMessageRawDataBuffer.data(), tmpMessageRawDataBuffer.size());
-		NetMessageBuilder encryptedNetMessage(NET_SECURED_NET_MESSAGE, encryptedData.size());
-		encryptedNetMessage.append(encryptedData.data(), encryptedData.size());
-		msg = encryptedNetMessage.build();
+		auto secured = NETsessionsSeal(static_cast<uint8_t>(w.queueInfo.index), msg.type(), msg.payload(), msg.payloadSize());
+		if (secured.empty())
+		{
+			debug(LOG_NET, "Couldn't secure %s for %u", messageTypeToString(msg.type()), static_cast<unsigned>(w.queueInfo.index));
+			return true;
+		}
+		NetMessageBuilder securedNetMessage(NET_SECURED_NET_MESSAGE, secured.size());
+		securedNetMessage.append(secured.data(), secured.size());
+		msg = securedNetMessage.build();
 	}
 
 	if (w.queueInfo.queueType == QUEUE_GAME_FORCED)  // If true, we must be the host, inserting a GAME_PLAYER_LEFT into the other player's game queue. Since they left, they're not around to complain about us messing with their queue, which would normally cause a desynch.

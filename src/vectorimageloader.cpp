@@ -34,6 +34,7 @@
 
 #include "init.h"
 
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -42,7 +43,17 @@ namespace
 
 std::unordered_set<std::string> refused;
 
-bool readGameVectorImage(const std::string &path, bool optional)
+/// The name a trusted image is kept under (so the same file is never both)
+std::string trustedName(const std::string &path)
+{
+	return path + "#trusted";
+}
+
+/// The tinted copies kept: each trusted image's current color (RGB)
+std::unordered_map<std::string, uint32_t> tints;
+
+/// The file's bytes, if it is in the game's own data and not larger than `maxBytes`
+bool readGameFile(const std::string &path, bool optional, size_t maxBytes, std::vector<char> &data)
 {
 	if (!PHYSFS_exists(path.c_str()))
 	{
@@ -62,22 +73,55 @@ bool readGameVectorImage(const std::string &path, bool optional)
 	{
 		return false;
 	}
-	bool loaded = false;
+	bool read = false;
 	const PHYSFS_sint64 length = PHYSFS_fileLength(file);
-	if (length > 0 && static_cast<uint64_t>(length) <= VECTOR_IMAGE_MAX_BYTES)
+	if (length > 0 && static_cast<uint64_t>(length) <= maxBytes)
 	{
-		std::vector<char> data(static_cast<size_t>(length));
-		if (WZ_PHYSFS_readBytes(file, data.data(), static_cast<PHYSFS_uint32>(length)) == length)
-		{
-			loaded = iV_AddVectorImage(path, data.data(), data.size());
-		}
+		data.resize(static_cast<size_t>(length));
+		read = WZ_PHYSFS_readBytes(file, data.data(), static_cast<PHYSFS_uint32>(length)) == length;
 	}
 	else
 	{
-		debug(LOG_ERROR, "Vector image %s: empty, or larger than %zu bytes", path.c_str(), VECTOR_IMAGE_MAX_BYTES);
+		debug(LOG_ERROR, "Vector image %s: empty, or larger than %zu bytes", path.c_str(), maxBytes);
 	}
 	PHYSFS_close(file);
-	return loaded;
+	return read;
+}
+
+/// The SVG with its root's color attribute set to `hex` (added if it has none)
+std::string withRootColor(const std::vector<char> &data, const std::string &hex)
+{
+	std::string svg(data.begin(), data.end());
+	const size_t root = svg.find("<svg");
+	if (root == std::string::npos)
+	{
+		return svg;
+	}
+	const size_t rootEnd = svg.find('>', root);
+	const size_t attribute = svg.find(" color=\"", root);
+	if (attribute != std::string::npos && attribute < rootEnd)
+	{
+		const size_t valueStart = attribute + 8;
+		const size_t valueEnd = svg.find('"', valueStart);
+		if (valueEnd != std::string::npos)
+		{
+			svg.replace(valueStart, valueEnd - valueStart, hex);
+			return svg;
+		}
+	}
+	svg.insert(root + 4, " color=\"" + hex + "\"");
+	return svg;
+}
+
+bool readGameVectorImage(const std::string &path, bool optional, VectorImageTrust trust = VectorImageTrust::Icon)
+{
+	const size_t maxBytes = trust == VectorImageTrust::Trusted ? VECTOR_IMAGE_TRUSTED_MAX_BYTES : VECTOR_IMAGE_MAX_BYTES;
+	std::vector<char> data;
+	if (!readGameFile(path, optional, maxBytes, data))
+	{
+		return false;
+	}
+	return iV_AddVectorImage(trust == VectorImageTrust::Trusted ? trustedName(path) : path, data.data(), data.size(), trust);
 }
 
 }
@@ -110,6 +154,39 @@ bool drawGameVectorImageTransformed(const std::string &path, const glm::mat4 &mo
 	return loadGameVectorImage(path) && iV_DrawVectorImageTransformed(path, modelViewProjection, x, y, width, height, colour, haloWidth);
 }
 
+bool loadTrustedGameVectorImage(const std::string &path)
+{
+	const std::string name = trustedName(path);
+	if (iV_HasVectorImage(name))
+	{
+		return true;
+	}
+	if (refused.count(name) != 0)
+	{
+		return false;
+	}
+	if (!readGameVectorImage(path, false, VectorImageTrust::Trusted))
+	{
+		refused.insert(name);
+		return false;
+	}
+	return true;
+}
+
+bool drawTrustedGameVectorImage(const std::string &path, float x, float y, float width, float height, PIELIGHT colour)
+{
+	return loadTrustedGameVectorImage(path) && iV_DrawVectorImage(trustedName(path), x, y, width, height, colour);
+}
+
+float trustedGameVectorImageAspect(const std::string &path)
+{
+	if (!loadTrustedGameVectorImage(path))
+	{
+		return 1.f;
+	}
+	return iV_VectorImageAspect(trustedName(path)).value_or(1.f);
+}
+
 float gameVectorImageAspect(const std::string &path, bool optional)
 {
 	if (!loadGameVectorImage(path, optional))
@@ -117,4 +194,33 @@ float gameVectorImageAspect(const std::string &path, bool optional)
 		return 1.f;
 	}
 	return iV_VectorImageAspect(path).value_or(1.f);
+}
+
+bool drawTintedTrustedGameVectorImage(const std::string &path, PIELIGHT currentColour, float x, float y, float width, float height, PIELIGHT colour)
+{
+	const std::string name = trustedName(path) + "#tinted";
+	if (refused.count(name) != 0)
+	{
+		return false;
+	}
+	const uint32_t rgb = (static_cast<uint32_t>(currentColour.byte.r) << 16) | (static_cast<uint32_t>(currentColour.byte.g) << 8) | currentColour.byte.b;
+	auto it = tints.find(path);
+	if (it == tints.end() || it->second != rgb || !iV_HasVectorImage(name))
+	{
+		// (once, and again when the color changes: it replaces the copy, and the copy's rasterizations)
+		std::vector<char> data;
+		if (!readGameFile(path, false, VECTOR_IMAGE_TRUSTED_MAX_BYTES, data))
+		{
+			refused.insert(name);
+			return false;
+		}
+		const std::string svg = withRootColor(data, astringf("#%06x", rgb));
+		if (!iV_AddVectorImage(name, svg.data(), svg.size(), VectorImageTrust::Trusted))
+		{
+			refused.insert(name);
+			return false;
+		}
+		tints[path] = rgb;
+	}
+	return iV_DrawVectorImage(name, x, y, width, height, colour);
 }

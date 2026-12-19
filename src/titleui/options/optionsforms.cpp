@@ -23,13 +23,21 @@
  */
 
 #include "optionsforms.h"
+#include "../menuscene/menuscene.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/widget/label.h"
 #include "lib/framework/input.h"
 #include "../../warzoneconfig.h"
 #include "../../urlhelpers.h"
 #include "lib/framework/wzapp.h"
+#include "../menu/menulayout.h"
+#include "../menu/menuwidgets.h"
+#include "../menu/menuframe.h"
+#include "../widgets/optionsbrowserparts.h"
+#include "../../hud/hudwindow.h"
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 
 // MARK: -
@@ -48,10 +56,15 @@ public:
 	int32_t idealHeight() override;
 	void setFont(iV_fonts font);
 	void setPadding(int32_t horizontalPadding, int32_t verticalPadding);
+	/// Draw as a tab of the menu skin
+	void setMenuStyled(bool value) { menuStyled = value; }
 private:
 	void displayImpl(int xOffset, int yOffset, optional<WzRect> clipRectScreenCoords = nullopt);
+	void displayMenuStyled(int xOffset, int yOffset, optional<WzRect> clipRectScreenCoords);
 private:
 	WzCachedText wzText;
+	MenuText menuText{MenuFont::SmallBold};
+	bool menuStyled = false;
 	int32_t horizontalPadding = 15;
 	int32_t verticalPadding = 10;
 };
@@ -72,6 +85,7 @@ void WzClippableButton::setString(WzString string)
 {
 	W_BUTTON::setString(string);
 	wzText.setText(string, FontID);
+	menuText.setText(string);
 }
 
 void WzClippableButton::run(W_CONTEXT *psContext)
@@ -84,8 +98,40 @@ void WzClippableButton::display(int xOffset, int yOffset)
 	displayImpl(xOffset, yOffset);
 }
 
+void WzClippableButton::displayMenuStyled(int xOffset, int yOffset, optional<WzRect> clipRectScreenCoords)
+{
+	MenuSkin& skin = currentMenuSkin();
+	const WzRect rect(x() + xOffset, y() + yOffset, width(), height());
+	MenuState menuState;
+	menuState.selected = (state & (WBUT_LOCK | WBUT_CLICKLOCK)) != 0;
+	menuState.hover = (state & WBUT_HIGHLIGHT) != 0;
+	menuState.pressed = (state & WBUT_DOWN) != 0;
+	menuState.disabled = (state & WBUT_DISABLE) != 0;
+	if (clipRectScreenCoords.has_value())
+	{
+		pie_PushUIClip(clipRectScreenCoords.value());
+	}
+	skin.drawTab(rect, menuState);
+	PIELIGHT colour = menuState.selected || menuState.hover ? skin.colors().text : skin.colors().text2;
+	if (skin.id() == MenuSkinId::Classic)
+	{
+		colour = skin.rowTextColor(menuState);
+	}
+	const int padX = skin.metrics().tabPadX / 2;
+	menuText.drawCentered(skin, WzRect(rect.x() + padX, rect.y(), rect.width() - 2 * padX, rect.height()), colour);
+	if (clipRectScreenCoords.has_value())
+	{
+		pie_PopUIClip();
+	}
+}
+
 void WzClippableButton::displayImpl(int xOffset, int yOffset, optional<WzRect> clipRectScreenCoords)
 {
+	if (menuStyled)
+	{
+		displayMenuStyled(xOffset, yOffset, clipRectScreenCoords);
+		return;
+	}
 	int x0 = x() + xOffset;
 	int y0 = y() + yOffset;
 	int w = width();
@@ -169,11 +215,20 @@ void WzClippableButton::displayRecursive(WidgetGraphicsContext const &context)
 
 int32_t WzClippableButton::idealWidth()
 {
+	if (menuStyled)
+	{
+		MenuSkin& skin = currentMenuSkin();
+		return menuText.centeredWidth(skin, skin.metrics().tabPadX) + skin.metrics().tabPadX;
+	}
 	return (horizontalPadding * 2) + wzText.getTextWidth();
 }
 
 int32_t WzClippableButton::idealHeight()
 {
+	if (menuStyled)
+	{
+		return currentMenuSkin().metrics().tabHeight - currentMenuSkin().metrics().gap / 2;
+	}
 	return (verticalPadding * 2) + wzText.getTextLineSize();
 }
 
@@ -191,9 +246,12 @@ public:
 	void display(int xOffset, int yOffset) override;
 	int32_t idealWidth() override;
 	int32_t idealHeight() override;
+	/// Draw as a small button of the menu skin with this icon
+	void setMenuIcon(optional<MenuIcon> icon) { menuIcon = icon; }
 
 private:
 	WzText wzText;
+	optional<MenuIcon> menuIcon;
 	int32_t horizontalPadding = 5;
 	int32_t verticalPadding = 5;
 };
@@ -227,6 +285,21 @@ void HorizontalScrollButton::display(int xOffset, int yOffset)
 	int y0 = y() + yOffset;
 	int w = width();
 	int h = height();
+
+	if (menuIcon.has_value())
+	{
+		MenuSkin& skin = currentMenuSkin();
+		MenuState menuState;
+		menuState.hover = (state & WBUT_HIGHLIGHT) != 0;
+		menuState.pressed = (state & WBUT_DOWN) != 0;
+		menuState.disabled = (state & WBUT_DISABLE) != 0;
+		const int size = std::min(w, h);
+		const WzRect rect(x0 + (w - size) / 2, y0 + (h - size) / 2, size, size);
+		skin.drawButton(rect, MenuButtonKind::Secondary, menuState);
+		const int iconSize = skin.metrics().smallIconSize;
+		skin.drawIcon(menuIcon.value(), WzRect(rect.x() + (size - iconSize) / 2, rect.y() + (size - iconSize) / 2, iconSize, iconSize), skin.iconColor(menuState));
+		return;
+	}
 
 	bool isDown = (state & (WBUT_DOWN | WBUT_LOCK | WBUT_CLICKLOCK)) != 0;
 	bool isDisabled = (state & WBUT_DISABLE) != 0;
@@ -288,6 +361,11 @@ public:
 	void setVerticalOuterPadding(int32_t padding);
 	void setBackgroundColor(optional<PIELIGHT> bckColor);
 	void informLanguageDidChange();
+	/// Draw the buttons as the menu skin's tabs, left-aligned, with arrow buttons at the ends when they scroll
+	void setMenuStyled(bool value);
+	/// Shows a button as the current one and scrolls to it, without selecting it
+	void markItem(const WzString& untranslatedTitle);
+	size_t numItems() const { return optionsTitles.size(); }
 protected:
 	virtual std::shared_ptr<WIDGET> findMouseTargetRecursive(W_CONTEXT *psContext, WIDGET_KEY key, bool wasPressed) override;
 	virtual bool canConsumeWheelScroll() override;
@@ -310,8 +388,12 @@ private:
 	size_t currentRightMostFullyVisibleButtonIdx() const;
 	std::shared_ptr<WIDGET> processInternalButtonOver(W_CONTEXT *psContext, WIDGET_KEY key, bool wasPressed);
 	void updateScrollButtonsState();
+	/// The width the buttons scroll in
+	int32_t viewWidth() const;
 private:
 	OnSelectForm onSelectForm;
+	bool menuStyled = false;
+	uint32_t skinGeneration = UINT32_MAX;
 	iV_fonts buttonFontID;
 	bool clickLock = false;
 	int32_t horizontalButtonPadding = 15;
@@ -408,7 +490,7 @@ size_t HorizontalButtonsWidget::currentRightMostFullyVisibleButtonIdx() const
 	{
 		int32_t buttonXPos = optionsTitles[i]->x();
 		int32_t buttonWidth = optionsTitles[i]->width();
-		int32_t maxXPosVisible = currentXScrollPos + width();
+		int32_t maxXPosVisible = currentXScrollPos + viewWidth();
 		int32_t maxDesiredXPosVisible = (buttonXPos + buttonWidth + clipContainerInnerPaddingX);
 		if (maxXPosVisible >= maxDesiredXPosVisible)
 		{
@@ -425,6 +507,7 @@ void HorizontalButtonsWidget::addButton(WzString untranslatedTitle)
 	optionsFormUntranslatedTitles.push_back(untranslatedTitle);
 
 	auto but = std::make_shared<WzClippableButton>();
+	but->setMenuStyled(menuStyled);
 	but->setPadding(horizontalButtonPadding, verticalButtonPadding);
 	but->setFont(buttonFontID);
 	but->setString(gettext(untranslatedTitle.toUtf8().c_str()));
@@ -471,6 +554,39 @@ void HorizontalButtonsWidget::selectItem(size_t buttonIdx)
 	scrollEnsureButtonVisible(buttonIdx);
 }
 
+void HorizontalButtonsWidget::setMenuStyled(bool value)
+{
+	menuStyled = value;
+	for (auto& button : optionsTitles)
+	{
+		button->setMenuStyled(value);
+	}
+	scrollLeftButton->setMenuIcon(value ? optional<MenuIcon>(MenuIcon::ChevronLeft) : nullopt);
+	scrollRightButton->setMenuIcon(value ? optional<MenuIcon>(MenuIcon::ChevronRight) : nullopt);
+	clipContainerInnerPaddingX = value ? 0 : 28;
+	layoutDirty = true;
+}
+
+void HorizontalButtonsWidget::markItem(const WzString& untranslatedTitle)
+{
+	for (size_t i = 0; i < optionsFormUntranslatedTitles.size(); ++i)
+	{
+		const bool marked = optionsFormUntranslatedTitles[i] == untranslatedTitle;
+		optionsTitles[i]->setState(marked ? WBUT_CLICKLOCK : 0);
+		if (marked)
+		{
+			currentButtonIdx = i;
+			updateLayout();
+			scrollEnsureButtonVisible(i);
+		}
+	}
+}
+
+int32_t HorizontalButtonsWidget::viewWidth() const
+{
+	return menuStyled ? clipContainer->width() : width();
+}
+
 void HorizontalButtonsWidget::clear()
 {
 	optionsFormUntranslatedTitles.clear();
@@ -511,7 +627,7 @@ void HorizontalButtonsWidget::scrollEnsureButtonVisible(size_t buttonIdx)
 	}
 	else
 	{
-		int w = width();
+		int w = viewWidth();
 		int32_t maxXPosVisible = currentXScrollPos + w - clipContainerInnerPaddingX;
 		int32_t maxDesiredXPosVisible = (buttonXPos + buttonWidth + clipContainerInnerPaddingX);
 		if (maxXPosVisible < maxDesiredXPosVisible)
@@ -543,6 +659,11 @@ void HorizontalButtonsWidget::resizeChildren()
 
 void HorizontalButtonsWidget::displayRecursive(WidgetGraphicsContext const &context)
 {
+	if (menuStyled && skinGeneration != currentMenuSkin().generation())
+	{
+		skinGeneration = currentMenuSkin().generation();
+		layoutDirty = true;
+	}
 	updateLayout();
 	WIDGET::displayRecursive(context);
 }
@@ -557,6 +678,24 @@ void HorizontalButtonsWidget::updateLayout()
 
 	int h = height();
 	int w = width();
+
+	if (menuStyled)
+	{
+		// Left-aligned. When they don't fit, the arrow buttons take the ends
+		const MenuMetrics& m = currentMenuSkin().metrics();
+		const int arrowW = std::min(h, m.tabHeight - m.gap / 2);
+		const bool scrolls = scrollableWidth > w;
+		const int inset = scrolls ? arrowW + m.gap / 2 : 0;
+		clipContainer->setGeometry(inset, verticalOuterPadding, scrolls ? w - 2 * inset : scrollableWidth, h - (verticalOuterPadding * 2));
+		scrollLeftButton->setGeometry(0, 0, arrowW, h);
+		scrollRightButton->setGeometry(w - arrowW, 0, arrowW, h);
+		if (currentButtonIdx.has_value())
+		{
+			scrollEnsureButtonVisible(currentButtonIdx.value());
+		}
+		setCurrentXScrollPos(currentXScrollPos);
+		return;
+	}
 
 	int clipContainerWidth = std::min<int>(w, scrollableWidth);
 	int clipContainerX0 = (w - clipContainerWidth) / 2;
@@ -640,7 +779,7 @@ void HorizontalButtonsWidget::released(W_CONTEXT *context, WIDGET_KEY key)
 
 void HorizontalButtonsWidget::setCurrentXScrollPos(int32_t val)
 {
-	int maxScrollXPos = (scrollableWidth > width()) ? scrollableWidth - width() : 0;
+	int maxScrollXPos = (scrollableWidth > viewWidth()) ? scrollableWidth - viewWidth() : 0;
 	if (maxScrollXPos > 0)
 	{
 		currentXScrollPos = std::clamp<int32_t>(val, 0, maxScrollXPos);
@@ -657,7 +796,7 @@ void HorizontalButtonsWidget::setCurrentXScrollPos(int32_t val)
 
 void HorizontalButtonsWidget::updateScrollButtonsState()
 {
-	int maxScrollXPos = (scrollableWidth > width()) ? scrollableWidth - width() : 0;
+	int maxScrollXPos = (scrollableWidth > viewWidth()) ? scrollableWidth - viewWidth() : 0;
 
 	bool leftScrollButtonDisabled = (currentXScrollPos <= 0);
 	bool rightScrollButtonDisabled = (currentXScrollPos >= maxScrollXPos);
@@ -680,7 +819,7 @@ void HorizontalButtonsWidget::updateScrollButtonsState()
 		scrollRightButton->setState(0);
 	}
 
-	bool buttonsVisible = (!leftScrollButtonDisabled || !rightScrollButtonDisabled);
+	bool buttonsVisible = (!leftScrollButtonDisabled || !rightScrollButtonDisabled) || (menuStyled && scrollableWidth > width());
 	scrollLeftButton->show(buttonsVisible);
 	scrollRightButton->show(buttonsVisible);
 }
@@ -782,100 +921,182 @@ int32_t HorizontalButtonsWidget::idealHeight()
 	return maxItemHeight + (verticalOuterPadding * 2);
 }
 
+// MARK: - OptionsHeaderBar
+
+/// The section jump bar and Search settings, side by side
+class OptionsHeaderBar : public WIDGET
+{
+public:
+	static std::shared_ptr<OptionsHeaderBar> make(const std::shared_ptr<HorizontalButtonsWidget>& jumpBar, const std::shared_ptr<MenuSearchField>& search)
+	{
+		auto bar = std::make_shared<OptionsHeaderBar>();
+		bar->jumpBar = jumpBar;
+		bar->search = search;
+		bar->attach(jumpBar);
+		bar->attach(search);
+		return bar;
+	}
+
+	void geometryChanged() override
+	{
+		const MenuMetrics& m = currentMenuSkin().metrics();
+		const int w = width();
+		const int h = height();
+		// Search settings keeps its width while there's room for a few sections beside it
+		const int searchW = std::min(search->idealWidth() * 4 / 5, w - std::min(w, 200));
+		const int searchH = std::min(h, search->idealHeight());
+		const int searchX = jumpBar->visible() ? w - std::max(searchW, w / 3) : 0;
+		search->setGeometry(searchX, (h - searchH) / 2, w - searchX, searchH);
+		const int barH = std::min(h, jumpBar->idealHeight());
+		jumpBar->setGeometry(0, (h - barH) / 2, std::max(0, searchX - m.gap), barH);
+		laidOutGeneration = currentMenuSkin().generation();
+	}
+
+	void run(W_CONTEXT *) override
+	{
+		if (laidOutGeneration != currentMenuSkin().generation() || jumpBarShown != jumpBar->visible())
+		{
+			jumpBarShown = jumpBar->visible();
+			geometryChanged();
+		}
+	}
+
+	int32_t idealWidth() override
+	{
+		return jumpBar->idealWidth() + currentMenuSkin().metrics().gap + search->idealWidth();
+	}
+
+	int32_t idealHeight() override
+	{
+		return std::max(search->idealHeight(), jumpBar->idealHeight());
+	}
+
+private:
+	std::shared_ptr<WIDGET> jumpBar;
+	std::shared_ptr<WIDGET> search;
+	uint32_t laidOutGeneration = UINT32_MAX;
+	bool jumpBarShown = true;
+};
+
 // MARK: - OptionsBrowserForm
 
 OptionsBrowserForm::OptionsBrowserForm()
 { }
 
-void OptionsBrowserForm::initialize(const std::shared_ptr<WIDGET>& optionalBackButton_)
+void OptionsBrowserForm::initialize()
 {
-	optionalBackButton = optionalBackButton_;
-	if (optionalBackButton)
-	{
-		attach(optionalBackButton);
-	}
-
 	auto weakSelf = std::weak_ptr<OptionsBrowserForm>(std::static_pointer_cast<OptionsBrowserForm>(shared_from_this()));
-	auto formSwitcher = HorizontalButtonsWidget::make([weakSelf](const WzString& untranslatedTitle) {
-		auto strongSelf = weakSelf.lock();
-		ASSERT_OR_RETURN(, strongSelf != nullptr, "No self?");
-		strongSelf->displayOptionsForm(untranslatedTitle);
-	}, font_medium_bold, true, 12, 7);
-	formSwitcher->setItemSpacing(3);
-	formSwitcher->setVerticalOuterPadding(7);
-	attach(formSwitcher);
-	optionsFormSwitcher = formSwitcher;
 
 	auto sectionSwitcher = HorizontalButtonsWidget::make([weakSelf](const WzString& sectionId) {
 		auto strongSelf = weakSelf.lock();
 		ASSERT_OR_RETURN(, strongSelf != nullptr, "No self?");
 		strongSelf->displayOptionsFormSection(sectionId);
 	}, font_regular, false, 9, 5);
-	sectionSwitcher->setItemSpacing(1);
-	sectionSwitcher->setVerticalOuterPadding(6);
-	sectionSwitcher->setBackgroundColor(pal_RGBA(0,0,0,65));
-	attach(sectionSwitcher);
+	sectionSwitcher->setMenuStyled(true);
+	sectionSwitcher->setItemSpacing(2);
 	optionsFormSectionSwitcher = sectionSwitcher;
 
-	auto openConfigurationDirectoryLinkTmp = std::make_shared<WzClippableButton>();
-	openConfigurationDirectoryLinkTmp->setFont(font_small);
-	openConfigurationDirectoryLinkTmp->setString(_("Open Configuration Directory"));
-	openConfigurationDirectoryLinkTmp->setPadding(6, 6);
-	attach(openConfigurationDirectoryLinkTmp);
-	openConfigurationDirectoryLinkTmp->setGeometry(0, 0, openConfigurationDirectoryLinkTmp->width(), iV_GetTextLineSize(openConfigurationDirectoryLinkTmp->FontID) + 8);
-	openConfigurationDirectoryLinkTmp->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		auto psParent = psWidget->parent();
-		ASSERT_OR_RETURN(, psParent != nullptr, "No parent?");
-		int h = psParent->height();
-		int y0 = h - psWidget->height();
-		psWidget->setGeometry(10, y0, psWidget->width(), psWidget->height());
-	}));
-	openConfigurationDirectoryLinkTmp->addOnClickHandler([](W_BUTTON&) {
-		widgScheduleTask([]() {
-			if (!openFolderInDefaultFileManager(PHYSFS_getWriteDir()))
-			{
-				// Failed to open write dir in default filesystem browser
-				std::string configErrorMessage = _("Failed to open configuration directory in system default file browser.");
-				configErrorMessage += "\n\n";
-				configErrorMessage += _("Configuration directory is reported as:");
-				configErrorMessage += "\n";
-				configErrorMessage += PHYSFS_getWriteDir();
-				configErrorMessage += "\n\n";
-				configErrorMessage += _("If running inside a container / isolated environment, this may differ from the actual path on disk.");
-				configErrorMessage += "\n";
-				configErrorMessage += _("Please see the documentation for more information on how to locate it manually.");
-				wzDisplayDialog(Dialog_Warning, _("Failed to open configuration directory"), configErrorMessage.c_str());
-			}
-		});
+	search = MenuSearchField::make(_("Search settings"));
+	search->setOnChange([weakSelf](MenuSearchField&, const WzString& text) {
+		auto strongSelf = weakSelf.lock();
+		ASSERT_OR_RETURN(, strongSelf != nullptr, "No self?");
+		strongSelf->applySearch(text);
 	});
-	openConfigurationDirectoryLink = openConfigurationDirectoryLinkTmp;
+
+	headerBar = OptionsHeaderBar::make(sectionSwitcher, search);
+	attach(headerBar);
+
+	helpCard = OptionsHelpCard::make();
+	helpCard->hide();
+	attach(helpCard);
 }
 
-void OptionsBrowserForm::showOpenConfigDirLink(bool show)
+static void openConfigurationDirectory()
 {
-	if (openConfigurationDirectoryLink)
-	{
-		openConfigurationDirectoryLink->show(show);
-	}
+	widgScheduleTask([]() {
+		if (!openFolderInDefaultFileManager(PHYSFS_getWriteDir()))
+		{
+			// Failed to open write dir in default filesystem browser
+			std::string configErrorMessage = _("Failed to open configuration directory in system default file browser.");
+			configErrorMessage += "\n\n";
+			configErrorMessage += _("Configuration directory is reported as:");
+			configErrorMessage += "\n";
+			configErrorMessage += PHYSFS_getWriteDir();
+			configErrorMessage += "\n\n";
+			configErrorMessage += _("If running inside a container / isolated environment, this may differ from the actual path on disk.");
+			configErrorMessage += "\n";
+			configErrorMessage += _("Please see the documentation for more information on how to locate it manually.");
+			wzDisplayDialog(Dialog_Warning, _("Failed to open configuration directory"), configErrorMessage.c_str());
+		}
+	});
 }
 
-std::shared_ptr<OptionsBrowserForm> OptionsBrowserForm::make(const std::shared_ptr<WIDGET>& optionalBackButton)
+std::shared_ptr<MenuButton> OptionsBrowserForm::makeOpenConfigDirButton()
+{
+	auto button = MenuButton::make(_("Open Configuration Directory"), MenuButtonKind::Ghost, MenuIcon::ExternalLink);
+	button->setOnClick([](MenuControl&) {
+		openConfigurationDirectory();
+	});
+	return button;
+}
+
+std::shared_ptr<OptionsBrowserForm> OptionsBrowserForm::make()
 {
 	class make_shared_enabler: public OptionsBrowserForm {};
 	auto widget = std::make_shared<make_shared_enabler>();
-	widget->initialize(optionalBackButton);
+	widget->initialize();
 	return widget;
 }
 
-void OptionsBrowserForm::addOptionsForm(OptionsBrowserForm::Modes mode, const CreateOptionsFormFunc& createFormFunc, const WzString& untranslatedTitle)
+void OptionsBrowserForm::setHeaderBarExternal(bool external)
 {
-	auto switcher = std::static_pointer_cast<HorizontalButtonsWidget>(optionsFormSwitcher);
-	switcher->addButton(untranslatedTitle);
-	optionsForms.push_back({ mode, untranslatedTitle, createFormFunc, nullptr });
+	if (external == headerBarExternal)
+	{
+		return;
+	}
+	headerBarExternal = external;
+	if (external)
+	{
+		detach(headerBar);
+	}
+	else
+	{
+		attach(headerBar);
+	}
+	geometryChanged();
+}
+
+void OptionsBrowserForm::addOptionsForm(OptionsBrowserForm::Modes mode, const CreateOptionsFormFunc& createFormFunc, const WzString& untranslatedTitle, MenuIcon icon, const char* untranslatedTag)
+{
+	const size_t idx = optionsForms.size();
+	auto railItem = OptionsRailItem::make(icon, gettext(untranslatedTitle.toUtf8().c_str()), untranslatedTag ? WzString::fromUtf8(gettext(untranslatedTag)) : WzString());
+	auto weakSelf = std::weak_ptr<OptionsBrowserForm>(std::static_pointer_cast<OptionsBrowserForm>(shared_from_this()));
+	railItem->setOnClick([weakSelf, idx](MenuControl&) {
+		widgScheduleTask([weakSelf, idx]() {
+			auto strongSelf = weakSelf.lock();
+			ASSERT_OR_RETURN(, strongSelf != nullptr, "No self?");
+			strongSelf->displayOptionsForm(idx);
+		});
+	});
+	attach(railItem);
+	railItemWidgets.push_back(railItem);
+	optionsForms.push_back({ mode, untranslatedTitle, createFormFunc, nullptr, railItem });
 	if (!currentOptionsForm.has_value())
 	{
-		switcher->selectItem(0);
+		displayOptionsForm(0);
 	}
+}
+
+void OptionsBrowserForm::ensureFormCreated(size_t idx)
+{
+	if (optionsForms[idx].optionsForm)
+	{
+		return;
+	}
+	optionsForms[idx].optionsForm = optionsForms[idx].createFormFunc();
+	// (the help card shows the descriptions)
+	optionsForms[idx].optionsForm->setMenuHelpOutside(true);
+	optionsForms[idx].optionsForm->setMenuStyled(true);
 }
 
 void OptionsBrowserForm::displayOptionsForm(size_t idx)
@@ -886,18 +1107,14 @@ void OptionsBrowserForm::displayOptionsForm(size_t idx)
 		const auto& oldForm = optionsForms[currentOptionsForm.value()].optionsForm;
 		if (oldForm)
 		{
+			oldForm->closeHelpPopover();
 			detach(oldForm);
 		}
 	}
 
 	currentOptionsForm = idx;
-	bool alreadyHadForm = true;
-	if (!optionsForms[idx].optionsForm)
-	{
-		alreadyHadForm = false;
-		optionsForms[idx].optionsForm = optionsForms[idx].createFormFunc();
-		optionsForms[idx].optionsForm->setMaxListWidth(maxOptionsFormWidth);
-	}
+	bool alreadyHadForm = optionsForms[idx].optionsForm != nullptr;
+	ensureFormCreated(idx);
 	attach(optionsForms[idx].optionsForm);
 	if (alreadyHadForm)
 	{
@@ -908,6 +1125,12 @@ void OptionsBrowserForm::displayOptionsForm(size_t idx)
 		// trigger a refresh + row layout recalc
 		optionsForms[idx].optionsForm->refreshOptions(true);
 	}
+	optionsForms[idx].optionsForm->setSearchFilter(searchFilter);
+
+	for (size_t i = 0; i < optionsForms.size(); ++i)
+	{
+		std::static_pointer_cast<OptionsRailItem>(optionsForms[i].railItem)->setSelected(i == idx);
+	}
 
 	updateSectionSwitcher();
 
@@ -917,28 +1140,23 @@ void OptionsBrowserForm::displayOptionsForm(size_t idx)
 void OptionsBrowserForm::updateSectionSwitcher()
 {
 	auto sectionSwitcher = std::static_pointer_cast<HorizontalButtonsWidget>(optionsFormSectionSwitcher);
+	sectionSwitcher->clear();
+	markedSectionId.clear();
+	jumpedSectionId.clear();
 
 	if (!currentOptionsForm.has_value())
 	{
-		sectionSwitcher->clear();
 		sectionSwitcher->hide();
 		return;
 	}
 
-	sectionSwitcher->clear();
 	auto optionsFormSections = optionsForms[currentOptionsForm.value()].optionsForm->getSectionInfos();
-	if (!optionsFormSections.empty())
+	for (const auto& section : optionsFormSections)
 	{
-		for (const auto& section : optionsFormSections)
-		{
-			sectionSwitcher->addButton(section.sectionId());
-		}
-		sectionSwitcher->show();
+		sectionSwitcher->addButton(section.sectionId());
 	}
-	else
-	{
-		sectionSwitcher->hide();
-	}
+	// (while searching, the list shows only the matches)
+	sectionSwitcher->show(optionsFormSections.size() > 1 && searchFilter.isEmpty());
 }
 
 bool OptionsBrowserForm::displayOptionsForm(const WzString& untranslatedTitle)
@@ -961,108 +1179,275 @@ bool OptionsBrowserForm::displayOptionsFormSection(const WzString& sectionId)
 	{
 		return false;
 	}
-	return optionsForms[currentOptionsForm.value()].optionsForm->jumpToSectionId(sectionId);
+	const auto& form = optionsForms[currentOptionsForm.value()].optionsForm;
+	if (!form->jumpToSectionId(sectionId))
+	{
+		return false;
+	}
+	jumpedSectionId = sectionId;
+	jumpedScrollPos = form->getOptionsList()->getScrollPosition();
+	return true;
+}
+
+void OptionsBrowserForm::applySearch(const WzString& filter)
+{
+	if (filter == searchFilter)
+	{
+		return;
+	}
+	searchFilter = filter;
+	const bool searching = !filter.trimmed().isEmpty();
+	optional<size_t> firstWithMatches;
+	size_t currentMatches = 0;
+	for (size_t i = 0; i < optionsForms.size(); ++i)
+	{
+		auto railItem = std::static_pointer_cast<OptionsRailItem>(optionsForms[i].railItem);
+		if (!searching)
+		{
+			railItem->setCount(nullopt);
+			continue;
+		}
+		// Searching covers every page
+		ensureFormCreated(i);
+		const size_t count = optionsForms[i].optionsForm->countSearchMatches(filter);
+		railItem->setCount(count);
+		if (count > 0 && !firstWithMatches.has_value())
+		{
+			firstWithMatches = i;
+		}
+		if (currentOptionsForm.has_value() && i == currentOptionsForm.value())
+		{
+			currentMatches = count;
+		}
+	}
+	if (searching && currentMatches == 0 && firstWithMatches.has_value())
+	{
+		// Show a page that has matches
+		displayOptionsForm(firstWithMatches.value());
+		return;
+	}
+	if (currentOptionsForm.has_value())
+	{
+		optionsForms[currentOptionsForm.value()].optionsForm->setSearchFilter(searching ? filter : WzString());
+	}
+	updateSectionSwitcher();
+}
+
+int32_t OptionsBrowserForm::railWidth()
+{
+	const MenuMetrics& m = currentMenuSkin().metrics();
+	int32_t widest = 0;
+	for (const auto& item : railItemWidgets)
+	{
+		widest = std::max(widest, item->idealWidth());
+	}
+	if (OptionsRailItem::iconOnly())
+	{
+		return widest;
+	}
+	const int32_t minimum = static_cast<int32_t>(std::lround(150.f * m.scale));
+	const int32_t maximum = std::max(minimum, std::min(static_cast<int32_t>(std::lround(200.f * m.scale)), width() / 3));
+	return std::clamp(widest, minimum, maximum);
+}
+
+int32_t OptionsBrowserForm::headerBarInset()
+{
+	const MenuMetrics& m = currentMenuSkin().metrics();
+	// (the rows' hover boxes reach rowPadX to the left of it, and stay clear of the rail)
+	return railWidth() + (OptionsRailItem::iconOnly() ? std::max(m.gap, m.rowPadX + m.gap / 2) : 2 * m.gap);
 }
 
 void OptionsBrowserForm::positionCurrentOptionsForm()
 {
-	int w = width();
-	int h = height();
-
-	int bottomOfLastWidget = optionsFormSwitcher->y() + optionsFormSwitcher->height();
-
-	if (optionsFormSectionSwitcher->visible())
+	const MenuMetrics& m = currentMenuSkin().metrics();
+	const int inset = headerBarExternal ? 0 : m.panelPadX;
+	const int top = headerBarExternal ? 0 : m.panelPadTop;
+	const int w = width() - 2 * inset;
+	const int h = height() - top - (headerBarExternal ? 0 : m.panelPadBottom);
+	const int contentX = inset + headerBarInset();
+	int formY0 = top;
+	if (!headerBarExternal)
 	{
-		int switcherWidth = w;
-		int switcherX0 = 0;
-		optionsFormSectionSwitcher->setGeometry(switcherX0, bottomOfLastWidget, switcherWidth, optionsFormSectionSwitcher->idealHeight());
-		bottomOfLastWidget = optionsFormSectionSwitcher->y() + optionsFormSectionSwitcher->height();
+		const int barH = headerBar->idealHeight();
+		headerBar->setGeometry(contentX, top, std::max(0, inset + w - contentX), barH);
+		formY0 += barH + m.headerGap;
 	}
 
-	int formY0 = bottomOfLastWidget + paddingBeforeOptionsForm;
-	int formAvailableHeight = h;
-	if (openConfigurationDirectoryLink && openConfigurationDirectoryLink->visible())
+	// (the rows' text lines up with the header bar, and their hover boxes reach past it)
+	const int formX0 = contentX - m.rowPadX;
+	int formBottom = top + h;
+	if (helpStrip)
 	{
-		formAvailableHeight = openConfigurationDirectoryLink->y();
+		// The help strip, under the list and as wide as its rows
+		const int stripH = helpStripHeight();
+		helpCard->setGeometry(formX0, formBottom - stripH, std::max(0, inset + w - formX0), stripH);
+		formBottom -= stripH + m.gap;
 	}
-	formAvailableHeight -= formY0 + bottomPadding;
 
 	if (currentOptionsForm.has_value())
 	{
 		const auto& current = optionsForms[currentOptionsForm.value()].optionsForm;
 		ASSERT_OR_RETURN(, current != nullptr, "Options form not instantiated?");
-		int formWidth = w - 10;
-		int formX0 = (w - formWidth) / 2;
-		current->setGeometry(formX0, formY0, formWidth, formAvailableHeight);
+		current->setGeometry(formX0, formY0, std::max(0, inset + w - formX0), std::max(0, formBottom - formY0));
 	}
+}
+
+int32_t OptionsBrowserForm::helpStripHeight()
+{
+	// Four lines of description (ex. a description and the current choice's), but at most a third of the browser
+	const int32_t full = OptionsHelpCard::stripHeight(4);
+	return std::max(std::min(full, height() / 3), OptionsHelpCard::stripHeight(1));
+}
+
+std::shared_ptr<WIDGET> OptionsBrowserForm::helpWidget() const
+{
+	return helpCard;
+}
+
+void OptionsBrowserForm::updateHelp()
+{
+	const MenuMetrics& m = currentMenuSkin().metrics();
+	const MenuLayout& layout = MenuLayout::current();
+	const WzRect anchor = helpAnchor ? helpAnchor() : WzRect(screenPosX(), screenPosY(), width(), height());
+	const int gap = static_cast<int>(std::lround(12.f * m.scale));
+	const WzRect area = layout.area();
+	const int roomRight = area.right() - (anchor.right() + gap);
+	const int roomLeft = anchor.left() - gap - area.left();
+	const int minRoom = static_cast<int>(std::lround(200.f * m.scale));
+	// (beside the panel where there's room, at its right first)
+	const bool atRight = roomRight >= minRoom;
+	const bool strip = !atRight && roomLeft < minRoom;
+	if (strip != helpStrip)
+	{
+		helpStrip = strip;
+		helpCard->setLook(strip ? OptionsHelpCard::Look::Strip : OptionsHelpCard::Look::Card);
+		positionCurrentOptionsForm();
+	}
+
+	optional<OptionsHelpTarget> target;
+	if (currentOptionsForm.has_value())
+	{
+		const auto& form = optionsForms[currentOptionsForm.value()].optionsForm;
+		target = form->menuHelpTarget();
+		if (target.has_value() && !target->rowShown)
+		{
+			target.reset();
+		}
+	}
+	helpCard->setTarget(target);
+	if (helpStrip)
+	{
+		helpCard->show();
+		return;
+	}
+	if (!target.has_value() || !helpCard->hasContent())
+	{
+		helpCard->hide();
+		return;
+	}
+
+	// A card level with the row, as tall as its text, on the screen
+	const int room = atRight ? roomRight : roomLeft;
+	const int cardW = std::min(helpCard->idealWidth(), room);
+	const int screenTop = area.top();
+	const int screenBottom = area.bottom();
+	const int cardH = helpCard->heightForWidth(cardW, screenBottom - screenTop);
+	// (kept within the panel's height when it fits there)
+	const int lowest = (cardH <= anchor.height() ? std::min(anchor.bottom(), screenBottom) : screenBottom) - cardH;
+	const int cardY = std::max(screenTop, std::min(target->rowRect.top(), lowest));
+	const int cardX = atRight ? anchor.right() + gap : anchor.left() - gap - cardW;
+	helpCard->setGeometry(cardX - screenPosX(), cardY - screenPosY(), cardW, cardH);
+	helpCard->show();
 }
 
 void OptionsBrowserForm::geometryChanged()
 {
-	int w = width();
-	int h = height();
-
-	int availableFormSwitcherWidth = w;
-	int minSwitcherX0 = 0;
-	if (optionalBackButton)
+	const MenuMetrics& m = currentMenuSkin().metrics();
+	const int inset = headerBarExternal ? 0 : m.panelPadX;
+	const int top = headerBarExternal ? 0 : m.panelPadTop;
+	const int railW = railWidth();
+	int y = top;
+	for (const auto& item : railItemWidgets)
 	{
-		// position to left of the form switcher
-		optionalBackButton->setGeometry(0, 0, optionalBackButton->idealWidth(), optionalBackButton->idealHeight());
-		minSwitcherX0 = optionalBackButton->x() + optionalBackButton->width();
-		availableFormSwitcherWidth -= minSwitcherX0;
+		const int itemH = item->idealHeight();
+		item->setGeometry(inset, y, railW, itemH);
+		y += itemH + std::max(2, m.gap / 3);
 	}
-
-	int switcherWidth = std::min(optionsFormSwitcher->idealWidth(), availableFormSwitcherWidth);
-	int switcherX0 = std::max<int32_t>((availableFormSwitcherWidth - switcherWidth) / 2, minSwitcherX0);
-	optionsFormSwitcher->setGeometry(switcherX0, topPadding, switcherWidth, optionsFormSwitcher->idealHeight());
-
-	if (openConfigurationDirectoryLink)
-	{
-		int configDirLinkHeight = openConfigurationDirectoryLink->idealHeight();
-		int configDirLinkY0 = h - configDirLinkHeight - 1;
-		openConfigurationDirectoryLink->setGeometry(leftOpenConfigDirLinkPadding, configDirLinkY0, openConfigurationDirectoryLink->idealWidth(), configDirLinkHeight);
-	}
-
 	positionCurrentOptionsForm();
+}
+
+void OptionsBrowserForm::run(W_CONTEXT *)
+{
+	if (laidOutSkinGeneration != currentMenuSkin().generation())
+	{
+		laidOutSkinGeneration = currentMenuSkin().generation();
+		geometryChanged();
+	}
+	updateHelp();
+	if (!currentOptionsForm.has_value() || !searchFilter.isEmpty())
+	{
+		return;
+	}
+	// The jump bar marks the section being read
+	const auto& form = optionsForms[currentOptionsForm.value()].optionsForm;
+	const uint32_t scrollPos = form->getOptionsList()->getScrollPosition();
+	if (!jumpedSectionId.isEmpty() && scrollPos != jumpedScrollPos)
+	{
+		jumpedSectionId.clear();
+	}
+	const WzString sectionId = jumpedSectionId.isEmpty() ? form->currentSectionId() : jumpedSectionId;
+	if (sectionId != markedSectionId)
+	{
+		markedSectionId = sectionId;
+		std::static_pointer_cast<HorizontalButtonsWidget>(optionsFormSectionSwitcher)->markItem(sectionId);
+	}
 }
 
 void OptionsBrowserForm::display(int xOffset, int yOffset)
 {
-	int x0 = x() + xOffset;
-	int y0 = y() + yOffset;
-	int h = height();
-
-	pie_UniTransBoxFill(x0, y0, x0 + width(), y0 + h, pal_RGBA(150,150,150,50));
-	pie_UniTransBoxFill(x0, y0, x0 + width(), y0 + h, pal_RGBA(0,0,0,70));
-	pie_UniTransBoxFill(x0, y0, x0 + width(), y0 + h, WZCOL_TRANSPARENT_BOX);
-
-	// Draw a darker border underneath where the switcher is
-	int switcherY0 = optionsFormSwitcher->y();
-	int switcherY1 = switcherY0 + optionsFormSwitcher->height();
-	pie_UniTransBoxFill(x0, y0 + switcherY0, x0 + width(), y0 + switcherY1, WZCOL_TRANSPARENT_BOX);
-	pie_UniTransBoxFill(x0, y0 + switcherY0, x0 + width(), y0 + switcherY1, pal_RGBA(0,0,0,128));
-
-	if (openConfigurationDirectoryLink && openConfigurationDirectoryLink->visible())
+	MenuSkin& skin = currentMenuSkin();
+	// (with a screen frame, or in the HUD skin's window over the game, the frame draws the panel)
+	if (!headerBarExternal && !(hudFramed && hudWindowSkinned()))
 	{
-		int configDirLinkY0 = openConfigurationDirectoryLink->y();
-		int configDirLinkY1 = h;
-		pie_UniTransBoxFill(x0, y0 + configDirLinkY0, x0 + width(), y0 + configDirLinkY1, WZCOL_TRANSPARENT_BOX);
-		pie_UniTransBoxFill(x0, y0 + configDirLinkY0, x0 + width(), y0 + configDirLinkY1, pal_RGBA(0,0,0,128));
+		skin.drawPanel(WzRect(x() + xOffset, y() + yOffset, width(), height()), true);
 	}
+	if (!menuSkinSettings().listBackdrop || !currentOptionsForm.has_value())
+	{
+		return;
+	}
+	// The list backdrop: the panel's color behind the list, out to the right edge, so the panel's nearly opaque there
+	const auto& form = optionsForms[currentOptionsForm.value()].optionsForm;
+	if (!form)
+	{
+		return;
+	}
+	const MenuMetrics& m = skin.metrics();
+	const PIELIGHT panel = skin.colors().panel;
+	const float panelAlpha = static_cast<float>(panel.byte.a) / 255.f;
+	constexpr float listAlpha = 0.97f;
+	if (panelAlpha >= listAlpha)
+	{
+		return;
+	}
+	const float added = (listAlpha - panelAlpha) / (1.f - panelAlpha);
+	const int left = xOffset + x() + form->x() - m.rowPadX / 2;
+	const int right = xOffset + x() + width() - (headerBarExternal ? 0 : m.panelPadX);
+	const int top = yOffset + y() + form->y() - m.gap;
+	// (above the action bar's divider)
+	const int bottom = std::min(yOffset + y() + form->y() + form->height() + m.gap, yOffset + y() + height() - (headerBarExternal ? 0 : m.panelPadBottom));
+	pie_UniTransBoxFill(static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom), menuWithAlpha(skin.colors().panelSolid, static_cast<uint8_t>(std::lround(added * 255.f))));
 }
-
-#define MIN_IDEAL_OPTIONS_BROWSER_FORM_WIDTH 640
-#define MIN_IDEAL_OPTIONS_BROWSER_FORM_HEIGHT 640
 
 int32_t OptionsBrowserForm::idealWidth()
 {
-	return std::max(maxOptionsFormWidth, MIN_IDEAL_OPTIONS_BROWSER_FORM_WIDTH);
+	const MenuMetrics& m = currentMenuSkin().metrics();
+	return static_cast<int32_t>(std::lround(820.f * m.scale));
 }
 
 int32_t OptionsBrowserForm::idealHeight()
 {
-	int minCalculatedIdealHeight = (topPadding + bottomPadding) + optionsFormSwitcher->idealHeight() + paddingBeforeOptionsForm + 300;
-	return std::max(minCalculatedIdealHeight, MIN_IDEAL_OPTIONS_BROWSER_FORM_HEIGHT);
+	const MenuMetrics& m = currentMenuSkin().metrics();
+	return static_cast<int32_t>(std::lround(640.f * m.scale));
 }
 
 bool OptionsBrowserForm::switchToOptionsForm(OptionsBrowserForm::Modes mode)
@@ -1072,22 +1457,143 @@ bool OptionsBrowserForm::switchToOptionsForm(OptionsBrowserForm::Modes mode)
 	{
 		return false;
 	}
-	size_t index = std::distance(optionsForms.begin(), it);
-	auto switcher = std::static_pointer_cast<HorizontalButtonsWidget>(optionsFormSwitcher);
-	switcher->selectItem(index);
+	displayOptionsForm(static_cast<size_t>(std::distance(optionsForms.begin(), it)));
 	return true;
+}
+
+void OptionsBrowserForm::setSearchText(const WzString& text)
+{
+	search->setText(text);
+	applySearch(text);
+}
+
+std::shared_ptr<OptionsForm> OptionsBrowserForm::currentForm() const
+{
+	return currentOptionsForm.has_value() ? optionsForms[currentOptionsForm.value()].optionsForm : nullptr;
+}
+
+/// The page's first control the keyboard can focus, in list order: the first that shows in the list, else the first
+static std::shared_ptr<MenuControl> firstFocusableControl(const std::shared_ptr<OptionsForm>& page)
+{
+	if (!page)
+	{
+		return nullptr;
+	}
+	const auto& list = page->getOptionsList();
+	std::function<std::shared_ptr<MenuControl> (const std::shared_ptr<WIDGET>&)> find = [&](const std::shared_ptr<WIDGET>& widget) -> std::shared_ptr<MenuControl> {
+		if (!widget->visible())
+		{
+			return nullptr;
+		}
+		if (auto control = std::dynamic_pointer_cast<MenuControl>(widget))
+		{
+			if (control->focusable())
+			{
+				return control;
+			}
+		}
+		for (const auto& child : widget->children())
+		{
+			if (auto found = find(child))
+			{
+				return found;
+			}
+		}
+		return nullptr;
+	};
+	std::shared_ptr<MenuControl> first;
+	const int listTop = list->screenGeometry().top();
+	for (const auto& item : list->getItems())
+	{
+		auto found = find(item);
+		if (!found)
+		{
+			continue;
+		}
+		if (!first)
+		{
+			first = found;
+		}
+		if (found->screenGeometry().top() >= listTop)
+		{
+			return found;
+		}
+	}
+	return first;
+}
+
+static bool isInside(const std::shared_ptr<WIDGET>& widget, const std::shared_ptr<WIDGET>& container)
+{
+	for (auto at = widget; at != nullptr; at = at->parent())
+	{
+		if (at == container)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+std::shared_ptr<MenuControl> OptionsBrowserForm::routeFocus(const std::shared_ptr<MenuControl>& focused, MenuFocusKey key)
+{
+	if (!currentOptionsForm.has_value() || !focused)
+	{
+		return nullptr;
+	}
+	const auto& page = optionsForms[currentOptionsForm.value()];
+	if (focused == page.railItem)
+	{
+		return (key == MenuFocusKey::Right) ? firstFocusableControl(page.optionsForm) : nullptr;
+	}
+	if (key == MenuFocusKey::Right || !page.optionsForm || !isInside(focused, page.optionsForm))
+	{
+		return nullptr;
+	}
+	return std::static_pointer_cast<OptionsRailItem>(page.railItem);
+}
+
+bool OptionsBrowserForm::openPageForFocus(const std::shared_ptr<MenuControl>& railItem, const std::function<void (const std::shared_ptr<MenuControl>&)>& then)
+{
+	auto it = std::find(railItemWidgets.begin(), railItemWidgets.end(), railItem);
+	if (it == railItemWidgets.end())
+	{
+		return false;
+	}
+	const size_t idx = static_cast<size_t>(it - railItemWidgets.begin());
+	auto weakSelf = std::weak_ptr<OptionsBrowserForm>(std::static_pointer_cast<OptionsBrowserForm>(shared_from_this()));
+	widgScheduleTask([weakSelf, idx, then]() {
+		auto strongSelf = weakSelf.lock();
+		if (!strongSelf || idx >= strongSelf->optionsForms.size())
+		{
+			return;
+		}
+		strongSelf->displayOptionsForm(idx);
+		if (auto control = firstFocusableControl(strongSelf->optionsForms[idx].optionsForm))
+		{
+			then(control);
+		}
+	});
+	return true;
+}
+
+WzString OptionsBrowserForm::currentPageTitle() const
+{
+	return currentOptionsForm.has_value() ? optionsForms[currentOptionsForm.value()].untranslatedTitle : WzString();
+}
+
+std::shared_ptr<WIDGET> OptionsBrowserForm::searchField() const
+{
+	return search;
 }
 
 void OptionsBrowserForm::informLanguageDidChange()
 {
-	// Refresh switchers
-	auto switcher = std::static_pointer_cast<HorizontalButtonsWidget>(optionsFormSwitcher);
-	switcher->informLanguageDidChange();
+	for (auto& details : optionsForms)
+	{
+		std::static_pointer_cast<OptionsRailItem>(details.railItem)->setLabel(gettext(details.untranslatedTitle.toUtf8().c_str()));
+	}
 	auto sectionSwitcher = std::static_pointer_cast<HorizontalButtonsWidget>(optionsFormSectionSwitcher);
 	sectionSwitcher->informLanguageDidChange();
-
-	// Refresh open configuration directory link text
-	openConfigurationDirectoryLink->setString(_("Open Configuration Directory"));
 
 	// Trigger layout recalc
 	geometryChanged();
@@ -1095,10 +1601,13 @@ void OptionsBrowserForm::informLanguageDidChange()
 
 // MARK: -
 
-std::shared_ptr<OptionsBrowserForm> createOptionsBrowser(bool inGame, const std::shared_ptr<WIDGET>& optionalBackButton)
+std::shared_ptr<OptionsBrowserForm> createOptionsBrowser(bool inGame)
 {
-	auto result = OptionsBrowserForm::make(optionalBackButton);
-	result->showOpenConfigDirLink(!inGame);
+	auto result = OptionsBrowserForm::make();
+	if (inGame)
+	{
+		result->setHudFramed();
+	}
 
 	auto weakOptionsBrowserForm = std::weak_ptr<OptionsBrowserForm>(result);
 	auto informOnLanguageChangeHandler = [weakOptionsBrowserForm]() {
@@ -1110,19 +1619,20 @@ std::shared_ptr<OptionsBrowserForm> createOptionsBrowser(bool inGame, const std:
 	result->addOptionsForm(
 		OptionsBrowserForm::Modes::Interface,
 		[inGame, informOnLanguageChangeHandler]() { return makeInterfaceOptionsForm(inGame, informOnLanguageChangeHandler); },
-		N_("Interface")
+		N_("Interface"), MenuIcon::Layout
 	);
 	if (!inGame)
 	{
-		result->addOptionsForm(OptionsBrowserForm::Modes::Defaults, makeDefaultsOptionsForm, N_("Defaults"));
+		result->addOptionsForm(OptionsBrowserForm::Modes::Defaults, makeDefaultsOptionsForm, N_("Defaults"), MenuIcon::Flag);
 	}
-	result->addOptionsForm(OptionsBrowserForm::Modes::Graphics, makeGraphicsOptionsForm, N_("Graphics"));
-	result->addOptionsForm(OptionsBrowserForm::Modes::Audio, makeAudioOptionsForm, N_("Audio"));
-	result->addOptionsForm(OptionsBrowserForm::Modes::Controls, makeControlsOptionsForm, N_("Controls"));
-	result->addOptionsForm(OptionsBrowserForm::Modes::Gamepad, makeGamepadOptionsForm, N_("Gamepad"));
+	result->addOptionsForm(OptionsBrowserForm::Modes::Multiplayer, [inGame]() { return makeMultiplayerOptionsForm(inGame); }, N_("Multiplayer"), MenuIcon::Globe);
+	result->addOptionsForm(OptionsBrowserForm::Modes::Graphics, makeGraphicsOptionsForm, N_("Graphics"), MenuIcon::Eye);
+	result->addOptionsForm(OptionsBrowserForm::Modes::Audio, makeAudioOptionsForm, N_("Audio"), MenuIcon::Volume);
+	result->addOptionsForm(OptionsBrowserForm::Modes::Controls, makeControlsOptionsForm, N_("Controls"), MenuIcon::Keyboard);
+	result->addOptionsForm(OptionsBrowserForm::Modes::Gamepad, makeGamepadOptionsForm, N_("Gamepad"), MenuIcon::Gamepad);
 
 #if !defined(__EMSCRIPTEN__) // For now, Emscripten always uses soft-fullscreen mode
-	result->addOptionsForm(OptionsBrowserForm::Modes::Window, makeWindowOptionsForm, N_("Window"));
+	result->addOptionsForm(OptionsBrowserForm::Modes::Window, makeWindowOptionsForm, N_("Window"), MenuIcon::Desktop);
 #endif
 
 	return result;

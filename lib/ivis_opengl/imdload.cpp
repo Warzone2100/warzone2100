@@ -287,9 +287,17 @@ size_t getModelTextureLoadingFailuresCount()
 	return modelTextureLoadingFailures;
 }
 
+static size_t modelCacheGenerationCounter = 0;
+
+size_t modelCacheGeneration()
+{
+	return modelCacheGenerationCounter;
+}
+
 void modelShutdown()
 {
 	modelEndTexturePrefetch();
+	++modelCacheGenerationCounter;
 	models.clear();
 	modelsBeingLoaded.clear();
 	modelLoadingErrors = 0;
@@ -445,7 +453,8 @@ iIMDBaseShape *modelGet(const WzString &filename)
 	const bool loaded = tryLoad("structs/", name) || tryLoad("misc/", name) || tryLoad("effects/", name)
 	         || tryLoad("components/prop/", name) || tryLoad("components/weapons/", name)
 	         || tryLoad("components/bodies/", name) || tryLoad("features/", name)
-	         || tryLoad("misc/micnum/", name) || tryLoad("misc/minum/", name) || tryLoad("misc/mivnum/", name) || tryLoad("misc/researchimds/", name);
+	         || tryLoad("misc/micnum/", name) || tryLoad("misc/minum/", name) || tryLoad("misc/mivnum/", name) || tryLoad("misc/researchimds/", name)
+	         || tryLoad("menuscene/models/", name);
 	modelsBeingLoaded.erase(name.toStdString());
 	if (loaded)
 	{

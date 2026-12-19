@@ -266,12 +266,17 @@ static nlohmann::json convertToOutputJSON(const GameStoryLogger::GameFrame& fram
 		nlohmann::json j = nlohmann::json::object();
 		// fixed player data
 		j["name"] = f.name;
+		if (f.nameTag >= 2)
+		{
+			j["nametag"] = f.nameTag;
+		}
 		j["position"] = f.position;
 		j["index"] = idx;
 		j["team"] = f.team;
 		j["colour"] = f.colour;
 		j["faction"] = f.faction;
 		j["publicKey"] = f.publicKey;
+		j["oldPublicKey"] = f.oldPublicKey;
 		if (f.aiPlayerAttr.has_value())
 		{
 			j["ai"] = f.aiPlayerAttr.value();
@@ -394,12 +399,18 @@ void GameStoryLogger::logStartGame()
 	for (int i = 0; i < game.maxPlayers; i++)
 	{
 		FixedPlayerAttributes playerAttrib;
-		playerAttrib.name = (strlen(NetPlay.players[i].name) == 0) ? "" : getPlayerName(i);
+		if (strlen(NetPlay.players[i].name) != 0)
+		{
+			playerAttrib.name = getPlayerNameUntagged(i, playerAttrib.nameTag);
+		}
 		playerAttrib.position = NetPlay.players[i].position;
 		playerAttrib.team = NetPlay.players[i].team;
 		playerAttrib.colour = NetPlay.players[i].colour;
 		playerAttrib.faction = NetPlay.players[i].faction;
-		playerAttrib.publicKey = base64Encode(getOutputPlayerIdentity(i).toBytes(EcKey::Public));
+		const Identity& identity = getOutputPlayerIdentity(i);
+		playerAttrib.publicKey = identity.idText();
+		const IdentityId oldId = identity.continuedOldId();
+		playerAttrib.oldPublicKey = (oldId.empty()) ? std::string() : base64Encode(oldId);
 		playerAttrib.slotWasOccupied = NetPlay.players[i].allocated || NetPlay.players[i].ai >= 0; // a human or an AI (open / closed slots have ai < 0)
 
 		if (NetPlay.players[i].ai >= 0 && NetPlay.players[i].ai != AI_CUSTOM)
@@ -632,14 +643,24 @@ nlohmann::ordered_json GameStoryLogger::genEndOfGameReport(OutputKey key, Output
 	return report;
 }
 
+std::string GameStoryLogger::FixedPlayerAttributes::shownName() const
+{
+	return playerNameWithTag(name, nameTag);
+}
+
 inline void to_json(nlohmann::json& j, const GameStoryLogger::FixedPlayerAttributes& p) {
 	j = nlohmann::json::object();
 	j["name"] = p.name;
+	if (p.nameTag >= 2)
+	{
+		j["nametag"] = p.nameTag;
+	}
 	j["position"] = p.position;
 	j["team"] = p.team;
 	j["colour"] = p.colour;
 	j["faction"] = p.faction;
 	j["publicKey"] = p.publicKey;
+	j["oldPublicKey"] = p.oldPublicKey;
 	j["slotWasOccupied"] = p.slotWasOccupied;
 
 	if (p.aiPlayerAttr.has_value())
@@ -650,11 +671,13 @@ inline void to_json(nlohmann::json& j, const GameStoryLogger::FixedPlayerAttribu
 
 inline void from_json(const nlohmann::json& j, GameStoryLogger::FixedPlayerAttributes& p) {
 	p.name = j.at("name").get<std::string>();
+	p.nameTag = (j.contains("nametag")) ? j.at("nametag").get<uint8_t>() : 0;
 	p.position = j.at("position").get<int32_t>();
 	p.team = j.at("team").get<int32_t>();
 	p.colour = j.at("colour").get<int32_t>();
 	p.faction = static_cast<FactionID>(j.at("faction").get<uint8_t>());
 	p.publicKey = j.at("publicKey").get<std::string>();
+	p.oldPublicKey = (j.contains("oldPublicKey")) ? j.at("oldPublicKey").get<std::string>() : std::string();
 
 	// older saves lack this key - fall back to treating any named slot as occupied
 	p.slotWasOccupied = !p.name.empty();

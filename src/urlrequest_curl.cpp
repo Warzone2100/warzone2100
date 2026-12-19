@@ -437,11 +437,11 @@ bool verify_curl_ssl_thread_safe_setup()
 #define TIME_IN_US 1
 #define TIMETYPE curl_off_t
 #define TIMEOPT CURLINFO_TOTAL_TIME_T
-#define MINIMAL_PROGRESS_FUNCTIONALITY_INTERVAL     3000000
+#define MINIMAL_PROGRESS_FUNCTIONALITY_INTERVAL     100000	// 100ms (progress callbacks drive UI progress displays)
 #else
 #define TIMETYPE double
 #define TIMEOPT CURLINFO_TOTAL_TIME
-#define MINIMAL_PROGRESS_FUNCTIONALITY_INTERVAL     3
+#define MINIMAL_PROGRESS_FUNCTIONALITY_INTERVAL     0.1		// 100ms (progress callbacks drive UI progress displays)
 #endif
 
 #define STOP_DOWNLOAD_AFTER_THIS_MANY_BYTES         6000
@@ -522,6 +522,7 @@ public:
 	virtual bool noProxy() const = 0;
 	virtual bool noFollowRedirects() const = 0;
 	virtual uint32_t connectTimeoutMs() const = 0;
+	virtual uint32_t totalTimeoutMs() const = 0;
 	virtual std::string userAgent() const = 0;
 	virtual const std::unordered_map<std::string, std::string>& requestHeaders() const = 0;
 	virtual const char* requestBody() const = 0;
@@ -588,6 +589,14 @@ public:
 		{
 #if LIBCURL_VERSION_NUM >= 0x071002 // cURL 7.16.2+
 			curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(connectTimeoutMsVal));
+#endif
+		}
+
+		auto totalTimeoutMsVal = totalTimeoutMs();
+		if (totalTimeoutMsVal > 0)
+		{
+#if LIBCURL_VERSION_NUM >= 0x071002 // cURL 7.16.2+
+			curl_easy_setopt(handle, CURLOPT_TIMEOUT_MS, static_cast<long>(totalTimeoutMsVal));
 #endif
 		}
 
@@ -893,6 +902,11 @@ public:
 		return getBaseRequest().connectTimeoutMs;
 	}
 
+	virtual uint32_t totalTimeoutMs() const override
+	{
+		return getBaseRequest().totalTimeoutMs;
+	}
+
 	virtual std::string userAgent() const override
 	{
 		return getBaseRequest().userAgent;
@@ -1151,7 +1165,16 @@ public:
 	: RunningURLTransferRequestBase(requestHandle)
 	, request(request)
 	{
-		openFileForWriting();
+		openFileForWriting(request.resumePartialFile);
+	}
+
+	virtual ~RunningURLFileDownloadRequest()
+	{
+		if (outFile)
+		{
+			fclose(outFile);
+			outFile = nullptr;
+		}
 	}
 
 	virtual const URLRequestBase& getBaseRequest() const override
@@ -1159,19 +1182,62 @@ public:
 		return request;
 	}
 
+	virtual CURL* createCURLHandle() override
+	{
+		CURL* newHandle = RunningURLTransferRequestBase::createCURLHandle();
+		if (newHandle != nullptr && request.resumePartialFile)
+		{
+			// No content encoding, so the bytes on disk are the file's own and the rest can be appended
+			curl_easy_setopt(newHandle, CURLOPT_ACCEPT_ENCODING, nullptr);
+			curl_easy_setopt(newHandle, CURLOPT_HTTP_CONTENT_DECODING, 0L);
+			// (Also resets it to 0 when a retry starts over, as the handle is reused)
+			curl_easy_setopt(newHandle, CURLOPT_RESUME_FROM_LARGE, resumeFrom);
+		}
+		return newHandle;
+	}
+
 	virtual bool hasWriteMemoryCallback() override { return true; }
 	virtual size_t writeMemoryCallback(void *contents, size_t size, size_t nmemb) override
 	{
 		if (!outFile) return 0;
+		if (request.resumePartialFile)
+		{
+			// Only write the file's own bytes (never an error response's body, and only a 206 when continuing)
+			long code = 0;
+			if (curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK
+				|| ((resumeFrom > 0) ? (code != 206) : (code != 200 && code != 206)))
+			{
+				return size * nmemb; // discard
+			}
+			// Nothing more once canceled: another request may continue the file
+			// (the lock makes urlRequestSetCancelFlag() wait for a write under way)
+			wzMutexLock(urlRequestMutex);
+			stoppedByCancel = requestHandle->cancelFlag;
+			const size_t written = (stoppedByCancel) ? 0 : fwrite(contents, size, nmemb, outFile);
+			wzMutexUnlock(urlRequestMutex);
+			return written;
+		}
 		size_t written = fwrite(contents, size, nmemb, outFile);
 		return written;
 	}
 	virtual void resetWriteMemory() override
 	{
-		if (!outFile) return;
+		// Reopen the file for writing (from the start, unless continuing a partial file)
+		openFileForWriting(request.resumePartialFile && !restartFromScratch);
+	}
 
-		// reopen file for writing
-		openFileForWriting();
+	virtual bool onProgressUpdate(int64_t dltotal, int64_t dlnow, int64_t ultotal, int64_t ulnow) override
+	{
+		// Count the bytes already on disk
+		if (resumeFrom > 0)
+		{
+			if (dltotal > 0)
+			{
+				dltotal += resumeFrom;
+			}
+			dlnow += resumeFrom;
+		}
+		return RunningURLTransferRequestBase::onProgressUpdate(dltotal, dlnow, ultotal, ulnow);
 	}
 
 	virtual URLRequestHandlingBehavior handleRequestDone(CURLcode result) override
@@ -1179,6 +1245,26 @@ public:
 		if (outFile)
 		{
 			fclose(outFile);
+			outFile = nullptr;
+		}
+
+		if (stoppedByCancel)
+		{
+			// (the write refused stopped the transfer: report it as canceled, not as failed)
+			requestFailedToFinish(URLRequestFailureType::CANCELLED);
+			return URLRequestHandlingBehavior::Done();
+		}
+
+		if (result == CURLE_RANGE_ERROR && resumeFrom > 0 && !restartFromScratch)
+		{
+			// cURL reports any response without a Content-Range this way, errors included
+			long code = 0;
+			if (curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &code) == CURLE_OK && code == 200)
+			{
+				// The server can't send just the rest of the file, so download all of it again
+				restartFromScratch = true;
+				return URLRequestHandlingBehavior::RetryAfter(std::chrono::milliseconds(0));
+			}
 		}
 
 		return RunningURLTransferRequestBase::handleRequestDone(result);
@@ -1194,13 +1280,14 @@ private:
 		return URLRequestHandlingBehavior::Done();
 	}
 
-	void openFileForWriting()
+	void openFileForWriting(bool append)
 	{
 		if (outFile)
 		{
 			fclose(outFile);
 			outFile = nullptr;
 		}
+		resumeFrom = 0;
 
 #if defined(WZ_OS_WIN)
 		// On Windows, path strings passed to fopen() are interpreted using the ANSI or OEM codepage
@@ -1224,15 +1311,37 @@ private:
 			throw std::runtime_error(errMsg.str());
 			return;
 		}
-		outFile = _wfopen(&wstr_filename[0], L"wb");
+		outFile = _wfopen(&wstr_filename[0], (append) ? L"ab" : L"wb");
 #else
-		outFile = fopen(request.outFilePath.c_str(), "wb");
+		outFile = fopen(request.outFilePath.c_str(), (append) ? "ab" : "wb");
 #endif
 		if (!outFile)
 		{
 			std::ostringstream errMsg;
 			errMsg << "Could not not open file for output: " << request.outFilePath;
 			throw std::runtime_error(errMsg.str());
+		}
+
+		if (request.resumePartialFile)
+		{
+			// Unbuffered: each write is on disk as it returns (none is left to land after a cancel)
+			setvbuf(outFile, nullptr, _IONBF, 0);
+		}
+
+		if (append)
+		{
+			// Continue after what's already there
+#if defined(WZ_OS_WIN)
+			if (_fseeki64(outFile, 0, SEEK_END) == 0)
+			{
+				resumeFrom = std::max<curl_off_t>(_ftelli64(outFile), 0);
+			}
+#else
+			if (fseeko(outFile, 0, SEEK_END) == 0)
+			{
+				resumeFrom = std::max<curl_off_t>(ftello(outFile), 0);
+			}
+#endif
 		}
 
 #if defined(WZ_OS_UNIX)
@@ -1243,6 +1352,11 @@ private:
 		}
 #endif
 	}
+
+private:
+	curl_off_t resumeFrom = 0;        // where this attempt continues the file from (0 from the start)
+	bool restartFromScratch = false;  // the server couldn't continue the file, so it's downloaded again
+	bool stoppedByCancel = false;     // a write was refused as the request was canceled
 };
 
 static std::list<URLTransferRequest*> newUrlRequests;

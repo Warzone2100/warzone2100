@@ -84,6 +84,8 @@
 #include "multijoin.h"								// player management stuff.
 #include "multirecv.h"								// incoming messages stuff
 #include "multistat.h"
+#include "knownplayers.h"
+#include "lib/netplay/netsessions.h"
 #include "multigifts.h"								// gifts and alliances.
 #include "multiint.h"
 #include "cheat.h"
@@ -100,6 +102,7 @@
 #include "multilobbycommands.h"
 #include "hci/teamstrategy.h"
 #include "hci/quickchat.h"
+#include "identitymarks.h"
 
 // ////////////////////////////////////////////////////////////////////////////
 // ////////////////////////////////////////////////////////////////////////////
@@ -233,8 +236,8 @@ void autoLagKickRoutine(std::chrono::steady_clock::time_point now)
 			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::LagKicked, LagAutoKickSeconds, i);
 			if (wz_command_interface_enabled()) {
 				const auto& identity = getOutputPlayerIdentity(i);
-				std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-				wz_command_interface_output("WZEVENT: lag-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
+				std::string playerPublicKeyB64 = identity.idText();
+				wz_command_interface_output("WZEVENT: lag-kick: %u %s %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str(), wz_command_interface_old_id(identity).c_str());
 			}
 			kickPlayer(i, "Your connection was too laggy.", ERROR_CONNECTION, false);
 			ingame.LagCounter[i] = 0;
@@ -314,8 +317,8 @@ void autoDesyncKickRoutine(std::chrono::steady_clock::time_point now)
 			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::DesyncKicked, DesyncAutoKickSeconds, i);
 			if (wz_command_interface_enabled()) {
 				const auto& identity = getOutputPlayerIdentity(i);
-				std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-				wz_command_interface_output("WZEVENT: desync-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
+				std::string playerPublicKeyB64 = identity.idText();
+				wz_command_interface_output("WZEVENT: desync-kick: %u %s %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str(), wz_command_interface_old_id(identity).c_str());
 			}
 			kickPlayer(i, "Your game simulation deviated too far from the host - desync.", ERROR_CONNECTION, false);
 			ingame.DesyncCounter[i] = 0;
@@ -422,8 +425,8 @@ void autoLobbyNotReadyKickRoutine(std::chrono::steady_clock::time_point now)
 			sendQuickChat(WzQuickChatMessage::INTERNAL_LOCALIZED_LOBBY_NOTICE, realSelectedPlayer, WzQuickChatTargeting::targetAll(), WzQuickChatDataContexts::INTERNAL_LOCALIZED_LOBBY_NOTICE::constructMessageData(WzQuickChatDataContexts::INTERNAL_LOCALIZED_LOBBY_NOTICE::Context::NotReadyKicked, i, static_cast<uint32_t>(NotReadyAutoKickSeconds)));
 			if (wz_command_interface_enabled()) {
 				const auto& identity = getOutputPlayerIdentity(i);
-				std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-				wz_command_interface_output("WZEVENT: notready-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
+				std::string playerPublicKeyB64 = identity.idText();
+				wz_command_interface_output("WZEVENT: notready-kick: %u %s %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str(), wz_command_interface_old_id(identity).c_str());
 			}
 			kickPlayer(i, "You have been removed from the room.\nYou have spent too much time without checking Ready.\n\nIn the future, please check Ready and leave it checked, to avoid delaying games for other players.", ERROR_CONNECTION, false);
 		}
@@ -576,14 +579,12 @@ bool multiPlayerLoop()
 					// Send updated player info (which will include real player names) to all players
 					NETSendAllPlayerInfoTo(NET_ALL_PLAYERS);
 
-					// Send the verified player identity from initial join for each player
-					for (uint32_t idx = 0; idx < MAX_CONNECTED_PLAYERS; ++idx)
-					{
-						sendMultiStatsHostVerifiedIdentities(idx);
-					}
+					// Reveal the room certificate each player joined with
+					multiStatsBeginReveal();
 				}
 			}
 		}
+		multiStatsUpdateReveal();
 		if (NetPlay.bComms)
 		{
 			sendPing();
@@ -787,8 +788,9 @@ bool isBlindPlayerInfoState()
 
 // ////////////////////////////////////////////////////////////////////////////
 // return a players name.
-const char *getPlayerName(uint32_t player, bool treatAsNonHost)
+const char *getPlayerNameUntagged(uint32_t player, uint8_t &nameTag, bool treatAsNonHost)
 {
+	nameTag = 0;
 	const bool aiPlayer = (static_cast<size_t>(player) < NetPlay.players.size()) && (NetPlay.players[player].ai >= 0) && !NetPlay.players[player].allocated;
 
 	if (aiPlayer && GetGameMode() == GS_NORMAL && !challengeActive)
@@ -820,7 +822,31 @@ const char *getPlayerName(uint32_t player, bool treatAsNonHost)
 		}
 	}
 
+	if (NetPlay.players[player].nameTag >= 2)
+	{
+		// the host's tag for a duplicate name
+		nameTag = NetPlay.players[player].nameTag;
+	}
 	return NetPlay.players[player].name;
+}
+
+const char *getPlayerName(uint32_t player, bool treatAsNonHost)
+{
+	uint8_t nameTag = 0;
+	const char *name = getPlayerNameUntagged(player, nameTag, treatAsNonHost);
+	if (nameTag < 2)
+	{
+		return name;
+	}
+	static char tagged[MAX_CONNECTED_PLAYERS][StringSize + 8];
+	ASSERT_OR_RETURN(name, player < MAX_CONNECTED_PLAYERS, "invalid player: %u", player);
+	sstrcpy(tagged[player], playerNameWithTag(name, nameTag).c_str());
+	return tagged[player];
+}
+
+std::string playerNameWithTag(std::string const &name, uint8_t nameTag)
+{
+	return (nameTag >= 2) ? astringf("%s #%u", name.c_str(), static_cast<unsigned>(nameTag)) : name;
 }
 
 // return a "generic" player name that is fixed based on the player idx (useful for blind mode games)
@@ -1643,21 +1669,23 @@ bool recvMessage()
 				// This player is now with us!
 				if (ingame.JoiningInProgress[player_id])
 				{
-					if (game.blindMode == BLIND_MODE::NONE)
+					// only a confirmed seat binds a name, from its certificate
+					RoomCertificate const *cert = NETsessionsCertificate(static_cast<uint8_t>(player_id));
+					if (cert && game.blindMode == BLIND_MODE::NONE && NETsessionsSeatConfirmed(static_cast<uint8_t>(player_id)))
 					{
-						addKnownPlayer(NetPlay.players[player_id].name, getMultiStats(player_id).identity);
+						addKnownPlayer(cert->profile.name, cert->identity);
 					}
 					ingame.JoiningInProgress[player_id] = false;
 
 					if (wz_command_interface_enabled())
 					{
 						const auto& identity = getOutputPlayerIdentity(player_id);
-						std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-						std::string playerIdentityHash = identity.publicHashString();
+						std::string playerPublicKeyB64 = identity.idText();
+						std::string playerIdentityHash = identity.idHashString();
 						std::string playerVerifiedStatus = (ingame.VerifiedIdentity[player_id]) ? "V" : "?";
 						std::string playerName = getPlayerName(player_id);
 						std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
-						wz_command_interface_output("WZEVENT: playerResponding: %" PRIu32 " %s %s %s %s %s\n", player_id, playerPublicKeyB64.c_str(), playerIdentityHash.c_str(), playerVerifiedStatus.c_str(), playerNameB64.c_str(), NetPlay.players[player_id].IPtextAddress);
+						wz_command_interface_output("WZEVENT: playerResponding: %" PRIu32 " %s %s %s %s %s %s\n", player_id, playerPublicKeyB64.c_str(), playerIdentityHash.c_str(), playerVerifiedStatus.c_str(), playerNameB64.c_str(), NetPlay.players[player_id].IPtextAddress, wz_command_interface_old_id(identity).c_str());
 
 						wz_command_interface_output_room_status_json();
 					}
@@ -1741,9 +1769,6 @@ bool recvMessage()
 			break;
 		case GAME_STRUCTUREINFO:
 			recvStructureInfo(queue);
-			break;
-		case NET_PLAYER_STATS:
-			recvMultiStats(queue);
 			break;
 		case GAME_PLAYER_LEFT:
 			recvPlayerLeft(queue);
@@ -2139,10 +2164,11 @@ void setPlayerMuted(uint32_t playerIdx, bool muted)
 	if (isHumanPlayer(playerIdx))
 	{
 		auto trueIdentity = getTruePlayerIdentity(playerIdx);
-		if (!trueIdentity.identity.empty()
+		if (!trueIdentity.identity.empty() && trueIdentity.verified
 			&& (NetPlay.isHost || !isBlindPlayerInfoState()))
 		{
 			storePlayerMuteOption(NetPlay.players[playerIdx].name, trueIdentity.identity, muted);
+			identityMarkKeep(trueIdentity.identity.id());
 		}
 	}
 }
@@ -2155,22 +2181,44 @@ bool isPlayerMuted(uint32_t sender)
 
 bool isLocalQuickChatOnlyMode()
 {
-	if (!bMultiPlayer || !NetPlay.bComms)
+	// (by network games alone: a player who joins is in the lobby before bMultiPlayer is set)
+	if (!NetPlay.bComms)
 	{
 		return false;
 	}
 	return war_getMPChatMode() == MP_CHAT_MODE::QUICK_CHAT_ONLY;
 }
 
+bool isUnconfirmedSender(uint32_t sender)
+{
+	ASSERT_OR_RETURN(false, sender < MAX_CONNECTED_PLAYERS, "Invalid sender: %" PRIu32, sender);
+	return game.blindMode == BLIND_MODE::NONE && NETsessionsConfirmOverdue(static_cast<uint8_t>(sender));
+}
+
 bool shouldHideFreeChatFrom(uint32_t sender)
 {
 	ASSERT_OR_RETURN(false, sender < MAX_CONNECTED_PLAYERS, "Invalid sender: %" PRIu32, sender);
-	return isPlayerMuted(sender) || isLocalQuickChatOnlyMode();
+	return isPlayerMuted(sender) || isUnconfirmedSender(sender) || isLocalQuickChatOnlyMode();
 }
 
 bool shouldHideHostFreeText()
 {
 	return ingame.muteChat[NetPlay.hostPlayer] || isLocalQuickChatOnlyMode();
+}
+
+static std::function<void (uint32_t sender)> hiddenFreeChatListener;
+
+void setHiddenFreeChatListener(const std::function<void (uint32_t sender)> &listener)
+{
+	hiddenFreeChatListener = listener;
+}
+
+void noteHiddenFreeChat(uint32_t sender)
+{
+	if (hiddenFreeChatListener)
+	{
+		hiddenFreeChatListener(sender);
+	}
 }
 
 NetworkTextMessage::NetworkTextMessage(int32_t messageSender, char const *messageText)
@@ -2320,6 +2368,7 @@ bool receiveInGameTextMessage(NETQUEUE queue)
 	{
 		if (shouldHideHostFreeText())
 		{
+			noteHiddenFreeChat(NetPlay.hostPlayer);
 			return false;
 		}
 		std::string hostText = astringf("%s: %s", getPlayerName(NetPlay.hostPlayer), message.text);
@@ -2329,6 +2378,7 @@ bool receiveInGameTextMessage(NETQUEUE queue)
 	{
 		if (shouldHideFreeChatFrom(message.sender))
 		{
+			noteHiddenFreeChat(message.sender);
 			return false;
 		}
 
@@ -2426,6 +2476,7 @@ bool recvSpecInGameTextMessage(NETQUEUE queue)
 
 	if (shouldHideFreeChatFrom(message.sender))
 	{
+		noteHiddenFreeChat(message.sender);
 		return false;
 	}
 
@@ -2930,37 +2981,43 @@ static bool recvBeacon(NETQUEUE queue)
 	return addBeaconBlip(locX, locY, receiver, sender, beaconReceiveMsg[sender]);
 }
 
+static const char *const playerColourNames[] =
+{
+	N_("Green"),
+	N_("Orange"),
+	N_("Grey"),
+	N_("Black"),
+	N_("Red"),
+	N_("Blue"),
+	N_("Pink"),
+	N_("Cyan"),
+	N_("Yellow"),
+	N_("Purple"),
+	N_("White"),
+	N_("Bright blue"),
+	N_("Neon green"),
+	N_("Infrared"),
+	N_("Ultraviolet"),
+	N_("Brown"),
+};
+STATIC_ASSERT(MAX_PLAYERS <= ARRAY_SIZE(playerColourNames));
+
 const char *getPlayerColourName(int player)
 {
-	static const char *playerColors[] =
-	{
-		N_("Green"),
-		N_("Orange"),
-		N_("Grey"),
-		N_("Black"),
-		N_("Red"),
-		N_("Blue"),
-		N_("Pink"),
-		N_("Cyan"),
-		N_("Yellow"),
-		N_("Purple"),
-		N_("White"),
-		N_("Bright blue"),
-		N_("Neon green"),
-		N_("Infrared"),
-		N_("Ultraviolet"),
-		N_("Brown"),
-	};
-	STATIC_ASSERT(MAX_PLAYERS <= ARRAY_SIZE(playerColors));
+	ASSERT(player < ARRAY_SIZE(playerColourNames), "player number (%d) exceeds maximum (%lu)", player, (unsigned long) ARRAY_SIZE(playerColourNames));
 
-	ASSERT(player < ARRAY_SIZE(playerColors), "player number (%d) exceeds maximum (%lu)", player, (unsigned long) ARRAY_SIZE(playerColors));
-
-	if (player >= ARRAY_SIZE(playerColors))
+	if (player >= ARRAY_SIZE(playerColourNames))
 	{
 		return "";
 	}
 
-	return gettext(playerColors[getPlayerColour(player)]);
+	return getColourName(getPlayerColour(player));
+}
+
+const char *getColourName(int colour)
+{
+	ASSERT_OR_RETURN("", colour >= 0 && colour < static_cast<int>(ARRAY_SIZE(playerColourNames)), "colour (%d) out of range", colour);
+	return gettext(playerColourNames[colour]);
 }
 
 bool shouldSkipReadyResetOnPlayerJoinLeaveEvent()

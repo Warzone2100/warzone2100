@@ -60,6 +60,7 @@
 #include "multigifts.h"
 #include "multimenu.h"
 #include "multiint.h"
+#include "multistat.h"
 #include "template.h"
 #include "lighting.h"
 #include "radar.h"
@@ -2887,6 +2888,7 @@ bool wzapi::gameOverMessage(WZAPI_PARAMS(bool gameWon, optional<bool> _showBackD
 	}
 //	jsDebugMessageUpdate();
 	displayGameOver(gameWon, showBackDrop);
+	knownGameOverShown();
 	if (challengeActive)
 	{
 		updateChallenge(gameWon);

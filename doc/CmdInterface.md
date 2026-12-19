@@ -13,6 +13,13 @@ All messages are sent in plain-text UTF-8 and end with 0x0a (`\n`).
 `WZCHATCMD: ` is for in-lobby chat commands and messages\
 `WZEVENT: ` is for instance-related events like player join or game start
 
+Player identity fields:
+- `<b64pubkey>` (or `<id>`) is the player's ID: 44 base64 characters, ending in `B`. Older versions put the player's
+  Ed25519 public key here (44 characters, ending in `=`), which is the player's old ID.
+- `<hash>` is the hex SHA-256 of the ID. Identity hashes are deprecated: use the ID.
+- During the transition from old IDs, every line that carries a player's identity ends with one more field: the old
+  ID that the identity continues, or `-` if it continues none.
+
 * `WZCMD: stdinReadReady`\
 	`stdinReadReady` message signals support for stdin pipe commands
 	(see section [`stdin`](#stdin-commands))
@@ -25,26 +32,32 @@ All messages are sent in plain-text UTF-8 and end with 0x0a (`\n`).
 	`info` messages carry non-critical data, but can help check that
 	`stdin` commands are executed correctly.
 
-* `WZCHATCMD: <index> <ip> <hash> <b64pubkey> <b64name> <b64msg>`\
+* `WZCMD warning: <warning message>`\
+	`warning` messages say that a command still worked but is deprecated, and what to use instead.
+
+* `WZCHATCMD: <index> <ip> <hash> <b64pubkey> <b64name> <b64msg> <V|?> <oldid>`\
 	Passes a lobby slash command message - to log use of slash commands or implement additional operations.\
 	Fields after `WZCHATCMD: `:
 	- `%i` **index** of player
 	- `%s` IP address of player in plain text (v4/v6)
 	- `%s` public hash string of the player (max 64 bytes)
-	- `%s` base64-encoded public key of the player
+	- `%s` the player's ID
 	- `%s` base64-encoded name of the player
 	- `%s` base64-encoded chat message content
+	- `%s` `V` if the player's identity is verified, else `?`
+	- `%s` the old ID the player's identity continues, or `-`
 
-* `WZEVENT: join approval needed: <joinid> <ip> <hash> <b64pubkey> <b64name> [spec|play]`\
+* `WZEVENT: join approval needed: <joinid> <ip> <hash> <b64pubkey> <b64name> [spec|play] <oldid>`\
 	Passes a join request that requires approval (if `--async-join-approve` is enabled)\
 	**Important: If the cmdinterface client does not respond to this request with a `join <approve/reject>` command in a timely manner, the joiner will be kicked (or drop).**\
 	Fields:
 	- `%s` a unique **joinid** to refer to the joining connection (should be passed to `join <approve/reject>`)
 	- `%s` IP address of player in plain text (v4/v6)
 	- `%s` public hash string of the player (max 64 bytes)
-	- `%s` base64-encoded public key of the player
+	- `%s` the player's ID
 	- `%s` base64-encoded name of the player
 	- `%s` either `spec` or `play` to distinguish whether the request is for joining spectators or players
+	- `%s` the old ID the player's identity continues, or `-`
 
 * `WZEVENT: bancheck: <ip>`\
 	Passes IP of connected player to initiate outside-check.
@@ -55,7 +68,7 @@ All messages are sent in plain-text UTF-8 and end with 0x0a (`\n`).
 * `WZEVENT: startMultiplayerGame`\
 	Marks the start of loading of a multiplayer game.
 
-* `WZEVENT: lag-kick: <index?position> <ip>`\
+* `WZEVENT: lag-kick: <index?position> <ip> <b64pubkey> <oldid>`\
 	Notifies about player being kicked from the game due to connection issues.
 
 * `WZEVENT: lobbyerror (<code>): <b64 motd>`\
@@ -74,14 +87,17 @@ If state of interface buffer is unknown and/or corrupted, interface can send a f
 * `exit`\
 	Shuts down **stdin reader interface**
 
+* `admin add-public-key <id>`\
+  `admin add-identity <id>`\
+	Adds a player ID to the list of room admins.
+	`admin add-public-key` also works with older versions, which take the old ID (the player's public key).
+
 * `admin add-hash <hash>`\
 	Adds hash to the list of room admins
+	- Deprecated: it replies with a warning. Use `admin add-public-key` or `admin add-identity` with the player's ID instead.
 
-* `admin add-public-key <pkey>`\
-	Adds public key to the list of room admins
-
-* `admin remove <pkey|hash>`\
-	Removes admin from room admins list by public key or hash
+* `admin remove <id|hash>`\
+	Removes admin from room admins list by ID or hash
 
 * `join <approve|approvespec|reject> <joinid> <code> <rejectmsg [^\n]>`\
 	Approve or reject an attempt to join the game.\
@@ -95,7 +111,7 @@ If state of interface buffer is unknown and/or corrupted, interface can send a f
 	Find and kick (with adding to ip banlist) player with specified ip
 	(result of `WZEVENT: bancheck:` from outside)
 
-* `redirect identity <pkey> <connectionstring>`\
+* `redirect identity <id> <connectionstring>`\
 	Kick + redirect any player(s) matching the specified identity to a different game instance hosted on the same host
 	- `<connectionstring>` takes the form: `<tcp|gns>:<port>:<specjoin>:<gamepassword>` where:
 		- `port` specifies a new port to connect to (which must be > `1024`)
@@ -103,16 +119,16 @@ If state of interface buffer is unknown and/or corrupted, interface can send a f
 		- `gamepassword` is an (optional) password to use when joining a password-protected game
 	> NOTE: Currently, you can do this once per user-initiated join to a server. (Repeated redirects will just kick the player.)
 
-* `permissions set connect:allow <pkey|hash>`\
+* `permissions set connect:allow <id|hash>`\
 	Allows player with the specified identity to connect (bypassing any ip bans)
 
-* `permissions set connect:block <pkey|hash>`\
+* `permissions set connect:block <id|hash>`\
 	Blocks the specified identity from connecting. Kicks any already-connected player with this identity.
 
-* `permissions unset connect <pkey|hash>`\
+* `permissions unset connect <id|hash>`\
 	Removes any previously-set connect permission (allow / block) for the specified identity
 
-* `set chat <allow|quickchat> <all|newjoin|host|pkey|hash>`\
+* `set chat <allow|quickchat> <all|newjoin|host|id|hash>`\
 	Allows or mutes chat.
 	- Parameter 1: If "allow" is specified, allows all chat (both free chat and quick chat). If "quickchat" is specified, mutes / disallows free chat (but still allows quick chat).
 	- Parameter 2: If "all" is specified instead of an identity, applies to all. If "newjoin" is specified instead of an identity, applies to future joins.

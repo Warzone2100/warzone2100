@@ -230,17 +230,31 @@ optional<ConnectPermissions> netPermissionsCheck_Connect(const std::string& iden
 	return it->second.connectPermissions;
 }
 
-optional<ConnectPermissions> netPermissionsCheck_Connect(const EcKey& identity)
+optional<ConnectPermissions> netPermissionsCheck_Connect(const Identity& identity)
 {
-	// Check both the (b64) public key and the public hash
-	// (b64 public key always takes precedence)
-	std::string checkPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
+	// Check the ID, then the hash of the ID
+	std::string checkPublicKeyB64 = identity.idText();
 	auto result = netPermissionsCheck_Connect(checkPublicKeyB64);
 	if (result.has_value())
 	{
 		return result;
 	}
-	std::string checkIdentityHash = identity.publicHashString();
+	std::string checkIdentityHash = identity.idHashString();
 	result = netPermissionsCheck_Connect(checkIdentityHash);
+	if (result.has_value())
+	{
+		return result;
+	}
+	// During the transition, an entry for an old ID applies to the identity that holds its Ed25519 key
+	const IdentityId oldId = identity.oldId();
+	if (!oldId.empty())
+	{
+		std::string checkOldIdB64 = base64Encode(oldId);
+		result = netPermissionsCheck_Connect(checkOldIdB64);
+		if (result.has_value())
+		{
+			debug(LOG_INFO, "Connect permissions entry for old ID %s matched ID %s", checkOldIdB64.c_str(), checkPublicKeyB64.c_str());
+		}
+	}
 	return result;
 }

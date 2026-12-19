@@ -475,18 +475,26 @@ int cmdOutputThreadFunc(void *)
 	return 0;
 }
 
-static bool checkPlayerIdentityMatchesString(const EcKey& identity, const std::string& playerIdentityStrCopy)
+static bool checkPlayerIdentityMatchesString(const Identity& identity, const std::string& playerIdentityStrCopy)
 {
 	if (identity.empty())
 	{
 		return (playerIdentityStrCopy == "0"); // special case for empty identity, in case that happens...
 	}
 
-	// Check playerIdentityStrCopy versus both the (b64) public key and the public hash
-	std::string checkIdentityHash = identity.publicHashString();
-	std::string checkPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
+	// Check playerIdentityStrCopy against the ID and the hash of the ID
+	std::string checkIdentityHash = identity.idHashString();
+	std::string checkPublicKeyB64 = identity.idText();
 	if (playerIdentityStrCopy == checkPublicKeyB64 || playerIdentityStrCopy == checkIdentityHash)
 	{
+		return true;
+	}
+
+	// During the transition, an old ID matches the identity that holds its Ed25519 key
+	const IdentityId oldId = identity.oldId();
+	if (!oldId.empty() && playerIdentityStrCopy == base64Encode(oldId))
+	{
+		debug(LOG_INFO, "Old ID %s matched the player with ID %s", playerIdentityStrCopy.c_str(), checkPublicKeyB64.c_str());
 		return true;
 	}
 
@@ -582,12 +590,12 @@ static bool changeHostChatPermissionsForActivePlayerWithIdentity(const std::stri
 		displayRoomSystemMessage(msg.c_str());
 
 		const auto& identity = getOutputPlayerIdentity(i);
-		std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-		std::string playerIdentityHash = identity.publicHashString();
+		std::string playerPublicKeyB64 = identity.idText();
+		std::string playerIdentityHash = identity.idHashString();
 		std::string playerVerifiedStatus = (ingame.VerifiedIdentity[i]) ? "V" : "?";
 		std::string playerName = getPlayerName(i);
 		std::string playerNameB64 = base64Encode(std::vector<unsigned char>(playerName.begin(), playerName.end()));
-		wz_command_interface_output("WZEVENT: hostChatPermissions=%s: %" PRIu32 " %" PRIu32 " %s %s %s %s %s\n", (freeChatEnabled) ? "Y" : "N", i, gameTime, playerPublicKeyB64.c_str(), playerIdentityHash.c_str(), playerVerifiedStatus.c_str(), playerNameB64.c_str(), NetPlay.players[i].IPtextAddress);
+		wz_command_interface_output("WZEVENT: hostChatPermissions=%s: %" PRIu32 " %" PRIu32 " %s %s %s %s %s %s\n", (freeChatEnabled) ? "Y" : "N", i, gameTime, playerPublicKeyB64.c_str(), playerIdentityHash.c_str(), playerVerifiedStatus.c_str(), playerNameB64.c_str(), NetPlay.players[i].IPtextAddress, wz_command_interface_old_id(identity).c_str());
 	});
 
 	if (result)
@@ -809,16 +817,18 @@ int cmdInputThreadFunc(void *)
 			{
 				std::string newAdminStrCopy(newadmin);
 				wzAsyncExecOnMainThread([newAdminStrCopy]{
+					wz_command_interface_output("WZCMD warning: admin add-hash is deprecated, use admin add-public-key or admin add-identity with the player's ID\n");
 					wz_command_interface_output("WZCMD info: Room admin hash added: %s\n", newAdminStrCopy.c_str());
 					addLobbyAdminIdentityHash(newAdminStrCopy);
 					refreshLobbyAdminStatusForConnectedPlayers();
 				});
 			}
 		}
-		else if(!strncmpl(line, "admin add-public-key "))
+		else if(!strncmpl(line, "admin add-identity ") || !strncmpl(line, "admin add-public-key "))
 		{
+			// admin add-identity is another name for admin add-public-key
 			char newadmin[1024] = {0};
-			int r = sscanf(line, "admin add-public-key %1023[^\n]s", newadmin);
+			int r = sscanf(line, "admin add-%*s %1023[^\n]s", newadmin);
 			if (r != 1)
 			{
 				wz_command_interface_output_onmainthread("WZCMD error: Failed to add room admin public key! (Expecting one parameter)\n");
@@ -1543,6 +1553,12 @@ void cmdInterfaceThreadShutdown()
 
 #endif
 
+std::string wz_command_interface_old_id(const Identity& identity)
+{
+	const IdentityId oldId = identity.continuedOldId();
+	return (oldId.empty()) ? std::string("-") : base64Encode(oldId);
+}
+
 bool wz_command_interface_enabled()
 {
 	return wz_command_interface() != WZ_Command_Interface::None;
@@ -1655,6 +1671,10 @@ static void WzCmdInterfaceDumpHumanPlayerVarsImpl(uint32_t player, bool gameHasF
 	PLAYER const &p = NetPlay.players[player];
 
 	j["name"] = p.name;
+	if (p.nameTag >= 2)
+	{
+		j["nametag"] = p.nameTag;
+	}
 
 	if (!gameHasFiredUp)
 	{
@@ -1714,11 +1734,14 @@ static void WzCmdInterfaceDumpHumanPlayerVarsImpl(uint32_t player, bool gameHasF
 	const auto& identity = (game.blindMode != BLIND_MODE::NONE) ? getVerifiedJoinIdentity(player) : getMultiStats(player).identity;
 	if (!identity.empty())
 	{
-		j["pk"] = base64Encode(identity.toBytes(EcKey::Public));
+		j["pk"] = identity.idText();
+		const IdentityId oldId = identity.continuedOldId();
+		j["oldpk"] = (oldId.empty()) ? std::string() : base64Encode(oldId);
 	}
 	else
 	{
 		j["pk"] = "";
+		j["oldpk"] = "";
 	}
 	j["ip"] = NetPlay.players[player].IPtextAddress;
 

@@ -28,11 +28,15 @@
  * Game-side implementation of gfx_api::IRenderTopologyQuery for frame render-graph snapshots.
  */
 
+#include "render_topology_game.h"
+
 #include "loop.h"
 #include "hud/intel/intelpanel.h"
 #include "main.h"
 #include "range_rings.h"
 #include "wrappers.h"
+#include "titleui/menuscene/menuscene.h"
+#include "titleui/menuscene/menuscene_handoff.h"
 
 #include "lib/ivis_opengl/gfx_api.h"
 #include "lib/ivis_opengl/piedef.h"
@@ -55,6 +59,26 @@ public:
 	bool hasBackdrop() const override
 	{
 		return screen_GetBackDrop();
+	}
+
+	bool titleSceneActive() const override
+	{
+		return menuScene_UsesOffscreenPasses();
+	}
+
+	bool titleSceneShadows() const override
+	{
+		return menuScene_WantsShadowPass();
+	}
+
+	bool titleSceneHandoff() const override
+	{
+		return menuScene_HandoffCapturing();
+	}
+
+	bool loadingHandoff() const override
+	{
+		return menuScene_HandoffShowing();
 	}
 
 	bool headlessOrSkipDrawing() const override
@@ -186,4 +210,23 @@ public:
 gfx_api::RenderTopologySnapshot gameTopologySnapshotAsItWillShow()
 {
 	return gfx_api::render_topology::snapshot(GameAsItWillShowQuery());
+}
+
+/// The title screen as it will show, with the Design Bay readied (behind a loading screen)
+class TitleSceneTopologyQuery final : public GameRenderTopologyQuery
+{
+public:
+	bool isTitleScreenActive() const override { return true; }
+	bool isLoadingScreenActive() const override { return false; }
+	bool isVideoPlaybackActive() const override { return false; }
+	bool hasBackdrop() const override { return true; }
+	bool titleSceneActive() const override { return menuScene_PreparedOffscreen(); }
+	bool titleSceneShadows() const override { return menuScene_PreparedOffscreen() && menuScene_ShadowAtlasSize() > 0u; }
+	bool titleSceneHandoff() const override { return false; }
+};
+
+gfx_api::RenderTopologySnapshot titleSceneTopologySnapshot()
+{
+	static const TitleSceneTopologyQuery query;
+	return gfx_api::render_topology::snapshot(query);
 }

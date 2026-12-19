@@ -55,6 +55,8 @@
 #include <vector>
 #include <cstring>
 #include <limits>
+#include <mutex>
+#include <condition_variable>
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
 #endif
@@ -67,6 +69,7 @@ static bool		bBackDrop = false;
 static char		screendump_filename[PATH_MAX];
 static bool		screendump_required = false;
 static bool		screendump_quiet = false;
+static std::function<void (std::unique_ptr<iV_Image>)> screencapture_callback;
 
 static GFX *backdropGfx = nullptr;
 static bool backdropIsMapPreview = false;
@@ -226,8 +229,27 @@ void wzPerfEnd(PERF_POINT pp)
 	gfx_api::context::get().debugPerfEnd(pp);
 }
 
+/// The screenshots being written, which screenShutDown() waits for (they write with PhysFS)
+static std::mutex screenshotSavesMutex;
+static std::condition_variable screenshotSavesDone;
+static size_t screenshotSavesRunning = 0;
+
+static void screenshotSaveFinished()
+{
+	{
+		std::lock_guard<std::mutex> lock(screenshotSavesMutex);
+		--screenshotSavesRunning;
+	}
+	screenshotSavesDone.notify_all();
+}
+
 void screenShutDown()
 {
+	{
+		std::unique_lock<std::mutex> lock(screenshotSavesMutex);
+		screenshotSavesDone.wait(lock, []() { return screenshotSavesRunning == 0; });
+	}
+
 	pie_ShutDown();
 	pie_TexShutDown();
 	iV_TextShutdown();
@@ -443,6 +465,11 @@ static void screen_RequestBackdropGeometryRefresh()
 	}
 }
 
+bool screen_IsMapPreview()
+{
+	return bBackDrop && backdropIsMapPreview;
+}
+
 void screen_updateGeometry()
 {
 	screen_RefreshBackdropGeometry();
@@ -524,6 +551,7 @@ static int saveScreenshotThreadFunc(void * saveRequest)
 	}
 
 	delete pSaveRequest;
+	screenshotSaveFinished();
 	return 0;
 }
 
@@ -541,6 +569,18 @@ void screenDoDumpToDiskIfRequired()
 {
 //	iV_Image image = { 0, 0, 8, nullptr };
 
+	if (screencapture_callback)
+	{
+		auto callback = std::move(screencapture_callback);
+		screencapture_callback = nullptr;
+		if (!gfx_api::context::get().getScreenshot(callback))
+		{
+			debug(LOG_3D, "Failed to read the frame back");
+			callback(nullptr);
+		}
+		// NOTE: Only one read back a frame, as a backend may not take more
+		return;
+	}
 	if (!screendump_required)
 	{
 		return;
@@ -579,11 +619,16 @@ void screenDoDumpToDiskIfRequired()
 					}
 				}
 			);
+		{
+			std::lock_guard<std::mutex> lock(screenshotSavesMutex);
+			++screenshotSavesRunning;
+		}
 		WZ_THREAD * pSaveThread = wzThreadCreate(saveScreenshotThreadFunc, pSaveRequest);
 		if (pSaveThread == nullptr)
 		{
 			debug(LOG_ERROR, "Failed to create thread for PNG encoding");
 			delete pSaveRequest;
+			screenshotSaveFinished();
 		}
 		else
 		{
@@ -630,6 +675,15 @@ void screenDumpToFile(const char *filename)
 	sstrcpy(screendump_filename, filename);
 	screendump_required = true;
 	screendump_quiet = true;
+}
+
+void screenCaptureNextFrame(const std::function<void (std::unique_ptr<iV_Image>)> &callback)
+{
+	if (screencapture_callback)
+	{
+		screencapture_callback(nullptr);
+	}
+	screencapture_callback = callback;
 }
 
 void screen_FlipIfBackDropTransition()

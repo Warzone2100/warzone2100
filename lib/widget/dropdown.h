@@ -87,10 +87,27 @@ private:
 	bool mouseDownOnWrapper = false;
 };
 
+/// Draws a dropdown in another look (each optional: the default look where unset)
+struct DropdownLook
+{
+	/// The closed dropdown's box (under its selected item and caret)
+	std::function<void (const WzRect &screenRect, bool open, bool hover, bool disabled)> drawBox;
+	/// Behind the open list
+	std::function<void (const WzRect &screenRect)> drawList;
+	/// Behind an item in the open list
+	std::function<void (const WzRect &screenRect, bool selected, bool hover)> drawItem;
+	optional<PIELIGHT> caretColor;
+	/// Whether the open list has the square drop shadow (ex. off where drawList draws its own)
+	bool dropShadow = true;
+};
+
 class DropdownWidget : public WIDGET
 {
 public:
 	DropdownWidget();
+
+	void setLook(const DropdownLook &look);
+	const DropdownLook &getLook() const { return look; }
 
 	void addItem(const std::shared_ptr<WIDGET> &widget);
 	void clear();
@@ -171,6 +188,10 @@ public:
 
 	// Show a dropdown caret image on the right side of the widget
 	void setDropdownCaretImage(optional<AtlasImage> image, const WzSize& displaySize, const Padding& padding = {});
+	/// Room at the right for a caret that the look draws (in place of an image)
+	void setDropdownCaretSpace(const WzSize& displaySize, const Padding& padding = {});
+	/// The open list's scroll bar: its style, the overlay thumb's look and the bar's width
+	void setListScrollbar(ScrollBarStyle style, const ScrollBarOverlayLook& overlayLook, int width);
 
 	void setDisabled(bool isDisabled);
 	bool getIsDisabled() const;
@@ -216,6 +237,7 @@ private:
 	std::shared_ptr<DropdownItemWrapper> mouseDownItem;
 	int32_t overlayYPosOffset = 0;
 	optional<AtlasImage> dropdownCaretImage;
+	DropdownLook look;
 	WzSize dropdownCaretImageSize;
 	Padding dropdownCaretImagePadding = {};
 	DropdownMenuStyle menuStyle = DropdownMenuStyle::InPlace;

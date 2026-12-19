@@ -50,22 +50,6 @@ void WzOldTitleUI::start()
 {
 	switch (mode)
 	{
-	case SINGLE:
-		ActivityManager::instance().navigateToMenu("Single Player");
-		startSinglePlayerMenu();
-		break;
-	case TUTORIAL:
-		ActivityManager::instance().navigateToMenu("Tutorial");
-		startTutorialMenu();
-		break;
-	case TITLE:
-		ActivityManager::instance().navigateToMenu("Main");
-		startTitleMenu();
-		break;
-	case MULTI:
-		ActivityManager::instance().navigateToMenu("Multiplayer");
-		startMultiPlayerMenu();		// goto multiplayer menu
-		break;
 	case STARTGAME:
 	case QUIT:
 	case LOADSAVEGAME:
@@ -92,23 +76,6 @@ TITLECODE WzOldTitleUI::run()
 
 	switch (mode) // run relevant title screen code.
 	{
-	// MULTIPLAYER screens
-	case MULTI:
-		runMultiPlayerMenu();
-		break;
-
-	case TITLE:
-		runTitleMenu();
-		break;
-
-	case SINGLE:
-		runSinglePlayerMenu();
-		break;
-
-	case TUTORIAL:
-		runTutorialMenu();
-		break;
-
 	case QUIT:
 		return TITLECODE_QUITGAME;
 
@@ -136,22 +103,6 @@ void WzOldTitleUI::render()
 {
 	switch (mode)
 	{
-	case MULTI:
-		displayMultiPlayerMenu();
-		break;
-
-	case TITLE:
-		displayTitleMenu();
-		break;
-
-	case SINGLE:
-		displaySinglePlayerMenu();
-		break;
-
-	case TUTORIAL:
-		displayTutorialMenu();
-		break;
-
 	case QUIT:
 	case STARTGAME:
 	case LOADSAVEGAME:

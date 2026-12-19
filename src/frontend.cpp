@@ -78,8 +78,15 @@
 #include "wrappers.h"
 #include "titleui/titleui.h"
 #include "titleui/campaign.h"
+#include "titleui/campaign/campaignscreen.h"
+#include "titleui/campaign/challengebrowser.h"
+#include "titleui/campaign/tutorialscreen.h"
+#include "titleui/campaignvideosscreen.h"
+#include "campaignvideos.h"
+#include "titleui/multiplayerhub.h"
 #include "titleui/optionstitleui.h"
-#include "titleui/gamebrowser.h"
+#include "titleui/library/librarytitleui.h"
+#include "titleui/mainmenu.h"
 #include "urlhelpers.h"
 #include "game.h"
 #include "notifications.h"
@@ -141,17 +148,9 @@ template <typename T> static T pow2Cycle(T value, T min, T max)
 		min < value ? (value / 2 > 1 ? value / 2 : 0) : max;  // Cycle backwards.
 }
 
-static void moveToParentRightEdge(WIDGET *widget, int32_t right)
-{
-	if (auto parent = widget->parent())
-	{
-		widget->move(parent->width() - (widget->width() + right), widget->y());
-	}
-}
-
 // ////////////////////////////////////////////////////////////////////////////
-// Title Screen
-static void runUpgrdHyperlink()
+// The main menu's actions (src/titleui/mainmenu.cpp)
+void frontendOpenVersionCheck()
 {
 	std::string link = "https://wz2100.net/versioncheck/?ver=";
 	std::string version = version_getVersionString();
@@ -164,17 +163,17 @@ static void runUpgrdHyperlink()
 	openURLInBrowser(link.c_str());
 }
 
-static void runHyperlink()
+void frontendOpenWebsite()
 {
 	openURLInBrowser("https://wz2100.net/");
 }
 
-static void rundonatelink()
+void frontendOpenDonate()
 {
 	openURLInBrowser("http://donations.wz2100.net/");
 }
 
-static void runchatlink()
+void frontendOpenCommunity()
 {
 	openURLInBrowser("https://wz2100.net/webchat/");
 }
@@ -183,195 +182,60 @@ const char * VIDEO_TAG = "videoMissing";
 
 void notifyAboutMissingVideos()
 {
-	if (!hasNotificationsWithTag(VIDEO_TAG))
+	// (not while they download)
+	if (!hasNotificationsWithTag(VIDEO_TAG) && campaignVideosDownloadStatus().state == WzDownloadState::None)
 	{
 		WZ_Notification notification;
 		notification.duration = 0;
-		notification.contentTitle = _("Campaign videos are missing");
-		notification.contentText = _("See our FAQ on how to install videos");
 		notification.tag = VIDEO_TAG;
 		notification.largeIcon = WZ_Notification_Image("images/notifications/exclamation_triangle.png");
-		notification.action = WZ_Notification_Action("Open wz2100.net", [](const WZ_Notification&) {
-			runHyperlink();
-		});
+		if (campaignVideoDownloadsAvailable())
+		{
+			notification.contentTitle = _("Campaign videos aren't installed");
+			notification.contentText = astringf(_("The campaign's briefings and cutscenes are a separate download, %s."), campaignVideoSizesText().c_str());
+			notification.action = WZ_Notification_Action(_("Install videos"), [](const WZ_Notification&) {
+				if (GetGameMode() == GS_TITLE_SCREEN)
+				{
+					frontendOpenCampaignVideos();
+				}
+			});
+		}
+		else
+		{
+			notification.contentTitle = _("Campaign videos are missing");
+			notification.contentText = _("See our FAQ on how to install videos");
+			notification.action = WZ_Notification_Action("Open wz2100.net", [](const WZ_Notification&) {
+				frontendOpenWebsite();
+			});
+		}
 		notification.displayOptions = WZ_Notification_Display_Options::makeIgnorable("campaignVideoNotification", 2);
 
 		addNotification(notification, WZ_Notification_Trigger(GAME_TICKS_PER_SEC));
 	}
 }
 
-static void closeMissingVideosNotification()
+void closeMissingVideosNotification()
 {
 	cancelOrDismissNotificationsWithTag(VIDEO_TAG);
 }
 
-// ////////////////////////////////////////////////////////////////////////////
-// Copyright notice in the bottom-left corner of the main menu, which opens the About screen
-
-#define TITLE_LEGAL_NOTICE_X 10
-#define TITLE_LEGAL_NOTICE_ICON_GAP 4
-
-// Baseline of the bottom line of text in the bottom-left corner of the title screens
-static int titleBottomLineBaseline()
+void notifyAboutInstalledVideos()
 {
-	return pie_GetVideoBufferHeight() - 11;
-}
-
-static int titleMenuPanelX0()
-{
-	return (pie_GetVideoBufferWidth() - HIDDEN_FRONTEND_WIDTH) / 2 + FRONTEND_BOTFORMX;
-}
-
-static int titleMenuPanelY0()
-{
-	return (pie_GetVideoBufferHeight() - HIDDEN_FRONTEND_HEIGHT) / 2 + FRONTEND_BOTFORMY;
-}
-
-// Whether a line of small text with the given baseline would sit below the main menu panel
-static bool titleSmallTextLineFitsBelowMenuPanel(int baseline)
-{
-	return baseline + iV_GetTextAboveBase(font_small) >= titleMenuPanelY0() + FRONTEND_BOTFORMH;
-}
-
-static std::weak_ptr<WIDGET> titleLegalNotice;
-
-class TitleLegalNoticeButton : public W_BUTTON
-{
-public:
-	TitleLegalNoticeButton()
+	closeMissingVideosNotification();
+	WZ_Notification notification;
+	notification.duration = GAME_TICKS_PER_SEC * 8;
+	notification.contentTitle = _("Campaign videos installed");
+	notification.contentText = _("They'll play in the campaign from now on.");
+	if (GetGameMode() == GS_TITLE_SCREEN)
 	{
-		FontID = font_small;
+		notification.action = WZ_Notification_Action(_("Watch intro"), [](const WZ_Notification&) {
+			if (GetGameMode() == GS_TITLE_SCREEN)
+			{
+				frontendPlayIntro();
+			}
+		});
 	}
-
-	int32_t idealWidth() override
-	{
-		int iconSize = iV_GetTextLineSize(FontID);
-		return iV_GetTextWidth(pText, FontID) + TITLE_LEGAL_NOTICE_ICON_GAP + iconSize;
-	}
-
-	int32_t idealHeight() override
-	{
-		return iV_GetTextLineSize(FontID);
-	}
-
-	void display(int xOffset, int yOffset) override
-	{
-		int x0 = xOffset + x();
-		int y0 = yOffset + y();
-		text.setText(pText, FontID);
-		int baseline = y0 - text.aboveBase();
-
-		bool highlighted = (getState() & WBUT_HIGHLIGHT) != 0;
-		PIELIGHT colour = (highlighted) ? WZCOL_YELLOW : WZCOL_TEXT_BRIGHT;
-
-		// Drop shadow, as for the other text drawn on the title screen backdrop
-		text.render(x0 - 1, baseline + 1, WZCOL_GREY);
-		text.render(x0, baseline, colour);
-
-		int iconSize = text.lineSize();
-		int iconX0 = x0 + text.width() + TITLE_LEGAL_NOTICE_ICON_GAP;
-		iV_DrawImageFileAnisotropicTint(FrontImages, IMAGE_INFO_CIRCLE, iconX0, y0 + (height() - iconSize) / 2, Vector2f(iconSize, iconSize), colour);
-	}
-
-private:
-	WzText text;
-};
-
-static void addTitleLegalNotice()
-{
-	auto notice = std::make_shared<TitleLegalNoticeButton>();
-	psWScreen->psForm->attach(notice);
-	notice->id = FRONTEND_ABOUT;
-	notice->setString(version_getProjectCopyrightNotice()); // not translated
-	notice->setTip(_("About Warzone 2100 and its license"));
-	notice->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		int w = psWidget->idealWidth();
-		int h = psWidget->idealHeight();
-		if (titleSmallTextLineFitsBelowMenuPanel(titleBottomLineBaseline()))
-		{
-			// The bottom line of the bottom-left corner of the screen
-			psWidget->setGeometry(TITLE_LEGAL_NOTICE_X, titleBottomLineBaseline() + iV_GetTextAboveBase(font_small), w, h);
-		}
-		else
-		{
-			// Small windows: the empty top row of the menu panel, after the version-check button
-			psWidget->setGeometry(titleMenuPanelX0() + 7 + MULTIOP_BUTW + 10, titleMenuPanelY0() + 7 + (MULTIOP_BUTH - h) / 2, w, h);
-		}
-	}));
-	titleLegalNotice = notice;
-}
-
-// The renderer info normally sits on the bottom line of the bottom-left corner.
-// On the main menu, it moves one line up when the copyright notice is on the bottom line,
-// and is hidden if it would overlap the menu panel.
-static optional<int> titleRendererInfoBaseline()
-{
-	auto notice = titleLegalNotice.lock();
-	if (!notice || notice->parent() == nullptr)
-	{
-		return titleBottomLineBaseline();
-	}
-	int baseline = titleBottomLineBaseline();
-	if (titleSmallTextLineFitsBelowMenuPanel(baseline))
-	{
-		baseline -= iV_GetTextLineSize(font_small);
-	}
-	if (!titleSmallTextLineFitsBelowMenuPanel(baseline))
-	{
-		return nullopt;
-	}
-	return baseline;
-}
-
-void startTitleMenu()
-{
-	intRemoveReticule();
-
-	addBackdrop();
-	addTopForm(false);
-	addBottomForm();
-
-	addTextButton(FRONTEND_SINGLEPLAYER, FRONTEND_POS2X, FRONTEND_POS2Y, _("Single Player"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_MULTIPLAYER, FRONTEND_POS3X, FRONTEND_POS3Y, _("Multi Player"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_TUTORIAL, FRONTEND_POS4X, FRONTEND_POS4Y, _("Tutorial"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_OPTIONS, FRONTEND_POS5X, FRONTEND_POS5Y, _("Options"), WBUT_TXTCENTRE);
-
-	// check whether video sequences are installed
-	if (seq_hasVideos())
-	{
-		addTextButton(FRONTEND_PLAYINTRO, FRONTEND_POS6X, FRONTEND_POS6Y, _("View Intro"), WBUT_TXTCENTRE);
-	}
-	else
-	{
-		addTextButton(FRONTEND_PLAYINTRO, FRONTEND_POS6X, FRONTEND_POS6Y, _("View Intro"), WBUT_TXTCENTRE | WBUT_DISABLE);
-		widgSetTip(psWScreen, FRONTEND_PLAYINTRO, _("Videos are missing, download them from http://wz2100.net"));
-
-		notifyAboutMissingVideos();
-	}
-
-	if (findLastSave())
-	{
-		addTextButton(FRONTEND_CONTINUE, FRONTEND_POS7X, FRONTEND_POS7Y, _("Continue Last Save"), WBUT_TXTCENTRE);
-	}
-	else
-	{
-		addTextButton(FRONTEND_CONTINUE, FRONTEND_POS7X, FRONTEND_POS7Y, _("Continue Last Save"), WBUT_TXTCENTRE | WBUT_DISABLE);
-		widgSetTip(psWScreen, FRONTEND_CONTINUE, _("No last save available"));
-	}
-	addTextButton(FRONTEND_QUIT, FRONTEND_POS8X, FRONTEND_POS8Y, _("Quit Game"), WBUT_TXTCENTRE);
-	addSideText(FRONTEND_SIDETEXT, FRONTEND_SIDEX, FRONTEND_SIDEY, _("MAIN MENU"));
-
-	addSmallTextButton(FRONTEND_HYPERLINK, FRONTEND_POS9X, FRONTEND_POS9Y, _("Official site: http://wz2100.net/"), 0);
-	widgSetTip(psWScreen, FRONTEND_HYPERLINK, _("Come visit the forums and all Warzone 2100 news! Click this link."));
-	W_BUTTON * pRightAlignedButton = addSmallTextButton(FRONTEND_DONATELINK, FRONTEND_POS9X + 360, FRONTEND_POS9Y, _("Donate: http://donations.wz2100.net/"), 0);
-	moveToParentRightEdge(pRightAlignedButton, 1);
-	widgSetTip(psWScreen, FRONTEND_DONATELINK, _("Help support the project with our server costs, Click this link."));
-	pRightAlignedButton = addSmallTextButton(FRONTEND_CHATLINK, FRONTEND_POS9X + 360, 0, _("Chat with players on Discord or IRC"), 0);
-	moveToParentRightEdge(pRightAlignedButton, 6);
-	widgSetTip(psWScreen, FRONTEND_CHATLINK, _("Connect to Discord or Freenode through webchat by clicking this link."));
-	addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_UPGRDLINK, 7, 7, MULTIOP_BUTW, MULTIOP_BUTH, _("Check for a newer version"), IMAGE_GAMEVERSION, IMAGE_GAMEVERSION_HI, true);
-
-	addTitleLegalNotice();
+	addNotification(notification, WZ_Notification_Trigger::Immediate());
 }
 
 void runContinue()
@@ -381,159 +245,125 @@ void runContinue()
 	bMultiPlayer = lastSaveMP;
 }
 
-bool runTitleMenu()
+void frontendContinueLastSave()
 {
-	WidgetTriggers const &triggers = widgRunScreen(psWScreen);
-	unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
+	runContinue();
+	changeTitleMode(LOADSAVEGAME);
+}
 
-	switch (id)
-	{
-	case FRONTEND_QUIT:
-		changeTitleMode(QUIT);
-		break;
-	case FRONTEND_MULTIPLAYER:
-		changeTitleMode(MULTI);
+void frontendOpenCampaign()
+{
+	changeTitleUI(std::make_shared<WzCampaignScreenTitleUI>(wzTitleUICurrent));
+}
+
+void frontendOpenChallenges()
+{
+	changeTitleUI(std::make_shared<WzChallengesTitleUI>(wzTitleUICurrent));
+}
+
+void frontendOpenTutorial()
+{
+	changeTitleUI(std::make_shared<WzTutorialTitleUI>(wzTitleUICurrent));
+}
+
+void frontendOpenCampaignVideos()
+{
+	changeTitleUI(std::make_shared<WzCampaignVideosTitleUI>(wzTitleUICurrent));
+}
+
+void frontendOpenSkirmish()
+{
+	SPinit(LEVEL_TYPE::SKIRMISH);
+	sstrcpy(game.map, DEFAULTSKIRMISHMAP);
+	game.hash = levGetMapNameHash(game.map);
+	game.maxPlayers = DEFAULTSKIRMISHMAPMAXPLAYERS;
+
+	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
+	changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
+}
+
+void frontendOpenMultiplayer()
+{
+	changeTitleMode(MULTI);
 #if defined(__EMSCRIPTEN__)
-		wzDisplayDialog(Dialog_Information, "Multiplayer requires the native version.", "The web version of Warzone 2100 does not support online multiplayer. Please visit https://wz2100.net to download the native version for your platform.");
+	wzDisplayDialog(Dialog_Information, "Multiplayer requires the native version.", "The web version of Warzone 2100 does not support online multiplayer. Please visit https://wz2100.net to download the native version for your platform.");
 #endif
-		break;
-	case FRONTEND_SINGLEPLAYER:
-		changeTitleMode(SINGLE);
-		break;
-	case FRONTEND_OPTIONS:
-		changeTitleUI(std::make_shared<WzOptionsTitleUI>(wzTitleUICurrent));
-		break;
-	case FRONTEND_TUTORIAL:
-		changeTitleMode(TUTORIAL);
-		break;
-	case FRONTEND_PLAYINTRO:
-		changeTitleMode(SHOWINTRO);
-		break;
-	case FRONTEND_HYPERLINK:
-		runHyperlink();
-		break;
-	case FRONTEND_UPGRDLINK:
-		runUpgrdHyperlink();
-		break;
-	case FRONTEND_DONATELINK:
-		rundonatelink();
-		break;
-	case FRONTEND_CHATLINK:
-		runchatlink();
-		break;
-	case FRONTEND_ABOUT:
-		showAboutScreen();
-		break;
-	case FRONTEND_CONTINUE:
-		runContinue();
-		changeTitleMode(LOADSAVEGAME);
-		break;
-
-	default:
-		break;
-	}
-
-	return true;
 }
 
-void displayTitleMenu()
+void frontendHostMultiplayerGame()
 {
-	widgDisplayScreen(psWScreen); // show the widgets currently running
+	// First of all, make sure we've reset any prior networking state
+	NETshutdown();
+	// don't pretend we are running a network game. Really do it!
+	NetPlay.bComms = true; // use network = true
+	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
+	bMultiPlayer = true;
+	bMultiMessages = true;
+	NETinit(war_getHostConnectionProvider());
+	NETinitPortMapping();
+	game.type = LEVEL_TYPE::SKIRMISH;		// needed?
+	changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
 }
 
-
-// ////////////////////////////////////////////////////////////////////////////
-// Tutorial Menu
-void startTutorialMenu()
+void frontendOpenOptions()
 {
-	addBackdrop();
-	addTopForm(false);
-	addBottomForm();
-
-
-	addTextButton(FRONTEND_TUTORIAL, FRONTEND_POS3X, FRONTEND_POS3Y, _("Tutorial"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_FASTPLAY, FRONTEND_POS4X, FRONTEND_POS4Y, _("Fast Play"), WBUT_TXTCENTRE);
-	addSideText(FRONTEND_SIDETEXT , FRONTEND_SIDEX, FRONTEND_SIDEY, _("TUTORIALS"));
-	// TRANSLATORS: "Return", in this context, means "return to previous screen/menu"
-	addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_QUIT, 10, 10, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
+	changeTitleUI(std::make_shared<WzOptionsTitleUI>(wzTitleUICurrent));
 }
 
-bool runTutorialMenu()
+void frontendPlayIntro()
 {
-	WidgetTriggers const &triggers = widgRunScreen(psWScreen);
-	unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
-
-	switch (id)
-	{
-	case FRONTEND_TUTORIAL:
-		SPinit(LEVEL_TYPE::CAMPAIGN);
-		sstrcpy(aLevelName, TUTORIAL_LEVEL);
-		setGroupButtonEnabled(false); // hack to disable the groups UI for the tutorial
-		changeTitleMode(STARTGAME);
-		break;
-
-	case FRONTEND_FASTPLAY:
-		SPinit(LEVEL_TYPE::CAMPAIGN);
-		sstrcpy(aLevelName, "FASTPLAY");
-		changeTitleMode(STARTGAME);
-		break;
-
-	case FRONTEND_QUIT:
-		changeTitleMode(TITLE);
-		break;
-
-	default:
-		break;
-	}
-
-	// If close button pressed then return from this menu.
-	if (CancelPressed())
-	{
-		changeTitleMode(TITLE);
-	}
-
-	return true;
+	changeTitleMode(SHOWINTRO);
 }
 
-void displayTutorialMenu()
+void frontendStartTutorial()
 {
-	widgDisplayScreen(psWScreen);						// show the widgets currently running
+	SPinit(LEVEL_TYPE::CAMPAIGN);
+	sstrcpy(aLevelName, TUTORIAL_LEVEL);
+	setGroupButtonEnabled(false); // hack to disable the groups UI for the tutorial
+	changeTitleMode(STARTGAME);
+}
+
+void frontendStartFastPlay()
+{
+	SPinit(LEVEL_TYPE::CAMPAIGN);
+	sstrcpy(aLevelName, "FASTPLAY");
+	changeTitleMode(STARTGAME);
+}
+
+void frontendQuit()
+{
+	changeTitleMode(QUIT);
 }
 
 
 // ////////////////////////////////////////////////////////////////////////////
 // Single Player Menu
-void startSinglePlayerMenu()
+void frontendLoadSavedGame(const SavedGameEntry &entry)
 {
 	challengeActive = false;
 	challengeFileName = "";
-	addBackdrop();
-	addTopForm(false);
-	addBottomForm();
-
-	addTextButton(FRONTEND_NEWGAME,  FRONTEND_POS2X, FRONTEND_POS2Y, _("New Campaign") , WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_SKIRMISH, FRONTEND_POS3X, FRONTEND_POS3Y, _("Start Skirmish Game"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_CHALLENGES, FRONTEND_POS4X, FRONTEND_POS4Y, _("Challenges"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_LOADGAME_MISSION, FRONTEND_POS5X, FRONTEND_POS5Y, _("Load Campaign Game"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_LOADGAME_SKIRMISH, FRONTEND_POS6X, FRONTEND_POS6Y, _("Load Skirmish Game"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_REPLAY, FRONTEND_POS7X,FRONTEND_POS7Y, _("View Skirmish Replay"), WBUT_TXTCENTRE);
-
-	addSideText(FRONTEND_SIDETEXT, FRONTEND_SIDEX, FRONTEND_SIDEY, _("SINGLE PLAYER"));
-	addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_QUIT, 10, 10, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
-	// show this only when the video sequences are not installed
-	if (!seq_hasVideos())
+	if (entry.isSkirmish())
 	{
-		addSmallTextButton(FRONTEND_HYPERLINK, FRONTEND_POS9X, FRONTEND_POS9Y, _("Campaign videos are missing! Get them from http://wz2100.net"), 0);
+		SPinit(LEVEL_TYPE::SKIRMISH);
+		bMultiPlayer = true;
 	}
+	else
+	{
+		SPinit(LEVEL_TYPE::CAMPAIGN);
+	}
+	sstrcpy(saveGameName, entry.gamPath().c_str());
+	changeTitleMode(LOADSAVEGAME);
 }
 
-static void loadOK()
+void frontendLoadReplay(const std::string &path)
 {
-	if (strlen(sRequestResult))
-	{
-		sstrcpy(saveGameName, sRequestResult);
-		changeTitleMode(LOADSAVEGAME);
-	}
+	challengeActive = false;
+	challengeFileName = "";
+	SPinit(LEVEL_TYPE::SKIRMISH);
+	bMultiPlayer = true;
+	game.maxPlayers = DEFAULTSKIRMISHMAPMAXPLAYERS;
+	sstrcpy(saveGameName, path.c_str());
+	changeTitleMode(LOADSAVEGAME);
 }
 
 void SPinit(LEVEL_TYPE gameType)
@@ -560,195 +390,6 @@ void SPinit(LEVEL_TYPE gameType)
 	game.hash.setZero();	// must reset this to zero
 }
 
-bool runSinglePlayerMenu()
-{
-	if (bLoadSaveUp)
-	{
-		if (runLoadSave(false)) // check for file name.
-		{
-			loadOK();
-		}
-	}
-	else if (challengesUp)
-	{
-		runChallenges();
-	}
-	else
-	{
-		WidgetTriggers const &triggers = widgRunScreen(psWScreen);
-		unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
-
-		switch (id)
-		{
-		case FRONTEND_NEWGAME:
-			ActivityManager::instance().navigateToMenu("Campaign");
-			changeTitleUI(std::make_shared<WzCampaignSelectorTitleUI>(wzTitleUICurrent));
-			break;
-
-		case FRONTEND_LOADGAME_MISSION:
-			SPinit(LEVEL_TYPE::CAMPAIGN);
-			addLoadSave(LOAD_FRONTEND_MISSION, _("Load Campaign Saved Game"));	// change mode when loadsave returns
-			break;
-
-		case FRONTEND_LOADGAME_SKIRMISH:
-			SPinit(LEVEL_TYPE::SKIRMISH);
-			bMultiPlayer = true;
-			addLoadSave(LOAD_FRONTEND_SKIRMISH, _("Load Skirmish Saved Game"));	// change mode when loadsave returns
-			break;
-
-		case FRONTEND_REPLAY:
-			SPinit(LEVEL_TYPE::SKIRMISH);
-			bMultiPlayer = true;
-			addLoadSave(LOADREPLAY_FRONTEND_SKIRMISH, _("Load Skirmish Replay"));  // change mode when loadsave returns
-			break;
-
-		case FRONTEND_SKIRMISH:
-			SPinit(LEVEL_TYPE::SKIRMISH);
-			sstrcpy(game.map, DEFAULTSKIRMISHMAP);
-			game.hash = levGetMapNameHash(game.map);
-			game.maxPlayers = DEFAULTSKIRMISHMAPMAXPLAYERS;
-
-			ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
-			changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
-			break;
-
-		case FRONTEND_QUIT:
-			changeTitleMode(TITLE);
-			break;
-
-		case FRONTEND_CHALLENGES:
-			SPinit(LEVEL_TYPE::SKIRMISH);
-			addChallenges();
-			break;
-
-		case FRONTEND_HYPERLINK:
-			runHyperlink();
-			break;
-
-		default:
-			break;
-		}
-
-		if (CancelPressed())
-		{
-			changeTitleMode(TITLE);
-		}
-	}
-
-	return true;
-}
-
-void displaySinglePlayerMenu()
-{
-	if (!bLoadSaveUp && !challengesUp)						// if save/load screen is up
-	{
-		widgDisplayScreen(psWScreen);						// show the widgets currently running
-	}
-	if (bLoadSaveUp)								// if save/load screen is up
-	{
-		displayLoadSave();
-	}
-	else if (challengesUp)
-	{
-		displayChallenges();
-	}
-}
-
-
-// ////////////////////////////////////////////////////////////////////////////
-// Multi Player Menu
-void startMultiPlayerMenu()
-{
-	closeMissingVideosNotification();
-
-	addBackdrop();
-	addTopForm(false);
-	addBottomForm();
-
-	addSideText(FRONTEND_SIDETEXT ,	FRONTEND_SIDEX, FRONTEND_SIDEY, _("MULTI PLAYER"));
-
-#if !defined(__EMSCRIPTEN__)
-	addTextButton(FRONTEND_HOST,     FRONTEND_POS2X, FRONTEND_POS2Y, _("Host Game"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_JOIN,     FRONTEND_POS3X, FRONTEND_POS3Y, _("Join Game"), WBUT_TXTCENTRE);
-#endif
-	addTextButton(FRONTEND_REPLAY,   FRONTEND_POS7X, FRONTEND_POS7Y, _("View Replay"), WBUT_TXTCENTRE);
-
-	addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_QUIT, 10, 10, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
-
-	// This isn't really a hyperlink for now... perhaps link to the wiki ?
-	char buf[512]  =  {'\0'};
-	snprintf(buf, sizeof(buf), _("TCP port %d must be opened in your firewall or router to host games!"), NETgetGameserverPort());
-	addSmallTextButton(FRONTEND_HYPERLINK, FRONTEND_POS9X, FRONTEND_POS9Y, buf, 0);
-}
-
-bool runMultiPlayerMenu()
-{
-	if (bLoadSaveUp)
-	{
-		if (runLoadSave(false)) // check for file name.
-		{
-			loadOK();
-		}
-	}
-	else
-	{
-		WidgetTriggers const &triggers = widgRunScreen(psWScreen);
-		unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
-
-		switch (id)
-		{
-		case FRONTEND_HOST:
-			// First of all, make sure we've reset any prior networking state
-			NETshutdown();
-			// don't pretend we are running a network game. Really do it!
-			NetPlay.bComms = true; // use network = true
-			ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
-			bMultiPlayer = true;
-			bMultiMessages = true;
-			NETinit(war_getHostConnectionProvider());
-			NETinitPortMapping();
-			game.type = LEVEL_TYPE::SKIRMISH;		// needed?
-			changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
-			break;
-		case FRONTEND_JOIN:
-			// Don't call `NETinit()` just yet.
-			// It will be called automatically during join attempts.
-			changeTitleUI(std::make_shared<WzGameBrowserTitleUI>(wzTitleUICurrent));
-			break;
-		case FRONTEND_REPLAY:
-			SPinit(LEVEL_TYPE::SKIRMISH);
-			bMultiPlayer = true;
-			game.maxPlayers = DEFAULTSKIRMISHMAPMAXPLAYERS;
-			addLoadSave(LOADREPLAY_FRONTEND_MULTI, _("Load Multiplayer Replay"));  // change mode when loadsave returns
-			break;
-
-		case FRONTEND_QUIT:
-			changeTitleMode(TITLE);
-			break;
-		default:
-			break;
-		}
-
-		if (CancelPressed())
-		{
-			changeTitleMode(TITLE);
-		}
-	}
-
-	return true;
-}
-
-void displayMultiPlayerMenu()
-{
-	if (!bLoadSaveUp)
-	{
-		widgDisplayScreen(psWScreen);		// show the widgets currently running
-	}
-	else if (bLoadSaveUp)					// if save/load screen is up
-	{
-		displayLoadSave();
-	}
-}
 
 std::vector<unsigned int> availableDisplayScalesSorted()
 {
@@ -777,66 +418,36 @@ std::shared_ptr<IMAGEFILE> getFlagsImages()
 }
 
 struct TitleBitmapCache {
-	WzText formattedVersionString;
 	WzText modListText;
-	WzText gfxBackend;
 };
 
 // ////////////////////////////////////////////////////////////////////////////
 // drawing functions
 
-// show a background picture (currently used for version and mods labels)
+// show a background picture (currently used for the mods label)
 static void displayTitleBitmap(WZ_DECL_UNUSED WIDGET *psWidget, WZ_DECL_UNUSED UDWORD xOffset, WZ_DECL_UNUSED UDWORD yOffset)
 {
-	char modListText[MAX_STR_LENGTH] = "";
-
-	if (!getModList().empty())
+	// (the version and the renderer info are on the main menu, not on the screens still in the old style)
+	if (getModList().empty())
 	{
-		sstrcat(modListText, _("Mod: "));
-		sstrcat(modListText, getModList().c_str());
+		return;
 	}
-
 	if (pie_GetVideoBufferWidth() <= 0 || pie_GetVideoBufferHeight() <= 0)
 	{
 		// don't bother drawing when the dimensions are <= 0,0
 		return;
 	}
 
+	char modListText[MAX_STR_LENGTH] = "";
+	sstrcat(modListText, _("Mod: "));
+	sstrcat(modListText, getModList().c_str());
+
 	assert(psWidget->pUserData != nullptr);
 	TitleBitmapCache& cache = *static_cast<TitleBitmapCache*>(psWidget->pUserData);
 
-	cache.formattedVersionString.setText(version_getFormattedVersionString(), font_regular);
 	cache.modListText.setText(modListText, font_regular);
-#if defined(__EMSCRIPTEN__)
-	cache.gfxBackend.setText(WZ_EmscriptenGetBottomRendererSysInfoString(), font_small);
-#else
-	cache.gfxBackend.setText(WzString::fromUtf8(gfx_api::context::get().getFormattedRendererInfoString()), font_small);
-#endif
-
-	cache.formattedVersionString.render(pie_GetVideoBufferWidth() - 9, pie_GetVideoBufferHeight() - 14, WZCOL_GREY, 270.f);
-
-	if (!getModList().empty())
-	{
-		cache.modListText.render(9, 14, WZCOL_GREY);
-	}
-
-	optional<int> gfxBackendBaseline = titleRendererInfoBaseline();
-	if (gfxBackendBaseline.has_value())
-	{
-		cache.gfxBackend.render(9, gfxBackendBaseline.value() + 1, WZCOL_GREY);
-	}
-
-	cache.formattedVersionString.render(pie_GetVideoBufferWidth() - 10, pie_GetVideoBufferHeight() - 15, WZCOL_TEXT_BRIGHT, 270.f);
-
-	if (!getModList().empty())
-	{
-		cache.modListText.render(10, 15, WZCOL_TEXT_BRIGHT);
-	}
-
-	if (gfxBackendBaseline.has_value())
-	{
-		cache.gfxBackend.render(10, gfxBackendBaseline.value(), WZCOL_TEXT_BRIGHT);
-	}
+	cache.modListText.render(9, 14, WZCOL_GREY);
+	cache.modListText.render(10, 15, WZCOL_TEXT_BRIGHT);
 }
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -1284,7 +895,25 @@ std::shared_ptr<W_SLIDER> addFESlider(UDWORD id, UDWORD parent, UDWORD x, UDWORD
 // Change Mode
 void changeTitleMode(tMode mode)
 {
-	changeTitleUI(std::make_shared<WzOldTitleUI>(mode));
+	switch (mode)
+	{
+	case TITLE:
+		changeTitleUI(std::make_shared<WzMainMenuTitleUI>());
+		return;
+	case MULTI:
+		changeTitleUI(std::make_shared<WzMultiplayerHubTitleUI>(wzTitleUICurrent));
+		return;
+	case SINGLE:
+		// Single Player's rows are on the main menu
+		changeTitleUI(std::make_shared<WzMainMenuTitleUI>());
+		return;
+	case TUTORIAL:
+		frontendOpenTutorial();
+		return;
+	default:
+		changeTitleUI(std::make_shared<WzOldTitleUI>(mode));
+		return;
+	}
 }
 
 // ////////////////////////////////////////////////////////////////////////////

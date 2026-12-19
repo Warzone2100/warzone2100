@@ -70,8 +70,9 @@ const PIELIGHT TRAY_FILL = {{19, 34, 52, 255}};
 bool stripSectionOpen = true;
 constexpr uint32_t FLASH_MS = 220;
 
-// The section last chosen, by channel (Team, All), for the next time it opens
-size_t lastSection[2] = {0, 0};
+// The section last chosen, by channel (Team, All) and in the lobby, for the next time it opens
+size_t lastSection[3] = {0, 0, 0};
+constexpr size_t LOBBY_SECTIONS = 2;
 
 size_t channelIndex(WzChatMode mode)
 {
@@ -327,10 +328,18 @@ std::shared_ptr<HudQuickChat> HudQuickChat::makeStrip(bool team, bool compact)
 	return quickChat;
 }
 
+std::shared_ptr<HudQuickChat> HudQuickChat::makeLobby(bool compact)
+{
+	auto quickChat = std::make_shared<HudQuickChat>();
+	quickChat->lobby = true;
+	quickChat->initialize(false, compact);
+	return quickChat;
+}
+
 void HudQuickChat::initialize(bool team, bool compactLayout)
 {
 	compact = compactLayout;
-	const std::vector<uint32_t> teammates = quickChatTeammates();
+	const std::vector<uint32_t> teammates = lobby ? std::vector<uint32_t>() : quickChatTeammates();
 	teamAvailable = !teammates.empty();
 	chatMode = (team && teamAvailable) ? WzChatMode::Team : WzChatMode::Glob;
 	noTeammates = strip && team && !teamAvailable;
@@ -366,7 +375,7 @@ void HudQuickChat::initialize(bool team, bool compactLayout)
 	chosen.insert(initial.specificPlayers.begin(), initial.specificPlayers.end());
 
 	std::weak_ptr<HudQuickChat> weakSelf = std::static_pointer_cast<HudQuickChat>(shared_from_this());
-	if (!strip)
+	if (!strip && !lobby)
 	{
 		channelSwitch = HudChannelSwitch::make(compact, [weakSelf]() {
 			auto self = weakSelf.lock();
@@ -454,18 +463,18 @@ void HudQuickChat::rebuildSections()
 {
 	sections.clear();
 	const bool team = chatMode == WzChatMode::Team;
-	for (const auto &info : quickChatInGameSections(team ? WzQuickChatMode::Team : WzQuickChatMode::Global))
+	for (const auto &info : lobby ? quickChatLobbySections() : quickChatInGameSections(team ? WzQuickChatMode::Team : WzQuickChatMode::Global))
 	{
 		sections.push_back({info.title, info.messages, false});
 	}
-	if (!team)
+	if (!team && !lobby)
 	{
 		for (const auto &info : quickChatInGameSections(WzQuickChatMode::EndGame))
 		{
 			sections.push_back({_("End of game"), info.messages, true});
 		}
 	}
-	section = std::min(lastSection[channelIndex(chatMode)], sections.size() - 1);
+	section = std::min(lastSection[lobby ? LOBBY_SECTIONS : channelIndex(chatMode)], sections.size() - 1);
 	page = 0;
 	messageLevel = false;
 
@@ -574,7 +583,7 @@ void HudQuickChat::chooseSection(size_t index)
 		return;
 	}
 	section = index;
-	lastSection[channelIndex(chatMode)] = index;
+	lastSection[lobby ? LOBBY_SECTIONS : channelIndex(chatMode)] = index;
 	page = 0;
 	messageLevel = true;
 	if (strip)
@@ -826,16 +835,20 @@ void HudQuickChat::geometryChanged()
 		}
 		return;
 	}
-	if (!channelSwitch || !messageCells.back())
+	if ((!channelSwitch && !lobby) || !messageCells.back())
 	{
 		return;
 	}
 	titleText.setText(WzString::fromUtf8(_("Quick chat")), font_regular_bold);
 	const int switchX = 12 + 16 + 8 + titleText.width() + 14;
-	channelSwitch->setGeometry(switchX, (HEADER - channelSwitch->idealHeight()) / 2, channelSwitch->idealWidth(), channelSwitch->idealHeight());
+	const int switchWidth = channelSwitch ? channelSwitch->idealWidth() : 0;
+	if (channelSwitch)
+	{
+		channelSwitch->setGeometry(switchX, (HEADER - channelSwitch->idealHeight()) / 2, switchWidth, channelSwitch->idealHeight());
+	}
 	if (toButton)
 	{
-		const int availableWidth = width() - 10 - (switchX + channelSwitch->idealWidth() + 12);
+		const int availableWidth = width() - 10 - (switchX + switchWidth + 12);
 		const int w = std::min(toButton->idealWidth(), availableWidth);
 		toButton->setGeometry(width() - 10 - w, (HEADER - 24) / 2, w, 24);
 	}

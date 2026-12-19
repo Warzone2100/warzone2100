@@ -24,6 +24,10 @@
 #include "lib/widget/widgbase.h"
 #include "levels.h"
 
+#include <string>
+
+struct SavedGameEntry;
+
 // determines which option screen to use. when in GS_TITLE_SCREEN mode.
 enum tMode
 {
@@ -48,22 +52,35 @@ extern bool	bLimiterLoaded;
 
 
 void changeTitleMode(tMode mode);
-bool runTitleMenu();
-bool runSinglePlayerMenu();
-bool runMultiPlayerMenu();
-bool runTutorialMenu();
-void displayTitleMenu();
-void displaySinglePlayerMenu();
-void displayMultiPlayerMenu();
-void displayTutorialMenu();
 void runContinue();
-void startTitleMenu();
-void startTutorialMenu();
-void startSinglePlayerMenu();
-void startMultiPlayerMenu();
+/// Closes the notification that the campaign videos are missing
+void closeMissingVideosNotification();
+
+// The main menu's actions
+void frontendOpenWebsite();				///< wz2100.net
+void frontendOpenDonate();				///< the donations page
+void frontendOpenCommunity();			///< the webchat page (Discord, IRC)
+void frontendOpenVersionCheck();		///< the version check page, for this build
+void frontendOpenCampaign();			///< the Campaign screen
+void frontendOpenChallenges();			///< the Challenges screen
+void frontendOpenTutorial();			///< the Tutorial screen
+void frontendOpenSkirmish();			///< a new skirmish's setup (the lobby, with the default map)
+void frontendOpenMultiplayer();			///< the Multiplayer screen (the games to join, Host game)
+void frontendHostMultiplayerGame();		///< the lobby of a new game to host
+void frontendOpenOptions();				///< the options
+void frontendPlayIntro();				///< the intro video (when the videos are installed: seq_hasVideos())
+void frontendOpenCampaignVideos();		///< the Campaign videos screen (to download them)
+void frontendStartTutorial();
+void frontendStartFastPlay();
+void frontendContinueLastSave();		///< loads the newest save (after findLastSave() found one)
+void frontendLoadSavedGame(const SavedGameEntry &entry);
+void frontendLoadReplay(const std::string &path);	///< plays a replay (a .wzrp file's PhysFS path)
+void frontendQuit();
 void frontendIsShuttingDown();
 
 void notifyAboutMissingVideos();
+/// That the campaign videos the game downloaded are installed
+void notifyAboutInstalledVideos();
 
 std::shared_ptr<IMAGEFILE> getFlagsImages();
 
@@ -191,6 +208,7 @@ enum
 	FRONTEND_DONATELINK,
 	FRONTEND_CHATLINK,
 	FRONTEND_ABOUT,						// copyright notice that opens the About screen
+	FRONTEND_SCREEN_FRAME,				// a menu screen's frame, on the root form (outside the backdrop)
 	// begin menu
 	FRONTEND_SINGLEPLAYER	= 20100,	// title screen
 	FRONTEND_MULTIPLAYER,

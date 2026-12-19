@@ -35,6 +35,9 @@ data/base/keyboards/accents.json
 	- BSD, Copyright (C) 2009-2020, Ben Hoyt (https://github.com/benhoyt/inih)
 3rdparty/libplum/*
 	- MPL 2.0, Copyright (c) 2020-2021, Paul-Louis Ageneau (https://github.com/paullouisageneau/libplum)
+3rdparty/mldsa-native/*
+3rdparty/mldsa-native-wz/*
+	- ISC (or Apache-2.0 or MIT), Copyright (c) The mldsa-native project authors (https://github.com/pq-code-package/mldsa-native)
 3rdparty/optional-lite/*
 	- Boost Software License 1.0, Copyright (c) 2014-2018 Martin Moene (https://github.com/martinmoene/optional-lite)
 3rdparty/quickjs/*

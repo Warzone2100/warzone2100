@@ -23,6 +23,7 @@
  */
 
 #include "optionsforms.h"
+#include "../widgets/optionspickers.h"
 
 #include "../../warzoneconfig.h"
 #include "../../display3d.h"
@@ -38,6 +39,8 @@
 #include "../../frend.h"
 #include "../../main.h"
 #include "hudoptions.h"
+#include "menuoptions.h"
+#include "../campaignvideosscreen.h"
 
 // MARK: -
 
@@ -149,8 +152,8 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 	}
 	{
 		auto weakOptionsForm = std::weak_ptr<OptionsForm>(result);
-		auto optionInfo = OptionInfo("interface.displayscale", N_("Display Scale"), "");
-		auto valueChanger = OptionsDropdown<unsigned int>::make(
+		auto optionInfo = OptionInfo("interface.displayscale", N_("Display Scale"), N_("Scale the size of the interface. Useful on larger or higher-pixel-density displays."));
+		auto valueChanger = OptionsPicker<unsigned int>::make(OptionsPickerWidget::Style::Stepper,
 			[]() {
 				std::vector<unsigned int> displayScales = availableDisplayScalesSorted();
 				unsigned int maximumDisplayScale = wzGetMaximumDisplayScaleForCurrentWindowSize();
@@ -193,10 +196,18 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 		result->addOption(optionInfo, valueChanger, true);
 	}
 
+	addAccentOptions(result);
+
+	if (!inGame)
+	{
+		// (the Menus section is for the title screens)
+		addMenuOptions(result);
+	}
+
 	result->addSection(OptionsSection(N_("Game UI"), ""), true);
 	{
-		auto optionInfo = OptionInfo("interface.game.showFPS", N_("Show FPS"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto optionInfo = OptionInfo("interface.game.showFPS", N_("Show FPS"), N_("Display an FPS counter in-game, in the corner."));
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -214,8 +225,8 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("interface.game.showCounts", N_("Show Unit Counts"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto optionInfo = OptionInfo("interface.game.showCounts", N_("Show Unit Counts"), N_("Display basic unit counters in-game, in the corner."));
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -233,8 +244,8 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("interface.game.showUnitRangeRings", N_("Show Unit Range Rings"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto optionInfo = OptionInfo("interface.game.showUnitRangeRings", N_("Show Unit Range Rings"), N_("Display unit range rings for selected units."));
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -252,8 +263,8 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("interface.game.groupsMenu", N_("Groups Menu"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto optionInfo = OptionInfo("interface.game.groupsMenu", N_("Groups Menu"), N_("Display the Groups menu in the bottom-middle of the screen."));
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -272,8 +283,8 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("interface.game.optionsButton", N_("Options Button"), "");
-		auto valueChanger = OptionsDropdown<uint8_t>::make(
+		auto optionInfo = OptionInfo("interface.game.optionsButton", N_("Options Button"), N_("Display the Options button, in the top-right."));
+		auto valueChanger = OptionsPicker<uint8_t>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<uint8_t> result;
 				result.choices = {
@@ -307,12 +318,12 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 	result->addSection(OptionsSection(N_("Radar"), ""), true);
 	{
 		auto optionInfo = OptionInfo("interface.game.rotateRadar", N_("Radar Orientation"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsPicker<bool>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
-					{ _("Fixed"), "", false },
-					{ _("Rotating"), "", true },
+					{ _("Fixed"), _("The radar is a fixed rectangle in the corner of the screen."), false },
+					{ _("Rotating"), _("The radar rotates with the camera."), true },
 				};
 				result.setCurrentIdxForValue(rotateRadar);
 				return result;
@@ -325,8 +336,8 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("interface.game.radarJump", N_("Radar Jump"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto optionInfo = OptionInfo("interface.game.radarJump", N_("Radar Jump"), N_("How right-clicking a spot on the radar moves the camera to the target location."));
+		auto valueChanger = OptionsPicker<bool>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -344,7 +355,7 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("interface.game.radarZoom", N_("Radar Zoom"), "");
+		auto optionInfo = OptionInfo("interface.game.radarZoom", N_("Radar Zoom"), N_("How large the radar appears on the screen."));
 		auto valueChanger = OptionsSlider::make(MIN_RADARZOOM, MAX_RADARZOOM, RADARZOOM_STEP,
 			[]() { return war_GetRadarZoom(); },
 			[](int32_t newValue) {
@@ -354,31 +365,11 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 		result->addOption(optionInfo, valueChanger, true);
 	}
 
-	result->addSection(OptionsSection(N_("Multiplayer"), ""), true);
-	{
-		auto optionInfo = OptionInfo("interface.multiplayer.chat", N_("Text Chat"), N_("Whether to enable free chat in online multiplayer games. Does not affect local skirmish / challenge / campaign games."));
-		auto valueChanger = OptionsDropdown<MP_CHAT_MODE>::make(
-			[]() {
-				OptionChoices<MP_CHAT_MODE> result;
-				result.choices = {
-					{ _("Quick Chat Only"), _("Hide incoming free chat from other players, and only allow sending Quick Chat."), MP_CHAT_MODE::QUICK_CHAT_ONLY },
-					{ _("On"), _("Allow both free chat and Quick Chat."), MP_CHAT_MODE::ON },
-				};
-				result.setCurrentIdxForValue(war_getMPChatMode());
-				return result;
-			},
-			[](const auto& newValue) -> bool {
-				war_setMPChatMode(newValue);
-				return true;
-			}, false
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-
 	result->addSection(OptionsSection(N_("Video Playback"), ""), true);
+	result->addCard(makeCampaignVideosOptionsCard());
 	{
 		auto optionInfo = OptionInfo("interface.video.videoSize", N_("Video Size"), "");
-		auto valueChanger = OptionsDropdown<FMV_MODE>::make(
+		auto valueChanger = OptionsPicker<FMV_MODE>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<FMV_MODE> result;
 				result.choices = {
@@ -398,7 +389,7 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 	}
 	{
 		auto optionInfo = OptionInfo("interface.video.scanlines", N_("Scanlines"), "");
-		auto valueChanger = OptionsDropdown<SCANLINE_MODE>::make(
+		auto valueChanger = OptionsPicker<SCANLINE_MODE>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<SCANLINE_MODE> result;
 				result.choices = {
@@ -417,8 +408,8 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("interface.video.subtitles", N_("Subtitles"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto optionInfo = OptionInfo("interface.video.subtitles", N_("Subtitles"), N_("Whether to display subtitles for video sequences."));
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {

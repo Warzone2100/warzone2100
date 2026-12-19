@@ -160,6 +160,16 @@ int PopoverMenuWidget::maxItemIdealHeight() const
 	return maxItemHeight;
 }
 
+void PopoverMenuWidget::setPadding(const Padding &padding)
+{
+	menuList->setPadding(padding);
+}
+
+void PopoverMenuWidget::setBackgroundDisplay(const std::function<void (const WzRect &screenRect)> &display)
+{
+	menuList->setBackgroundDisplay(display);
+}
+
 const Padding& PopoverMenuWidget::getPadding() const
 {
 	return menuList->getPadding();
@@ -173,6 +183,7 @@ std::shared_ptr<PopoverWidget> PopoverMenuWidget::openMenu(const std::shared_ptr
 	}
 	// Create a PopoverWidget, set this as its contents
 	auto result = PopoverWidget::makePopover(parent, shared_from_this(), PopoverWidget::Style::Interactive, align, positionOffset, onCloseHandler);
+	result->setDrawsDropShadow(drawsDropShadow);
 	currentPopover = result;
 	return result;
 }

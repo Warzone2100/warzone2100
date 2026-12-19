@@ -467,6 +467,16 @@ namespace gfx_api
 		}
 	};
 
+	// Clean, display-friendly pieces of the active backend's identity (for
+	// UI display - see gfx_api::getBackendInfoForDisplay())
+	struct BackendInfoForDisplay
+	{
+		std::string backend;			// "OpenGL", "Vulkan", "Null"
+		std::string version;			// ex. "4.2" / "ES 3.0" (OpenGL), "1.3" (Vulkan), "" (Null)
+		std::string renderer;			// cleaned-up renderer / device name
+		uint64_t estimatedVRAMinMiB = 0;	// the result of get_estimated_vram_mb()
+	};
+
 	/// gfx_api::context implements SurfaceGenerationSource through its existing
 	/// pipelineSurfaceGeneration() virtual, so the history registry can read slot
 	/// generations without a concrete backend.
@@ -720,6 +730,26 @@ namespace gfx_api
 		/// The most recently completed measurement (compare frameNum to detect new samples)
 		optional<GpuFrameTiming> getLastGpuFrameTiming() const { return _lastGpuFrameTiming; }
 
+		/// GPU time per render pass: each execution batch of the render graph, from its start to its end
+		struct GpuPassTimings
+		{
+			/// The frame the measurement belongs to (current_FrameNum numbering)
+			size_t frameNum = 0;
+			/// The batches in execution order (the passes sharing one render pass, joined by " + ")
+			std::vector<std::string> names;
+			std::vector<uint64_t> durationsNs;
+			/// When each batch started, from when the first one did
+			std::vector<uint64_t> startsNs;
+		};
+		static constexpr size_t GPU_PASS_TIMING_MAX_PASSES = 64;
+		/// Enable or disable timing every render pass, every frame (debug: a timing overlay).
+		/// As with the frame timing, results are read without stalling, a few frames after the frame
+		/// they measure. At most GPU_PASS_TIMING_MAX_PASSES passes per frame are timed.
+		virtual bool setGpuPassTimingEnabled(bool enabled) { return !enabled; }
+		bool gpuPassTimingEnabled() const { return _gpuPassTimingEnabled; }
+		/// The most recently completed measurement (compare frameNum to detect new samples)
+		optional<GpuPassTimings> getLastGpuPassTimings() const { return _lastGpuPassTimings; }
+
 		/// When a presented frame actually reached the display, as reported by the presentation engine
 		struct PresentationTiming
 		{
@@ -834,6 +864,7 @@ namespace gfx_api
 		virtual uint64_t debugGetPerfValue(PERF_POINT pp) = 0;
 		virtual std::map<std::string, std::string> getBackendGameInfo() = 0;
 		virtual const std::string& getFormattedRendererInfoString() const = 0;
+		virtual BackendInfoForDisplay getBackendInfoForDisplay() = 0;
 		virtual bool getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> callback) = 0;
 		virtual void handleWindowSizeChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight) = 0;
 		virtual std::pair<uint32_t, uint32_t> getDrawableDimensions() = 0;
@@ -908,6 +939,10 @@ namespace gfx_api
 		// GPU frame timing state maintained by the backends
 		bool _gpuFrameTimingEnabled = false;
 		optional<GpuFrameTiming> _lastGpuFrameTiming;
+		bool _gpuPassTimingEnabled = false;
+		optional<GpuPassTimings> _lastGpuPassTimings;
+		/// The execution batch beginPass starts (set by executeCompiledRenderGraph, for the pass timing's names)
+		std::string _gpuPassTimingBatchName;
 
 	protected:
 		/// Called by backends to report pipeline builds when first bound (logs when miss reporting is on)
@@ -967,6 +1002,10 @@ namespace gfx_api
 
 	/// Log the first color texture that loads without an sRGB format while linear lighting is on
 	void noteColorTextureFormat(pixel_format format, const std::string& filename);
+
+	// Clean, display-friendly identity of the active backend (see
+	// BackendInfoForDisplay). Requires an initialized gfx context.
+	BackendInfoForDisplay getBackendInfoForDisplay();
 
 	// High-level API for getting an uncompressed image (iV_Image) from a file
 	std::unique_ptr<iV_Image> loadUncompressedImageFromFile(const char *filename, gfx_api::pixel_format_target target, gfx_api::texture_type textureType, int maxWidth = -1, int maxHeight = -1, bool forceRGBA8 = false);

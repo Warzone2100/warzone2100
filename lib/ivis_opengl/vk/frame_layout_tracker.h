@@ -62,6 +62,8 @@ class FrameLayoutTracker
 public:
 	/// Clears all tracked layouts and the swapchain-touched flag.
 	void reset();
+	/// As `reset`, but keeps the layouts of `keep`'s subresources (images that outlive a swapchain recreate).
+	void resetKeeping(const std::vector<gfx_api::abstract_texture*>& keep);
 	/// Resets per-frame swapchain write tracking at frame start.
 	void beginFrame();
 	/// Marks that the swapchain color surface was written this frame.

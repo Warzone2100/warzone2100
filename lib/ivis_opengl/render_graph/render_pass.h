@@ -118,6 +118,8 @@ struct ReadDesc
 	ReadSource source = ReadSource::ExplicitTexture;
 	/// Used when `source == ExplicitTexture`.
 	abstract_texture* texture = nullptr;
+	/// The pipeline surface `texture` is, when it is one (ex. a surface an earlier frame wrote).
+	optional<PipelineSurfaceId> pipelineSurfaceId;
 	/// Used when `source == PassOutput` (materializer maps from `PassId` to this handle).
 	PassHandle producerPass = INVALID_PASS_HANDLE;
 	AttachmentRole producerRole = AttachmentRole::PrimaryColor;
@@ -150,8 +152,8 @@ struct ResolvedRead
 	bool isDepth = false;
 	/// Previous-slot sample. Copied from `ReadDesc::history` for explicit history reads.
 	bool history = false;
-	/// Producer pipeline surface when `source == PassOutput`. For an explicit history read,
-	/// the logical ping-pong surface.
+	/// Producer pipeline surface when `source == PassOutput`. For an explicit history read, the logical ping-pong
+	/// surface, else `ReadDesc::pipelineSurfaceId`.
 	optional<PipelineSurfaceId> pipelineSurfaceId;
 };
 

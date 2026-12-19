@@ -352,6 +352,10 @@ void removeInGameNotificationForm(WZ_Queued_Notification* request);
 #define WZ_NOTIFICATION_BUTTON_HEIGHT 20
 #define WZ_NOTIFICATION_MODAL_BUTTON_HEIGHT 25
 #define WZ_NOTIFICATION_BETWEEN_BUTTON_PADDING	10
+#define WZ_NOTIFICATION_OPEN_DURATION (GAME_TICKS_PER_SEC*1) // Time duration for notification open animation, in game ticks
+#define WZ_NOTIFICATION_CLOSE_DURATION (WZ_NOTIFICATION_OPEN_DURATION / 2)
+#define WZ_NOTIFICATION_TOP_PADDING 5
+#define WZ_NOTIFICATION_TOP_MODAL_PADDING 20
 
 #define WZ_NOTIFY_DONOTSHOWAGAINCB_ID 5
 
@@ -365,6 +369,68 @@ void removeInGameNotificationForm(WZ_Queued_Notification* request);
 #include <glm/gtx/transform.hpp>
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/widget/checkbox.h"
+#include "titleui/menu/menulayout.h"
+#include "titleui/menu/menuskin.h"
+#include "titleui/menu/menuwidgets.h"
+#include "wrappers.h"
+
+/// The notification's "Do not show again" box in the menu skin: a small well, with a check when it's on, and its label
+class NotificationCheckBox : public MenuControl
+{
+public:
+	static std::shared_ptr<NotificationCheckBox> make(const WzString &labelText)
+	{
+		auto box = std::make_shared<NotificationCheckBox>();
+		box->label.setText(labelText);
+		return box;
+	}
+	bool isChecked() const { return checked; }
+	void setChecked(bool value) { checked = value; }
+	void activate() override
+	{
+		if (disabled)
+		{
+			return;
+		}
+		checked = !checked;
+		MenuControl::activate();
+	}
+	int32_t idealWidth() override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		return boxSize(skin) + skin.metrics().gap * 3 / 4 + label.naturalWidth(skin);
+	}
+	int32_t idealHeight() override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		return std::max(skin.metrics().minTouchHeight, label.lineSize(skin));
+	}
+	MenuShapeKind focusShape() const override { return MenuShapeKind::Pill; }
+	void display(int xOffset, int yOffset) override
+	{
+		MenuSkin &skin = currentMenuSkin();
+		const WzRect rect(xOffset + x(), yOffset + y(), width(), height());
+		const int size = boxSize(skin);
+		const WzRect boxRect(rect.x(), rect.y() + (rect.height() - size) / 2, size, size);
+		skin.drawField(boxRect, menuState());
+		if (checked)
+		{
+			const int inset = std::max(1, size / 8);
+			skin.drawIcon(MenuIcon::Check, WzRect(boxRect.x() + inset, boxRect.y() + inset, size - 2 * inset, size - 2 * inset), skin.colors().accentText);
+		}
+		const int textX = boxRect.right() + skin.metrics().gap * 3 / 4;
+		label.drawLeft(skin, WzRect(textX, rect.y(), std::max(0, rect.right() - textX), rect.height()), hover ? skin.colors().text2 : skin.colors().label);
+		drawFocus(rect);
+	}
+
+private:
+	static int boxSize(const MenuSkin &skin)
+	{
+		return std::max(12, static_cast<int>(std::lround(16.f * skin.metrics().scale)));
+	}
+	MenuText label{MenuFont::Small};
+	bool checked = false;
+};
 
 static W_FORMINIT MakeNotificationFormInit()
 {
@@ -389,6 +455,7 @@ public:
 	void clicked(W_CONTEXT *psContext, WIDGET_KEY key) override;
 	void released(W_CONTEXT *psContext, WIDGET_KEY key) override;
 	void display(int xOffset, int yOffset) override;
+	void screenSizeDidChange(int oldWidth, int oldHeight, int newWidth, int newHeight) override;
 	bool capturesMouseDrag(WIDGET_KEY) override;
 	void mouseDragged(WIDGET_KEY, W_CONTEXT *start, W_CONTEXT *current) override;
 public:
@@ -406,8 +473,25 @@ private:
 	bool calculateNotificationWidgetPos();
 	gfx_api::texture* loadImage(const WZ_Notification_Image& image);
 	void internalDismissNotification(float animationSpeed = 1.0f);
+	/// Builds its parts in the menu skin (the card, or for a modal one the dialog): the skins other than Classic.
+	/// Called again when the screen size changes (with it, the menus' sizes).
+	void buildInMenuSkin(bool canOfferDoNotShowAgain);
+	void displayInMenuSkin(int xOffset, int yOffset);
+	/// Where it rests: its top, once open
+	int restingY() const;
+	bool doNotShowAgainChecked() const;
 public:
 	std::shared_ptr<WzCheckboxButton> pOnDoNotShowAgainCheckbox = nullptr;
+private:
+	// (in the menu skin)
+	bool inMenuSkin = false;
+	int imageTileSize = 0;
+	int imageTileY = 0;
+	MenuText eyebrow{MenuFont::Eyebrow};
+	std::shared_ptr<NotificationCheckBox> menuDoNotShowAgain;
+	bool offersDoNotShowAgain = false;
+	MenuText waitingCount{MenuFont::Badge};
+	size_t waitingShown = 0;
 private:
 	WZ_Queued_Notification* request;
 	bool isModal = false;
@@ -433,6 +517,18 @@ static std::unique_ptr<WZ_Queued_Notification> currentNotification;
 static std::shared_ptr<W_NOTIFICATION> currentInGameNotification = nullptr;
 static uint32_t lastNotificationClosed = 0;
 static Vector2i lastDragOnNotificationStartPos(-1,-1);
+
+/// How many queued notifications wait to show (their time has come)
+static size_t readyQueuedNotificationCount()
+{
+	if (!notificationPrefs)
+	{
+		return 0;
+	}
+	return static_cast<size_t>(std::count_if(notificationQueue.begin(), notificationQueue.end(), [](const std::unique_ptr<WZ_Queued_Notification> &request) {
+		return notificationPrefs->canShowNotification(request->notification) && (realTime - request->status.queuedTime) >= request->trigger.timeInterval;
+	}));
+}
 
 std::unique_ptr<WZ_Queued_Notification> popNextQueuedNotification()
 {
@@ -635,6 +731,34 @@ std::shared_ptr<W_NOTIFICATION> W_NOTIFICATION::make(WZ_Queued_Notification* req
 		psNewNotificationForm->pImageTexture = psNewNotificationForm->loadImage(request->notification.largeIcon);
 	}
 
+	// Whether to offer "Do not show again"
+	bool canOfferDoNotShowAgain = false;
+	if (request->notification.isIgnorable() && !request->notification.displayOptions.isOneTimeNotification())
+	{
+		ASSERT(notificationPrefs, "Notification preferences not loaded!");
+		auto numTimesShown = notificationPrefs->getNotificationRuns(request->notification.displayOptions.uniqueNotificationIdentifier());
+		canOfferDoNotShowAgain = numTimesShown >= request->notification.displayOptions.numTimesSeenBeforeDoNotShowAgainOption();
+	}
+
+	// (headless, nobody sees it: the Classic one is the least work)
+	if (currentMenuSkin().id() != MenuSkinId::Classic && !headlessGameMode())
+	{
+		if (auto modalRootFrm = std::dynamic_pointer_cast<W_FULLSCREENOVERLAY_CLICKFORM>(psNewNotificationForm->psModalParent.lock()))
+		{
+			// A modal one is a dialog over the menus' scrim, and Esc dismisses it
+			modalRootFrm->backgroundColor = currentMenuSkin().colors().scrim;
+			std::weak_ptr<W_NOTIFICATION> weakForm = psNewNotificationForm;
+			modalRootFrm->onCancelPressed = [weakForm]() {
+				if (auto form = weakForm.lock())
+				{
+					form->internalDismissNotification();
+				}
+			};
+		}
+		psNewNotificationForm->buildInMenuSkin(canOfferDoNotShowAgain);
+		return psNewNotificationForm;
+	}
+
 	const int notificationWidth = psNewNotificationForm->width();
 
 //		/* Add the close button */
@@ -783,22 +907,17 @@ std::shared_ptr<W_NOTIFICATION> W_NOTIFICATION::make(WZ_Queued_Notification* req
 		psNewNotificationForm->attach(psDismissButton);
 	}
 
-	if (request->notification.isIgnorable() && !request->notification.displayOptions.isOneTimeNotification())
+	if (canOfferDoNotShowAgain)
 	{
-		ASSERT(notificationPrefs, "Notification preferences not loaded!");
-		auto numTimesShown = notificationPrefs->getNotificationRuns(request->notification.displayOptions.uniqueNotificationIdentifier());
-		if (numTimesShown >= request->notification.displayOptions.numTimesSeenBeforeDoNotShowAgainOption())
-		{
-			// Display "do not show again" button with checkbox
-			auto pDoNotShowAgainButton = std::make_shared<WzCheckboxButton>();
-			psNewNotificationForm->attach(pDoNotShowAgainButton);
-			pDoNotShowAgainButton->id = WZ_NOTIFY_DONOTSHOWAGAINCB_ID;
-			pDoNotShowAgainButton->pText = _("Do not show again");
-			pDoNotShowAgainButton->FontID = font_small;
-			Vector2i minimumDimensions = pDoNotShowAgainButton->calculateDesiredDimensions();
-			pDoNotShowAgainButton->setGeometry(WZ_NOTIFICATION_PADDING, buttonsTop, minimumDimensions.x, std::max(minimumDimensions.y, (isModal) ? WZ_NOTIFICATION_MODAL_BUTTON_HEIGHT : WZ_NOTIFICATION_BUTTON_HEIGHT));
-			psNewNotificationForm->pOnDoNotShowAgainCheckbox = pDoNotShowAgainButton;
-		}
+		// Display "do not show again" button with checkbox
+		auto pDoNotShowAgainButton = std::make_shared<WzCheckboxButton>();
+		psNewNotificationForm->attach(pDoNotShowAgainButton);
+		pDoNotShowAgainButton->id = WZ_NOTIFY_DONOTSHOWAGAINCB_ID;
+		pDoNotShowAgainButton->pText = _("Do not show again");
+		pDoNotShowAgainButton->FontID = font_small;
+		Vector2i minimumDimensions = pDoNotShowAgainButton->calculateDesiredDimensions();
+		pDoNotShowAgainButton->setGeometry(WZ_NOTIFICATION_PADDING, buttonsTop, minimumDimensions.x, std::max(minimumDimensions.y, (isModal) ? WZ_NOTIFICATION_MODAL_BUTTON_HEIGHT : WZ_NOTIFICATION_BUTTON_HEIGHT));
+		psNewNotificationForm->pOnDoNotShowAgainCheckbox = pDoNotShowAgainButton;
 	}
 
 	// calculate the required height for the notification
@@ -817,6 +936,286 @@ std::shared_ptr<W_NOTIFICATION> W_NOTIFICATION::make(WZ_Queued_Notification* req
 	psNewNotificationForm->setGeometry(psNewNotificationForm->x(), psNewNotificationForm->y(), psNewNotificationForm->width(), calculatedHeight);
 
 	return psNewNotificationForm;
+}
+
+namespace
+{
+
+int menuScaled(const MenuMetrics &m, int value)
+{
+	return static_cast<int>(std::lround(static_cast<float>(value) * m.scale));
+}
+
+// (the card's padding, and its parts' sizes, in UI pixels before the skin's scale)
+constexpr int MENU_NOTIFICATION_WIDTH = 480;
+constexpr int MENU_NOTIFICATION_PAD_Y = 16;
+constexpr int MENU_NOTIFICATION_TILE = 38;
+constexpr int MENU_NOTIFICATION_TILE_GAP = 14;
+constexpr int MENU_NOTIFICATION_TOP = 12;
+constexpr int MENU_NOTIFICATION_TIME_LINE = 2;
+
+// (a modal one's)
+constexpr int MENU_NOTIFICATION_MODAL_PAD_TOP = 22;
+constexpr int MENU_NOTIFICATION_MODAL_PAD_X = 24;
+constexpr int MENU_NOTIFICATION_MODAL_PAD_BOTTOM = 18;
+constexpr int MENU_NOTIFICATION_MODAL_GAP = 12; ///< between the eyebrow, the title and the text
+constexpr int MENU_NOTIFICATION_MODAL_FOOT_GAP = 20; ///< above the buttons
+constexpr int MENU_NOTIFICATION_MODAL_BUTTON = 36;
+
+int menuNotificationPadTop(const MenuMetrics &m, bool modal)
+{
+	return menuScaled(m, modal ? MENU_NOTIFICATION_MODAL_PAD_TOP : MENU_NOTIFICATION_PAD_Y);
+}
+
+int menuNotificationPadX(const MenuMetrics &m, bool modal)
+{
+	return modal ? menuScaled(m, MENU_NOTIFICATION_MODAL_PAD_X) : m.panelPadX;
+}
+
+}
+
+void W_NOTIFICATION::buildInMenuSkin(bool canOfferDoNotShowAgain)
+{
+	const bool doNotShowAgain = doNotShowAgainChecked();
+	removeAllChildren();
+	menuDoNotShowAgain.reset();
+	inMenuSkin = true;
+	offersDoNotShowAgain = canOfferDoNotShowAgain;
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const MenuLayout &layout = MenuLayout::current();
+	// (as the menus' dialogs: a little wider in the compact size)
+	const int w = std::max(1, std::min(layout.area().width(), menuScaled(m, MENU_NOTIFICATION_WIDTH) + (skin.size() == MenuSize::Compact ? 80 : 0)));
+	const int padX = menuNotificationPadX(m, isModal);
+	const int padTop = menuNotificationPadTop(m, isModal);
+	const int padBottom = menuScaled(m, isModal ? MENU_NOTIFICATION_MODAL_PAD_BOTTOM : MENU_NOTIFICATION_PAD_Y);
+	imageTileSize = pImageTexture ? menuScaled(m, MENU_NOTIFICATION_TILE) : 0;
+	const int tileGap = (imageTileSize > 0) ? menuScaled(m, MENU_NOTIFICATION_TILE_GAP) : 0;
+
+	// The count of the ones waiting goes at the top right of a card: its text keeps clear of the widest count
+	int countRoom = 0;
+	if (!isModal)
+	{
+		MenuText widest(MenuFont::Badge);
+		widest.setText(WzString::fromUtf8(astringf(ngettext("%u more", "%u more", 99), 99u)));
+		countRoom = MenuBadge::sizeFor(widest, skin).width() + m.gap;
+	}
+
+	auto title = MenuParagraph::make(WzString::fromUtf8(request->notification.contentTitle), isModal ? MenuFont::Title : MenuFont::BodyBold, false);
+	auto body = MenuParagraph::make(WzString::fromUtf8(request->notification.contentText), MenuFont::Body, true);
+	body->setRunningText(true);
+	attach(title);
+	attach(body);
+	title->setTransparentToMouse(true);
+	body->setTransparentToMouse(true);
+	int contentBottom = 0;
+	if (isModal)
+	{
+		// The eyebrow, the image and the title on a line, then the text across the dialog
+		eyebrow.setText(WzString::fromUtf8(_("Notification")).toUpper());
+		const int gap = menuScaled(m, MENU_NOTIFICATION_MODAL_GAP);
+		const int headY = padTop + eyebrow.lineSize(skin) + gap;
+		imageTileY = headY;
+		const int titleX = padX + imageTileSize + tileGap;
+		const int titleW = std::max(1, w - titleX - padX);
+		title->setGeometry(titleX, headY, titleW, 1);
+		const int titleH = title->idealHeight();
+		const int headH = std::max(titleH, imageTileSize);
+		title->setGeometry(titleX, headY + (headH - titleH) / 2, titleW, titleH);
+		const int bodyY = headY + headH + gap;
+		body->setGeometry(padX, bodyY, std::max(1, w - 2 * padX), 1);
+		body->setGeometry(padX, bodyY, body->width(), body->idealHeight());
+		contentBottom = body->y() + body->height();
+	}
+	else
+	{
+		// The image, then the title over the text
+		const int textX = padX + imageTileSize + tileGap;
+		const int textW = std::max(1, w - textX - padX - countRoom);
+		title->setGeometry(textX, padTop, textW, 1);
+		title->setGeometry(textX, padTop, textW, title->idealHeight());
+		const int bodyY = title->y() + title->height() + menuScaled(m, 4);
+		body->setGeometry(textX, bodyY, textW, 1);
+		body->setGeometry(textX, bodyY, textW, body->idealHeight());
+		contentBottom = std::max(body->y() + body->height(), padTop + imageTileSize);
+		imageTileY = padTop;
+	}
+
+	// The buttons at the right of the foot, and "Do not show again" at its left
+	std::weak_ptr<W_NOTIFICATION> weakSelf = std::static_pointer_cast<W_NOTIFICATION>(shared_from_this());
+	std::vector<std::shared_ptr<MenuButton>> buttons; // (right to left)
+	if (!request->notification.action.title.empty())
+	{
+		auto actionButton = MenuButton::make(WzString::fromUtf8(request->notification.action.title), MenuButtonKind::Primary);
+		actionButton->setOnClick([weakSelf](MenuControl &) {
+			auto self = weakSelf.lock();
+			if (!self || !self->request)
+			{
+				return;
+			}
+			if (self->request->notification.action.onAction)
+			{
+				self->request->notification.action.onAction(self->request->notification);
+			}
+			else
+			{
+				debug(LOG_ERROR, "Action defined (\"%s\"), but no action handler!", self->request->notification.action.title.c_str());
+			}
+			self->request->setWasDismissedByActionButton();
+			self->internalDismissNotification();
+		});
+		buttons.push_back(actionButton);
+	}
+	if (!buttons.empty() || request->notification.duration == 0)
+	{
+		auto dismissButton = MenuButton::make(WzString::fromUtf8(_("Dismiss")), MenuButtonKind::Secondary);
+		dismissButton->setOnClick([weakSelf](MenuControl &) {
+			if (auto self = weakSelf.lock())
+			{
+				self->internalDismissNotification();
+			}
+		});
+		buttons.push_back(dismissButton);
+	}
+	if (canOfferDoNotShowAgain)
+	{
+		menuDoNotShowAgain = NotificationCheckBox::make(WzString::fromUtf8(_("Do not show again")));
+		menuDoNotShowAgain->setChecked(doNotShowAgain);
+		attach(menuDoNotShowAgain);
+	}
+
+	int bottom = contentBottom;
+	const int innerW = std::max(1, w - 2 * padX);
+	const int buttonH = std::max(m.minTouchHeight, menuScaled(m, isModal ? MENU_NOTIFICATION_MODAL_BUTTON : 32));
+	if (!buttons.empty() || menuDoNotShowAgain)
+	{
+		int buttonsW = 0;
+		std::vector<int> widths;
+		for (const auto &button : buttons)
+		{
+			widths.push_back(std::min(button->idealWidth(), innerW));
+			buttonsW += widths.back() + (buttonsW > 0 ? m.gap : 0);
+		}
+		int footY = bottom + menuScaled(m, isModal ? MENU_NOTIFICATION_MODAL_FOOT_GAP : 14);
+		if (menuDoNotShowAgain)
+		{
+			const int checkW = std::min(menuDoNotShowAgain->idealWidth(), innerW);
+			const int checkH = menuDoNotShowAgain->idealHeight();
+			if (!buttons.empty() && checkW + m.gap + buttonsW > innerW)
+			{
+				// (no room beside the buttons: on a line of its own, over them)
+				menuDoNotShowAgain->setGeometry(padX, footY, checkW, checkH);
+				footY += checkH + m.gap / 2;
+			}
+			else
+			{
+				menuDoNotShowAgain->setGeometry(padX, footY + (std::max(buttonH, checkH) - checkH) / 2, checkW, checkH);
+			}
+			bottom = std::max(bottom, menuDoNotShowAgain->y() + menuDoNotShowAgain->height());
+		}
+		int right = w - padX;
+		for (size_t i = 0; i < buttons.size(); ++i)
+		{
+			const int bw = std::min(widths[i], std::max(1, right - padX));
+			attach(buttons[i]);
+			buttons[i]->setGeometry(right - bw, footY, bw, buttonH);
+			right -= bw + m.gap;
+			bottom = std::max(bottom, footY + buttonH);
+		}
+	}
+	// (the time line runs along the foot, under the padding)
+	setGeometry(x(), y(), w, bottom + padBottom);
+}
+
+int W_NOTIFICATION::restingY() const
+{
+	const WzScreenInsets safe = wzGetSafeAreaInsets();
+	if (!inMenuSkin)
+	{
+		return safe.top + (isModal ? WZ_NOTIFICATION_TOP_MODAL_PADDING : WZ_NOTIFICATION_TOP_PADDING);
+	}
+	if (isModal)
+	{
+		// (a dialog: in the middle of the safe area)
+		return std::max(safe.top, MenuLayout::current().dialogY(height()));
+	}
+	return safe.top + menuScaled(currentMenuSkin().metrics(), MENU_NOTIFICATION_TOP);
+}
+
+bool W_NOTIFICATION::doNotShowAgainChecked() const
+{
+	if (menuDoNotShowAgain)
+	{
+		return menuDoNotShowAgain->isChecked();
+	}
+	return pOnDoNotShowAgainCheckbox && pOnDoNotShowAgainCheckbox->getIsChecked();
+}
+
+void W_NOTIFICATION::displayInMenuSkin(int xOffset, int yOffset)
+{
+	MenuSkin &skin = currentMenuSkin();
+	const MenuMetrics &m = skin.metrics();
+	const WzRect rect(x() + xOffset, y() + yOffset, width(), height());
+	if (isModal)
+	{
+		// A modal one lifts further off the scrim than a card off the screen: a larger, darker shadow under the card's
+		UiBoxStyle shadow = skin.shape(MenuShapeKind::Card, static_cast<float>(rect.width()), static_cast<float>(rect.height()));
+		shadow.fill = pal_RGBA(0, 0, 0, 160);
+		shadow.edgeSoftness = 40.f * m.scale;
+		const float spread = 10.f * m.scale;
+		pie_DrawRoundedBox(static_cast<float>(rect.left()) - spread, static_cast<float>(rect.top()) + 8.f * m.scale, static_cast<float>(rect.right()) + spread, static_cast<float>(rect.bottom()) + 28.f * m.scale, shadow);
+	}
+	// (the card's frame and corners for a modal one too, with the panels' plain border)
+	skin.drawDialogFrame(rect, MenuShapeKind::Card, false);
+
+	const int padX = menuNotificationPadX(m, isModal);
+	const int padTop = menuNotificationPadTop(m, isModal);
+	if (isModal)
+	{
+		eyebrow.drawLeft(skin, WzRect(rect.x() + padX, rect.y() + padTop, rect.width() - 2 * padX, eyebrow.lineSize(skin)), skin.colors().accentText);
+	}
+	if (pImageTexture && imageTileSize > 0)
+	{
+		const WzRect tile(rect.x() + padX, rect.y() + imageTileY, imageTileSize, imageTileSize);
+		skin.drawField(tile, MenuState());
+		const int inset = std::max(2, imageTileSize / 8);
+		const int imageSize = imageTileSize - 2 * inset;
+		iV_DrawImageAnisotropic(*pImageTexture, Vector2i(tile.x() + inset, tile.y() + inset), Vector2f(0, 0), Vector2f(imageSize, imageSize), 0.f, WZCOL_WHITE);
+	}
+
+	if (!isModal && waitingShown > 0)
+	{
+		const WzSize size = MenuBadge::sizeFor(waitingCount, skin);
+		MenuBadge::draw(waitingCount, MenuTone::Muted, WzRect(rect.right() - padX - size.width(), rect.y() + padTop, size.width(), size.height()), skin);
+	}
+
+	// The time left, for one that dismisses itself: a line along the foot that runs down
+	const uint32_t duration = request ? request->notification.duration : 0;
+	if (duration > 0)
+	{
+		float left = 1.f;
+		switch (request->status.state)
+		{
+			case WZ_Notification_Status::NotificationState::shown:
+				left = 1.f - std::min(1.f, static_cast<float>(realTime - request->status.stateStartTime) / static_cast<float>(duration));
+				break;
+			case WZ_Notification_Status::NotificationState::closing:
+			case WZ_Notification_Status::NotificationState::closed:
+				left = 0.f;
+				break;
+			default:
+				break;
+		}
+		const float lineH = static_cast<float>(std::max(1, menuScaled(m, MENU_NOTIFICATION_TIME_LINE)));
+		const float x0 = static_cast<float>(rect.x() + padX / 2);
+		const float x1 = static_cast<float>(rect.right() - padX / 2);
+		const float y1 = static_cast<float>(rect.bottom()) - m.borderWidth;
+		pie_UniTransBoxFill(x0, y1 - lineH, x1, y1, skin.colors().divider);
+		if (left > 0.f)
+		{
+			pie_UniTransBoxFill(x0, y1 - lineH, x0 + (x1 - x0) * left, y1, skin.colors().accent);
+		}
+	}
 }
 
 W_NOTIFICATION::~W_NOTIFICATION()
@@ -883,10 +1282,6 @@ float EaseInCubic(float p)
 	return p * p * p;
 }
 
-#define WZ_NOTIFICATION_OPEN_DURATION (GAME_TICKS_PER_SEC*1) // Time duration for notification open animation, in game ticks
-#define WZ_NOTIFICATION_CLOSE_DURATION (WZ_NOTIFICATION_OPEN_DURATION / 2)
-#define WZ_NOTIFICATION_TOP_PADDING 5
-#define WZ_NOTIFICATION_TOP_MODAL_PADDING 20
 #define WZ_NOTIFICATION_MIN_DELAY_BETWEEN (GAME_TICKS_PER_SEC*1) // Minimum delay between display of notifications, in game ticks
 
 bool W_NOTIFICATION::calculateNotificationWidgetPos()
@@ -896,10 +1291,11 @@ bool W_NOTIFICATION::calculateNotificationWidgetPos()
 		return false;
 	}
 
-	// center horizontally in window
-	int x = std::max<int>((screenWidth - width()) / 2, 0);
+	// center horizontally in the safe area
+	const WzScreenInsets safe = wzGetSafeAreaInsets();
+	int x = std::max<int>(safe.left + (static_cast<int>(screenWidth) - safe.left - safe.right - width()) / 2, safe.left);
 	int y = 0; // set below
-	const int endingYPosition = (!isModal) ? WZ_NOTIFICATION_TOP_PADDING : (WZ_NOTIFICATION_TOP_MODAL_PADDING);
+	const int endingYPosition = restingY();
 
 	// calculate positioning based on state and time
 	switch (request->status.state)
@@ -981,11 +1377,7 @@ bool W_NOTIFICATION::calculateNotificationWidgetPos()
 		} // fallthrough
 		case WZ_Notification_Status::NotificationState::closed:
 			// widget is now off-screen - get checkbox state (if present)
-			bool bDoNotShowAgain = false;
-			if (pOnDoNotShowAgainCheckbox)
-			{
-				bDoNotShowAgain = pOnDoNotShowAgainCheckbox->getIsChecked();
-			}
+			bool bDoNotShowAgain = doNotShowAgainChecked();
 			// then destroy the widget, and finalize the notification request
 			removeInGameNotificationForm(request);
 			finishedProcessingNotificationRequest(request, bDoNotShowAgain); // after this, request is invalid!
@@ -1050,7 +1442,29 @@ void W_NOTIFICATION::run(W_CONTEXT *psContext)
 		}
 	}
 
+	if (inMenuSkin && !isModal)
+	{
+		const size_t waiting = readyQueuedNotificationCount();
+		if (waiting != waitingShown)
+		{
+			waitingShown = waiting;
+			if (waiting > 0)
+			{
+				waitingCount.setText(WzString::fromUtf8(astringf(ngettext("%u more", "%u more", static_cast<unsigned long>(waiting)), static_cast<unsigned>(waiting))));
+			}
+		}
+	}
+
 	calculateNotificationWidgetPos();
+}
+
+void W_NOTIFICATION::screenSizeDidChange(int oldWidth, int oldHeight, int newWidth, int newHeight)
+{
+	if (inMenuSkin)
+	{
+		buildInMenuSkin(offersDoNotShowAgain);
+	}
+	W_FORM::screenSizeDidChange(oldWidth, oldHeight, newWidth, newHeight);
 }
 
 void W_NOTIFICATION::clicked(W_CONTEXT *psContext, WIDGET_KEY key)
@@ -1105,6 +1519,11 @@ void W_NOTIFICATION::released(W_CONTEXT *psContext, WIDGET_KEY key)
 
 void W_NOTIFICATION::display(int xOffset, int yOffset)
 {
+	if (inMenuSkin)
+	{
+		displayInMenuSkin(xOffset, yOffset);
+		return;
+	}
 	int x0 = x() + xOffset;
 	int y0 = y() + yOffset;
 	int x1 = x0 + width();
@@ -1191,6 +1610,34 @@ void notificationsShutDown()
 		widgRemoveOverlayScreen(psNotificationOverlayScreen);
 		psNotificationOverlayScreen = nullptr;
 	}
+}
+
+std::vector<std::pair<std::string, WzRect>> notificationsDescribe()
+{
+	std::vector<std::pair<std::string, WzRect>> parts;
+	if (!currentInGameNotification)
+	{
+		return parts;
+	}
+	parts.emplace_back("notification", currentInGameNotification->screenGeometry());
+	for (const auto &child : currentInGameNotification->children())
+	{
+		if (!child->visible())
+		{
+			continue;
+		}
+		const char *kind = "notification:text";
+		if (std::dynamic_pointer_cast<NotificationCheckBox>(child) || std::dynamic_pointer_cast<WzCheckboxButton>(child))
+		{
+			kind = "notification:check";
+		}
+		else if (std::dynamic_pointer_cast<MenuButton>(child) || std::dynamic_pointer_cast<W_BUTTON>(child))
+		{
+			kind = "notification:button";
+		}
+		parts.emplace_back(kind, child->screenGeometry());
+	}
+	return parts;
 }
 
 bool isDraggingInGameNotification()

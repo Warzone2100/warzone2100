@@ -32,6 +32,8 @@ You can provide more arguments to fine-tune your environment.
 * `--addlobbyadminhash=<hash>` grants admin right to the given player, identified by their hash. This argument must be repeated to add multiple administrators. See `PlayerKeys.md` for details about hashes.
 * `--addlobbyadminpublickey=<public key>` grants admin rights to the given player, by their public key. This argument must be repeated to add multiple administrators. See `PlayerKeys.md` for details about keys.
 
+Administrators can also change the scavengers, alliances, power and bases from the lobby, unless the host locked them (see the `locked` object in `AutohostConfig.md`). They can kick or ban players from the lobby too, except the host and other administrators.
+
 
 #### Advanced usage
 

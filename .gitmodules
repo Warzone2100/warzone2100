@@ -101,3 +101,7 @@
 [submodule "3rdparty/fast_float"]
 	path = 3rdparty/fast_float
 	url = https://github.com/fastfloat/fast_float.git
+[submodule "3rdparty/mldsa-native"]
+	path = 3rdparty/mldsa-native
+	url = https://github.com/pq-code-package/mldsa-native.git
+	shallow = true

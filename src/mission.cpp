@@ -103,6 +103,7 @@
 #include "hud/intel/intelmodel.h"
 #include "lib/framework/loading_task.h"
 #include "hud/hudlayout.h"
+#include "titleui/library/ingamelibrary.h"
 
 #define		IDMISSIONRES_TXT		11004
 #define		IDMISSIONRES_LOAD		11005
@@ -2855,33 +2856,6 @@ void intSetMissionResultVisible(bool visible)
 void intRunMissionResult()
 {
 	wzSetCursor(CURSOR_DEFAULT);
-
-	if (bLoadSaveUp)
-	{
-		if (runLoadSave(false)) // check for file name.
-		{
-			if (strlen(sRequestResult))
-			{
-				debug(LOG_SAVE, "Returned %s", sRequestResult);
-
-				if (!bRequestLoad)
-				{
-					// NOTE: this mission-results save path is currently unreachable (FUTURE TODO: remove)
-					// (the "Save Game" button is no longer added)
-					// GTYPE_SAVE_START is deprecated, so use MIDMISSION
-					// At the next safe point (see gamestate_capture.h)
-					std::string path = sRequestResult;
-					requestGameStateCapture([path]() {
-						char msg[256] = {'\0'};
-						saveGame(path.c_str(), GTYPE_SAVE_MIDMISSION);
-						sstrcpy(msg, _("GAME SAVED :"));
-						sstrcat(msg, savegameWithoutExtension(path.c_str()));
-						addConsoleMessage(msg, LEFT_JUSTIFY, NOTIFY_MESSAGE);
-					});
-				}
-			}
-		}
-	}
 }
 
 static void missionContineButtonPressed()
@@ -2906,11 +2880,10 @@ void intProcessMissionResult(UDWORD id)
 	switch (id)
 	{
 	case IDMISSIONRES_LOAD:
-		// throw up some filerequester
-		addLoadSave(LOAD_MISSIONEND, _("Load Saved Game"));
+		inGameLibraryShow(LibraryMode::Load, InGameLibraryFrom::MissionResults);
 		break;
 	case IDMISSIONRES_SAVE:
-		addLoadSave(SAVE_MISSIONEND, _("Save Game"));
+		inGameLibraryShow(LibraryMode::Save, InGameLibraryFrom::MissionResults);
 		if (widgGetFromID(psWScreen, IDMISSIONRES_QUIT) == nullptr)
 		{
 			//Add Quit Button now save has been pressed
@@ -2937,10 +2910,6 @@ void intProcessMissionResult(UDWORD id)
 		// catered for by hci.c.
 		break;
 	case IDMISSIONRES_CONTINUE:
-		if (bLoadSaveUp)
-		{
-			closeLoadSave();				// close save interface if it's up.
-		}
 		missionContineButtonPressed();
 		break;
 

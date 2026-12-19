@@ -88,8 +88,8 @@ if(ENABLE_NLS)
 	find_package (Intl REQUIRED)
 endif()
 
-file(GLOB HEADERS "*.h" "3rdparty/*.h" "buildprovenance/*.h" "titleui/*.h" "titleui/*/*.h" "hci/*.h" "hud/*.h" "hud/intel/*.h" "input/*.h" "researchtree/*.h" "widgets/detailpanel/*.h" "widgets/detailpanel/research/*.h" "screens/*.h" "steering/*.h")
-file(GLOB SRC "*.cpp" "3rdparty/*.cpp" "buildprovenance/*.cpp" "titleui/*.cpp" "titleui/*/*.cpp" "hci/*.cpp" "hud/*.cpp" "hud/intel/*.cpp" "input/*.cpp" "researchtree/*.cpp" "widgets/detailpanel/*.cpp" "widgets/detailpanel/research/*.cpp" "screens/*.cpp" "steering/*.cpp")
+file(GLOB HEADERS "*.h" "3rdparty/*.h" "buildprovenance/*.h" "downloads/*.h" "titleui/*.h" "titleui/*/*.h" "hci/*.h" "hud/*.h" "hud/intel/*.h" "input/*.h" "researchtree/*.h" "widgets/detailpanel/*.h" "widgets/detailpanel/research/*.h" "screens/*.h" "steering/*.h")
+file(GLOB SRC "*.cpp" "3rdparty/*.cpp" "buildprovenance/*.cpp" "downloads/*.cpp" "titleui/*.cpp" "titleui/*/*.cpp" "hci/*.cpp" "hud/*.cpp" "hud/intel/*.cpp" "input/*.cpp" "researchtree/*.cpp" "widgets/detailpanel/*.cpp" "widgets/detailpanel/research/*.cpp" "screens/*.cpp" "steering/*.cpp")
 
 set(_additionalSourceFiles)
 if(CMAKE_SYSTEM_NAME MATCHES "Windows")
@@ -128,7 +128,7 @@ if(NOT TARGET ZipIOProvider)
 	message(FATAL_ERROR "Missing ZipIOProvider - check if libzip detection was successful?")
 endif()
 
-target_link_libraries(warzone2100 exception-handler gamelib wzmaplib ZipIOProvider ivis-opengl netplay sdl-backend framework sequence sound widget)
+target_link_libraries(warzone2100 exception-handler gamelib wzmaplib ZipIOProvider ivis-opengl netplay sdl-backend framework sequence sound widget insignia)
 target_link_libraries(warzone2100 launchinfo EmbeddedJSONSignature)
 target_link_libraries(warzone2100 mikktspace) # terrain decal tangents - see calcDecalTangents
 target_link_libraries(warzone2100 fmt::fmt)

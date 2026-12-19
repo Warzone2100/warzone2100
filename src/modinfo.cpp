@@ -25,6 +25,8 @@
 #include "wzjsonhelpers.h"
 #include "campaigninfo.h"
 #include "version.h"
+#include "ZipIOProvider.h"
+#include <wzmaplib/map_io.h>
 
 #include <nlohmann/json.hpp>
 
@@ -385,6 +387,37 @@ optional<WzCampaignModInfo> loadCampaignModInfoFromFile(const std::string& fileP
 	catch (const std::exception &e) {
 		// Failed to parse the JSON
 		debug(LOG_ERROR, "JSON document from %s is invalid: %s", filePath.c_str(), e.what());
+		return nullopt;
+	}
+	return result;
+}
+
+optional<WZModInfo> loadModInfoFromRealPath(const std::string& realPath)
+{
+	std::vector<char> data;
+	auto zip = WzMapZipIO::openZipArchiveFS(realPath.c_str(), false, true);
+	if (zip)
+	{
+		if (zip->loadFullFile("mod-info.json", data) != WzMap::IOProvider::LoadFullFileResult::SUCCESS)
+		{
+			return nullopt;
+		}
+	}
+	else
+	{
+		WzMap::StdIOProvider folder;
+		if (folder.loadFullFile(realPath + folder.pathSeparator() + "mod-info.json", data) != WzMap::IOProvider::LoadFullFileResult::SUCCESS)
+		{
+			return nullopt;
+		}
+	}
+	const nlohmann::json j = nlohmann::json::parse(data.begin(), data.end(), nullptr, false);
+	WZModInfo result;
+	try {
+		loadBaseModInfo(j, result);
+	}
+	catch (const std::exception &e) {
+		debug(LOG_WZ, "mod-info.json of %s is invalid: %s", realPath.c_str(), e.what());
 		return nullopt;
 	}
 	return result;

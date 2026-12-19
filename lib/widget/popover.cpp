@@ -34,6 +34,9 @@
 #include "form.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/framework/input.h"
+#include "lib/framework/wzapp.h"
+
+#include <algorithm>
 
 PopoverWidget::PopoverWidget()
 { }
@@ -63,38 +66,37 @@ std::shared_ptr<PopoverWidget> PopoverWidget::makePopover(const std::shared_ptr<
 
 void PopoverWidget::repositionOnScreenRelativeToParent(const std::shared_ptr<WIDGET>& parent)
 {
+	// (the offset applies before the popover is kept on screen, inside the safe area)
+	const WzScreenInsets safe = wzGetSafeAreaInsets();
+	const int left = safe.left;
+	const int top = safe.top;
+	const int right = static_cast<int>(screenWidth) - safe.right;
+	const int bottom = static_cast<int>(screenHeight) - safe.bottom;
 	int popOverX0 = 0;
 	switch (align)
 	{
 		case Alignment::LeftOfParent:
-		{
-			// (Ideally, with its left aligned with the left side of the "parent" widget, but ensure visibility on-screen)
-			popOverX0 = parent->screenPosX();
-			if (popOverX0 + width() > screenWidth)
-			{
-				popOverX0 = screenWidth - width();
-			}
-		}
-		break;
+			// (Ideally, with its left aligned with the left side of the "parent" widget)
+			popOverX0 = parent->screenPosX() + positionOffset.x;
+			break;
 		case Alignment::RightOfParent:
-		{
-			// (Ideally, with its right aligned with the right side of the "parent" widget, but ensure left side visibility on-screen)
-			int parentX1 = parent->screenPosX() + parent->width();
-			popOverX0 = parentX1 - width();
-			if (popOverX0 < 0)
-			{
-				popOverX0 = 0;
-			}
-		}
-		break;
+			// (Ideally, with its right aligned with the right side of the "parent" widget)
+			popOverX0 = parent->screenPosX() + parent->width() - width() + positionOffset.x;
+			break;
 	}
-	// (Ideally, with its top aligned with the bottom of the "parent" widget, but ensure full visibility on-screen)
-	int popOverY0 = parent->screenPosY() + parent->height();
-	if (popOverY0 + height() > screenHeight)
+	// Ensure full visibility on-screen (or, if it's wider than the screen, its left side's)
+	popOverX0 = std::max(left, std::min(popOverX0, right - width()));
+
+	// (Ideally, with its top aligned with the bottom of the "parent" widget)
+	int popOverY0 = parent->screenPosY() + parent->height() + positionOffset.y;
+	if (popOverY0 + height() > bottom)
 	{
-		popOverY0 = screenHeight - height();
+		// It doesn't fit below: above the "parent" widget, if it fits there
+		const int aboveY0 = parent->screenPosY() - positionOffset.y - height();
+		// Otherwise, as low as it fits (or, if it's taller than the screen, at the top)
+		popOverY0 = (aboveY0 >= top) ? aboveY0 : std::max(top, bottom - height());
 	}
-	move(popOverX0 + positionOffset.x, popOverY0 + positionOffset.y);
+	move(popOverX0, popOverY0);
 }
 
 void PopoverWidget::geometryChanged()
@@ -125,7 +127,15 @@ void PopoverWidget::open(const std::shared_ptr<WIDGET>& parent)
 		psOverlayScreen->psForm->hide();
 
 		auto newRootFrm = W_FULLSCREENOVERLAY_CLICKFORM::make();
-		newRootFrm->displayFunction = displayChildDropShadows;
+		if (popoverWidget->drawsDropShadow)
+		{
+			newRootFrm->displayFunction = displayChildDropShadows;
+		}
+		else
+		{
+			// (nothing dims the screen under it either, as with the drop shadow)
+			newRootFrm->backgroundColor = pal_RGBA(0, 0, 0, 0);
+		}
 		std::weak_ptr<W_SCREEN> psWeakOverlayScreen(psOverlayScreen);
 		std::weak_ptr<PopoverWidget> pWeakThis(popoverWidget);
 		newRootFrm->onClickedFunc = [psWeakOverlayScreen, pWeakThis]() {

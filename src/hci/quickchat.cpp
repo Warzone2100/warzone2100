@@ -57,6 +57,7 @@
 #include "../faction.h"
 #include "../multilobbycommands.h"
 #include "../multistat.h"
+#include "../titleui/lobby/lobbymodel.h"
 
 #include <array>
 #include <chrono>
@@ -2215,40 +2216,13 @@ void WzQuickChatForm::setIsHighlightedMode(bool childIsFocused)
 	quickChatLabel->setFontColour((childIsFocused) ? WZCOL_TEXT_BRIGHT : WZCOL_TEXT_MEDIUM);
 }
 
+static void addSections(const std::shared_ptr<WzQuickChatPanel>& panel, const std::vector<WzQuickChatSectionInfo>& sections);
+
 void WzQuickChatForm::initializeLobby()
 {
 	auto panel = WzQuickChatPanel::make(_("Lobby Chat"), WzQuickChatPanel::WzQuickChatSendToMode::GlobalSendOptions);
 
-	auto requests = WzQuickChatSection::make(_("Requests"));
-	requests->addChatOption(WzQuickChatMessage::LOBBY_DESIRE_TO_PLAY);					// I want to play
-	requests->addChatOption(WzQuickChatMessage::LOBBY_DESIRE_TO_SPECTATE);				// I want to spectate
-	requests->addChatOption(WzQuickChatMessage::LOBBY_DESIRE_TO_SWITCH_TEAMS);			// I want to switch teams
-	requests->addChatOption(WzQuickChatMessage::LOBBY_REQUEST_CHECK_READY);				// Please check ready so we can start
-	requests->addChatOption(WzQuickChatMessage::REQUEST_PLEASE_WAIT);					// Please wait
-	requests->addChatOption(WzQuickChatMessage::REQUEST_LETS_GO);						// Let's go!
-	panel->addSection(requests);
-
-	// Notices
-	auto notices = WzQuickChatSection::make(_("Notices"));
-	notices->addChatOption(WzQuickChatMessage::NOTICE_ALMOST_READY);					// Almost ready
-	notices->addChatOption(WzQuickChatMessage::NOTICE_READY);							// Ready
-	notices->addChatOption(WzQuickChatMessage::NOTICE_BRB);								// Be right back
-	notices->addChatOption(WzQuickChatMessage::NOTICE_I_AM_BACK);						// I'm back
-	panel->addSection(notices);
-
-	// Reactions
-	auto reactions = WzQuickChatSection::make(_("Reactions"));
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_YES);						// Yes
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_NO);							// No
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_MAYBE);						// Maybe
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_NOT_YET);					// Not Yet
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_SOON);						// Soon
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_THANK_YOU);					// Thank you
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_NO_PROBLEM);					// No problem
-	reactions->addChatOption(WzQuickChatMessage::LOBBY_GREETING_WAVE);					// Hey everyone!
-	reactions->addChatOption(WzQuickChatMessage::LOBBY_GREETING_WELCOME);				// Welcome!
-	reactions->addChatOption(WzQuickChatMessage::REACTIONS_SORRY_DO_NOT_UNDERSTAND_PLEASE_USE_QUICK_CHAT);	// Sorry, I don't understand. Please use Quick Chat?
-	panel->addSection(reactions);
+	addSections(panel, quickChatLobbySections());
 
 	panels.push_back(panel);
 
@@ -2394,13 +2368,8 @@ namespace INTERNAL_ADMIN_ACTION_NOTICE {
 		{
 			return std::string();
 		}
-		if (targetPlayerIdx >= MAX_CONNECTED_PLAYERS)
-		{
-			return std::string();
-		}
 
 		const char* responsiblePlayerName = getPlayerName(responsiblePlayerIdx);
-		const char* targetPlayerName = getPlayerName(targetPlayerIdx);
 
 		const char* responsiblePlayerType = _("Player");
 		if (responsiblePlayerIdx == NetPlay.hostPlayer)
@@ -2411,6 +2380,32 @@ namespace INTERNAL_ADMIN_ACTION_NOTICE {
 		{
 			responsiblePlayerType = _("Admin");
 		}
+
+		// The match options carry their new value in place of a target player
+		const int value = static_cast<int>(std::min<uint32_t>(targetPlayerIdx, INT32_MAX));
+		switch (messageData.dataContext)
+		{
+			case static_cast<uint32_t>(Context::Scavengers):
+				// TRANSLATORS: "Admin (name) changed the scavengers to: Ultimate"
+				return astringf(_("%s (%s) changed the scavengers to: %s"), responsiblePlayerType, responsiblePlayerName, lobbyScavengersName(value).toUtf8().c_str());
+			case static_cast<uint32_t>(Context::Alliances):
+				// TRANSLATORS: "Admin (name) changed the alliances to: Teams"
+				return astringf(_("%s (%s) changed the alliances to: %s"), responsiblePlayerType, responsiblePlayerName, lobbyAlliancesName(value).toUtf8().c_str());
+			case static_cast<uint32_t>(Context::Power):
+				// TRANSLATORS: "Admin (name) changed the power to: High"
+				return astringf(_("%s (%s) changed the power to: %s"), responsiblePlayerType, responsiblePlayerName, lobbyPowerName(value).toUtf8().c_str());
+			case static_cast<uint32_t>(Context::Bases):
+				// TRANSLATORS: "Admin (name) changed the bases to: Advanced"
+				return astringf(_("%s (%s) changed the bases to: %s"), responsiblePlayerType, responsiblePlayerName, lobbyBasesName(value).toUtf8().c_str());
+			default:
+				break;
+		}
+
+		if (targetPlayerIdx >= MAX_CONNECTED_PLAYERS)
+		{
+			return std::string();
+		}
+		const char* targetPlayerName = getPlayerName(targetPlayerIdx);
 
 		switch (messageData.dataContext)
 		{
@@ -2424,6 +2419,12 @@ namespace INTERNAL_ADMIN_ACTION_NOTICE {
 				return astringf(_("%s (%s) changed color of player (%s) to: %s"), responsiblePlayerType, responsiblePlayerName, targetPlayerName, getPlayerColourName(targetPlayerIdx));
 			case static_cast<uint32_t>(Context::Faction):
 				return astringf(_("%s (%s) changed faction of player (%s) to: %s"), responsiblePlayerType, responsiblePlayerName, targetPlayerName, to_localized_string(static_cast<FactionID>(NetPlay.players[targetPlayerIdx].faction)));
+			case static_cast<uint32_t>(Context::Kicked):
+				// TRANSLATORS: "Admin (name) kicked player (name)"
+				return astringf(_("%s (%s) kicked player (%s)"), responsiblePlayerType, responsiblePlayerName, targetPlayerName);
+			case static_cast<uint32_t>(Context::Banned):
+				// TRANSLATORS: "Admin (name) banned player (name)"
+				return astringf(_("%s (%s) banned player (%s)"), responsiblePlayerType, responsiblePlayerName, targetPlayerName);
 		}
 
 		return ""; // Silence compiler warning
@@ -2581,6 +2582,16 @@ namespace INTERNAL_LOCALIZED_HOST_NOTICE {
 				return _("Limits Reset To Default Values");
 			case static_cast<uint32_t>(Context::LobbySlashCommandsEnabled):
 				return astringf(_("Lobby slash commands enabled. Type %shelp to see details."), LOBBY_COMMAND_PREFIX);
+			case static_cast<uint32_t>(Context::AdminRequestRefused):
+				switch (additionalData)
+				{
+					case static_cast<uint32_t>(LobbyAdminRefusal::Locked):
+						return _("The host didn't make that change: the setting is locked.");
+					case static_cast<uint32_t>(LobbyAdminRefusal::TooManyRequests):
+						return _("The host didn't make that change: too many requests. Try again in a few seconds.");
+					default:
+						return _("The host didn't make that change: it's no longer possible.");
+				}
 		}
 
 		return ""; // Silence compiler warning
@@ -2711,8 +2722,8 @@ namespace INTERNAL_LOBBY_COMMAND_RESPONSE {
 	static std::string myInfo()
 	{
 		const auto& identity = getOutputPlayerIdentity(selectedPlayer);
-		std::string publicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-		std::string hash = identity.publicHashString(64);
+		std::string publicKeyB64 = identity.idText();
+		std::string hash = identity.idHashString(64);
 		return astringf(_("Your player information:\nidentity: %s\nhash: %s\nsender [%u] position [%u] name [%s]"), publicKeyB64.c_str(), hash.c_str(), selectedPlayer, NetPlay.players[selectedPlayer].position, getPlayerName(selectedPlayer));
 	}
 
@@ -3117,6 +3128,19 @@ std::shared_ptr<W_FORM> createQuickChatForm(WzQuickChatContext context, const st
 	auto result = WzQuickChatForm::make(context, startingPanel);
 	result->onQuickChatSent = onQuickChatSent;
 	return result;
+}
+
+std::vector<WzQuickChatSectionInfo> quickChatLobbySections()
+{
+	using M = WzQuickChatMessage;
+	return {
+		{_("Requests"), {M::LOBBY_DESIRE_TO_PLAY, M::LOBBY_DESIRE_TO_SPECTATE, M::LOBBY_DESIRE_TO_SWITCH_TEAMS, M::LOBBY_REQUEST_CHECK_READY,
+		                 M::REQUEST_PLEASE_WAIT, M::REQUEST_LETS_GO}},
+		{_("Notices"), {M::NOTICE_ALMOST_READY, M::NOTICE_READY, M::NOTICE_BRB, M::NOTICE_I_AM_BACK}},
+		{_("Reactions"), {M::REACTIONS_YES, M::REACTIONS_NO, M::REACTIONS_MAYBE, M::REACTIONS_NOT_YET, M::REACTIONS_SOON, M::REACTIONS_THANK_YOU,
+		                  M::REACTIONS_NO_PROBLEM, M::LOBBY_GREETING_WAVE, M::LOBBY_GREETING_WELCOME,
+		                  M::REACTIONS_SORRY_DO_NOT_UNDERSTAND_PLEASE_USE_QUICK_CHAT}},
+	};
 }
 
 std::vector<WzQuickChatSectionInfo> quickChatInGameSections(WzQuickChatMode mode)

@@ -134,6 +134,24 @@ void gamepadCursorJumpTo(int screenX, int screenY);
 // Whether the connected controller reports rumble support
 bool gamepadHasRumble();
 
+enum class GamepadPowerState
+{
+	Unknown,
+	OnBattery,
+	Wired,     ///< no battery: powered by its cable
+	Charging,
+	Charged
+};
+
+struct GamepadPowerInfo
+{
+	GamepadPowerState state = GamepadPowerState::Unknown;
+	int percent = -1; ///< the battery's charge, 0 to 100 (-1: not known)
+};
+
+// The connected controller's power, as far as it reports it
+GamepadPowerInfo gamepadPowerInfo();
+
 // Rumbles the connected controller, strengths 0..1 per motor. A no-op when
 // rumble is disabled, unsupported, or the gamepad is not the active input
 // source

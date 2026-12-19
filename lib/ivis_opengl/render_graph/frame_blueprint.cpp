@@ -326,9 +326,281 @@ PassGraphTopologyBlueprint buildInGameBlueprint(const RenderTopologySnapshot& sn
 	return builder.build();
 }
 
+/// The Design Bay (src/titleui/menuscene): shadow atlas, scene, (depth of field), (bloom + tonemap), blur chain, composite, then the title UI
+PassGraphTopologyBlueprint buildTitleSceneBlueprint(const RenderTopologySnapshot& snapshot)
+{
+	BlueprintBuilder builder;
+
+	const bool shadows = (snapshot.features & RenderFeatures::TitleSceneShadows) != 0;
+	if (shadows)
+	{
+		// The key light's map, cleared and drawn whole each frame, then the sky-visibility maps: loaded, the studio keeps
+		// what they hold across frames and redraws (and clears) only the stale ones
+		builder.beginPass(PassId::TitleSceneShadow, "TitleSceneShadow")
+			.depth(PipelineSurfaceId::MenuShadowAtlas, AttachmentLoadOp::Clear, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::DepthTarget);
+		builder.beginPass(PassId::TitleSceneShadowDome, "TitleSceneShadowDome")
+			.depth(PipelineSurfaceId::MenuShadowDome, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::DepthTarget);
+	}
+	// (what reads the atlas reads both its targets)
+	auto readShadows = [&]() {
+		builder.readFrom(PassId::TitleSceneShadow, AttachmentRole::Depth);
+		builder.readFrom(PassId::TitleSceneShadowDome, AttachmentRole::Depth);
+	};
+
+	const bool dof = (snapshot.features & RenderFeatures::TitleSceneDof) != 0 && !snapshot.sceneMsaa;
+	const bool detail = (snapshot.features & RenderFeatures::TitleSceneDetail) != 0 && !snapshot.sceneMsaa;
+	const bool reflection = shadows && (snapshot.features & RenderFeatures::TitleSceneReflection) != 0 && !snapshot.sceneMsaa;
+	// The floor's shadows (the key light's and the sky visibility) at half resolution: the background samples them.
+	// Loaded: on a frame the scene skips, the pass keeps its last output
+	const bool floorShadow = shadows && (snapshot.features & RenderFeatures::TitleSceneFloorShadow) != 0;
+	if (floorShadow)
+	{
+		builder.beginPass(PassId::TitleSceneFloorShadow, "TitleSceneFloorShadow")
+			.color(PipelineSurfaceId::MenuFloorShadowColor, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget);
+		readShadows();
+	}
+	if (reflection)
+	{
+		// The glossy floor: the mirrored scene at half resolution in targets of its own, then blurred to a quarter.
+		// The floor samples both, sharper where the reflected surface is near it
+		builder.beginPass(PassId::TitleSceneReflection, "TitleSceneReflection")
+			.color(PipelineSurfaceId::MenuReflection, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, ClearValue::colorClear(0.f, 0.f, 0.f, 0.f))
+			.depth(PipelineSurfaceId::MenuReflectionDepth, AttachmentLoadOp::Clear, AttachmentStoreOp::Invalidate)
+			.viewport(ViewportRule::ColorTarget);
+		readShadows();
+		builder.beginPass(PassId::TitleSceneReflectionBlur, "TitleSceneReflectionBlur")
+			.color(PipelineSurfaceId::MenuReflectionBlur, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(PassId::TitleSceneReflection, AttachmentRole::PrimaryColor);
+	}
+	builder.beginPass(PassId::TitleScene, "TitleScene");
+	if (snapshot.sceneMsaa)
+	{
+		builder.color(PipelineSurfaceId::SceneMSAAColor, AttachmentLoadOp::Clear, AttachmentStoreOp::DontCare)
+			.resolve(PipelineSurfaceId::SceneColor, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store);
+	}
+	else
+	{
+		// Loaded, so a frame the scene skips (a throttled, settled background) keeps the last one
+		builder.color(PipelineSurfaceId::SceneColor, AttachmentLoadOp::Load, AttachmentStoreOp::Store);
+	}
+	// Sampled by the detail pass and the depth of field (which keep their last output on a frame the scene skips)
+	const PipelineSurfaceId sceneDepth = (dof || detail) ? PipelineSurfaceId::MenuSceneDepth : PipelineSurfaceId::SceneDepth;
+	const AttachmentStoreOp sceneDepthStore = (dof || detail) ? AttachmentStoreOp::Store : AttachmentStoreOp::Invalidate;
+	builder.depth(sceneDepth, AttachmentLoadOp::Clear, sceneDepthStore);
+	builder.viewport(ViewportRule::SceneColorTarget);
+	if (shadows)
+	{
+		readShadows();
+	}
+	if (floorShadow)
+	{
+		builder.readFrom(PassId::TitleSceneFloorShadow, AttachmentRole::PrimaryColor);
+	}
+	if (reflection)
+	{
+		builder.readFrom(PassId::TitleSceneReflection, AttachmentRole::PrimaryColor);
+		builder.readFrom(PassId::TitleSceneReflectionBlur, AttachmentRole::PrimaryColor);
+	}
+	// What the scene's color and depth are read from
+	const PassId scenePass = PassId::TitleScene;
+
+	PassId incomingColor = scenePass;
+	// The key light beam's haze at half resolution, from the scene's depth (the detail pass adds it)
+	const bool haze = detail && shadows && (snapshot.features & RenderFeatures::TitleSceneHaze) != 0;
+	// The contact shading at half resolution, from the scene's depth (the detail pass upsamples it): in the haze's
+	// pass when there is one (its alpha). Loaded: on a frame the scene skips, the pass keeps its last output
+	if (detail && !haze)
+	{
+		builder.beginPass(PassId::TitleSceneContact, "TitleSceneContact")
+			.color(PipelineSurfaceId::MenuContactShade, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(scenePass, AttachmentRole::Depth);
+	}
+	if (haze)
+	{
+		builder.beginPass(PassId::TitleSceneHaze, "TitleSceneHaze")
+			.color(PipelineSurfaceId::MenuHazeColor, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(scenePass, AttachmentRole::Depth);
+		readShadows();
+	}
+	if (detail)
+	{
+		// Contact shading from the scene's depth. Loaded: on a frame the scene skips (a throttled, settled
+		// background) the pass keeps its last output
+		builder.beginPass(PassId::TitleSceneDetail, "TitleSceneDetail")
+			.color(PipelineSurfaceId::MenuDetailColor, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(scenePass, AttachmentRole::PrimaryColor)
+			.readFrom(scenePass, AttachmentRole::Depth);
+		if (haze)
+		{
+			builder.readFrom(PassId::TitleSceneHaze, AttachmentRole::PrimaryColor);
+		}
+		else
+		{
+			builder.readFrom(PassId::TitleSceneContact, AttachmentRole::PrimaryColor);
+		}
+		incomingColor = PassId::TitleSceneDetail;
+	}
+	if (dof)
+	{
+		// The largest blur in each 8x8 block of the scene, then within reach of each: both gathers go only as far as
+		// it. And how much the colors vary, for the shortcut where the scene is smooth: measured in each 2x2 pixels
+		// first, where neighboring pixels read neighboring texels
+		builder.beginPass(PassId::TitleSceneDofVariation, "TitleSceneDofVariation")
+			.color(PipelineSurfaceId::MenuDofVariation, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(incomingColor, AttachmentRole::PrimaryColor);
+		builder.beginPass(PassId::TitleSceneDofTiles, "TitleSceneDofTiles")
+			.color(PipelineSurfaceId::MenuDofTiles, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(scenePass, AttachmentRole::Depth)
+			.readFrom(PassId::TitleSceneDofVariation, AttachmentRole::PrimaryColor);
+		builder.beginPass(PassId::TitleSceneDofReach, "TitleSceneDofReach")
+			.color(PipelineSurfaceId::MenuDofReach, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(PassId::TitleSceneDofTiles, AttachmentRole::PrimaryColor);
+		// The out-of-focus field gathered at half resolution (a quarter of the pixels). The full resolution pass
+		// upsamples it, and gathers only where the scene is in focus or near it.
+		builder.beginPass(PassId::TitleSceneDofHalf, "TitleSceneDofHalf")
+			.color(PipelineSurfaceId::MenuDofHalfColor, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(incomingColor, AttachmentRole::PrimaryColor)
+			.readFrom(scenePass, AttachmentRole::Depth)
+			.readFrom(PassId::TitleSceneDofReach, AttachmentRole::PrimaryColor);
+		// Loaded: on a frame the scene skips (a throttled, settled background) the pass keeps its last output
+		builder.beginPass(PassId::TitleSceneDof, "TitleSceneDof")
+			.color(PipelineSurfaceId::MenuDofColor, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(incomingColor, AttachmentRole::PrimaryColor)
+			.readFrom(scenePass, AttachmentRole::Depth)
+			.readFrom(PassId::TitleSceneDofHalf, AttachmentRole::PrimaryColor)
+			.readFrom(PassId::TitleSceneDofReach, AttachmentRole::PrimaryColor);
+		incomingColor = PassId::TitleSceneDof;
+	}
+	if ((snapshot.features & RenderFeatures::TitleSceneAccum) != 0 && !snapshot.sceneMsaa)
+	{
+		// The settled accumulation: blends each frame into a running mean while the scene is still (a copy while it
+		// moves). Loaded: the mean is built over frames, and kept on a frame the scene skips
+		builder.beginPass(PassId::TitleSceneAccum, "TitleSceneAccum")
+			.color(PipelineSurfaceId::MenuAccumColor, AttachmentLoadOp::Load, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(incomingColor, AttachmentRole::PrimaryColor);
+		incomingColor = PassId::TitleSceneAccum;
+	}
+
+	if (snapshot.features & RenderFeatures::HdrScene)
+	{
+		const SceneReferredPasses sceneReferred = appendSceneReferredPasses(builder, snapshot, incomingColor);
+		builder.beginPass(PassId::SceneTonemap, "SceneTonemap")
+			.color(PipelineSurfaceId::TonemapColor, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::SceneColorTarget)
+			.readFrom(sceneReferred.color, AttachmentRole::PrimaryColor);
+		if (sceneReferred.bloom.has_value())
+		{
+			builder.readFrom(sceneReferred.bloom.value(), AttachmentRole::PrimaryColor);
+		}
+		incomingColor = PassId::SceneTonemap;
+	}
+
+	// Anti-aliasing (SMAA) on the display referred scene: the frosted glass and the composite read its output
+	if ((snapshot.features & RenderFeatures::TitleSceneSmaa) != 0 && !snapshot.sceneMsaa)
+	{
+		builder.beginPass(PassId::TitleSceneSmaaEdges, "TitleSceneSmaaEdges")
+			.color(PipelineSurfaceId::MenuSmaaEdges, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::SceneColorTarget)
+			.readFrom(incomingColor, AttachmentRole::PrimaryColor);
+		builder.beginPass(PassId::TitleSceneSmaaWeights, "TitleSceneSmaaWeights")
+			.color(PipelineSurfaceId::MenuSmaaWeights, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::SceneColorTarget)
+			.readFrom(PassId::TitleSceneSmaaEdges, AttachmentRole::PrimaryColor);
+		builder.beginPass(PassId::TitleSceneSmaaBlend, "TitleSceneSmaaBlend")
+			.color(PipelineSurfaceId::MenuSmaaColor, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::SceneColorTarget)
+			.readFrom(incomingColor, AttachmentRole::PrimaryColor)
+			.readFrom(PassId::TitleSceneSmaaWeights, AttachmentRole::PrimaryColor);
+		incomingColor = PassId::TitleSceneSmaaBlend;
+	}
+
+	// The blur chain reads the display referred scene, so frosted glass shows what is on screen
+	std::optional<PassId> blurOutput;
+	std::optional<PassId> glowSource;
+	if (snapshot.sceneEffects.menuBlur)
+	{
+		// In two steps: the scene straight to its 1/8 level, then the 1/16
+		builder.beginPass(PassId::TitleSceneBlur8, "TitleSceneBlur8")
+			.color(PipelineSurfaceId::MenuBlur8, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(incomingColor, AttachmentRole::PrimaryColor);
+		builder.beginPass(PassId::TitleSceneBlur16, "TitleSceneBlur16")
+			.color(PipelineSurfaceId::MenuBlur16, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(PassId::TitleSceneBlur8, AttachmentRole::PrimaryColor);
+		blurOutput = PassId::TitleSceneBlur16;
+		// The composite's lens dirt lights up with the 1/8 level
+		glowSource = PassId::TitleSceneBlur8;
+	}
+
+	// The lens dirt and the anamorphic streaks at a quarter of the resolution, from the glow level (both smooth): the
+	// composite samples them. Every frame (a sixteenth of the pixels)
+	const bool lensFx = glowSource.has_value() && (snapshot.features & RenderFeatures::TitleSceneLensFx) != 0;
+	if (lensFx)
+	{
+		builder.beginPass(PassId::TitleSceneLensFx, "TitleSceneLensFx")
+			.color(PipelineSurfaceId::MenuLensFx, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget)
+			.readFrom(glowSource.value(), AttachmentRole::PrimaryColor);
+	}
+
+	// What the composite reads: the scene, then the glow level and the lens effects when the frame has them
+	auto readCompositeInputs = [&]() {
+		builder.readFrom(incomingColor, AttachmentRole::PrimaryColor);
+		if (glowSource.has_value())
+		{
+			builder.readFrom(glowSource.value(), AttachmentRole::PrimaryColor);
+		}
+		if (lensFx)
+		{
+			builder.readFrom(PassId::TitleSceneLensFx, AttachmentRole::PrimaryColor);
+		}
+	};
+
+	// On the frame before a game loads, the composite also into the surface the loading screen opens with (without the
+	// title UI, which goes as the loading bar comes)
+	if (snapshot.features & RenderFeatures::TitleSceneHandoff)
+	{
+		builder.beginPass(PassId::TitleSceneHandoff, "TitleSceneHandoff")
+			.color(PipelineSurfaceId::MenuHandoff, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+			.viewport(ViewportRule::ColorTarget);
+		readCompositeInputs();
+	}
+
+	addSwapchainPassToBuilder(builder, PassId::TitleSceneComposite, "TitleSceneComposite", snapshot.swapchainMsaa,
+		AttachmentLoadOp::Clear, AttachmentLoadOp::Clear);
+	readCompositeInputs();
+
+	addSwapchainPassToBuilder(builder, PassId::TitleUI, "TitleUI", snapshot.swapchainMsaa, AttachmentLoadOp::Load);
+	if (blurOutput.has_value())
+	{
+		builder.readFrom(blurOutput.value(), AttachmentRole::PrimaryColor);
+	}
+
+	return builder.build();
+}
+
 PassGraphTopologyBlueprint buildTitleBlueprint(const RenderTopologySnapshot& snapshot)
 {
 	ASSERT(snapshot.screenKind == RenderScreenKind::Title, "buildTitleBlueprint: wrong screen kind");
+
+	if (snapshot.features & RenderFeatures::TitleScene3D)
+	{
+		return buildTitleSceneBlueprint(snapshot);
+	}
 
 	BlueprintBuilder builder;
 
@@ -352,13 +624,20 @@ PassGraphTopologyBlueprint buildLoadingBlueprint(const RenderTopologySnapshot& s
 
 	BlueprintBuilder builder;
 
-	if (snapshot.features & RenderFeatures::Backdrop)
+	// The backdrop: the Design Bay's last frame when the title handed it over, else the classic image
+	const bool handoff = (snapshot.features & RenderFeatures::LoadingHandoff) != 0;
+	const bool backdrop = handoff || (snapshot.features & RenderFeatures::Backdrop) != 0;
+	if (backdrop)
 	{
 		addSwapchainPassToBuilder(builder, PassId::LoadingBackdrop, "LoadingBackdrop", snapshot.swapchainMsaa,
 			AttachmentLoadOp::Clear, AttachmentLoadOp::Clear);
+		if (handoff)
+		{
+			builder.readEarlierFrame(PipelineSurfaceId::MenuHandoff);
+		}
 	}
 
-	const AttachmentLoadOp loadingColorLoad = (snapshot.features & RenderFeatures::Backdrop)
+	const AttachmentLoadOp loadingColorLoad = backdrop
 		? AttachmentLoadOp::Load
 		: AttachmentLoadOp::Clear;
 	addSwapchainPassToBuilder(builder, PassId::LoadingScreen, "LoadingScreen", snapshot.swapchainMsaa,

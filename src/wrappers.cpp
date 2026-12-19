@@ -53,9 +53,12 @@
 #include "warzoneconfig.h"
 #include "gamestate_replay_seek.h"
 #include "wrappers.h"
+#include "titleui/menuscene/menuscene.h"
+#include "titleui/menuscene/menuscene_handoff.h"
 #include "titleui/titleui.h"
 #include "stdinreader.h"
 #include "multijoin_helpers.h"
+#include "titleui/profile/profilescreen.h"
 
 #include <vector>
 
@@ -285,6 +288,7 @@ TITLECODE titleLoop()
 		screen_RestartBackDrop();
 	}
 	wzShowMouse(!isGamepadActiveInput());
+	menuScene_Update();
 
 	// When we first init the game, firstcall is true.
 	if (firstcall)
@@ -295,23 +299,34 @@ TITLECODE titleLoop()
 		// then check --join and if neither, run the normal game menu.
 		if (hostlaunch != HostLaunch::Normal)
 		{
+			auto openHostScreen = []() {
+				if (hostlaunch != HostLaunch::Skirmish)
+				{
+					NetPlay.bComms = true; // use network = true
+					bMultiMessages = true;
+					NETinit(war_getHostConnectionProvider());
+					NETinitPortMapping();
+				}
+				bMultiPlayer = true;
+				ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
+				game.type = LEVEL_TYPE::SKIRMISH;
+				changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
+			};
 			if (hostlaunch == HostLaunch::Skirmish)
 			{
 				SPinit(LEVEL_TYPE::SKIRMISH);
 			}
-			else // single player
-			{
-				NetPlay.bComms = true; // use network = true
-				bMultiMessages = true;
-				NETinit(war_getHostConnectionProvider());
-				NETinitPortMapping();
-			}
-			bMultiPlayer = true;
-			ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
-			game.type = LEVEL_TYPE::SKIRMISH;
 			// Ensure the game has a place to return to
 			changeTitleMode(TITLE);
-			changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
+			if (hostlaunch == HostLaunch::Host)
+			{
+				// (the network is set up only once the player has a profile)
+				profileRequireThen(openHostScreen);
+			}
+			else
+			{
+				openHostScreen();
+			}
 		}
 		else if (strlen(iptoconnect))
 		{
@@ -321,7 +336,9 @@ TITLECODE titleLoop()
 			// Don't call `NETinit()` just yet.
 			// It will be automatically called by `joinGame()` upon connection attempt
 			// with the correct connection provider type corresponding to the connection string.
-			joinGameFromIPOrHostnameConnectionStr(iptoconnect, cliConnectAsSpectator);
+			profileRequireThen([]() {
+				joinGameFromIPOrHostnameConnectionStr(iptoconnect, cliConnectAsSpectator);
+			});
 		}
 		else if (!cli_lobby_game_to_connect_str().empty())
 		{
@@ -331,12 +348,14 @@ TITLECODE titleLoop()
 			// Don't call `NETinit()` just yet.
 			// It will be automatically called upon connection attempt
 			// with the correct connection provider type corresponding to discovered connection info.
-			joinLobbyGame(NETgetLobbyserverAddress(), cli_lobby_game_to_connect_str(), cliConnectAsSpectator);
+			profileRequireThen([]() {
+				joinLobbyGame(NETgetLobbyserverAddress(), cli_lobby_game_to_connect_str(), cliConnectAsSpectator);
+			});
 		}
 		else if (std::string replayFile; gamestate::takeReplayRestart(replayFile, replayLaunchedFromCommandLine))
 		{
 			// A replay seek that couldn't restore any snapshot quit the game to play the replay again from the start
-			// (gamestate_replay_seek.h): load it as the menu does (frontend.cpp, FRONTEND_REPLAY and loadOK)
+			// (gamestate_replay_seek.h): load it as a replay chosen in the menus is loaded
 			if (replayLaunchedFromCommandLine)
 			{
 				setHostLaunch(HostLaunch::LoadReplay);
@@ -438,6 +457,8 @@ void initLoadingScreen(bool drawbdrop)
 void closeLoadingScreen()
 {
 	loadingScreenSessionActive = false;
+	// (the Design Bay's last frame, if it opened with it)
+	menuScene_EndHandoff();
 
 	loadingStars.clear();
 	loadingStars.shrink_to_fit();
@@ -478,10 +499,10 @@ bool displayGameOver(bool bDidit, bool showBackDrop)
 					// Send updated player info (which will include real names, now that game has ended) to all players
 					NETSendAllPlayerInfoTo(NET_ALL_PLAYERS);
 
-					// Send the verified player identity from initial join for each player (now that game has ended)
+					// Reveal the room certificate each player joined with (now that game has ended)
 					for (uint32_t idx = 0; idx < MAX_CONNECTED_PLAYERS; ++idx)
 					{
-						sendMultiStatsHostVerifiedIdentities(idx);
+						sendRoomReveal(idx);
 					}
 				}
 

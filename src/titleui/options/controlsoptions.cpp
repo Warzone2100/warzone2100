@@ -23,11 +23,17 @@
  */
 
 #include "optionsforms.h"
+#include "../widgets/optionspickers.h"
+#include "../widgets/optionsbrowserparts.h"
+#include "../menu/menuwidgets.h"
+
+#include <cmath>
 
 #include "../../warzoneconfig.h"
 #include "../../keybind.h"
 #include "../../display.h"
 #include "../../screens/gamepadlayoutscreen.h"
+#include "../../vectorimageloader.h"
 #include "lib/framework/wzapp.h"
 #include "lib/framework/gamepad_input.h"
 #include "lib/widget/virtualkeyboard.h"
@@ -144,6 +150,14 @@ public:
 	std::string getTip() override;
 
 	void setIsEditingMode(bool val);
+	/// Draws a field with the binding's keys as keycaps, in the menu skin
+	void setMenuStyled(bool value);
+	/// Whether it can be changed now (the menu style draws it dimmed when not)
+	void setAvailable(bool value) { available = value; }
+	/// The field's usual width in the menu skin
+	static int32_t menuFieldWidth();
+	/// The width its keycaps need in the menu skin (with the field's padding and the lock)
+	int32_t menuContentWidth();
 
 	void update(const std::shared_ptr<OptionsKeyBindingsEdit>& parent, KeyMappingSlot slot);
 	void updateFixed(const WzString& newText);
@@ -153,6 +167,8 @@ protected:
 	void highlightLost() override;
 
 private:
+	void displayMenuStyled(int x0, int y0);
+
 	WzString text;
 	WzCachedText wzText;
 	iV_fonts FontID = font_regular;
@@ -164,6 +180,13 @@ private:
 	bool isEditingMode = false;
 	bool isTruncated = false;
 	int32_t lastWidgetWidth = 0;
+
+	bool menuStyled = false;
+	bool available = true;
+	MenuText menuMeta{MenuFont::SmallBold};
+	MenuText menuInput{MenuFont::SmallBold};
+	MenuText menuPlus{MenuFont::Small};
+	MenuText menuPressKey{MenuFont::SmallBold};
 
 	PIELIGHT highlightBackgroundColor;
 	const int32_t horizontalPadding = 5;
@@ -188,6 +211,9 @@ public:
 	void addOnChangeHandler(std::function<void(WIDGET&)> handler) override;
 	void addStartingCapturedEditingHandler(std::function<void(WIDGET&)> handler) override;
 	void addEndingCapturedEditingHandler(std::function<void(WIDGET&)> handler) override;
+	void setMenuStyled(bool value) override;
+	bool handleMenuKey(MenuKey key) override;
+	WzString searchableText() override;
 
 private:
 	void updateData();
@@ -218,8 +244,10 @@ private:
 	int32_t cachedIdealWidth = 0;
 	int32_t cachedIdealHeight = 0;
 	const int32_t minimumWidth = 10;
-	const int32_t buttonWidth = 110;
-	const int32_t buttonSpacing = 5;
+	int32_t buttonWidth = 110;
+	int32_t buttonSpacing = 5;
+	bool menuStyled = false;
+	uint32_t laidOutSkinGeneration = 0;
 };
 
 // MARK: - OptionsKeyBindingWidget
@@ -247,6 +275,8 @@ void OptionsKeyBindingWidget::updateFixed(const WzString& newText)
 	bindingColor = WZCOL_TEXT_BRIGHT;
 	text = newText;
 	cachedIdealTextWidth = iV_GetTextWidth(text, FontID);
+	menuMeta.setText(WzString());
+	menuInput.setText(text);
 }
 
 void OptionsKeyBindingWidget::setIsEditingMode(bool val)
@@ -257,7 +287,26 @@ void OptionsKeyBindingWidget::setIsEditingMode(bool val)
 	{
 		newProgressBorder = ProgressBorder::indeterminate(ProgressBorder::BorderInset(1,1,1,1));
 	}
-	setProgressBorder(newProgressBorder, pal_RGBA(255,255,255,200));
+	if (!menuStyled)
+	{
+		setProgressBorder(newProgressBorder, pal_RGBA(255,255,255,200));
+	}
+}
+
+void OptionsKeyBindingWidget::setMenuStyled(bool value)
+{
+	menuStyled = value;
+	if (menuStyled)
+	{
+		setProgressBorder(nullopt);
+		menuPlus.setText("+");
+		menuPressKey.setText(_("Press a key…"));
+	}
+}
+
+int32_t OptionsKeyBindingWidget::menuFieldWidth()
+{
+	return static_cast<int32_t>(std::lround(132.f * currentMenuSkin().metrics().scale));
 }
 
 void OptionsKeyBindingWidget::update(const std::shared_ptr<OptionsKeyBindingsEdit>& parent, KeyMappingSlot slot)
@@ -287,12 +336,121 @@ void OptionsKeyBindingWidget::update(const std::shared_ptr<OptionsKeyBindingsEdi
 	}
 	text = newStringValue;
 	cachedIdealTextWidth = iV_GetTextWidth(text, FontID);
+
+	// The keycaps: the modifier (if any) and the key
+	WzString metaPart;
+	WzString inputPart = newStringValue;
+	if (mapping && !mapping->keys.input.isCleared() && mapping->hasMeta())
+	{
+		KeyMapping inputOnly = mapping.value();
+		inputOnly.keys.meta = KeyMappingMeta();
+		const std::string inputString = inputOnly.toString();
+		const std::string full = mapping->toString();
+		if (full.size() > inputString.size() + 1)
+		{
+			metaPart = WzString::fromUtf8(full.substr(0, full.size() - inputString.size() - 1));
+			inputPart = WzString::fromUtf8(inputString);
+		}
+	}
+	menuMeta.setText(metaPart);
+	menuInput.setText(inputPart);
+}
+
+int32_t OptionsKeyBindingWidget::menuContentWidth()
+{
+	MenuSkin& skin = currentMenuSkin();
+	const MenuMetrics& m = skin.metrics();
+	const int padX = m.fieldPadX / 2;
+	int w = 2 * padX;
+	if (!bEditable)
+	{
+		w += 2 * (std::max(8, m.smallIconSize * 3 / 4) + padX);
+	}
+	if (!menuInput.empty())
+	{
+		w += menuKeycapWidth(skin, menuInput);
+	}
+	if (!menuMeta.empty())
+	{
+		w += menuKeycapWidth(skin, menuMeta) + menuPlus.naturalWidth(skin) + 2 * std::max(2, m.gap / 3);
+	}
+	return w;
+}
+
+void OptionsKeyBindingWidget::displayMenuStyled(int x0, int y0)
+{
+	MenuSkin& skin = currentMenuSkin();
+	const MenuMetrics& m = skin.metrics();
+	const MenuColors& colors = skin.colors();
+	const WzRect rect(x0, y0, width(), height());
+	MenuState fieldState;
+	fieldState.hover = bEditable && available && isSelected;
+	fieldState.focused = isEditingMode;
+	fieldState.disabled = !bEditable || !available;
+	skin.drawField(rect, fieldState);
+
+	const int padX = m.fieldPadX / 2;
+	int right = rect.right() - padX;
+	if (!bEditable)
+	{
+		// Fixed: a lock at the end
+		const int lockSize = std::max(8, m.smallIconSize * 3 / 4);
+		skin.drawIcon(MenuIcon::Lock, WzRect(right - lockSize, rect.y() + (rect.height() - lockSize) / 2, lockSize, lockSize), colors.label);
+		right -= lockSize + padX;
+	}
+	const int left = rect.x() + padX + (bEditable ? 0 : std::max(8, m.smallIconSize * 3 / 4) + padX);
+	const WzRect inner(left, rect.y(), std::max(0, right - left), rect.height());
+
+	if (isEditingMode)
+	{
+		menuPressKey.drawCentered(skin, inner, colors.accentText);
+		isTruncated = false;
+		return;
+	}
+	if (menuInput.empty())
+	{
+		isTruncated = false;
+		return;
+	}
+
+	const int gap = std::max(2, m.gap / 3);
+	const int inputW = menuKeycapWidth(skin, menuInput);
+	int total = inputW;
+	int metaW = 0;
+	int plusW = 0;
+	if (!menuMeta.empty())
+	{
+		metaW = menuKeycapWidth(skin, menuMeta);
+		plusW = menuPlus.naturalWidth(skin);
+		total += metaW + plusW + 2 * gap;
+	}
+	isTruncated = total > inner.width();
+	int cx = inner.x() + std::max(0, (inner.width() - total) / 2);
+	const bool dimmed = !bEditable || !available;
+	if (!menuMeta.empty())
+	{
+		const int w = std::min(metaW, std::max(0, inner.right() - cx));
+		menuDrawKeycap(skin, menuMeta, WzRect(cx, rect.y(), w, rect.height()), dimmed, true);
+		cx += metaW + gap;
+		menuPlus.drawLeft(skin, WzRect(cx, rect.y(), plusW, rect.height()), colors.label);
+		cx += plusW + gap;
+	}
+	const int w = std::min(inputW, std::max(0, inner.right() - cx));
+	if (w > 0)
+	{
+		menuDrawKeycap(skin, menuInput, WzRect(cx, rect.y(), w, rect.height()), dimmed, true);
+	}
 }
 
 void OptionsKeyBindingWidget::display(int xOffset, int yOffset)
 {
 	int x0 = x() + xOffset;
 	int y0 = y() + yOffset;
+	if (menuStyled)
+	{
+		displayMenuStyled(x0, y0);
+		return;
+	}
 	int w = width();
 	int h = height();
 
@@ -385,11 +543,20 @@ void OptionsKeyBindingWidget::geometryChanged()
 
 int32_t OptionsKeyBindingWidget::idealWidth()
 {
+	if (menuStyled)
+	{
+		return std::max(menuFieldWidth(), menuContentWidth());
+	}
 	return (horizontalPadding * 2) + cachedIdealTextWidth;
 }
 
 int32_t OptionsKeyBindingWidget::idealHeight()
 {
+	if (menuStyled)
+	{
+		const MenuMetrics& m = currentMenuSkin().metrics();
+		return std::max(m.stepperHeight, menuKeycapHeight(currentMenuSkin()) + 6);
+	}
 	return (verticalPadding * 2) + iV_GetTextLineSize(FontID);
 }
 
@@ -501,6 +668,21 @@ void OptionsKeyBindingsEdit::updateLayout()
 
 	cachedIdealWidth = 0;
 	cachedIdealHeight = 0;
+	if (menuStyled)
+	{
+		// As wide as the usual field, or the widest binding
+		laidOutSkinGeneration = currentMenuSkin().generation();
+		buttonWidth = OptionsKeyBindingWidget::menuFieldWidth();
+		for (const auto slot : displayedSlots)
+		{
+			const auto& button = keyMappingSlotButtons[static_cast<size_t>(slot)];
+			if (button)
+			{
+				buttonWidth = std::max(buttonWidth, button->idealWidth());
+			}
+		}
+		buttonSpacing = std::max(4, currentMenuSkin().metrics().gap * 2 / 3);
+	}
 
 	auto hasDefaultMapping = [&](size_t slotIndex) -> bool {
 		const auto slot = static_cast<KeyMappingSlot>(slotIndex);
@@ -565,11 +747,20 @@ void OptionsKeyBindingsEdit::updateLayout()
 
 int32_t OptionsKeyBindingsEdit::idealWidth()
 {
+	if (menuStyled && laidOutSkinGeneration != currentMenuSkin().generation())
+	{
+		// The skin changed
+		updateLayout();
+	}
 	return cachedIdealWidth;
 }
 
 int32_t OptionsKeyBindingsEdit::idealHeight()
 {
+	if (menuStyled && laidOutSkinGeneration != currentMenuSkin().generation())
+	{
+		updateLayout();
+	}
 	return cachedIdealHeight;
 }
 
@@ -582,7 +773,51 @@ void OptionsKeyBindingsEdit::update(bool force)
 
 void OptionsKeyBindingsEdit::informAvailable(bool isAvailable)
 {
-	// TODO: Handle disabled?
+	for (const auto& b : keyMappingSlotButtons)
+	{
+		if (b)
+		{
+			b->setAvailable(isAvailable);
+		}
+	}
+}
+
+void OptionsKeyBindingsEdit::setMenuStyled(bool value)
+{
+	menuStyled = value;
+	for (const auto& b : keyMappingSlotButtons)
+	{
+		if (b)
+		{
+			b->setMenuStyled(value);
+		}
+	}
+	updateLayout();
+}
+
+bool OptionsKeyBindingsEdit::handleMenuKey(MenuKey key)
+{
+	// Enter edits the first shown slot
+	if (key != MenuKey::Activate || info.type != KeyMappingType::ASSIGNABLE || displayedSlots.empty())
+	{
+		return false;
+	}
+	return triggerEditModeForSlot(displayedSlots.front());
+}
+
+WzString OptionsKeyBindingsEdit::searchableText()
+{
+	WzString result;
+	for (const auto slot : displayedSlots)
+	{
+		const auto& mapping = mappings[static_cast<size_t>(slot)];
+		if (mapping && !mapping->get().keys.input.isCleared())
+		{
+			result.append(WzString::fromUtf8(mapping->get().toString()));
+			result.append(" ");
+		}
+	}
+	return result;
 }
 
 void OptionsKeyBindingsEdit::addOnChangeHandler(std::function<void(WIDGET&)> handler)
@@ -1071,7 +1306,16 @@ size_t addKeyBindingsToOptionsForm(const std::shared_ptr<KeyOptionsForm>& result
 			result->addSection(OptionsSection(WzString::fromUtf8(inputManager.contexts().get(info.context).getDisplayName()), ""), true);
 		}
 
-		auto optionInfo = OptionInfo(keyFunctionInfoToOptionId(info), WzString::fromUtf8(info.displayName), "");
+		// Under its group's header, "Research Tree: Close" reads as "Close"
+		WzString displayName = WzString::fromUtf8(info.displayName);
+		const std::string contextName = gettext(inputManager.contexts().get(info.context).getDisplayName().c_str());
+		const std::string translatedName = gettext(info.displayName.c_str());
+		const size_t colon = translatedName.find(": ");
+		if (colon != std::string::npos && colon > 0 && contextName.compare(0, colon, translatedName, 0, colon) == 0)
+		{
+			displayName = WzString::fromUtf8(translatedName.substr(colon + 2));
+		}
+		auto optionInfo = OptionInfo(keyFunctionInfoToOptionId(info), displayName, "");
 		if (displaysGamepadSlot)
 		{
 			// editing gamepad bindings requires a connected controller
@@ -1107,8 +1351,8 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 	// Mouse:
 	result->addSection(OptionsSection(N_("Mouse"), ""), true);
 	{
-		auto optionInfo = OptionInfo("controls.mouse.rightClickOrders", N_("Right-Click Orders"), N_("By default, Warzone 2100 uses left-click for both selection and ordering / targeting. If you prefer modern RTS mouse input, set this to On. If you are using a trackpad or touch input, you may want to set this to Off."));
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto optionInfo = OptionInfo("controls.mouse.rightClickOrders", N_("Right-Click Orders"), N_("Classic Warzone 2100 configuration uses left-click for both selection and ordering / targeting.\n\nIf you prefer modern RTS mouse input, set this to On. If you are using a trackpad or touch input, you may want to set this to Off."));
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -1126,14 +1370,14 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("controls.mouse.trapCursor", N_("Trap Cursor"), "");
-		auto valueChanger = OptionsDropdown<TrapCursorMode>::make(
+		auto optionInfo = OptionInfo("controls.mouse.trapCursor", N_("Trap Cursor"), N_("Confine the cursor to the game window during gameplay (when the window has focus)."));
+		auto valueChanger = OptionsPicker<TrapCursorMode>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<TrapCursorMode> result;
 				result.choices = {
 					{ _("Off"), "", TrapCursorMode::Disabled },
 					{ _("On"), "", TrapCursorMode::Enabled },
-					{ _("Auto"), "", TrapCursorMode::Automatic },
+					{ _("Auto"), _("If in fullscreen mode or maximized, trap the cursor during gameplay."), TrapCursorMode::Automatic },
 				};
 				result.setCurrentIdxForValue(war_GetTrapCursor());
 				return result;
@@ -1147,7 +1391,7 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 	}
 	{
 		auto optionInfo = OptionInfo("controls.mouse.coloredCursors", N_("Colored Cursors"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -1165,8 +1409,8 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("controls.mouse.cursorSize", N_("Cursor Size"), "");
-		auto valueChanger = OptionsDropdown<unsigned int>::make(
+		auto optionInfo = OptionInfo("controls.mouse.cursorSize", N_("Cursor Size"), N_("Adjust the in-game cursor size."));
+		auto valueChanger = OptionsPicker<unsigned int>::make(OptionsPickerWidget::Style::Stepper,
 			[]() {
 				OptionChoices<unsigned int> result;
 				result.choices = {
@@ -1195,7 +1439,7 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 	result->addSection(OptionsSection(N_("Touch"), ""), true);
 	{
 		auto optionInfo = OptionInfo("controls.touch.pinchToZoomGesture", N_("Pinch to Zoom"), N_("Enable pinch-to-zoom for the camera (if two-finger / multi-touch input is supported)."));
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -1214,7 +1458,7 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 	}
 	{
 		auto optionInfo = OptionInfo("controls.touch.twoFingerPan", N_("Two-Finger Pan"), N_("Enable panning the camera by dragging two fingers (if two-finger / multi-touch input is supported)."));
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -1234,7 +1478,7 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 
 	{
 		auto optionInfo = OptionInfo("controls.touch.twistToRotate", N_("Twist to Rotate"), N_("Turn the camera by twisting two fingers (if two-finger / multi-touch input is supported)."));
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -1306,7 +1550,7 @@ std::shared_ptr<OptionsForm> makeControlsOptionsForm()
 	{
 		auto optionInfo = OptionInfo("controls.mouse.reverseRotation", N_("Reverse Rotation"), "");
 		optionInfo.addAvailabilityCondition(MouseDragToRotateIsBound);
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -1405,14 +1649,14 @@ public:
 		{
 			return;
 		}
-		const int32_t buttonW = std::min<int32_t>(width(), buttonWidth);
+		const int32_t buttonW = std::min<int32_t>(width(), idealWidth());
 		const int32_t buttonH = button->idealHeight();
 		button->setGeometry(width() - buttonW, (height() - buttonH) / 2, buttonW, buttonH);
 	}
 
 	int32_t idealWidth() override
 	{
-		return buttonWidth;
+		return menuStyled ? button->idealWidth() : buttonWidth;
 	}
 
 	int32_t idealHeight() override
@@ -1432,12 +1676,20 @@ public:
 	}
 	void informAvailable(bool isAvailable) override { }
 	void addOnChangeHandler(std::function<void(WIDGET&)> handler) override { }
+	void setMenuStyled(bool value) override
+	{
+		menuStyled = value;
+		button->setMenuStyled(value);
+		geometryChanged();
+	}
+	WzString searchableText() override { return lastValue; }
 
 private:
 	ValueFunc valueFunc;
 	WzString lastValue;
 	std::shared_ptr<OptionsKeyBindingWidget> button;
 	const int32_t buttonWidth = 110;
+	bool menuStyled = false;
 };
 
 static OptionInfo::AvailabilityResult GamepadModeNotDisabled(const OptionInfo&)
@@ -1457,15 +1709,192 @@ static OptionInfo::AvailabilityResult GamepadSupportsRumble(const OptionInfo&)
 	return result;
 }
 
+// MARK: - The controller card
+
+/// The Gamepad page's card: the connected controller, its battery and vibration, and a button that shows its layout
+class GamepadControllerCard : public WIDGET
+{
+public:
+	static std::shared_ptr<GamepadControllerCard> make();
+
+	int32_t idealWidth() override;
+	int32_t idealHeight() override;
+protected:
+	void run(W_CONTEXT *psContext) override;
+	void display(int xOffset, int yOffset) override;
+	void geometryChanged() override;
+private:
+	void refresh();
+	/// A size from the design, in UI pixels
+	static int32_t design(float px);
+	static WzSize iconSize();
+	int32_t textHeight();
+
+	MenuText name{MenuFont::RowValue};
+	MenuText status{MenuFont::Small};
+	std::shared_ptr<MenuButton> layoutButton;
+	bool connected = false;
+	uint32_t lastRefresh = 0;
+};
+
+std::shared_ptr<GamepadControllerCard> GamepadControllerCard::make()
+{
+	auto card = std::make_shared<GamepadControllerCard>();
+	card->layoutButton = MenuButton::make(_("Controller Layout"), MenuButtonKind::Secondary, MenuIcon::Grid);
+	card->layoutButton->setOnClick([](MenuControl&) {
+		showGamepadLayoutScreen();
+	});
+	card->attach(card->layoutButton);
+	card->refresh();
+	return card;
+}
+
+void GamepadControllerCard::refresh()
+{
+	lastRefresh = wzGetTicks();
+	connected = gamepadIsConnected();
+	layoutButton->setDisabled(!connected);
+	if (!connected)
+	{
+		name.setText(_("No controller connected"));
+		status.setText(_("Plug in or pair a controller to use it."));
+		return;
+	}
+	const char* deviceName = gamepadDeviceName();
+	name.setText((deviceName != nullptr && *deviceName != '\0') ? WzString::fromUtf8(deviceName) : WzString::fromUtf8(_("Controller")));
+	std::vector<std::string> parts = {_("Connected")};
+	const GamepadPowerInfo power = gamepadPowerInfo();
+	switch (power.state)
+	{
+	case GamepadPowerState::OnBattery:
+		if (power.percent >= 0)
+		{
+			parts.push_back(astringf(_("battery %d%%"), power.percent));
+		}
+		break;
+	case GamepadPowerState::Charging:
+		parts.push_back((power.percent >= 0) ? astringf(_("charging %d%%"), power.percent) : std::string(_("charging")));
+		break;
+	case GamepadPowerState::Charged:
+		parts.push_back(_("charged"));
+		break;
+	case GamepadPowerState::Wired:
+		parts.push_back(_("wired"));
+		break;
+	case GamepadPowerState::Unknown:
+		break;
+	}
+	if (gamepadHasRumble())
+	{
+		parts.push_back(_("vibration supported"));
+	}
+	std::string line;
+	for (const auto& part : parts)
+	{
+		line += line.empty() ? part : " \xC2\xB7 " + part;
+	}
+	status.setText(WzString::fromUtf8(line));
+}
+
+int32_t GamepadControllerCard::design(float px)
+{
+	return std::max(1, static_cast<int32_t>(std::lround(px * currentMenuSkin().metrics().scale)));
+}
+
+WzSize GamepadControllerCard::iconSize()
+{
+	// (the controller is drawn 3:2, as wide as two of the rows' icons and more)
+	return WzSize(design(48.f), design(32.f));
+}
+
+int32_t GamepadControllerCard::textHeight()
+{
+	MenuSkin& skin = currentMenuSkin();
+	return name.lineSize(skin) + design(2.f) + status.lineSize(skin);
+}
+
+void GamepadControllerCard::run(W_CONTEXT *)
+{
+	// (the battery changes slowly, and a connection change shows within a second)
+	if (wzGetTicks() - lastRefresh >= 1000 || connected != gamepadIsConnected())
+	{
+		refresh();
+	}
+}
+
+int32_t GamepadControllerCard::idealWidth()
+{
+	MenuSkin& skin = currentMenuSkin();
+	const MenuMetrics& m = skin.metrics();
+	return 2 * m.rowPadX + iconSize().width() + m.rowGap + std::max(name.naturalWidth(skin), status.naturalWidth(skin)) + m.rowGap + layoutButton->idealWidth();
+}
+
+int32_t GamepadControllerCard::idealHeight()
+{
+	// (as the design: 10 above and below the tallest of the icon, the text and the button)
+	return 2 * design(10.f) + std::max({textHeight(), iconSize().height(), layoutButton->idealHeight()});
+}
+
+void GamepadControllerCard::geometryChanged()
+{
+	const int h = std::min(layoutButton->idealHeight(), height());
+	const int w = layoutButton->idealWidth();
+	layoutButton->setGeometry(width() - currentMenuSkin().metrics().rowPadX - w, (height() - h) / 2, w, h);
+}
+
+void GamepadControllerCard::display(int xOffset, int yOffset)
+{
+	MenuSkin& skin = currentMenuSkin();
+	const MenuMetrics& m = skin.metrics();
+	const MenuColors& c = skin.colors();
+	const WzRect rect(xOffset + x(), yOffset + y(), width(), height());
+	if (skin.id() == MenuSkinId::Classic)
+	{
+		skin.drawCard(rect, MenuState());
+	}
+	else
+	{
+		// A touch lighter than the panel, so it stands apart from the rows under it
+		skin.drawCard(rect, pal_RGBA(255, 255, 255, 8), c.divider);
+	}
+	const WzSize icon = iconSize();
+	const int iconX = rect.x() + m.rowPadX;
+	const int iconY = rect.y() + (rect.height() - icon.height()) / 2;
+	if (!drawGameVectorImage("images/menu/controller.svg", static_cast<float>(iconX), static_cast<float>(iconY), static_cast<float>(icon.width()), static_cast<float>(icon.height()), connected ? c.accent : c.label, 0.f, true))
+	{
+		const int side = icon.height();
+		skin.drawIcon(MenuIcon::Gamepad, WzRect(iconX + (icon.width() - side) / 2, iconY, side, side), connected ? c.accent : c.label);
+	}
+	const int textX = iconX + icon.width() + m.rowGap;
+	const int textRight = xOffset + layoutButton->x() - m.rowGap;
+	const int nameH = name.lineSize(skin);
+	const int statusH = status.lineSize(skin);
+	const int top = rect.y() + (rect.height() - textHeight()) / 2;
+	name.drawLeft(skin, WzRect(textX, top, std::max(0, textRight - textX), nameH), connected ? c.text : c.text2);
+	// A dot, green while connected
+	const int statusY = top + nameH + design(2.f);
+	const int dot = design(7.f);
+	const int dotY = statusY + (statusH - dot) / 2;
+	UiBoxStyle dotStyle;
+	dotStyle.shape = UiBoxShape::Rounded;
+	dotStyle.corners = glm::vec4(dot / 2.f);
+	dotStyle.soften = 0.f;
+	dotStyle.fill = connected ? c.good : c.label;
+	pie_DrawRoundedBox(static_cast<float>(textX), static_cast<float>(dotY), static_cast<float>(textX + dot), static_cast<float>(dotY + dot), dotStyle);
+	const int statusX = textX + dot + design(6.f);
+	status.drawLeft(skin, WzRect(statusX, statusY, std::max(0, textRight - statusX), statusH), c.text2);
+}
+
 std::shared_ptr<OptionsForm> makeGamepadOptionsForm()
 {
 	auto result = KeyOptionsForm::make();
 	result->setRefreshOnGamepadConnectionChanges(true);
 
+	result->addCard(GamepadControllerCard::make());
 	result->addSection(OptionsSection(N_("Gamepad"), ""), true);
 	{
 		auto optionInfo = OptionInfo("gamepad.mode", N_("Gamepad Support"), "");
-		auto valueChanger = OptionsDropdown<GamepadMode>::make(
+		auto valueChanger = OptionsPicker<GamepadMode>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<GamepadMode> result;
 				result.choices = {
@@ -1523,7 +1952,7 @@ std::shared_ptr<OptionsForm> makeGamepadOptionsForm()
 	{
 		auto optionInfo = OptionInfo("gamepad.invertRightStick", N_("Invert Right Stick Vertical"), "");
 		optionInfo.addAvailabilityCondition(GamepadModeNotDisabled);
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -1540,7 +1969,7 @@ std::shared_ptr<OptionsForm> makeGamepadOptionsForm()
 	{
 		auto optionInfo = OptionInfo("gamepad.swapSticks", N_("Swap Sticks"), N_("Moves the cursor with the right stick and the camera with the left stick"));
 		optionInfo.addAvailabilityCondition(GamepadModeNotDisabled);
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -1558,7 +1987,7 @@ std::shared_ptr<OptionsForm> makeGamepadOptionsForm()
 		auto optionInfo = OptionInfo("gamepad.rumble", N_("Vibration"), N_("Rumble the controller when your forces come under attack or are destroyed"));
 		optionInfo.addAvailabilityCondition(GamepadModeNotDisabled);
 		optionInfo.addAvailabilityCondition(GamepadSupportsRumble);
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -1575,7 +2004,7 @@ std::shared_ptr<OptionsForm> makeGamepadOptionsForm()
 	{
 		auto optionInfo = OptionInfo("gamepad.showLayoutOnConnect", N_("Show Layout On Connect"), N_("Show the controller layout overlay the first time a controller model is connected"));
 		optionInfo.addAvailabilityCondition(GamepadModeNotDisabled);
-		auto valueChanger = OptionsDropdown<bool>::make(
+		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
 				result.choices = {
@@ -1589,24 +2018,11 @@ std::shared_ptr<OptionsForm> makeGamepadOptionsForm()
 		);
 		result->addOption(optionInfo, valueChanger, true);
 	}
-	{
-		auto optionInfo = OptionInfo("gamepad.viewLayout", N_("Controller Layout"), N_("View the connected controller's layout and current bindings"));
-		optionInfo.addAvailabilityCondition(GamepadIsConnectedAvailability);
-		auto valueChanger = OptionsButton::make(
-			[](OptionsButton& but) {
-				but.setString(_("View Controller Layout"));
-			}, false
-		);
-		valueChanger->addOnClickHandler([](W_BUTTON&) {
-			showGamepadLayoutScreen();
-		});
-		result->addOption(optionInfo, valueChanger, true);
-	}
 
 	result->addSection(OptionsSection(N_("On-Screen Keyboard"), N_("A keyboard for entering text with a gamepad or touch")), true);
 	{
 		auto optionInfo = OptionInfo("onScreenKeyboard.mode", N_("On-Screen Keyboard"), N_("When to show a keyboard on screen while editing text"));
-		auto valueChanger = OptionsDropdown<VirtualKeyboardMode>::make(
+		auto valueChanger = OptionsPicker<VirtualKeyboardMode>::make(OptionsPickerWidget::Style::Segments,
 			[]() {
 				OptionChoices<VirtualKeyboardMode> result;
 				result.choices = {

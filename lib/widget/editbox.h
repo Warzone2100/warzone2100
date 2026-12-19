@@ -75,7 +75,14 @@ public:
 	void setString(WzString string) override;
 	void setPlaceholder(WzString value);
 	void setPlaceholderTextColor(optional<PIELIGHT> fixedPlaceholderTextColor);
+	/// The text's and the cursor's colors (instead of the form colors)
+	void setTextColor(optional<PIELIGHT> color);
+	void setCursorColor(optional<PIELIGHT> color);
+	/// Shows a dot for each character in place of the text (ex. for a password)
+	void setMasked(bool value);
 	void setMaxStringSize(int size);
+	/// Enter types a new line, and Ctrl+Enter finishes (for a box that draws the text over several lines itself)
+	void setMultiline(bool value) { multiline = value; }
 
 	void setTip(std::string string) override;
 	std::string getTip() override
@@ -95,6 +102,10 @@ public:
 
 	typedef std::function<bool (W_EDITBOX&)> OnTabHandler; // Returns true if the editbox should be done processing the current input
 	void setOnTabHandler(const OnTabHandler& func);
+
+	/// Up (-1) and Down (1), for a box whose owner lays the text out over several lines
+	typedef std::function<void (W_EDITBOX&, int direction)> OnVerticalMoveHandler;
+	void setOnVerticalMoveHandler(const OnVerticalMoveHandler& func) { onVerticalMove = func; }
 
 	UDWORD		state;						// The current edit box state
 	WzString	aText;						// The text in the edit box
@@ -118,15 +129,25 @@ private:
 	void delCharLeft();
 	bool insertChar(WzUniCodepoint ch);
 	bool overwriteChar(WzUniCodepoint ch);
+	/// Whether the character can go in the text: one the font can draw, a line break in a multiline box, or anything
+	/// in a masked box (its bullets are drawn, not its characters)
+	bool canTake(uint32_t codepoint) const;
 	void fitStringStart();  // Calculate how much of the start of a string can fit into the edit box
 	void fitStringEnd();
 	void setCursorPosPixels(int xPos);
 	void pasteFromClipboard();
+	/// The text as the box shows it
+	WzString shownText() const;
 
 	PIELIGHT boxColourFirst, boxColourSecond, boxColourBackground;
 	optional<PIELIGHT> fixedPlaceholderTextColor;
+	optional<PIELIGHT> fixedTextColor;
+	optional<PIELIGHT> fixedCursorColor;
 	EditBoxDisplayCache displayCache;
 	bool suppressAudioCallback = false;
+	bool masked = false;
+	bool multiline = false;
+	OnVerticalMoveHandler onVerticalMove = nullptr;
 	OnReturnHandler	onRetHandler = nullptr;
 	OnTabHandler onTabHandler = nullptr;
 	OnReturnHandler onEscHandler = nullptr;

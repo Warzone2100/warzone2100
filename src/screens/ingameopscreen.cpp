@@ -30,6 +30,7 @@
 #include "../loop.h"
 #include "../mission.h"
 #include "../intdisplay.h"
+#include "../hud/hudwindow.h"
 
 struct WzInGameOptionsScreen;
 
@@ -45,9 +46,9 @@ protected:
 	WzInGameOptionsScreen_CLICKFORM(W_FORMINIT const *init);
 	WzInGameOptionsScreen_CLICKFORM();
 	~WzInGameOptionsScreen_CLICKFORM();
-	void initialize(const std::shared_ptr<WIDGET>& displayForm);
+	void initialize(const std::shared_ptr<WIDGET>& displayForm, const WzString& title);
 public:
-	static std::shared_ptr<WzInGameOptionsScreen_CLICKFORM> make(const std::shared_ptr<WIDGET>& displayForm, UDWORD formID = 0);
+	static std::shared_ptr<WzInGameOptionsScreen_CLICKFORM> make(const std::shared_ptr<WIDGET>& displayForm, const WzString& title, UDWORD formID = 0);
 	void clicked(W_CONTEXT *psContext, WIDGET_KEY key) override;
 	void display(int xOffset, int yOffset) override;
 	void run(W_CONTEXT *psContext) override;
@@ -82,7 +83,7 @@ protected:
 
 public:
 	typedef std::function<void ()> OnCloseFunc;
-	static std::shared_ptr<WzInGameOptionsScreen> make(const std::shared_ptr<WIDGET>& displayForm, const OnCloseFunc& onCloseFunction);
+	static std::shared_ptr<WzInGameOptionsScreen> make(const std::shared_ptr<WIDGET>& displayForm, const WzString& title, const OnCloseFunc& onCloseFunction);
 	void reopeningScreen(const OnCloseFunc& onCloseFunction);
 
 public:
@@ -110,7 +111,7 @@ WzInGameOptionsScreen_CLICKFORM::WzInGameOptionsScreen_CLICKFORM() : W_CLICKFORM
 WzInGameOptionsScreen_CLICKFORM::~WzInGameOptionsScreen_CLICKFORM()
 { }
 
-std::shared_ptr<WzInGameOptionsScreen_CLICKFORM> WzInGameOptionsScreen_CLICKFORM::make(const std::shared_ptr<WIDGET>& displayForm, UDWORD formID)
+std::shared_ptr<WzInGameOptionsScreen_CLICKFORM> WzInGameOptionsScreen_CLICKFORM::make(const std::shared_ptr<WIDGET>& displayForm, const WzString& title, UDWORD formID)
 {
 	W_FORMINIT sInit;
 	sInit.id = formID;
@@ -129,7 +130,7 @@ std::shared_ptr<WzInGameOptionsScreen_CLICKFORM> WzInGameOptionsScreen_CLICKFORM
 		make_shared_enabler(W_FORMINIT const *init): WzInGameOptionsScreen_CLICKFORM(init) {}
 	};
 	auto widget = std::make_shared<make_shared_enabler>(&sInit);
-	widget->initialize(displayForm);
+	widget->initialize(displayForm, title);
 	return widget;
 }
 
@@ -166,6 +167,9 @@ public:
 		return iV_GetTextWidth(pText, FontID) + (GuideNavBarButtonHorizontalPadding * 2);
 	}
 
+	/// Drawn as the HUD skin's close button, outside the Classic skin
+	void setHudClose() { hudClose = true; }
+
 	// Display the text, shrunk to fit, with a faint border around it (that gets bright when highlighted)
 	virtual void display(int xOffset, int yOffset) override
 	{
@@ -180,6 +184,12 @@ public:
 		bool isDown = (getState() & (WBUT_DOWN | WBUT_LOCK | WBUT_CLICKLOCK)) != 0;
 		bool isDisabled = (state & WBUT_DISABLE) != 0;
 		bool isHighlight = (state & WBUT_HIGHLIGHT) != 0;
+
+		if (hudClose && hudWindowSkinned())
+		{
+			hudDrawWindowCloseButton(WzRect(xPos, yPos, w, h), isHighlight || isDown);
+			return;
+		}
 
 		// Draw background (if needed)
 		optional<PIELIGHT> backColor;
@@ -265,6 +275,7 @@ private:
 	int imageDimensions = 16;
 	int lastWidgetWidth = 0;
 	bool isTruncated = false;
+	bool hudClose = false;
 };
 
 class InGameOptionsTitleBar : public WIDGET
@@ -273,12 +284,12 @@ public:
 	typedef std::function<void ()> OnCloseFunc;
 protected:
 	InGameOptionsTitleBar(): WIDGET() {}
-	void initialize(const OnCloseFunc& onCloseHandler);
+	void initialize(const WzString& title, const OnCloseFunc& onCloseHandler);
 protected:
 	virtual void geometryChanged() override;
 	virtual void display(int xOffset, int yOffset) override;
 public:
-	static std::shared_ptr<InGameOptionsTitleBar> make(const OnCloseFunc& onCloseHandler);
+	static std::shared_ptr<InGameOptionsTitleBar> make(const WzString& title, const OnCloseFunc& onCloseHandler);
 
 	virtual int32_t idealHeight() override;
 
@@ -287,27 +298,31 @@ private:
 	void triggerCloseHandler();
 
 private:
-	std::shared_ptr<W_BUTTON> m_closeButton;
+	std::shared_ptr<InGameOptionsTitleBarButton> m_closeButton;
 	OnCloseFunc m_onCloseHandler;
+	WzString m_titleText;
+	WzText m_title;
 };
 
-std::shared_ptr<InGameOptionsTitleBar> InGameOptionsTitleBar::make(const OnCloseFunc& onCloseHandler)
+std::shared_ptr<InGameOptionsTitleBar> InGameOptionsTitleBar::make(const WzString& title, const OnCloseFunc& onCloseHandler)
 {
 	class make_shared_enabler: public InGameOptionsTitleBar {};
 	auto result = std::make_shared<make_shared_enabler>();
-	result->initialize(onCloseHandler);
+	result->initialize(title, onCloseHandler);
 	return result;
 }
 
-void InGameOptionsTitleBar::initialize(const OnCloseFunc& onCloseHandler)
+void InGameOptionsTitleBar::initialize(const WzString& title, const OnCloseFunc& onCloseHandler)
 {
 	m_onCloseHandler = onCloseHandler;
+	m_titleText = title;
 
 	std::weak_ptr<InGameOptionsTitleBar> weakSelf(std::dynamic_pointer_cast<InGameOptionsTitleBar>(shared_from_this()));
 
 	// Close button
 	m_closeButton = InGameOptionsTitleBarButton::make(WzString::fromUtf8("\u2715"), font_regular); // ✕
 	m_closeButton->setTip(_("Close"));
+	m_closeButton->setHudClose();
 	attach(m_closeButton);
 	m_closeButton->addOnClickHandler([weakSelf](W_BUTTON&) {
 		auto strongSelf = weakSelf.lock();
@@ -322,6 +337,12 @@ void InGameOptionsTitleBar::display(int xOffset, int yOffset)
 	int y0 = y() + yOffset;
 	int h = height();
 	int w = width();
+	if (hudWindowSkinned())
+	{
+		m_title.setText(m_titleText, font_medium_bold);
+		hudDrawWindowTitleBar(WzRect(x0, y0, w, h), m_title, x0 + HUD_WINDOW_PAD_X);
+		return;
+	}
 	iV_Line(x0, y0 + h, x0 + w, y0 + h, pal_RGBA(0,0,0,150));
 }
 
@@ -334,6 +355,13 @@ void InGameOptionsTitleBar::updateLayout()
 {
 	int w = width();
 	int h = height();
+
+	if (hudWindowSkinned())
+	{
+		const WzRect close = hudWindowCloseRect(w, h);
+		m_closeButton->setGeometry(close.x(), close.y(), close.width(), close.height());
+		return;
+	}
 
 	int widgetHeight = h - (GuideNavBarButtonHorizontalPadding * 2);
 	int widgetY0 = (h - widgetHeight) / 2;
@@ -352,7 +380,7 @@ void InGameOptionsTitleBar::triggerCloseHandler()
 
 int32_t InGameOptionsTitleBar::idealHeight()
 {
-	return 30;
+	return hudWindowSkinned() ? HUD_WINDOW_TITLE_HEIGHT : 30;
 }
 
 class InGameOptionsBaseForm : public IntFormAnimated
@@ -360,21 +388,24 @@ class InGameOptionsBaseForm : public IntFormAnimated
 protected:
 	InGameOptionsBaseForm()
 	: IntFormAnimated(true)
-	{ }
-	void initialize(const std::shared_ptr<WIDGET>& displayForm_, const std::function<void ()>& onCloseFunc)
 	{
-		titleBar = InGameOptionsTitleBar::make(onCloseFunc);
+		setHudSkinnedOpaque();
+	}
+	void initialize(const std::shared_ptr<WIDGET>& displayForm_, const WzString& title, const std::function<void ()>& onCloseFunc)
+	{
+		laidOutSkinned = hudWindowSkinned();
+		titleBar = InGameOptionsTitleBar::make(title, onCloseFunc);
 		attach(titleBar);
 
 		displayForm = displayForm_;
 		attach(displayForm);
 	}
 public:
-	static std::shared_ptr<InGameOptionsBaseForm> make(const std::shared_ptr<WIDGET>& displayForm, const std::function<void ()>& onCloseFunc)
+	static std::shared_ptr<InGameOptionsBaseForm> make(const std::shared_ptr<WIDGET>& displayForm, const WzString& title, const std::function<void ()>& onCloseFunc)
 	{
 		class make_shared_enabler: public InGameOptionsBaseForm {};
 		auto result = std::make_shared<make_shared_enabler>();
-		result->initialize(displayForm, onCloseFunc);
+		result->initialize(displayForm, title, onCloseFunc);
 		return result;
 	}
 	void geometryChanged() override
@@ -394,23 +425,55 @@ public:
 	{
 		return titleBar->idealHeight() + displayForm->idealHeight() + (internalFormPadding * 2);
 	}
+	void display(int xOffset, int yOffset) override
+	{
+		IntFormAnimated::display(xOffset, yOffset);
+		if (laidOutSkinned != hudWindowSkinned())
+		{
+			// The HUD skin was changed (ex. by the HUD Preset here): the title bar is laid out again for it
+			laidOutSkinned = hudWindowSkinned();
+			std::weak_ptr<WIDGET> weakSelf = shared_from_this();
+			widgScheduleTask([weakSelf]() {
+				auto self = std::static_pointer_cast<InGameOptionsBaseForm>(weakSelf.lock());
+				if (self == nullptr)
+				{
+					return;
+				}
+				if (self->onRelayout)
+				{
+					self->onRelayout();
+				}
+				self->geometryChanged();
+			});
+		}
+	}
+	/// Lays the screen around it out again (ex. when its title bar changes height)
+	std::function<void ()> onRelayout;
 private:
+	bool laidOutSkinned = false;
 	std::shared_ptr<InGameOptionsTitleBar> titleBar;
 	std::shared_ptr<WIDGET> displayForm;
 	int32_t internalFormPadding = 1;
 };
 
-void WzInGameOptionsScreen_CLICKFORM::initialize(const std::shared_ptr<WIDGET>& displayForm_)
+void WzInGameOptionsScreen_CLICKFORM::initialize(const std::shared_ptr<WIDGET>& displayForm_, const WzString& title)
 {
 	auto weakSelf = std::weak_ptr<WzInGameOptionsScreen_CLICKFORM>(std::dynamic_pointer_cast<WzInGameOptionsScreen_CLICKFORM>(shared_from_this()));
 
-	wrapperForm = InGameOptionsBaseForm::make(displayForm_, [weakSelf]() {
+	auto baseForm = InGameOptionsBaseForm::make(displayForm_, title, [weakSelf]() {
 		widgScheduleTask([weakSelf](){
 			auto strongSelf = weakSelf.lock();
 			ASSERT_OR_RETURN(, strongSelf != nullptr, "No parent?");
 			strongSelf->handleCloseButtonPressed();
 		});
 	});
+	wrapperForm = baseForm;
+	baseForm->onRelayout = [weakSelf]() {
+		if (auto strongSelf = weakSelf.lock())
+		{
+			strongSelf->recalcLayout();
+		}
+	};
 	attach(wrapperForm);
 	recalcLayout();
 }
@@ -503,10 +566,10 @@ void WzInGameOptionsScreen_CLICKFORM::run(W_CONTEXT *psContext)
 	}
 }
 
-std::shared_ptr<WzInGameOptionsScreen> WzInGameOptionsScreen::make(const std::shared_ptr<WIDGET>& displayForm, const OnCloseFunc& _onCloseFunc)
+std::shared_ptr<WzInGameOptionsScreen> WzInGameOptionsScreen::make(const std::shared_ptr<WIDGET>& displayForm, const WzString& title, const OnCloseFunc& _onCloseFunc)
 {
 	class make_shared_enabler: public WzInGameOptionsScreen {};
-	auto newRootFrm = WzInGameOptionsScreen_CLICKFORM::make(displayForm);
+	auto newRootFrm = WzInGameOptionsScreen_CLICKFORM::make(displayForm, title);
 	auto screen = std::make_shared<make_shared_enabler>();
 	screen->initialize(newRootFrm);
 	screen->onCloseFunc = _onCloseFunc;
@@ -622,14 +685,14 @@ void WzInGameOptionsScreen::unpauseGameIfNeeded()
 
 // MARK: -
 
-void showInGameOptionsScreen(const std::shared_ptr<W_SCREEN>& onTopOfScreen, const std::shared_ptr<WIDGET>& displayForm, const std::function<void ()>& onCloseFunc)
+void showInGameOptionsScreen(const std::shared_ptr<W_SCREEN>& onTopOfScreen, const std::shared_ptr<WIDGET>& displayForm, const WzString& title, const std::function<void ()>& onCloseFunc)
 {
 	if (auto strongCurrent = previousInGameOptionsScreen.lock())
 	{
 		strongCurrent->closeScreen(true);
 		previousInGameOptionsScreen.reset();
 	}
-	auto newScreen = WzInGameOptionsScreen::make(displayForm, onCloseFunc);
+	auto newScreen = WzInGameOptionsScreen::make(displayForm, title, onCloseFunc);
 	widgRegisterOverlayScreenOnTopOfScreen(newScreen, onTopOfScreen);
 	previousInGameOptionsScreen = newScreen;
 }

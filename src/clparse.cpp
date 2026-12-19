@@ -54,6 +54,7 @@
 #include "version.h"
 #include "lib/sequence/video_decoder.h"
 #include "warzoneconfig.h"
+#include "titleui/menuscene/menuscene.h"
 #include "wrappers.h"
 #include "multilobbycommands.h"
 #include "gamehistorylogger.h"
@@ -214,13 +215,13 @@ void SetStdOutToConsole_Win()
 
 #endif /* defined(WZ_OS_WIN) */
 
-static void poptPrintHelp(poptContext ctx, FILE *output)
+static void poptPrintHelp(poptContext ctx, FILE *output, bool listHidden = false)
 {
 	// TRANSLATORS: Summary of commandline option syntax
 	fprintf(output, _("Usage: %s [OPTION...]\n"), ctx->argv[0]);
 	for (int i = 0; i < ctx->size; i++)
 	{
-		if (ctx->table[i].hidden)
+		if (ctx->table[i].hidden && !listHidden)
 		{
 			continue;
 		}
@@ -368,6 +369,7 @@ typedef enum
 	CLI_FULLSCREEN,
 	CLI_GAME,
 	CLI_HELP,
+	CLI_HELP_DEV,
 	CLI_MOD_GLOB,
 	CLI_MOD_CA,
 	CLI_MOD_MP,
@@ -423,6 +425,16 @@ typedef enum
 	CLI_TEXTURECOMPRESSION,
 	CLI_NOTEXTURECOMPRESSION,
 	CLI_GFXBACKEND,
+	CLI_MENU_BACKGROUND,
+	CLI_MENU_SCENE_QUALITY,
+	CLI_MENU_SCENE_DIRECT,
+	CLI_MENU_SCENE_CAPTURE,
+	CLI_MENU_OCCASION,
+	CLI_MENU_TIMINGS,
+	CLI_MENU_TIMINGS_FRAME,
+	CLI_MENU_RES_CAP,
+	CLI_MENU_DATE,
+	CLI_MENU_FORMATION,
 	CLI_VIDEODECODER,
 	CLI_GFXDEBUG,
 	CLI_GAMEPAD,
@@ -460,6 +472,7 @@ typedef enum
 	CLI_GAMELOG_OUTPUTNAMING,
 	CLI_GAMELOG_FRAMEINTERVAL,
 	CLI_GAMETIMELIMITMINUTES,
+	CLI_UNITLIMIT,
 	CLI_CONVERT_SPECULAR_MAP,
 	CLI_DEBUG_VERBOSE_SYNCLOG_OUTPUT,
 	CLI_ALLOW_VULKAN_IMPLICIT_LAYERS,
@@ -494,6 +507,7 @@ static const struct poptOption *getOptionsTable()
 		{ "fullscreen", POPT_ARG_NONE, CLI_FULLSCREEN, N_("Play in fullscreen mode"),           nullptr },
 		{ "game", POPT_ARG_STRING, CLI_GAME,       N_("Load a specific game mode"),         N_("level name") },
 		{ "help",  POPT_ARG_NONE, CLI_HELP,       N_("Show options and exit"),             nullptr },
+		{ "help-dev", POPT_ARG_NONE, CLI_HELP_DEV, "Show every option, with the test and debug ones --help leaves out, and exit", nullptr, true },
 		{ "mod", POPT_ARG_STRING, CLI_MOD_GLOB,   N_("Enable a global mod"),               N_("mod") },
 		{ "mod_ca", POPT_ARG_STRING, CLI_MOD_CA,     N_("Enable a campaign only mod"),        N_("mod") },
 		{ "mod_mp", POPT_ARG_STRING, CLI_MOD_MP,     N_("Enable a multiplay only mod"),       N_("mod") },
@@ -549,6 +563,16 @@ static const struct poptOption *getOptionsTable()
 		{ "host", POPT_ARG_NONE, CLI_HOSTLAUNCH, N_("Go directly to host screen"),        nullptr },
 		{ "texturecompression", POPT_ARG_NONE, CLI_TEXTURECOMPRESSION, N_("Enable texture compression"), nullptr },
 		{ "notexturecompression", POPT_ARG_NONE, CLI_NOTEXTURECOMPRESSION, N_("Disable texture compression"), nullptr },
+		{ "menu-background", POPT_ARG_STRING, CLI_MENU_BACKGROUND, N_("Main menu background for this session (not saved)"), "(classic, designbay, minimal)" },
+		{ "menu-scene-quality", POPT_ARG_STRING, CLI_MENU_SCENE_QUALITY, "Design Bay quality for this session (not saved)", "(auto, low, live, medium, high)", true },
+		{ "menu-scene-direct", POPT_ARG_NONE, CLI_MENU_SCENE_DIRECT, "Debug: draw the Design Bay without its render-graph passes", nullptr, true },
+		{ "menu-scene-capture", POPT_ARG_STRING, CLI_MENU_SCENE_CAPTURE, "Debug: a reproducible Design Bay run, frozen at a scene time", "SECONDS[:SEED[:STEP[:FROM-TO]]]", true },
+		{ "menu-scene-timings", POPT_ARG_NONE, CLI_MENU_TIMINGS, "Debug: show the Design Bay's GPU time per render pass (this session)", nullptr, true },
+		{ "menu-scene-timings-frame", POPT_ARG_NONE, CLI_MENU_TIMINGS_FRAME, "Debug: as --menu-scene-timings, with only the GPU's frame span and the frame interval (no pass timed)", nullptr, true },
+		{ "menu-scene-res-cap", POPT_ARG_STRING, CLI_MENU_RES_CAP, "The most pixels the Design Bay draws, for this session (default 2560x1440)", "WIDTHxHEIGHT|off", true },
+		{ "menu-occasion", POPT_ARG_STRING, CLI_MENU_OCCASION, "Debug: show this Design Bay occasion, whatever the date", "(an occasion id, none)", true },
+		{ "menu-date", POPT_ARG_STRING, CLI_MENU_DATE, "Debug: the local date (and time) the Design Bay goes by", "YYYY-MM-DD[THH:MM]", true },
+		{ "menu-scene-formation", POPT_ARG_STRING, CLI_MENU_FORMATION, "Debug: show a formation of units from a file on the title screen, as a setup screen would", "FILE.json", true },
 		{ "gfxbackend", POPT_ARG_STRING, CLI_GFXBACKEND, N_("Set gfx backend"),
 			"(opengl, opengles"
 #if defined(WZ_VULKAN_ENABLED)
@@ -600,6 +624,7 @@ static const struct poptOption *getOptionsTable()
 		{ "gamelog-outputnaming", POPT_ARG_STRING, CLI_GAMELOG_OUTPUTNAMING, N_("Game history log output naming"), "[default, autohosterclassic]"},
 		{ "gamelog-frameinterval", POPT_ARG_STRING, CLI_GAMELOG_FRAMEINTERVAL, N_("Game history log frame interval"), N_("interval in seconds")},
 		{ "gametimelimit", POPT_ARG_STRING, CLI_GAMETIMELIMITMINUTES, N_("Multiplayer game time limit (in minutes)"), N_("number of minutes")},
+		{ "unitlimit", POPT_ARG_STRING, CLI_UNITLIMIT, N_("Multiplayer unit limit (per player)"), N_("number of units (100-500)")},
 		{ "convert-specular-map", POPT_ARG_STRING, CLI_CONVERT_SPECULAR_MAP, N_("Convert a specular-map .png to a luma, single-channel, grayscale .png (and exit)"), "inputpath/filename.png:outputpath/filename.png" },
 		{ "debug-verbose-sync-logs-until", POPT_ARG_STRING, CLI_DEBUG_VERBOSE_SYNCLOG_OUTPUT, nullptr, nullptr },
 		{ "allow-vulkan-implicit-layers", POPT_ARG_NONE, CLI_ALLOW_VULKAN_IMPLICIT_LAYERS, N_("Allow Vulkan implicit layers (that may be default-disabled due to potential crashes or bugs)"), nullptr },
@@ -787,6 +812,10 @@ ParseCLIEarlyResult ParseCommandLineEarly(int argc, const char * const *argv)
 			poptPrintHelp(poptCon, stdout);
 			return ParseCLIEarlyResult::HANDLED_QUIT_EARLY_COMMAND;
 
+		case CLI_HELP_DEV:
+			poptPrintHelp(poptCon, stdout, true);
+			return ParseCLIEarlyResult::HANDLED_QUIT_EARLY_COMMAND;
+
 		case CLI_VERSION:
 			printf("Warzone 2100 - %s\n", version_getFormattedVersionString());
 			printf("%s, %s\n", version_getProjectCopyrightNotice(), version_getOriginalReleaseCopyrightNotice());
@@ -929,6 +958,7 @@ bool ParseCommandLine(int argc, const char * const *argv)
 		case CLI_FLUSHDEBUGSTDERR:
 		case CLI_CONFIGDIR:
 		case CLI_HELP:
+		case CLI_HELP_DEV:
 		case CLI_VERSION:
 		case CLI_GAMESTATE_SELFTEST:
 #if defined(WZ_OS_WIN)
@@ -1408,6 +1438,144 @@ bool ParseCommandLine(int argc, const char * const *argv)
 			wz_texture_compression = false;
 			break;
 
+		case CLI_MENU_BACKGROUND:
+			{
+				token = poptGetOptArg(poptCon);
+				if (token == nullptr)
+				{
+					qFatal("Missing menu background value");
+				}
+				const std::string value(token);
+				if (value == "classic")
+				{
+					menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE::CLASSIC);
+				}
+				else if (value == "designbay")
+				{
+					menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE::DESIGN_BAY);
+				}
+				else if (value == "minimal")
+				{
+					menuScene_SetCommandLineOverride(MENU_BACKGROUND_MODE::DESIGN_BAY_MINIMAL_MOTION);
+				}
+				else
+				{
+					qFatal("Invalid menu background value (expected classic, designbay or minimal)");
+				}
+				break;
+			}
+
+		case CLI_MENU_SCENE_QUALITY:
+			{
+				token = poptGetOptArg(poptCon);
+				const std::string value = (token != nullptr) ? std::string(token) : std::string();
+				if (value == "low")
+				{
+					menuScene_SetQualityOverride(MENU_SCENE_QUALITY::LOW);
+				}
+				else if (value == "medium")
+				{
+					menuScene_SetQualityOverride(MENU_SCENE_QUALITY::MEDIUM);
+				}
+				else if (value == "high")
+				{
+					menuScene_SetQualityOverride(MENU_SCENE_QUALITY::HIGH);
+				}
+				else if (value == "live")
+				{
+					menuScene_SetQualityOverride(MENU_SCENE_QUALITY::LIVE);
+				}
+				else if (value == "auto")
+				{
+					menuScene_SetQualityOverride(MENU_SCENE_QUALITY::AUTO);
+				}
+				else
+				{
+					qFatal("Invalid menu scene quality (expected auto, low, live, medium or high)");
+				}
+				break;
+			}
+
+		case CLI_MENU_SCENE_DIRECT:
+			war_setMenuSceneForceDirect(true);
+			break;
+
+		case CLI_MENU_SCENE_CAPTURE:
+			{
+				token = poptGetOptArg(poptCon);
+				double seconds = 0.0;
+				unsigned int seed = 1;
+				double step = 1.0 / 30.0;
+				double behindFrom = 0.0;
+				double behindTo = 0.0;
+				if (token == nullptr || sscanf(token, "%lf:%u:%lf:%lf-%lf", &seconds, &seed, &step, &behindFrom, &behindTo) < 1 || seconds <= 0.0 || step <= 0.0)
+				{
+					qFatal("Invalid menu scene capture (expected SECONDS[:SEED[:STEP[:FROM-TO]]])");
+				}
+				menuScene_SetCapture(seconds, seed, step, behindFrom, behindTo);
+				break;
+			}
+
+		case CLI_MENU_TIMINGS:
+			menuScene_SetTimingsOverride(true);
+			break;
+
+		case CLI_MENU_TIMINGS_FRAME:
+			menuScene_SetTimingsFrameOnlyOverride(true);
+			break;
+
+		case CLI_MENU_RES_CAP:
+			{
+				token = poptGetOptArg(poptCon);
+				const std::string value = (token != nullptr) ? std::string(token) : std::string();
+				unsigned int width = 0, height = 0;
+				if (value == "off")
+				{
+					menuScene_SetResolutionCap(0, 0);
+				}
+				else if (sscanf(value.c_str(), "%ux%u", &width, &height) == 2 && width >= 64 && height >= 64)
+				{
+					menuScene_SetResolutionCap(width, height);
+				}
+				else
+				{
+					qFatal("Invalid menu scene resolution cap (expected WIDTHxHEIGHT of at least 64x64, or off)");
+				}
+				break;
+			}
+
+		case CLI_MENU_OCCASION:
+			{
+				token = poptGetOptArg(poptCon);
+				if (token == nullptr || *token == '\0')
+				{
+					qFatal("Missing menu occasion (expected an occasion id, or none)");
+				}
+				menuScene_SetOccasionOverride(token);
+				break;
+			}
+
+		case CLI_MENU_DATE:
+			{
+				token = poptGetOptArg(poptCon);
+				if (token == nullptr || !menuScene_SetDateOverride(token))
+				{
+					qFatal("Invalid menu date (expected YYYY-MM-DD[THH:MM])");
+				}
+				break;
+			}
+
+		case CLI_MENU_FORMATION:
+			{
+				token = poptGetOptArg(poptCon);
+				if (token == nullptr)
+				{
+					qFatal("Expected a formation file");
+				}
+				menuScene_SetFormationFile(token);
+				break;
+			}
+
 		case CLI_GFXBACKEND:
 			{
 				// retrieve the backend
@@ -1861,6 +2029,24 @@ bool ParseCommandLine(int argc, const char * const *argv)
 			}
 			war_setMPGameTimeLimitMinutes(static_cast<uint32_t>(token_intval));
 			game.gameTimeLimitMinutes = war_getMPGameTimeLimitMinutes();
+			break;
+		}
+
+		case CLI_UNITLIMIT:
+		{
+			token = poptGetOptArg(poptCon);
+			if (token == nullptr)
+			{
+				qFatal("Bad unit limit");
+			}
+			char *end = nullptr;
+			const long value = strtol(token, &end, 10);
+			if (end == token || *end != '\0' || value < UNIT_LIMIT_MIN || value > UNIT_LIMIT_MAX)
+			{
+				qFatal("Invalid unit limit \"%s\": expected a number from %u to %u", token, (unsigned)UNIT_LIMIT_MIN, (unsigned)UNIT_LIMIT_MAX);
+			}
+			war_setMPUnitLimitSetting(static_cast<uint32_t>(value));
+			game.unitLimitSetting = war_getMPUnitLimitSetting();
 			break;
 		}
 

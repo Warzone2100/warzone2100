@@ -1441,3 +1441,8 @@ HudSkin &modernHudSkin()
 	skin.useAccent(hudSettings().accent, hudSettings().panelTint);
 	return skin;
 }
+
+PIELIGHT hudAccentColor(HudAccent accent)
+{
+	return accentColor(accent);
+}

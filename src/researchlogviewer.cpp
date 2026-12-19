@@ -102,7 +102,7 @@ std::vector<ResearchLogColumnDef> buildResearchLogColumnDefs()
 				{
 					memberNames += "\n";
 				}
-				memberNames += WzString::fromUtf8(playerAttrs[member].name);
+				memberNames += WzString::fromUtf8(playerAttrs[member].shownName());
 			}
 			def.tooltip = memberNames;
 			result.push_back(std::move(def));
@@ -114,7 +114,7 @@ std::vector<ResearchLogColumnDef> buildResearchLogColumnDefs()
 		for (size_t player : activePlayers)
 		{
 			ResearchLogColumnDef def;
-			def.title = WzString::fromUtf8(playerAttrs[player].name);
+			def.title = WzString::fromUtf8(playerAttrs[player].shownName());
 			def.color = pal_GetTeamColour(playerAttrs[player].colour);
 			def.sourcePlayerIdx = player;
 			result.push_back(std::move(def));

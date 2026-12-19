@@ -218,6 +218,29 @@ static const char* passIdName(PassId id)
 	case PassId::SceneDebugOverlays: return "SceneDebugOverlays";
 	case PassId::GameStartFade: return "GameStartFade";
 	case PassId::InGameUI: return "InGameUI";
+	case PassId::TitleSceneShadow: return "TitleSceneShadow";
+	case PassId::TitleSceneShadowDome: return "TitleSceneShadowDome";
+	case PassId::TitleSceneReflection: return "TitleSceneReflection";
+	case PassId::TitleSceneReflectionBlur: return "TitleSceneReflectionBlur";
+	case PassId::TitleSceneSmaaEdges: return "TitleSceneSmaaEdges";
+	case PassId::TitleSceneSmaaWeights: return "TitleSceneSmaaWeights";
+	case PassId::TitleSceneSmaaBlend: return "TitleSceneSmaaBlend";
+	case PassId::TitleScene: return "TitleScene";
+	case PassId::TitleSceneBlur8: return "TitleSceneBlur8";
+	case PassId::TitleSceneBlur16: return "TitleSceneBlur16";
+	case PassId::TitleSceneComposite: return "TitleSceneComposite";
+	case PassId::TitleSceneDof: return "TitleSceneDof";
+	case PassId::TitleSceneDofVariation: return "TitleSceneDofVariation";
+	case PassId::TitleSceneDofTiles: return "TitleSceneDofTiles";
+	case PassId::TitleSceneDofReach: return "TitleSceneDofReach";
+	case PassId::TitleSceneDofHalf: return "TitleSceneDofHalf";
+	case PassId::TitleSceneHaze: return "TitleSceneHaze";
+	case PassId::TitleSceneFloorShadow: return "TitleSceneFloorShadow";
+	case PassId::TitleSceneLensFx: return "TitleSceneLensFx";
+	case PassId::TitleSceneHandoff: return "TitleSceneHandoff";
+	case PassId::TitleSceneContact: return "TitleSceneContact";
+	case PassId::TitleSceneDetail: return "TitleSceneDetail";
+	case PassId::TitleSceneAccum: return "TitleSceneAccum";
 	case PassId::TitleUI: return "TitleUI";
 	case PassId::LoadingBackdrop: return "LoadingBackdrop";
 	case PassId::LoadingScreen: return "LoadingScreen";
@@ -399,6 +422,59 @@ static const gfx_api::BlueprintPass* findPass(const gfx_api::PassGraphTopologyBl
 		}
 	}
 	return nullptr;
+}
+
+/// The pass exists, writes `surface` with `load` as its first color attachment, and reads exactly `producer`
+static void expectPassWiring(const char* name, const gfx_api::PassGraphTopologyBlueprint& blueprint, PassId id,
+	gfx_api::PipelineSurfaceId surface, gfx_api::AttachmentLoadOp load, PassId producer)
+{
+	++checks;
+	const gfx_api::BlueprintPass* pass = findPass(blueprint, id);
+	const bool ok = pass != nullptr
+		&& !pass->colorAttachments.empty()
+		&& pass->colorAttachments[0].surfaceId == surface
+		&& pass->colorAttachments[0].loadOp == load
+		&& pass->reads.size() == 1
+		&& pass->reads[0].producerPass == producer;
+	if (!ok)
+	{
+		++failures;
+		std::printf("FAIL %s: %s wiring\n", name, passIdName(id));
+	}
+}
+
+/// The pass exists and reads exactly `producers`, in order
+static void expectPassReads(const char* name, const gfx_api::PassGraphTopologyBlueprint& blueprint, PassId id,
+	const std::vector<PassId>& producers)
+{
+	++checks;
+	const gfx_api::BlueprintPass* pass = findPass(blueprint, id);
+	bool ok = pass != nullptr && pass->reads.size() == producers.size();
+	for (size_t i = 0; ok && i < producers.size(); ++i)
+	{
+		ok = pass->reads[i].producerPass == producers[i];
+	}
+	if (!ok)
+	{
+		++failures;
+		std::printf("FAIL %s: %s reads\n", name, passIdName(id));
+	}
+}
+
+/// The pass exists and reads exactly `surface` from an earlier frame
+static void expectEarlierFrameRead(const char* name, const gfx_api::PassGraphTopologyBlueprint& blueprint, PassId id,
+	gfx_api::PipelineSurfaceId surface)
+{
+	++checks;
+	const gfx_api::BlueprintPass* pass = findPass(blueprint, id);
+	const bool ok = pass != nullptr
+		&& pass->reads.size() == 1
+		&& pass->reads[0].earlierFrameSurface == surface;
+	if (!ok)
+	{
+		++failures;
+		std::printf("FAIL %s: %s earlier-frame read\n", name, passIdName(id));
+	}
 }
 
 static const std::vector<PassId>& bloomPasses()
@@ -984,6 +1060,30 @@ int main()
 	expectInGame("bare", inGameBase(), {PassId::ScenePass, PassId::SceneBlit});
 
 	{
+		// A read of what a surface holds from an earlier frame: its own kind of edge, in the topology hash
+		const auto onePass = [](optional<gfx_api::PipelineSurfaceId> earlier) {
+			gfx_api::BlueprintBuilder builder;
+			builder.beginPass(PassId::LoadingBackdrop, "LoadingBackdrop")
+				.color(gfx_api::PipelineSurfaceId::SwapchainColor, gfx_api::AttachmentLoadOp::Clear, gfx_api::AttachmentStoreOp::Store);
+			if (earlier.has_value())
+			{
+				builder.readEarlierFrame(earlier.value());
+			}
+			return builder.build();
+		};
+		const auto none = onePass(nullopt);
+		const auto scene = onePass(gfx_api::PipelineSurfaceId::SceneColor);
+		const auto tonemap = onePass(gfx_api::PipelineSurfaceId::TonemapColor);
+		expectEarlierFrameRead("earlier-frame read", scene, PassId::LoadingBackdrop, gfx_api::PipelineSurfaceId::SceneColor);
+		++checks;
+		if (none.topologyHash() == scene.topologyHash() || scene.topologyHash() == tonemap.topologyHash())
+		{
+			++failures;
+			std::printf("FAIL earlier-frame read: not in the topology hash\n");
+		}
+	}
+
+	{
 		RenderTopologySnapshot snapshot = inGameBase();
 		snapshot.sceneEffects.fog = true;
 		expectInGame("fog-only", snapshot, {
@@ -1327,6 +1427,369 @@ int main()
 	}
 
 	{
+		// The Design Bay replaces the backdrop pass with its own scene and composite
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::Backdrop | RenderFeatures::TitleScene3D;
+		expectPassIds("title-scene", snapshot, {PassId::TitleScene, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene", blueprint, PassId::TitleSceneComposite, {PassId::TitleScene});
+		expectPassReads("title-scene", blueprint, PassId::TitleUI, {});
+	}
+
+	{
+		// With its blur surfaces, the frosted-glass chain runs in two steps (the scene straight to its 1/8 level, which
+		// the composite's lens dirt reads, then the 1/16) and the title UI reads its end
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::Backdrop | RenderFeatures::TitleScene3D;
+		snapshot.sceneEffects.menuBlur = true;
+		expectPassIds("title-scene-blur", snapshot, {
+			PassId::TitleScene, PassId::TitleSceneBlur8, PassId::TitleSceneBlur16, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-blur", blueprint, PassId::TitleSceneBlur8, {PassId::TitleScene});
+		expectPassReads("title-scene-blur", blueprint, PassId::TitleSceneBlur16, {PassId::TitleSceneBlur8});
+		expectPassReads("title-scene-blur", blueprint, PassId::TitleUI, {PassId::TitleSceneBlur16});
+		expectPassReads("title-scene-blur", blueprint, PassId::TitleSceneComposite, {PassId::TitleScene, PassId::TitleSceneBlur8});
+	}
+
+	{
+		// The lens dirt and the streaks at a quarter of the resolution: after the blur chain, from its 1/8 level,
+		// and the composite reads them too. Not without the blur chain.
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::Backdrop | RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneLensFx;
+		snapshot.sceneEffects.menuBlur = true;
+		expectPassIds("title-scene-lens-fx", snapshot, {
+			PassId::TitleScene, PassId::TitleSceneBlur8,
+			PassId::TitleSceneBlur16, PassId::TitleSceneLensFx, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-lens-fx", blueprint, PassId::TitleSceneLensFx, {PassId::TitleSceneBlur8});
+		expectPassReads("title-scene-lens-fx", blueprint, PassId::TitleSceneComposite,
+			{PassId::TitleScene, PassId::TitleSceneBlur8, PassId::TitleSceneLensFx});
+		snapshot.sceneEffects.menuBlur = false;
+		expectPassIds("title-scene-lens-fx-no-blur", snapshot, {
+			PassId::TitleScene, PassId::TitleSceneComposite, PassId::TitleUI});
+	}
+
+	{
+		// The frame kept for the loading screen: the composite's inputs into the handoff surface, before the composite
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::Backdrop | RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneLensFx
+			| RenderFeatures::TitleSceneHandoff;
+		snapshot.sceneEffects.menuBlur = true;
+		expectPassIds("title-scene-handoff", snapshot, {
+			PassId::TitleScene, PassId::TitleSceneBlur8, PassId::TitleSceneBlur16, PassId::TitleSceneLensFx,
+			PassId::TitleSceneHandoff, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-handoff", blueprint, PassId::TitleSceneHandoff,
+			{PassId::TitleScene, PassId::TitleSceneBlur8, PassId::TitleSceneLensFx});
+		const gfx_api::BlueprintPass* handoff = findPass(blueprint, PassId::TitleSceneHandoff);
+		++checks;
+		if (handoff == nullptr || handoff->colorAttachments.size() != 1
+			|| handoff->colorAttachments[0].surfaceId != gfx_api::PipelineSurfaceId::MenuHandoff
+			|| handoff->colorAttachments[0].storeOp != gfx_api::AttachmentStoreOp::Store)
+		{
+			++failures;
+			std::printf("FAIL title-scene-handoff: must write and store the handoff surface\n");
+		}
+	}
+
+	{
+		// The shadow atlas is the Design Bay's own (it doesn't need the game's shadow cascades)
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneShadows;
+		expectPassIds("title-scene-shadows", snapshot, {
+			PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleScene, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-shadows", blueprint, PassId::TitleScene, {PassId::TitleSceneShadow, PassId::TitleSceneShadowDome});
+		// The sky-visibility maps are loaded: the studio keeps them across frames, redrawing only the stale ones
+		++checks;
+		const gfx_api::BlueprintPass* dome = findPass(blueprint, PassId::TitleSceneShadowDome);
+		if (dome == nullptr || !dome->depthAttachment.has_value()
+			|| dome->depthAttachment->surfaceId != gfx_api::PipelineSurfaceId::MenuShadowDome
+			|| dome->depthAttachment->loadOp != gfx_api::AttachmentLoadOp::Load
+			|| dome->depthAttachment->storeOp != gfx_api::AttachmentStoreOp::Store)
+		{
+			++failures;
+			std::printf("FAIL title-scene-shadows: the sky-visibility maps must be loaded and stored\n");
+		}
+	}
+
+	{
+		// Depth of field: after the scene, before bloom and the tonemap. How the scene's colors vary (from its color),
+		// the largest blur in each block (from its depth, taking the variation in), then within reach, read by the
+		// half resolution pass and the full resolution pass after it
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneDof | RenderFeatures::HdrScene;
+		expectPassIds("title-scene-dof", snapshot, {
+			PassId::TitleScene, PassId::TitleSceneDofVariation, PassId::TitleSceneDofTiles, PassId::TitleSceneDofReach,
+			PassId::TitleSceneDofHalf, PassId::TitleSceneDof, PassId::SceneTonemap, PassId::TitleSceneComposite,
+			PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-dof", blueprint, PassId::TitleSceneDofVariation, {PassId::TitleScene});
+		expectPassReads("title-scene-dof", blueprint, PassId::TitleSceneDofTiles,
+			{PassId::TitleScene, PassId::TitleSceneDofVariation});
+		expectPassReads("title-scene-dof", blueprint, PassId::TitleSceneDofReach, {PassId::TitleSceneDofTiles});
+		expectPassReads("title-scene-dof", blueprint, PassId::TitleSceneDofHalf,
+			{PassId::TitleScene, PassId::TitleScene, PassId::TitleSceneDofReach});
+		expectPassReads("title-scene-dof", blueprint, PassId::TitleSceneDof,
+			{PassId::TitleScene, PassId::TitleScene, PassId::TitleSceneDofHalf, PassId::TitleSceneDofReach});
+		expectPassReads("title-scene-dof", blueprint, PassId::SceneTonemap, {PassId::TitleSceneDof});
+		++checks;
+		const auto* halfDesc = findPass(blueprint, PassId::TitleSceneDofHalf);
+		if (halfDesc == nullptr || halfDesc->colorAttachments.empty()
+			|| halfDesc->colorAttachments[0].surfaceId != gfx_api::PipelineSurfaceId::MenuDofHalfColor
+			|| halfDesc->colorAttachments[0].loadOp != gfx_api::AttachmentLoadOp::Load)
+		{
+			++failures;
+			std::printf("FAIL title-scene-dof: the half resolution pass loads and draws into MenuDofHalfColor\n");
+		}
+		// Not with scene MSAA (its depth isn't sampleable)
+		snapshot.sceneMsaa = true;
+		expectPassIds("title-scene-dof-msaa", snapshot, {
+			PassId::TitleScene, PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+	}
+
+	{
+		// The floor's shadows at half resolution: after the shadow atlas, before the scene (which reads them)
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneShadows | RenderFeatures::TitleSceneFloorShadow
+			| RenderFeatures::HdrScene;
+		expectPassIds("title-scene-floor-shadow", snapshot, {
+			PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleSceneFloorShadow, PassId::TitleScene,
+			PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-floor-shadow", blueprint, PassId::TitleSceneFloorShadow, {PassId::TitleSceneShadow, PassId::TitleSceneShadowDome});
+		expectPassReads("title-scene-floor-shadow", blueprint, PassId::TitleScene,
+			{PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleSceneFloorShadow});
+		// Not without the shadow atlas
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneFloorShadow | RenderFeatures::HdrScene;
+		expectPassIds("title-scene-floor-shadow-no-shadows", snapshot, {
+			PassId::TitleScene, PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+	}
+
+	{
+		// The shadow atlas in two targets: the key light's map cleared and drawn whole, then the sky-visibility maps
+		// loaded, and whatever reads the atlas reads both
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneShadows | RenderFeatures::TitleSceneFloorShadow
+			| RenderFeatures::HdrScene;
+		expectPassIds("title-scene-shadow-atlas", snapshot, {
+			PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleSceneFloorShadow, PassId::TitleScene,
+			PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-shadow-atlas", blueprint, PassId::TitleSceneFloorShadow,
+			{PassId::TitleSceneShadow, PassId::TitleSceneShadowDome});
+		expectPassReads("title-scene-shadow-atlas", blueprint, PassId::TitleScene,
+			{PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleSceneFloorShadow});
+		const gfx_api::BlueprintPass* key = findPass(blueprint, PassId::TitleSceneShadow);
+		const gfx_api::BlueprintPass* dome = findPass(blueprint, PassId::TitleSceneShadowDome);
+		++checks;
+		if (key == nullptr || !key->depthAttachment.has_value() || key->depthAttachment->surfaceId != gfx_api::PipelineSurfaceId::MenuShadowAtlas
+			|| key->depthAttachment->loadOp != gfx_api::AttachmentLoadOp::Clear
+			|| dome == nullptr || !dome->depthAttachment.has_value() || dome->depthAttachment->surfaceId != gfx_api::PipelineSurfaceId::MenuShadowDome
+			|| dome->depthAttachment->loadOp != gfx_api::AttachmentLoadOp::Load)
+		{
+			++failures;
+			std::printf("FAIL title-scene-shadow-atlas: the key light's map cleared, the sky maps loaded\n");
+		}
+	}
+
+	{
+		// The contact shading at half resolution: after the scene, from its depth, read by the detail pass. In the
+		// haze's pass when there is one (its alpha).
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneShadows | RenderFeatures::TitleSceneDetail
+			| RenderFeatures::TitleSceneHaze | RenderFeatures::HdrScene;
+		expectPassIds("title-scene-contact-in-haze", snapshot, {
+			PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleScene, PassId::TitleSceneHaze,
+			PassId::TitleSceneDetail, PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-contact-in-haze", blueprint, PassId::TitleSceneDetail,
+			{PassId::TitleScene, PassId::TitleScene, PassId::TitleSceneHaze});
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneShadows | RenderFeatures::TitleSceneDetail
+			| RenderFeatures::HdrScene;
+		expectPassIds("title-scene-contact", snapshot, {
+			PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleScene, PassId::TitleSceneContact,
+			PassId::TitleSceneDetail, PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto ownBlueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-contact", ownBlueprint, PassId::TitleSceneContact, {PassId::TitleScene});
+		expectPassReads("title-scene-contact", ownBlueprint, PassId::TitleSceneDetail,
+			{PassId::TitleScene, PassId::TitleScene, PassId::TitleSceneContact});
+	}
+
+	{
+		// The beam's haze at half resolution: after the scene, reading its depth and the shadow atlas,
+		// and read by the detail pass (to add it)
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneShadows | RenderFeatures::TitleSceneDetail
+			| RenderFeatures::TitleSceneHaze | RenderFeatures::HdrScene;
+		expectPassIds("title-scene-haze", snapshot, {
+			PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleScene, PassId::TitleSceneHaze, PassId::TitleSceneDetail,
+			PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-haze", blueprint, PassId::TitleSceneHaze, {PassId::TitleScene, PassId::TitleSceneShadow, PassId::TitleSceneShadowDome});
+		expectPassReads("title-scene-haze", blueprint, PassId::TitleSceneDetail,
+			{PassId::TitleScene, PassId::TitleScene, PassId::TitleSceneHaze});
+		// Not without the detail pass (which adds it), nor without the shadow atlas (the beam is marched through it)
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneShadows | RenderFeatures::TitleSceneHaze
+			| RenderFeatures::HdrScene;
+		expectPassIds("title-scene-haze-no-detail", snapshot, {
+			PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleScene, PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneDetail | RenderFeatures::TitleSceneHaze
+			| RenderFeatures::HdrScene;
+		expectPassIds("title-scene-haze-no-shadows", snapshot, {
+			PassId::TitleScene, PassId::TitleSceneContact, PassId::TitleSceneDetail, PassId::SceneTonemap,
+			PassId::TitleSceneComposite, PassId::TitleUI});
+	}
+
+	{
+		// The detail pass (contact shading): after the scene (reading its color and depth), then the depth of field
+		// reads its output (and the scene's depth)
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneDetail | RenderFeatures::TitleSceneDof
+			| RenderFeatures::HdrScene;
+		expectPassIds("title-scene-detail", snapshot, {
+			PassId::TitleScene, PassId::TitleSceneContact, PassId::TitleSceneDetail, PassId::TitleSceneDofVariation,
+			PassId::TitleSceneDofTiles, PassId::TitleSceneDofReach, PassId::TitleSceneDofHalf, PassId::TitleSceneDof,
+			PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+		auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-detail", blueprint, PassId::TitleSceneDetail,
+			{PassId::TitleScene, PassId::TitleScene, PassId::TitleSceneContact});
+		expectPassReads("title-scene-detail", blueprint, PassId::TitleSceneDofVariation, {PassId::TitleSceneDetail});
+		expectPassReads("title-scene-detail", blueprint, PassId::TitleSceneDof,
+			{PassId::TitleSceneDetail, PassId::TitleScene, PassId::TitleSceneDofHalf, PassId::TitleSceneDofReach});
+		// Without the depth of field, the tonemap reads it. The scene's depth is still stored (it is sampled).
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneDetail | RenderFeatures::HdrScene;
+		blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-detail-no-dof", blueprint, PassId::SceneTonemap, {PassId::TitleSceneDetail});
+		const auto* sceneDesc = findPass(blueprint, PassId::TitleScene);
+		if (sceneDesc == nullptr || !sceneDesc->depthAttachment.has_value()
+			|| sceneDesc->depthAttachment->surfaceId != gfx_api::PipelineSurfaceId::MenuSceneDepth
+			|| sceneDesc->depthAttachment->storeOp != gfx_api::AttachmentStoreOp::Store)
+		{
+			++failures;
+			std::printf("FAIL title-scene-detail: the scene's depth must be stored in MenuSceneDepth\n");
+		}
+		// Not with scene MSAA (its depth isn't sampleable)
+		snapshot.sceneMsaa = true;
+		expectPassIds("title-scene-detail-msaa", snapshot, {
+			PassId::TitleScene, PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+	}
+
+	{
+		// The settled accumulation: after the detail pass and the depth of field, before the tonemap (a running mean of
+		// the scene referred image). Its target is loaded and stored (the mean is built over frames).
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneDetail | RenderFeatures::TitleSceneDof
+			| RenderFeatures::TitleSceneAccum | RenderFeatures::HdrScene;
+		expectPassIds("title-scene-accum", snapshot, {
+			PassId::TitleScene, PassId::TitleSceneContact, PassId::TitleSceneDetail, PassId::TitleSceneDofVariation,
+			PassId::TitleSceneDofTiles, PassId::TitleSceneDofReach, PassId::TitleSceneDofHalf, PassId::TitleSceneDof,
+			PassId::TitleSceneAccum, PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-accum", blueprint, PassId::TitleSceneAccum, {PassId::TitleSceneDof});
+		expectPassReads("title-scene-accum", blueprint, PassId::SceneTonemap, {PassId::TitleSceneAccum});
+		const auto* accum = findPass(blueprint, PassId::TitleSceneAccum);
+		if (accum == nullptr || accum->colorAttachments.empty()
+			|| accum->colorAttachments[0].surfaceId != gfx_api::PipelineSurfaceId::MenuAccumColor
+			|| accum->colorAttachments[0].loadOp != gfx_api::AttachmentLoadOp::Load
+			|| accum->colorAttachments[0].storeOp != gfx_api::AttachmentStoreOp::Store)
+		{
+			++failures;
+			std::printf("FAIL title-scene-accum: the mean must be loaded and stored in MenuAccumColor\n");
+		}
+		// Alone, it reads the scene
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneAccum;
+		const auto alone = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-accum-alone", alone, PassId::TitleSceneAccum, {PassId::TitleScene});
+		expectPassReads("title-scene-accum-alone", alone, PassId::TitleSceneComposite, {PassId::TitleSceneAccum});
+	}
+
+	{
+		// The glossy floor: the reflection at half resolution into its own targets, and its blur, after the shadow
+		// atlas and before the scene, which reads them
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneShadows | RenderFeatures::TitleSceneReflection;
+		expectPassIds("title-scene-reflection", snapshot, {
+			PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleSceneReflection, PassId::TitleSceneReflectionBlur,
+			PassId::TitleScene, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-reflection", blueprint, PassId::TitleSceneReflection, {PassId::TitleSceneShadow, PassId::TitleSceneShadowDome});
+		expectPassReads("title-scene-reflection", blueprint, PassId::TitleSceneReflectionBlur, {PassId::TitleSceneReflection});
+		expectPassReads("title-scene-reflection", blueprint, PassId::TitleScene, {
+			PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleSceneReflection, PassId::TitleSceneReflectionBlur});
+		++checks;
+		const gfx_api::BlueprintPass* reflection = findPass(blueprint, PassId::TitleSceneReflection);
+		if (reflection == nullptr || reflection->colorAttachments.empty()
+			|| reflection->colorAttachments[0].surfaceId != gfx_api::PipelineSurfaceId::MenuReflection
+			|| reflection->colorAttachments[0].loadOp != gfx_api::AttachmentLoadOp::Clear
+			|| !reflection->depthAttachment.has_value()
+			|| reflection->depthAttachment->surfaceId != gfx_api::PipelineSurfaceId::MenuReflectionDepth)
+		{
+			++failures;
+			std::printf("FAIL title-scene-reflection: the reflection clears and draws into its own targets\n");
+		}
+		// Not without the shadow atlas (it lights the reflection), nor with scene MSAA
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneReflection;
+		expectPassIds("title-scene-reflection-no-shadows", snapshot, {
+			PassId::TitleScene, PassId::TitleSceneComposite, PassId::TitleUI});
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::TitleSceneShadows | RenderFeatures::TitleSceneReflection;
+		snapshot.sceneMsaa = true;
+		expectPassIds("title-scene-reflection-msaa", snapshot, {
+			PassId::TitleSceneShadow, PassId::TitleSceneShadowDome, PassId::TitleScene, PassId::TitleSceneComposite, PassId::TitleUI});
+	}
+
+	{
+		// Anti-aliasing: SMAA on the display referred scene (after the tonemap), read by the blur chain and the composite
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::HdrScene | RenderFeatures::TitleSceneSmaa;
+		snapshot.sceneEffects.menuBlur = true;
+		expectPassIds("title-scene-smaa", snapshot, {
+			PassId::TitleScene, PassId::SceneTonemap, PassId::TitleSceneSmaaEdges, PassId::TitleSceneSmaaWeights,
+			PassId::TitleSceneSmaaBlend, PassId::TitleSceneBlur8,
+			PassId::TitleSceneBlur16, PassId::TitleSceneComposite, PassId::TitleUI});
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-smaa", blueprint, PassId::TitleSceneSmaaEdges, {PassId::SceneTonemap});
+		expectPassReads("title-scene-smaa", blueprint, PassId::TitleSceneSmaaBlend, {PassId::SceneTonemap, PassId::TitleSceneSmaaWeights});
+		expectPassReads("title-scene-smaa", blueprint, PassId::TitleSceneBlur8, {PassId::TitleSceneSmaaBlend});
+		expectPassReads("title-scene-smaa", blueprint, PassId::TitleSceneComposite, {PassId::TitleSceneSmaaBlend, PassId::TitleSceneBlur8});
+		// Not with scene MSAA
+		snapshot.sceneMsaa = true;
+		snapshot.sceneEffects.menuBlur = false;
+		expectPassIds("title-scene-smaa-msaa", snapshot, {
+			PassId::TitleScene, PassId::SceneTonemap, PassId::TitleSceneComposite, PassId::TitleUI});
+	}
+
+	{
+		// HDR: bloom and the tonemap run between the scene and the blur chain / composite
+		RenderTopologySnapshot snapshot;
+		snapshot.screenKind = RenderScreenKind::Title;
+		snapshot.features = RenderFeatures::TitleScene3D | RenderFeatures::HdrScene;
+		snapshot.sceneEffects.bloom = true;
+		snapshot.sceneEffects.menuBlur = true;
+		expectPassIds("title-scene-hdr-bloom", snapshot, withBloom({PassId::TitleScene}, {
+			PassId::SceneTonemap, PassId::TitleSceneBlur8,
+			PassId::TitleSceneBlur16, PassId::TitleSceneComposite, PassId::TitleUI}), std::source_location::current());
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectPassReads("title-scene-hdr-bloom", blueprint, PassId::SceneTonemap, {PassId::TitleScene, PassId::BloomUpsample0});
+		expectPassReads("title-scene-hdr-bloom", blueprint, PassId::TitleSceneBlur8, {PassId::SceneTonemap});
+		expectPassReads("title-scene-hdr-bloom", blueprint, PassId::TitleSceneComposite, {PassId::SceneTonemap, PassId::TitleSceneBlur8});
+	}
+
+	{
 		RenderTopologySnapshot snapshot;
 		snapshot.screenKind = RenderScreenKind::Loading;
 		expectPassIds("loading", snapshot, {PassId::LoadingScreen});
@@ -1337,6 +1800,22 @@ int main()
 		snapshot.screenKind = RenderScreenKind::Loading;
 		snapshot.features = RenderFeatures::Backdrop;
 		expectPassIds("loading-backdrop", snapshot, {PassId::LoadingBackdrop, PassId::LoadingScreen});
+	}
+
+	{
+		// The loading screen opening with the Design Bay's last frame, read from an earlier frame (with or without the
+		// classic backdrop loaded)
+		const uint32_t handoffOnly = RenderFeatures::LoadingHandoff;
+		const uint32_t withBackdrop = RenderFeatures::LoadingHandoff | RenderFeatures::Backdrop;
+		for (const uint32_t features : {handoffOnly, withBackdrop})
+		{
+			RenderTopologySnapshot snapshot;
+			snapshot.screenKind = RenderScreenKind::Loading;
+			snapshot.features = features;
+			expectPassIds("loading-handoff", snapshot, {PassId::LoadingBackdrop, PassId::LoadingScreen});
+			expectEarlierFrameRead("loading-handoff", gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot),
+				PassId::LoadingBackdrop, gfx_api::PipelineSurfaceId::MenuHandoff);
+		}
 	}
 
 	{

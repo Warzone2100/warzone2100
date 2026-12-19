@@ -35,7 +35,6 @@
 #include "lib/widget/widget.h"
 #include "lib/widget/multibutform.h"
 #include "lib/widget/paneltabbutton.h"
-#include "lib/widget/editbox.h"
 
 #include "display3d.h"
 #include "intdisplay.h"
@@ -76,12 +75,9 @@
 
 std::shared_ptr<W_SCREEN> psRScreen = nullptr; // requester stuff.
 
-extern char	MultiCustomMapsPath[PATH_MAX];
-
 bool	MultiMenuUp			= false;
 static UDWORD	current_context = 0;
 UDWORD	current_numplayers = 4;
-static std::string current_searchString;
 
 #define MULTIMENU_FORM_Y		25
 
@@ -99,24 +95,6 @@ static std::string current_searchString;
 #define M_REQUEST_CLOSE (MULTIMENU+49)
 #define M_REQUEST		(MULTIMENU+50)
 
-#define M_REQUEST_AP	(MULTIMENU+70)
-#define M_REQUEST_2P	(MULTIMENU+71)
-#define M_REQUEST_3P	(MULTIMENU+72)
-#define M_REQUEST_4P	(MULTIMENU+73)
-#define M_REQUEST_5P	(MULTIMENU+74)
-#define M_REQUEST_6P	(MULTIMENU+75)
-#define M_REQUEST_7P	(MULTIMENU+76)
-#define M_REQUEST_8P	(MULTIMENU+77)
-#define M_REQUEST_9P    (MULTIMENU+78)
-#define M_REQUEST_10P   (MULTIMENU+79)
-#define M_REQUEST_11P   (MULTIMENU+80)
-#define M_REQUEST_12P   (MULTIMENU+81)
-#define M_REQUEST_13P   (MULTIMENU+82)
-#define M_REQUEST_14P   (MULTIMENU+83)
-#define M_REQUEST_15P   (MULTIMENU+84)
-#define M_REQUEST_16P   (MULTIMENU+85)
-static const unsigned M_REQUEST_NP[] = {M_REQUEST_2P,    M_REQUEST_3P,    M_REQUEST_4P,    M_REQUEST_5P,    M_REQUEST_6P,    M_REQUEST_7P,    M_REQUEST_8P,    M_REQUEST_9P,    M_REQUEST_10P,    M_REQUEST_11P,    M_REQUEST_12P,    M_REQUEST_13P,    M_REQUEST_14P,    M_REQUEST_15P,    M_REQUEST_16P};
-
 #define M_REQUEST_BUT	(MULTIMENU+100)		// allow loads of buttons.
 #define M_REQUEST_BUTM	(MULTIMENU+1100)
 
@@ -130,10 +108,7 @@ static const unsigned M_REQUEST_NP[] = {M_REQUEST_2P,    M_REQUEST_3P,    M_REQU
 #define	R_BUT_W			120//105
 #define R_BUT_H			30
 
-#define HOVER_PREVIEW_TIME 300
-
 bool			multiRequestUp = false;				//multimenu is up.
-static unsigned         hoverPreviewId;
 static bool		giftsUp[MAX_PLAYERS] = {true};		//gift buttons for player are up.
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -174,9 +149,6 @@ static PIELIGHT GetPlayerTextColor(int mode, UDWORD player)
 // ////////////////////////////////////////////////////////////////////////////
 
 struct DisplayRequestOptionCache {
-	Sha256 hash;
-	WzText wzHashText;
-
 private:
 	WzText wzText;
 	std::string _fullButString;
@@ -205,13 +177,6 @@ public:
 };
 
 struct DisplayRequestOptionData {
-
-	DisplayRequestOptionData(LEVEL_DATASET *pMapData = nullptr)
-	: pMapData(pMapData)
-	, cache()
-	{ }
-
-	LEVEL_DATASET				*pMapData;
 	DisplayRequestOptionCache	cache;
 };
 
@@ -221,8 +186,6 @@ void displayRequestOption(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	assert(psWidget->pUserData != nullptr);
 	DisplayRequestOptionData& data = *static_cast<DisplayRequestOptionData *>(psWidget->pUserData);
 
-	LEVEL_DATASET *mapData = data.pMapData;
-
 	int x = xOffset + psWidget->x();
 	int y = yOffset + psWidget->y();
 	char  butString[255];
@@ -230,16 +193,6 @@ void displayRequestOption(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	sstrcpy(butString, ((W_BUTTON *)psWidget)->pTip.c_str());
 
 	drawBlueBox(x, y, psWidget->width(), psWidget->height());
-
-	PIELIGHT colour;
-	if (mapData && CheckForMod(mapData->realFileName))
-	{
-		colour = WZCOL_RED;
-	}
-	else
-	{
-		colour = WZCOL_TEXT_BRIGHT;
-	}
 
 	if (!data.cache.canUseCachedText(butString, psWidget->width()))
 	{
@@ -251,135 +204,11 @@ void displayRequestOption(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 		data.cache.setCachedText(butString, font_regular, fullButString, psWidget->width());
 	}
 
-	data.cache.renderCachedText(x + 6, y + 12, colour);	//draw text
-
-	if (mapData != nullptr)
-	{
-		// Display map hash, so we can see the difference between identically named maps.
-		Sha256 hash = mapData->realFileHash;  // levGetFileHash can be slightly expensive.
-		static uint32_t lastHashTime = 0;
-		if (lastHashTime != realTime && hash.isZero())
-		{
-			hash = levGetFileHash(mapData);
-			if (!hash.isZero())
-			{
-				lastHashTime = realTime;  // We just calculated a hash. Don't calculate any more hashes this frame.
-			}
-		}
-		if (!hash.isZero())
-		{
-			if (hash != data.cache.hash)
-			{
-				sstrcpy(butString, hash.toString().c_str());
-				while ((int)iV_GetTextWidth(butString, font_small) > psWidget->width() - 10 - (8 + mapData->players * 6))
-				{
-					butString[strlen(butString) - 1] = '\0';
-				}
-
-				// Update the cached hash text
-				data.cache.hash = hash;
-				data.cache.wzHashText.setText(butString, font_small);
-			}
-			data.cache.wzHashText.render(x + 6 + 8 + mapData->players * 6, y + 26, WZCOL_TEXT_DARK);
-		}
-
-		// if map, then draw no. of players.
-		for (int count = 0; count < mapData->players; ++count)
-		{
-			iV_DrawImage(FrontImages, IMAGE_WEE_GUY, x + 6 * count + 6, y + 16);
-		}
-		if (CheckForRandom(mapData->realFileName, mapData->apDataFiles[0].c_str()))
-		{
-			iV_DrawImage(FrontImages, IMAGE_WEE_DIE, x + 80 + 6, y + 15);
-		}
-	}
+	data.cache.renderCachedText(x + 6, y + 12, WZCOL_TEXT_BRIGHT);	//draw text
 }
 
 // ////////////////////////////////////////////////////////////////////////////
 // ////////////////////////////////////////////////////////////////////////////
-
-struct DisplayNumPlayersButCache {
-	WzText wzText;
-};
-
-static void displayNumPlayersBut(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
-{
-	// Any widget using displayNumPlayersBut must have its pUserData initialized to a (DisplayNumPlayersButCache*)
-	assert(psWidget->pUserData != nullptr);
-	DisplayNumPlayersButCache& cache = *static_cast<DisplayNumPlayersButCache*>(psWidget->pUserData);
-
-	int x = xOffset + psWidget->x();
-	int y = yOffset + psWidget->y();
-	char buffer[8];
-
-	drawBlueBox(x, y, psWidget->width(), psWidget->height());
-
-	PIELIGHT colour;
-	if ((unsigned int)(psWidget->UserData) == current_numplayers)
-	{
-		colour = WZCOL_TEXT_BRIGHT;
-	}
-	else
-	{
-		colour = WZCOL_TEXT_MEDIUM;
-	}
-	if ((unsigned int)(psWidget->UserData) == 0)
-	{
-		sstrcpy(buffer, " *");
-	}
-	else
-	{
-		ssprintf(buffer, "%iP", (int)(psWidget->UserData));
-		buffer[2] = '\0';  // Truncate 'P' if 2 digits, since there isn't room.
-	}
-	cache.wzText.setText(buffer, font_regular);
-	cache.wzText.render(x + 2, y + 12, colour);
-}
-
-static int stringRelevance(std::string const &string, std::string const &search)
-{
-	WzString str = WzString::fromUtf8(string).normalized(WzString::NormalizationForm_KD);
-	WzString sea = WzString::fromUtf8(search).normalized(WzString::NormalizationForm_KD);
-	size_t strDim = static_cast<size_t>(str.size()) + 1;
-	size_t seaDim = static_cast<size_t>(sea.size()) + 1;
-
-	if (strDim > 10000 || seaDim > 10000 || strDim * seaDim > 100000)
-	{
-		return 0;
-	}
-
-	std::vector<unsigned> scores(strDim * seaDim);
-	for (int sum = 0; sum <= str.size() + sea.size(); ++sum)
-		for (int iStr = std::max(0, sum - sea.size()); iStr <= std::min(str.size(), sum - 0); ++iStr)
-		{
-			int iSea = sum - iStr;
-			unsigned score = 0;
-			if (iStr > 0 && iSea > 0)
-			{
-				score = (scores[iStr - 1 + (iSea - 1) * strDim] + 1) | 1;
-				WzString::WzUniCodepointRef a = str[iStr - 1], b = sea[iSea - 1];
-				if (a == b)
-				{
-					score += 100;
-				}
-				else if (a.value().caseFolded() == b.value().caseFolded())
-				{
-					score += 80;
-				}
-			}
-			if (iStr > 0)
-			{
-				score = std::max(score, scores[iStr - 1 + iSea * strDim] & ~1);
-			}
-			if (iSea > 0)
-			{
-				score = std::max(score, scores[iStr + (iSea - 1) * strDim] & ~1);
-			}
-			scores[iStr + iSea * strDim] = score;
-		}
-
-	return scores[str.size() + sea.size() * strDim];
-}
 
 void multiMenuScreenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight)
 {
@@ -395,20 +224,13 @@ void multiMenuScreenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight,
  *         extension has a dot (.) then this dot _must_ be present as
  *         the first char in this parameter
  *  \param mode (purpose unknown)
- *  \param numPlayers (purpose unknown)
  */
-void addMultiRequest(const char *searchDir, const char *fileExtension, UDWORD mode, UBYTE numPlayers, std::string const &searchString)
+void addMultiRequest(const char *searchDir, const char *fileExtension, UDWORD mode)
 {
 	const size_t extensionLength = strlen(fileExtension);
-	const unsigned int buttonsX = (mode == MULTIOP_MAP) ? 22 : 17;
+	const unsigned int buttonsX = 17;
 
 	current_context = mode;
-	if (mode == MULTIOP_MAP)
-	{
-		// only save these when they select MAP button
-		current_numplayers = numPlayers;
-		current_searchString = searchString;
-	}
 
 	psRScreen = W_SCREEN::make(); ///< move this to intinit or somewhere like that.. (close too.)
 
@@ -481,91 +303,6 @@ void addMultiRequest(const char *searchDir, const char *fileExtension, UDWORD mo
 	});
 
 	multiRequestUp = true;
-	hoverPreviewId = 0;
-
-	if (mode == MULTIOP_MAP)
-	{
-		// Add the search edit box
-		auto searchBox = std::make_shared<W_EDITBOX>();
-		requestForm->attach(searchBox);
-		searchBox->setGeometry(3, requestForm->height() - MULTIOP_SEARCHBOXH - 3, requestForm->width() - 6, MULTIOP_SEARCHBOXH);
-		searchBox->setBoxColours(WZCOL_MENU_BORDER, WZCOL_MENU_BORDER, WZCOL_MENU_BACKGROUND);
-		searchBox->setPlaceholder(_("Search for map"));
-		searchBox->setString(WzString::fromUtf8(current_searchString));
-
-		searchBox->setOnEditingStoppedHandler([searchDir, fileExtension, mode, numPlayers](W_EDITBOX& widg) {
-			std::string value = widg.getString().toUtf8();
-			if (value == current_searchString) {
-				return;
-			}
-			closeMultiRequester();
-			addMultiRequest(searchDir, fileExtension, mode, numPlayers, value);
-		});
-
-		LEVEL_LIST levels = enumerateMultiMaps(game.techLevel, numPlayers);
-		using Pair = std::pair<int, std::shared_ptr<W_BUTTON>>;
-		std::vector<Pair> buttons;
-
-		for (auto mapData : levels)
-		{
-			std::string withoutTechlevel = mapNameWithoutTechlevel(mapData->pName.c_str());
-			// add number of players to string.
-			auto button = std::make_shared<W_BUTTON>();
-			requestList->attach(button);
-			button->id = nextButtonId;
-			button->setTip(withoutTechlevel);
-			button->setString(WzString::fromUtf8(withoutTechlevel));
-			button->displayFunction = displayRequestOption;
-			button->pUserData = new DisplayRequestOptionData(mapData);
-			button->setOnDelete([](WIDGET *psWidget) {
-				assert(psWidget->pUserData != nullptr);
-				delete static_cast<DisplayRequestOptionData *>(psWidget->pUserData);
-				psWidget->pUserData = nullptr;
-			});
-			buttons.push_back({stringRelevance(mapData->pName, searchString), button});
-
-			++nextButtonId;
-		}
-		std::stable_sort(buttons.begin(), buttons.end(), [](Pair const &a, Pair const &b) {
-			return a.first > b.first;
-		});
-		for (Pair const &p : buttons)
-		{
-			requestList->addWidgetToLayout(p.second);
-		}
-
-		// if it's map select then add the cam style buttons.
-		sButInit = W_BUTINIT();
-		sButInit.formID		= M_REQUEST;
-		sButInit.x              = 3;
-		sButInit.width		= 17;
-		sButInit.height		= 17;
-
-		sButInit.id		= M_REQUEST_AP;
-		sButInit.y		= 17;
-		sButInit.UserData	= 0;
-		sButInit.pTip		= _("Any number of players");
-		sButInit.pDisplay	= displayNumPlayersBut;
-		sButInit.initPUserDataFunc = []() -> void * { return new DisplayNumPlayersButCache(); };
-		sButInit.onDelete = [](WIDGET *psWidget) {
-			assert(psWidget->pUserData != nullptr);
-			delete static_cast<DisplayNumPlayersButCache *>(psWidget->pUserData);
-			psWidget->pUserData = nullptr;
-		};
-		widgAddButton(psRScreen, &sButInit);
-
-		STATIC_ASSERT(MAX_PLAYERS_IN_GUI <= ARRAY_SIZE(M_REQUEST_NP) + 1);
-		for (unsigned mapNumPlayers = 2; mapNumPlayers <= MAX_PLAYERS_IN_GUI; ++mapNumPlayers)
-		{
-			char ttip[100] = {0};
-			sButInit.id             = M_REQUEST_NP[mapNumPlayers - 2];
-			sButInit.y		+= 22;
-			sButInit.UserData	= mapNumPlayers;
-			ssprintf(ttip, ngettext("%d player", "%d players", mapNumPlayers), mapNumPlayers);
-			sButInit.pTip		= ttip;
-			widgAddButton(psRScreen, &sButInit);
-		}
-	}
 }
 
 void closeMultiRequester()
@@ -576,13 +313,8 @@ void closeMultiRequester()
 	return;
 }
 
-bool runMultiRequester(UDWORD id, UDWORD *mode, WzString *chosen, LEVEL_DATASET **chosenValue, bool *isHoverPreview)
+bool runMultiRequester(UDWORD id, UDWORD *mode, WzString *chosen)
 {
-	static unsigned hoverId = 0;
-	static unsigned hoverStartTime = 0;
-
-	*isHoverPreview = false;
-
 	if ((id == M_REQUEST_CLOSE) || CancelPressed())			// user hit close box || hit the cancel key
 	{
 		closeMultiRequester();
@@ -590,68 +322,12 @@ bool runMultiRequester(UDWORD id, UDWORD *mode, WzString *chosen, LEVEL_DATASET 
 		return true;
 	}
 
-	bool hoverPreview = false;
-	if (id == 0 && current_context == MULTIOP_MAP)
-	{
-		id = widgGetMouseOver(psRScreen);
-		if (id != hoverId)
-		{
-			hoverId = id;
-			hoverStartTime = wzGetTicks() + HOVER_PREVIEW_TIME;
-		}
-		if (id == hoverPreviewId || hoverStartTime > wzGetTicks())
-		{
-			id = 0;  // Don't re-render preview nor render preview before HOVER_PREVIEW_TIME.
-		}
-		hoverPreview = true;
-	}
 	if (id >= M_REQUEST_BUT && id <= M_REQUEST_BUTM)  // chose a file.
 	{
 		*chosen = ((W_BUTTON *)widgGetFromID(psRScreen, id))->pText;
-
-		DisplayRequestOptionData * pData = static_cast<DisplayRequestOptionData *>(((W_BUTTON *)widgGetFromID(psRScreen, id))->pUserData);
-		ASSERT_OR_RETURN(false, pData != nullptr, "Unable to get map data pointer for: %s", chosen->toUtf8().c_str());
-		if (current_context == MULTIOP_MAP)
-		{
-			ASSERT_OR_RETURN(false, pData->pMapData != nullptr, "Unable to get map data: %s", chosen->toUtf8().c_str());
-			*chosenValue = (LEVEL_DATASET *)pData->pMapData;
-		}
-		else
-		{
-			*chosenValue = nullptr;
-		}
 		*mode = current_context;
-		*isHoverPreview = hoverPreview;
-		hoverPreviewId = id;
-		if (!hoverPreview)
-		{
-			closeMultiRequester();
-		}
-
-		return true;
-	}
-	if (hoverPreview)
-	{
-		id = 0;
-	}
-
-	switch (id)
-	{
-	case M_REQUEST_AP:
 		closeMultiRequester();
-		addMultiRequest(MultiCustomMapsPath, ".wrf", MULTIOP_MAP, 0, current_searchString);
-		break;
-	default:
-		for (unsigned numPlayers = 2; numPlayers <= MAX_PLAYERS_IN_GUI; ++numPlayers)
-		{
-			if (id == M_REQUEST_NP[numPlayers - 2])
-			{
-				closeMultiRequester();
-				addMultiRequest(MultiCustomMapsPath, ".wrf", MULTIOP_MAP, numPlayers, current_searchString);
-				break;
-			}
-		}
-		break;
+		return true;
 	}
 
 	return false;

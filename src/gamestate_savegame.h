@@ -143,6 +143,16 @@ SetupHeaderInfo parseSavegameContainer(const uint8_t *data, size_t len, nlohmann
 // MARK: - Metadata sidecar (uncompressed, readable without opening the archive)
 
 /// The load-menu-facing metadata stored uncompressed alongside the state blob.
+/// A loaded mod's mod-info.json details, so a save list can name an add-on campaign even when it isn't installed
+struct SavegameCampaignMod
+{
+	std::string file;
+	std::string name;
+	std::string version;
+	std::string author;
+	bool alternateCampaign = false; // an add-on campaign, else a campaign balance mod
+};
+
 struct SavegameMetadata
 {
 	std::string saveName;
@@ -155,10 +165,20 @@ struct SavegameMetadata
 	uint32_t playerCount = 0;
 	SaveType saveType = SaveType::Skirmish;
 	std::vector<SavegameMod> mods; // so the menu can warn "needs mod X" before loading
+	std::string previewImage;      // the file name of a screenshot of the game, in the folder (empty if none)
+	std::vector<SavegameCampaignMod> campaignMods; // what the mods with a mod-info.json are called
 };
 
 nlohmann::ordered_json buildMetadataSidecar(const SavegameMetadata &meta);
 SavegameMetadata parseMetadataSidecar(const nlohmann::ordered_json &j);
+
+/// Read only the metadata sidecar of a savegame folder (for save lists). Returns false, quietly, when
+/// the folder has none (saves from before it), and false with a log line when it can't be parsed.
+bool readSavegameMetadata(const std::string &folderPath, SavegameMetadata &outMeta);
+
+/// Add a screenshot of the game (an encoded image) to a savegame folder as fileName, and name it in the sidecar.
+/// Returns false, with a log line, on I/O error or when the folder has no sidecar.
+bool writeSavegamePreviewImage(const std::string &folderPath, const std::string &fileName, const std::vector<unsigned char> &encoded);
 
 // MARK: - Folder container I/O (PHYSFS)
 

@@ -102,7 +102,9 @@ struct WARZONE_GLOBALS
 	uint8_t MPopenSpectatorSlots = 0;
 	PLAYER_LEAVE_MODE MPplayerLeaveMode = PLAYER_LEAVE_MODE_DEFAULT;
 	uint16_t MPplayerReconnectWaitSeconds = PLAYER_RECONNECT_WAIT_SECONDS_DEFAULT;
+	uint16_t MPunitLimitSetting = UNIT_LIMIT_DEFAULT;
 	MP_CHAT_MODE MPchatMode = MP_CHAT_MODE::ON;
+	LOBBY_CHAT_LAYOUT lobbyChatLayout = LOBBY_CHAT_LAYOUT::UNDER_MAP_AND_RULES;
 	std::string lastIPConnectServerName;
 	int fogStart = 4000;
 	int fogEnd = 8000;
@@ -125,6 +127,12 @@ struct WARZONE_GLOBALS
 	bool projectileLighting = true;
 	HDR_LIGHTING_MODE hdrLightingMode = HDR_LIGHTING_MODE::AUTO; // floating point scene color and linear space lighting
 	BLOOM_MODE bloomMode = BLOOM_MODE::LOW;
+	MENU_BACKGROUND_MODE menuBackgroundMode = MENU_BACKGROUND_MODE::DESIGN_BAY;
+	MENU_SCENE_QUALITY menuSceneQuality = MENU_SCENE_QUALITY::AUTO;
+	bool menuSceneForceDirect = false;
+	bool menuSceneSurprises = true;
+	std::string menuSceneOccasion; // "" = by the date
+	bool menuSceneTimings = false;
 	uint32_t renderResolutionPercent = 100; // percentage of the display resolution the 3D scene is rendered at
 	SCENE_UPSCALING_MODE sceneUpscalingMode = SCENE_UPSCALING_MODE::BILINEAR;
 	int upscalingSharpness = 25; // RCAS sharpness in hundredths of stops
@@ -800,6 +808,16 @@ void war_setMPPlayerReconnectWaitSeconds(uint16_t seconds)
 	warGlobs.MPplayerReconnectWaitSeconds = clampPlayerReconnectWaitSeconds(seconds);
 }
 
+uint16_t war_getMPUnitLimitSetting()
+{
+	return warGlobs.MPunitLimitSetting;
+}
+
+void war_setMPUnitLimitSetting(uint32_t unitLimit)
+{
+	warGlobs.MPunitLimitSetting = clampUnitLimitSetting(unitLimit);
+}
+
 MP_CHAT_MODE war_getMPChatMode()
 {
 	return warGlobs.MPchatMode;
@@ -813,6 +831,20 @@ void war_setMPChatMode(MP_CHAT_MODE mode)
 		mode = MP_CHAT_MODE::ON;
 	}
 	warGlobs.MPchatMode = mode;
+}
+
+LOBBY_CHAT_LAYOUT war_getLobbyChatLayout()
+{
+	return warGlobs.lobbyChatLayout;
+}
+
+void war_setLobbyChatLayout(LOBBY_CHAT_LAYOUT layout)
+{
+	if (layout != LOBBY_CHAT_LAYOUT::UNDER_MAP_AND_RULES && layout != LOBBY_CHAT_LAYOUT::BESIDE_PLAYERS)
+	{
+		layout = LOBBY_CHAT_LAYOUT::UNDER_MAP_AND_RULES;
+	}
+	warGlobs.lobbyChatLayout = layout;
 }
 
 void war_setLastIpServerConnect(const std::string& serverName)
@@ -1011,6 +1043,66 @@ BLOOM_MODE war_getBloomMode()
 void war_setBloomMode(BLOOM_MODE mode)
 {
 	warGlobs.bloomMode = mode;
+}
+
+MENU_BACKGROUND_MODE war_getMenuBackgroundMode()
+{
+	return warGlobs.menuBackgroundMode;
+}
+
+void war_setMenuBackgroundMode(MENU_BACKGROUND_MODE mode)
+{
+	warGlobs.menuBackgroundMode = mode;
+}
+
+MENU_SCENE_QUALITY war_getMenuSceneQuality()
+{
+	return warGlobs.menuSceneQuality;
+}
+
+void war_setMenuSceneQuality(MENU_SCENE_QUALITY quality)
+{
+	warGlobs.menuSceneQuality = quality;
+}
+
+bool war_getMenuSceneForceDirect()
+{
+	return warGlobs.menuSceneForceDirect;
+}
+
+void war_setMenuSceneForceDirect(bool forceDirect)
+{
+	warGlobs.menuSceneForceDirect = forceDirect;
+}
+
+bool war_getMenuSceneTimings()
+{
+	return warGlobs.menuSceneTimings;
+}
+
+void war_setMenuSceneTimings(bool enabled)
+{
+	warGlobs.menuSceneTimings = enabled;
+}
+
+bool war_getMenuSceneSurprises()
+{
+	return warGlobs.menuSceneSurprises;
+}
+
+void war_setMenuSceneSurprises(bool enabled)
+{
+	warGlobs.menuSceneSurprises = enabled;
+}
+
+const std::string& war_getMenuSceneOccasion()
+{
+	return warGlobs.menuSceneOccasion;
+}
+
+void war_setMenuSceneOccasion(const std::string& occasion)
+{
+	warGlobs.menuSceneOccasion = occasion;
 }
 
 HDR_LIGHTING_MODE war_getHdrLightingMode()

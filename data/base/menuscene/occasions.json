@@ -1,0 +1,301 @@
+{
+	"version": 1,
+	"comment": "Design Bay occasions (the Seasonal Surprises option), by the player's local date. The first matching occasion that doesn't stack is the day's, and every matching one that stacks is added. Moving dates are listed by year: extend them before they run out.",
+	"attachmentsComment": "An attachment's anchor: bodyFront or bodyBack (on the body's face, at [across -1..1, up 0..1]), bodyTop or mountTop (dropped onto the top, at [across, along 0..1 from the front]), weaponTip (the muzzle) or connector (a body connector). offset is in the part's model units (times scale), and fit scales with the body's width.",
+	"occasions": [
+		{
+			"id": "newyear",
+			"name": "New Year",
+			"when": { "date": "12-31", "after": 1 },
+			"particles": [
+				{
+					"kind": "confetti",
+					"rate": 9,
+					"size": [2.0, 3.2],
+					"fall": [9, 15],
+					"colours": [[1.0, 0.8, 0.3], [0.85, 0.87, 0.92], [0.95, 0.3, 0.35], [0.3, 0.6, 1.0], [0.35, 0.85, 0.5], [1.0, 0.45, 0.75]]
+				}
+			],
+			"fireworks": {
+				"at": "01-01T00:00",
+				"before": 15,
+				"after": 45,
+				"every": [1.0, 3.0],
+				"colours": [[1.0, 0.75, 0.35], [1.0, 0.35, 0.3], [0.45, 0.75, 1.0], [0.55, 1.0, 0.55], [1.0, 0.55, 0.95], [1.0, 0.95, 0.85]]
+			}
+		},
+		{
+			"id": "birthday",
+			"name": "Warzone 2100's birthday",
+			"comment": "Warzone 2100 was released for Windows on March 26, 1999. A 1999 classic, in a retro grade",
+			"when": { "date": "03-26" },
+			"featured": [
+				{ "body": "Body1REC", "propulsion": "wheeled01", "weapons": ["MG1Mk1"], "team": 0 }
+			],
+			"look": { "contrast": 0.6, "saturation": 0.82, "tint": [1.05, 1.0, 0.9], "scanlines": 0.55, "vignette": 1.25 }
+		},
+		{
+			"id": "stpatricks",
+			"name": "St Patrick's Day",
+			"when": { "date": "03-17" },
+			"teamColour": 0,
+			"particles": [
+				{
+					"kind": "confetti",
+					"rate": 3,
+					"size": [2.2, 3.4],
+					"fall": [8, 13],
+					"colours": [[0.2, 0.7, 0.3], [0.35, 0.85, 0.4], [0.1, 0.5, 0.2], [0.95, 0.8, 0.35]]
+				}
+			]
+		},
+		{
+			"id": "aprilfools",
+			"name": "April Fools' Day",
+			"comment": "The session's first design is a rubber duck. After that, the duck now and then arrives in the Repair Bay",
+			"when": { "date": "04-01" },
+			"featured": [
+				{ "body": "Body5REC", "propulsion": "wheeled01", "weapons": ["MG4ROTARYMk1"], "team": 8 }
+			],
+			"body": { "model": "occ_duck.pie", "name": "Rubber Duck", "propulsionName": "Floating", "firstDesignOnly": true },
+			"patient": { "model": "occ_duck.pie", "chance": 0.35 }
+		},
+		{
+			"id": "valentines",
+			"name": "Valentine's Day",
+			"when": { "date": "02-14" },
+			"look": { "rim": [1.9, 0.85, 1.05], "holo": [1.0, 0.45, 0.65] },
+			"sparks": [[1.0, 0.45, 0.65], [1.0, 0.75, 0.85], [0.95, 0.25, 0.4]],
+			"lockFlash": [1.0, 0.45, 0.65, 1.0],
+			"attachments": [
+				{
+					"model": "occ_heart.pie",
+					"anchor": "mountTop",
+					"offset": [-12, 11, 3],
+					"scale": 1.5,
+					"yaw": 20,
+					"holo": 0.85,
+					"flicker": true,
+					"bob": 2.0,
+					"tint": [1.0, 0.45, 0.6, 0.0]
+				},
+				{
+					"model": "occ_heart.pie",
+					"anchor": "mountTop",
+					"offset": [14, 20, -2],
+					"scale": 1.2,
+					"yaw": -25,
+					"holo": 0.85,
+					"flicker": true,
+					"bob": 2.5
+				},
+				{
+					"model": "occ_heart.pie",
+					"anchor": "mountTop",
+					"offset": [2, 34, 9],
+					"scale": 1.0,
+					"yaw": 10,
+					"holo": 0.85,
+					"flicker": true,
+					"bob": 1.5
+				}
+			]
+		},
+		{
+			"id": "halloween",
+			"name": "Halloween",
+			"when": { "date": "10-31" },
+			"look": {
+				"rim": [2.2, 0.75, 1.35],
+				"fill": [1.4, 0.7, 1.1],
+				"fog": 0.18,
+				"beam": [1.15, 0.75, 1.0],
+				"tint": [1.03, 0.97, 1.02]
+			},
+			"patient": { "ghost": 0.75, "chance": 1.0 },
+			"sparks": [[1.0, 0.55, 0.15], [0.7, 0.35, 1.0]],
+			"props": [
+				{
+					"model": "occ_pumpkin.pie",
+					"place": "floor",
+					"offset": [1.05, 0, 0.75],
+					"yaw": 160,
+					"emissive": [1.7, 0.95, 0.35, 1.0],
+					"flicker": 1.0
+				}
+			]
+		},
+		{
+			"id": "opensource",
+			"name": "Open-source anniversary",
+			"comment": "The source code was released under the GPL on December 6, 2004",
+			"when": { "date": "12-06" },
+			"lockFlash": [1.0, 0.76, 0.33, 1.0],
+			"sparks": [[1.0, 0.85, 0.45], [1.0, 0.7, 0.25], [1.0, 0.95, 0.7]]
+		},
+		{
+			"id": "holi",
+			"name": "Holi",
+			"comment": "Rangwali Holi, and the day either side",
+			"when": {
+				"dates": ["2026-03-03", "2027-03-22", "2028-03-11", "2029-03-01", "2030-03-20", "2031-03-09", "2032-03-27", "2033-03-16", "2034-03-05", "2035-03-24", "2036-03-12"],
+				"before": 1,
+				"after": 1
+			},
+			"look": { "hueCycle": 36, "saturation": 1.08 },
+			"dustColours": [[1.0, 0.25, 0.55], [1.0, 0.85, 0.2], [0.25, 0.85, 0.35], [0.25, 0.55, 1.0], [1.0, 0.55, 0.15], [0.7, 0.3, 1.0]],
+			"lockBurst": true
+		},
+		{
+			"id": "nowruz",
+			"name": "Nowruz",
+			"comment": "The March equinox (computed)",
+			"when": { "equinox": "march", "after": 1 },
+			"look": { "key": [1.06, 1.0, 0.9], "keyLift": 0.25 },
+			"particles": [
+				{
+					"kind": "petals",
+					"rate": 3.5,
+					"size": [2.2, 3.4],
+					"fall": [6, 10],
+					"inBeam": true,
+					"colours": [[1.0, 0.78, 0.85], [1.0, 0.92, 0.95], [0.98, 0.65, 0.78]]
+				}
+			]
+		},
+		{
+			"id": "lunarnewyear",
+			"name": "Lunar New Year",
+			"comment": "The first day of the first lunar month",
+			"when": {
+				"dates": ["2026-02-17", "2027-02-06", "2028-01-26", "2029-02-13", "2030-02-03", "2031-01-23", "2032-02-11", "2033-01-31", "2034-02-19", "2035-02-08", "2036-01-28"],
+				"before": 1,
+				"after": 2
+			},
+			"teamColour": 4,
+			"lockFlash": [1.0, 0.76, 0.33, 0.8],
+			"sparks": [[1.0, 0.8, 0.35], [1.0, 0.3, 0.2]],
+			"props": [
+				{
+					"model": "occ_lantern.pie",
+					"place": "sky",
+					"count": 5,
+					"offset": [0.55, 0.3, 1700],
+					"scale": 0.55,
+					"rises": true,
+					"emissive": [0.55, 0.14, 0.05, 0.0]
+				}
+			]
+		},
+		{
+			"id": "easter",
+			"name": "Easter",
+			"comment": "Western Easter Sunday, and Orthodox Easter when it differs (both computed)",
+			"when": [
+				{ "easter": "western", "before": 1, "after": 1 },
+				{ "easter": "orthodox", "before": 1, "after": 1 }
+			],
+			"props": [
+				{ "model": "occ_egg1.pie", "place": "floor", "offset": [0.95, 0, 0.85], "yaw": 10 },
+				{ "model": "occ_egg2.pie", "place": "floor", "offset": [-0.75, 0, 0.95], "yaw": -30 },
+				{ "model": "occ_egg3.pie", "place": "floor", "offset": [0.5, 0, -1.4], "yaw": 60 },
+				{ "model": "occ_rabbit.pie", "place": "repairBay", "offset": [48, 0, -22], "yaw": 160 }
+			]
+		},
+		{
+			"id": "midautumn",
+			"name": "Mid-Autumn Festival",
+			"comment": "The 15th day of the 8th lunar month",
+			"when": {
+				"dates": ["2026-09-25", "2027-09-15", "2028-10-03", "2029-09-22", "2030-09-12", "2031-10-01", "2032-09-19", "2033-09-08", "2034-09-27", "2035-09-16", "2036-10-04"],
+				"before": 1,
+				"after": 1
+			},
+			"moon": { "screenX": 0.22, "screenY": 0.22, "size": 0.075, "colour": [1.0, 0.92, 0.74], "halo": [0.1, 0.085, 0.06] },
+			"look": { "key": [1.0, 0.97, 0.9] },
+			"props": [
+				{
+					"model": "occ_lantern.pie",
+					"place": "sky",
+					"count": 3,
+					"offset": [0.45, 0.3, 1900],
+					"scale": 0.5,
+					"rises": true,
+					"emissive": [0.55, 0.14, 0.05, 0.0]
+				}
+			]
+		},
+		{
+			"id": "diwali",
+			"name": "Diwali",
+			"comment": "Lakshmi Puja, and the day either side",
+			"when": {
+				"dates": ["2026-11-08", "2027-10-29", "2028-10-17", "2029-11-05", "2030-10-26", "2031-11-14", "2032-11-02", "2033-10-22", "2034-11-10", "2035-10-30", "2036-10-19"],
+				"before": 1,
+				"after": 1
+			},
+			"look": { "key": [1.05, 0.96, 0.85], "rim": [1.5, 1.05, 0.6], "tint": [1.03, 1.0, 0.95] },
+			"sparks": [[1.0, 0.75, 0.3], [1.0, 0.55, 0.2]],
+			"props": [
+				{
+					"model": "occ_diya.pie",
+					"place": "padRing",
+					"count": 11,
+					"offset": [0.04, 0, 0],
+					"scale": 1.0,
+					"emissive": [1.6, 1.1, 0.45, 1.0],
+					"flicker": 1.0
+				}
+			]
+		},
+		{
+			"id": "christmas",
+			"name": "Christmas",
+			"comment": "Winter festivities: antlers and a red nose, and the Repair Bay's patient is a gift",
+			"when": { "date": "12-24", "before": 3, "after": 2 },
+			"attachments": [
+				{ "model": "occ_antler_l.pie", "anchor": "bodyTop", "at": [-0.5, 0.3], "offset": [0, -0.5, 0], "fit": true },
+				{ "model": "occ_antler_r.pie", "anchor": "bodyTop", "at": [0.5, 0.3], "offset": [0, -0.5, 0], "fit": true },
+				{ "model": "occ_nose.pie", "anchor": "bodyFront", "at": [0, 0.6], "offset": [0, 0, 2.6], "fit": true, "emissive": [0.22, 0.02, 0.02, 0.0] }
+			],
+			"patient": { "model": "occ_gift.pie", "chance": 1.0 }
+		},
+		{
+			"id": "night",
+			"name": "Night shift",
+			"comment": "The night shift: dimmer and cooler, with the Repair Bay's arc the brightest thing in the studio",
+			"stacks": true,
+			"when": { "daily": true, "hours": [0, 5] },
+			"look": {
+				"key": [0.55, 0.58, 0.66],
+				"fill": [0.8, 0.95, 1.25],
+				"ambient": 0.62,
+				"beam": [0.7, 0.8, 1.0],
+				"exposure": 0.92,
+				"tint": [0.94, 0.97, 1.05]
+			}
+		},
+		{
+			"id": "friday13",
+			"name": "Friday the 13th",
+			"stacks": true,
+			"when": { "date": "*-13", "weekday": "friday" },
+			"look": { "flicker": 9 }
+		},
+		{
+			"id": "leapday",
+			"name": "Leap day",
+			"stacks": true,
+			"when": { "date": "02-29" },
+			"hop": true
+		}
+	],
+	"surprises": {
+		"comment": "Chances per opportunity: glitch per showcase, golden per new design, duck per Repair Bay patient, flyby per Rearming Pad wait",
+		"glitch": 0.005,
+		"golden": 0.005,
+		"duck": 0.01,
+		"flyby": 0.02,
+		"duckModel": "occ_duck.pie"
+	}
+}

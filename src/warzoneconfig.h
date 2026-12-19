@@ -214,6 +214,8 @@ PLAYER_LEAVE_MODE war_getMPPlayerLeaveMode();
 void war_setMPPlayerLeaveMode(PLAYER_LEAVE_MODE);
 uint16_t war_getMPPlayerReconnectWaitSeconds();
 void war_setMPPlayerReconnectWaitSeconds(uint16_t seconds);
+uint16_t war_getMPUnitLimitSetting();
+void war_setMPUnitLimitSetting(uint32_t unitLimit);
 
 enum class MP_CHAT_MODE : uint8_t
 {
@@ -222,6 +224,15 @@ enum class MP_CHAT_MODE : uint8_t
 };
 MP_CHAT_MODE war_getMPChatMode();
 void war_setMPChatMode(MP_CHAT_MODE mode);
+
+/// Where the lobby screen puts its chat
+enum class LOBBY_CHAT_LAYOUT : uint8_t
+{
+	UNDER_MAP_AND_RULES = 0,
+	BESIDE_PLAYERS = 1
+};
+LOBBY_CHAT_LAYOUT war_getLobbyChatLayout();
+void war_setLobbyChatLayout(LOBBY_CHAT_LAYOUT layout);
 
 void war_setLastIpServerConnect(const std::string& serverName);
 const std::string& war_getLastIpServerConnect();
@@ -297,6 +308,40 @@ enum class BLOOM_MODE : uint8_t
 };
 BLOOM_MODE war_getBloomMode();
 void war_setBloomMode(BLOOM_MODE mode);
+
+/// The main menu backdrop (the Menu Background option)
+enum class MENU_BACKGROUND_MODE : uint8_t
+{
+	CLASSIC,                   ///< random still images (the classic backdrops)
+	DESIGN_BAY,                ///< the animated 3D Design Bay
+	DESIGN_BAY_MINIMAL_MOTION, ///< the Design Bay without camera motion, explode or fly-ins
+};
+MENU_BACKGROUND_MODE war_getMenuBackgroundMode();
+void war_setMenuBackgroundMode(MENU_BACKGROUND_MODE mode);
+/// How much the Design Bay spends on its look (the Menu Background Quality option)
+enum class MENU_SCENE_QUALITY : uint8_t
+{
+	AUTO,   ///< High on desktop builds, Medium on the web build - a level lower when the GPU can't keep up
+	LOW,    ///< the studio lighting only (no shadow atlas, reflections, volumetrics or depth of field)
+	MEDIUM, ///< + soft shadows, sky occlusion, floor reflection, volumetric light (smaller maps, fewer steps)
+	HIGH,   ///< + depth of field, full-size maps and more steps
+	LIVE,   ///< the design screen's cap in live games: Medium with half the sky directions and no volumetric light
+};
+MENU_SCENE_QUALITY war_getMenuSceneQuality();
+void war_setMenuSceneQuality(MENU_SCENE_QUALITY quality);
+/// Debug: draw the Design Bay straight into the swapchain (no render-graph passes, no frosted glass)
+bool war_getMenuSceneForceDirect();
+void war_setMenuSceneForceDirect(bool forceDirect);
+/// Debug: the Design Bay shows how long each render pass takes on the GPU (not in the options)
+bool war_getMenuSceneTimings();
+void war_setMenuSceneTimings(bool enabled);
+/// The Design Bay marks holidays and other occasions, and has rare surprises (the Seasonal Surprises option)
+bool war_getMenuSceneSurprises();
+void war_setMenuSceneSurprises(bool enabled);
+/// The Design Bay always shows this occasion (an `occasions` id from menuscene/occasions.json), whatever the date,
+/// or "" = by the date (the Occasion option, shown when Alt is held as Options opens)
+const std::string& war_getMenuSceneOccasion();
+void war_setMenuSceneOccasion(const std::string& occasion);
 
 enum class SSAO_MODE : uint8_t
 {

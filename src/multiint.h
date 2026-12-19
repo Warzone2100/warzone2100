@@ -40,6 +40,10 @@
 #include "lib/framework/loading_task_fwd.h"
 #include "titleui/multiplayer.h"
 #include "faction.h"
+#include "multilobbyactions.h"
+
+#include <array>
+#include <ctime>
 
 #define MAX_LEN_AI_NAME   40
 #define AI_CUSTOM        127
@@ -49,6 +53,44 @@
 #define DEFAULT_SKIRMISH_AI_SCRIPT_NAME "nexus.js"
 
 // WzMultiplayerOptionsTitleUI is in titleui.h to prevent dependency explosions
+
+enum RoomMessageType {
+	RoomMessagePlayer,
+	RoomMessageSystem,
+	RoomMessageNotify
+};
+
+struct RoomMessage
+{
+	std::shared_ptr<PlayerReference> sender = nullptr;
+	std::string text;
+	std::time_t time = std::time(nullptr);
+	RoomMessageType type;
+
+	static RoomMessage player(uint32_t messageSender, std::string messageText)
+	{
+		auto message = RoomMessage(RoomMessagePlayer, messageText);
+		message.sender = NetPlay.playerReferences[messageSender];
+		return message;
+	}
+
+	static RoomMessage system(std::string messageText)
+	{
+		return RoomMessage(RoomMessageSystem, messageText);
+	}
+
+	static RoomMessage notify(std::string messageText)
+	{
+		return RoomMessage(RoomMessageNotify, messageText);
+	}
+
+private:
+	RoomMessage(RoomMessageType messageType, std::string messageText)
+	{
+		type = messageType;
+		text = messageText;
+	}
+};
 
 struct WzMultiButton : public W_BUTTON
 {
@@ -106,6 +148,7 @@ struct MultiplayOptionsLocked
 	bool name;
 	bool readybeforefull;
 	bool cheats;
+	bool unitLimit;
 
 	bool operator==(const MultiplayOptionsLocked& other) const
 	{
@@ -120,18 +163,24 @@ struct MultiplayOptionsLocked
 			&& spectators == other.spectators
 			&& name == other.name
 			&& readybeforefull == other.readybeforefull
-			&& cheats == other.cheats;
+			&& cheats == other.cheats
+			&& unitLimit == other.unitLimit;
 	}
 };
 const MultiplayOptionsLocked& getLockedOptions();
 bool updateLockedOptionsOnHost(const MultiplayOptionsLocked& newOpts);
 bool updateLockedOptionsFromHost(const MultiplayOptionsLocked& newOpts);
 
+/// The unit limit the host chose, which game.unitLimitSetting follows (within the cap for the slots in use)
+void setDesiredUnitLimitSetting(uint16_t value);
+uint16_t getDesiredUnitLimitSetting();
+/// The player slots that aren't closed, over which the unit limit's cap is shared
+uint32_t unitLimitSlotsInUse();
+/// Returns whether game.unitLimitSetting changed
+bool applyDesiredUnitLimitSetting();
+
 const char* getDifficultyListStr(size_t idx);
 size_t getDifficultyListCount();
-int difficultyIcon(int difficulty);
-
-std::set<uint32_t> validPlayerIdxTargetsForPlayerPositionMove(uint32_t player);
 
 bool isHostOrAdmin();
 bool isPlayerHostOrAdmin(uint32_t playerIdx);
@@ -159,9 +208,6 @@ bool sendReadyRequest(UBYTE player, bool bReady);
  */
 void updateStructureDisabledFlags();
 
-void intDisplayFeBox(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
-void intDisplayFeBox_Spectator(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
-
 std::shared_ptr<W_BUTTON> addMultiBut(WIDGET &parent, UDWORD id, UDWORD x, UDWORD y, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, unsigned tc = MAX_PLAYERS, uint8_t alpha = 255);
 /**
  * @deprecated use `addMultiBut(WIDGET &parent, UDWORD id, UDWORD x, UDWORD y, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, unsigned tc = MAX_PLAYERS, uint8_t alpha = 255)` instead
@@ -171,6 +217,32 @@ std::shared_ptr<WzMultiButton> makeMultiBut(UDWORD id, UDWORD width, UDWORD heig
 
 AtlasImage mpwidgetGetFrontHighlightImage(AtlasImage image);
 bool changeColour(unsigned player, int col, uint32_t responsibleIdx);
+
+// The lobby's requests. The host applies them at once. A client sends them to the host, whose handler checks them.
+// Screens call them through the checks in multilobbyactions.h.
+bool SendTeamRequest(UBYTE player, UBYTE chosenTeam);
+bool SendPositionRequest(UBYTE player, UBYTE position);
+bool SendFactionRequest(UBYTE player, UBYTE faction);
+bool SendPlayerSlotTypeRequest(uint32_t player, bool isSpectator);
+// Host only: what the AI and difficulty choosers do. Screens call them through the checks in multilobbyactions.h.
+/// Make the slot open (AI_OPEN, for players or, with isSpectatorSlot, for spectators) or closed (AI_CLOSED)
+void multiLobbyHostSetSlotEmpty(uint32_t player, int8_t ai, bool isSpectatorSlot);
+/// Put the AI with index `ai` in the slot
+void multiLobbyHostSetSlotAI(uint32_t player, int8_t ai);
+/// Give every other AI player the slot's AI and difficulty
+void multiLobbyHostCopyAIToOthers(uint32_t player);
+/// Set the slot's AI difficulty
+void multiLobbyHostSetDifficulty(uint32_t player, AIDifficulty difficulty);
+/// Set a match option, without checking the locks. Screens call them through the checks in multilobbyactions.h.
+void multiLobbyApplyScavengers(int value);
+void multiLobbyApplyAlliances(int value);
+void multiLobbyApplyPower(int value);
+void multiLobbyApplyBases(int value);
+void multiLobbyApplyTechLevel(int value);
+void multiLobbyApplyUnitLimit(int value);
+/// Host only: what the /mute and /unmute lobby commands do
+bool multiLobbyHostSetFreeChat(uint32_t player, bool freeChatEnabled);
+void sendRoomChatMessage(char const *text, bool skipLocalDisplay = false);
 
 extern char sPlayer[128];
 extern bool multiintDisableLobbyRefresh; // gamefind
@@ -210,6 +282,81 @@ void multiClearHostRequestMoveToPlayer(uint32_t playerIdx);
 void lobbyRequestRateLimitsNotifyIndexSwap(uint32_t playerIndexA, uint32_t playerIndexB);
 void lobbyRequestRateLimitsReset(uint32_t playerIndex);
 bool lobbyNameChangeRequestAllowed(uint32_t sender);
+bool lobbyPresenceRequestAllowed(uint32_t sender);
+
+// MARK: - The lobby's actions, as the lobby screens take them
+
+// Each checks its rule (multilobbyactions.h) first, then does what the lobby always did around the request:
+// resetting Ready, and the host's notice to the room.
+bool multiLobbyChooseTeam(uint32_t player, uint32_t team);
+bool multiLobbyChooseColour(uint32_t player, uint32_t colour);
+bool multiLobbyChooseFaction(uint32_t player, FactionID faction);
+/// Kick or ban the player (host)
+bool multiLobbyKickPlayer(uint32_t player, bool ban);
+/// The host moves the player to the spectators. A player asks the host to move them
+bool multiLobbyMoveToSpectators(uint32_t player);
+/// A spectator asks the host to play. The host asks a spectator to play
+bool multiLobbyMoveToPlayers(uint32_t player);
+/// The host swaps the spectator into the player slot `target` (when no player slot is open)
+bool multiLobbySwapSpectatorIntoSlot(uint32_t spectator, uint32_t target);
+/// The host empties the slot (open, closed or open to spectators) or puts an AI in it, if no player joined it since
+bool multiLobbySetSlotEmpty(uint32_t player, LobbyEmptySlot kind);
+bool multiLobbySetSlotAI(uint32_t player, int8_t ai);
+/// Flips the player's Ready, and the host starts the game once everyone is ready. False if the rules refused it.
+/// `beforeRequest` runs once the rules allow it, before the request goes out (ex. to lock the Ready button).
+bool multiLobbyToggleReady(uint32_t player, const std::function<void ()> &beforeRequest = nullptr);
+
+// MARK: - What the lobby screens show
+
+/// Room messages go to the sink instead of the lobby's chat box, while one is set
+typedef std::function<void (const RoomMessage &)> RoomMessageSink;
+
+struct MultiLobbyPresence
+{
+	LOBBY_PRESENCE status = LOBBY_PRESENCE::HERE;
+	uint32_t backAt = 0; ///< realTime they said they'd be back (0: not said)
+};
+
+/// The player's lobby status (HERE for an empty slot)
+MultiLobbyPresence multiLobbyPresence(uint32_t player);
+/// Asks the host to show this computer's player as stepped away, or back (through the lobby rules)
+bool multiLobbySetPresence(LOBBY_PRESENCE status, uint32_t backInSeconds);
+/// NET_LOBBY_STATUS_REQUEST (host only)
+bool recvLobbyPresenceRequest(NETQUEUE queue);
+
+/// What a lobby admin asks the host to do (NET_ADMIN_ACTION_REQUEST). The values go over the network.
+enum class LobbyAdminAction : uint8_t
+{
+	SetScavengers = 0,
+	SetAlliances = 1,
+	SetPower = 2,
+	SetBases = 3,
+	KickPlayer = 4,
+	BanPlayer = 5,
+};
+constexpr LobbyAdminAction LOBBY_ADMIN_ACTION_LAST = LobbyAdminAction::BanPlayer;
+/// An admin's computer asks the host: `value` is the match option's new value, and `target` the player to kick or
+/// ban. Screens call it through the checks in multilobbyactions.h.
+bool sendLobbyAdminActionRequest(LobbyAdminAction action, uint32_t target, int32_t value);
+/// NET_ADMIN_ACTION_REQUEST, on the host: the sender must be a verified admin, and is limited in how often they
+/// ask. The host then does what they ask if the lobby rules allow it from their slot, and tells the room.
+bool recvLobbyAdminActionRequest(NETQUEUE queue);
+void multiLobbySetRoomMessageSink(const RoomMessageSink &sink);
+RoomMessage buildMessage(int32_t sender, const char *text);
+
+/// The map preview: the map's picture and where each player starts on it
+struct MultiLobbyMapPreview
+{
+	iV_Image image;                                ///< RGB (empty without a map to show)
+	std::array<Vector2i, MAX_PLAYERS> starts;      ///< each player's start, in the image's pixels (-1 if none)
+	bool known = false;                            ///< the map is here (else it may still be downloading)
+	Vector2i mapSize = Vector2i(0, 0);             ///< in tiles
+	int tileset = -1;                              ///< a MAP_TILESET (-1 if unknown)
+	uint32_t generation = 0;                       ///< changes with each new preview
+};
+const MultiLobbyMapPreview &multiLobbyMapPreview();
+/// The map preview goes to multiLobbyMapPreview() only, instead of the screen's backdrop
+void multiLobbySetPreviewOffBackdrop(bool value);
 
 // ////////////////////////////////////////////////////////////////
 // CONNECTION SCREEN
@@ -312,8 +459,6 @@ bool lobbyNameChangeRequestAllowed(uint32_t sender);
 #define MULTIOP_EDITBOXW		201
 #define	MULTIOP_EDITBOXH		30
 
-#define MULTIOP_SEARCHBOXH		15
-
 #define	MULTIOP_BLUEFORMW		231
 
 #define	MROW1					6
@@ -326,7 +471,6 @@ bool lobbyNameChangeRequestAllowed(uint32_t sender);
 
 #define MULTIOP_PNAME_ICON		10252
 #define MULTIOP_PNAME			10253
-#define MULTIOP_MAP				10259
 
 #define MULTIOP_REFRESH			10275
 

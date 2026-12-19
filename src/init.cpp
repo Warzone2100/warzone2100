@@ -50,6 +50,8 @@
 #include "lib/sound/mixer.h"
 
 #include "init.h"
+#include "titleui/menuscene/menuscene.h"
+#include "titleui/mapbrowser.h"
 
 #include "input/manager.h"
 #include "input/gamepadcursor.h"
@@ -98,6 +100,9 @@
 #include "multiplay.h"
 #include "ordersource.h"
 #include "multistat.h"
+#include "profiles.h"
+#include "knownplayers.h"
+#include "identitymarks.h"
 #include "notifications.h"
 #include "projectile.h"
 #include "order.h"
@@ -124,9 +129,13 @@
 #include "version.h"
 #include "hci/teamstrategy.h"
 #include "screens/guidescreen.h"
-#include "titleui/widgets/gamebrowserform.h"
+#include "titleui/library/ingamelibrary.h"
+#include "titleui/campaign.h"
 #include "wzapi.h"
 #include "urlrequest.h"
+#include "downloads/downloads.h"
+#include "mapgencachedb.h"
+#include "mapsdatabaseclient.h"
 
 #include "wzphysfszipioprovider.h"
 #include <wzmaplib/map_package.h>
@@ -1180,13 +1189,14 @@ void systemShutdown()
 	// as their holders are being shut down too (uiobjectrefs.h).
 	setUiObjectRefsEnabled(false);
 
-	if (bLoadSaveUp)
-	{
-		closeLoadSaveOnShutdown(); // TODO: Ideally this would not be required here (refactor loadsave.cpp / frontend.cpp?)
-	}
+	inGameLibraryClose();
+	campaignModsShutdown(); // (its threads mount and read files)
 
 	NETclose();
 
+	mapBrowserShutdown();
+	WzMapsDatabase::cancelAll(); // its callbacks may still fire, as failures, until urlRequestShutdown()
+	downloadsShutdown(); // before urlRequestShutdown: downloads it stops continue on the next start
 	urlRequestShutdown(); // MUST come after NETclose(), as hosts need a chance to inform lobby they are gone
 
 	seqReleaseAll();
@@ -1209,7 +1219,10 @@ void systemShutdown()
 	}
 
 	// shut down various databases
+	identityMarksShutdown();
 	shutdownKnownPlayers();
+	profilesShutdown();
+	shutdownMapGenCacheDB(); // flushes its writer thread - map browser workers are gone with the title UI
 
 	debug(LOG_MAIN, "shutting down audio subsystems");
 
@@ -1235,6 +1248,7 @@ void systemShutdown()
 	widgShutDown();
 	fpathActiveBackend().shutdown();
 	mapShutdown();
+	menuScene_Shutdown();
 	modelShutdown();
 	debug(LOG_MAIN, "shutting down everything else");
 	pal_ShutDown();		// currently unused stub
@@ -1390,14 +1404,7 @@ bool frontendShutdown()
 	}
 
 	changeTitleUI(nullptr);
-	if (challengesUp)
-	{
-		closeChallenges(); // TODO: Ideally this would not be required here (refactor challenge.cpp / frontend.cpp?)
-	}
-	if (bLoadSaveUp)
-	{
-		closeLoadSaveOnShutdown(); // TODO: Ideally this would not be required here (refactor loadsave.cpp / frontend.cpp?)
-	}
+	inGameLibraryClose();
 	interfaceShutDown();
 	shutdownGameGuide();
 
@@ -1414,6 +1421,7 @@ bool frontendShutdown()
 	ResearchRelease();
 
 	debug(LOG_TEXTURE, "=== frontendShutdown ===");
+	menuScene_Shutdown(); // drops its model references before the models go
 	modelShutdown();
 	pie_TexShutDown();
 	pie_TexInit(); // ready for restart
@@ -2073,7 +2081,6 @@ bool stageThreeShutDown()
 
 	specStatsViewShutdown();
 
-	challengesUp = false;
 	challengeActive = false;
 	challengeFileName = "";
 	resetInGameHostQuit();

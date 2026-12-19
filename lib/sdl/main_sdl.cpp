@@ -70,6 +70,7 @@
 #include <locale.h>
 #include <atomic>
 #include <chrono>
+#include <sodium.h>
 
 #if defined(WZ_OS_MAC)
 #include "cocoa_sdl_helpers.h"
@@ -79,6 +80,10 @@
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include <nonstd/optional.hpp>
@@ -309,6 +314,304 @@ bool wzSetClipboardText(const char *src)
 		return false;
 	}
 	return true;
+}
+
+// MARK: - File dialogs and dropped files
+
+/// What a dialog needs until its callback runs: SDL keeps pointers to the filters
+struct WzFileDialogRequest
+{
+	std::vector<std::string> names;
+	std::vector<std::string> patterns;
+	std::vector<SDL_DialogFileFilter> filters;
+	std::function<void (nonstd::optional<std::string> path)> onDone;
+
+	void setFilters(const std::vector<WzFileDialogFilter> &list)
+	{
+		names.reserve(list.size());
+		patterns.reserve(list.size());
+		for (const auto &f : list)
+		{
+			names.push_back(f.name);
+			patterns.push_back(f.extensions);
+		}
+		for (size_t i = 0; i < list.size(); ++i)
+		{
+			filters.push_back(SDL_DialogFileFilter{names[i].c_str(), patterns[i].c_str()});
+		}
+	}
+};
+
+#if defined(__EMSCRIPTEN__)
+EM_JS_DEPS(wz2100filedialogs, "$UTF8ToString,$stringToNewUTF8");
+
+/// The web build's file input: the chosen file is copied into this folder in memory, under its own name
+static const char *const WZ_PICKED_FILE_DIR = "/tmp/wz-picked";
+static std::function<void (nonstd::optional<std::string> path)> pendingFilePick;
+
+/// Hands a file the browser's input finished copying to the callback waiting for it (each frame, while one waits)
+static void wzCheckFilePicked()
+{
+	if (!pendingFilePick)
+	{
+		return;
+	}
+	int picked = MAIN_THREAD_EM_ASM_INT({
+		const state = Module.wzFilePicked || 0;
+		Module.wzFilePicked = 0;
+		return state;
+	});
+	if (picked == 0)
+	{
+		return;
+	}
+	nonstd::optional<std::string> path;
+	if (picked == 1)
+	{
+		char *copied = reinterpret_cast<char *>(MAIN_THREAD_EM_ASM_PTR({
+			return stringToNewUTF8(Module.wzFilePickedPath || '');
+		}));
+		if (copied)
+		{
+			path = std::string(copied);
+			free(copied);
+		}
+	}
+	auto onDone = std::move(pendingFilePick);
+	pendingFilePick = nullptr;
+	onDone(path);
+}
+
+/// SDL's copies of the files dropped on the canvas, each in a numbered folder of its own
+static const char *const WZ_DROPPED_FILE_DIR = "/tmp/filedrop";
+
+/// Overwrites a file in the in-memory file system with zeros, then removes it
+static void wipeMemoryFile(const std::string &path)
+{
+	struct stat info;
+	if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+	{
+		return;
+	}
+	// (not O_TRUNC, which lets go of the file's bytes without overwriting them)
+	const int fd = open(path.c_str(), O_WRONLY | O_CLOEXEC);
+	if (fd >= 0)
+	{
+		const std::vector<char> zeros(64 * 1024, 0);
+		off_t left = info.st_size;
+		while (left > 0)
+		{
+			const size_t chunk = static_cast<size_t>(std::min<off_t>(left, static_cast<off_t>(zeros.size())));
+			const ssize_t written = write(fd, zeros.data(), chunk);
+			if (written <= 0)
+			{
+				break;
+			}
+			left -= written;
+		}
+		close(fd);
+	}
+	unlink(path.c_str());
+}
+
+/// Wipes every file left in the folder of picked files
+static void wipePickedFiles()
+{
+	std::vector<std::string> files;
+	DIR *dir = opendir(WZ_PICKED_FILE_DIR);
+	if (!dir)
+	{
+		return;
+	}
+	while (struct dirent *entry = readdir(dir))
+	{
+		const std::string name = entry->d_name;
+		if (name != "." && name != "..")
+		{
+			files.push_back(std::string(WZ_PICKED_FILE_DIR) + "/" + name);
+		}
+	}
+	closedir(dir);
+	for (const auto &file : files)
+	{
+		wipeMemoryFile(file);
+	}
+}
+
+/// Whether `path` is in `dir` or one of its folders
+static bool isMemoryFileIn(const std::string &path, const char *dir)
+{
+	const std::string prefix = std::string(dir) + "/";
+	return path.compare(0, prefix.size(), prefix) == 0 && (path + "/").find("/../") == std::string::npos;
+}
+#endif
+
+void wzShowOpenFileDialog(const std::vector<WzFileDialogFilter> &filters, const std::function<void (nonstd::optional<std::string> path)> &onDone)
+{
+#if defined(__EMSCRIPTEN__)
+	std::string accept;
+	for (const auto &f : filters)
+	{
+		if (f.extensions == "*")
+		{
+			continue;
+		}
+		for (const auto &ext : WzString::fromUtf8(f.extensions).split(";"))
+		{
+			accept += (accept.empty() ? "." : ",.") + ext.toUtf8();
+		}
+	}
+	wipePickedFiles();
+	pendingFilePick = onDone;
+	// (1 when the file is copied, 2 when it couldn't be read)
+	MAIN_THREAD_EM_ASM({
+		const input = document.createElement('input');
+		input.type = 'file';
+		input.accept = UTF8ToString($0);
+		input.onchange = () => {
+			const file = input.files && input.files[0];
+			if (!file) { return; }
+			file.arrayBuffer().then((buffer) => {
+				const dir = UTF8ToString($1);
+				try { FS.mkdir(dir); } catch (e) {}
+				const path = dir + '/' + (file.name.split('/').join('_') || 'file');
+				const bytes = new Uint8Array(buffer);
+				try {
+					FS.writeFile(path, bytes);
+				} finally {
+					bytes.fill(0);
+				}
+				Module.wzFilePickedPath = path;
+				Module.wzFilePicked = 1;
+			}).catch(() => { Module.wzFilePicked = 2; });
+		};
+		input.click();
+	}, accept.c_str(), WZ_PICKED_FILE_DIR);
+#else
+	auto request = new WzFileDialogRequest();
+	request->setFilters(filters);
+	request->onDone = onDone;
+	SDL_ShowOpenFileDialog([](void *userdata, const char * const *filelist, int) {
+		std::unique_ptr<WzFileDialogRequest> request(static_cast<WzFileDialogRequest *>(userdata));
+		nonstd::optional<std::string> path;
+		if (filelist == nullptr)
+		{
+			debug(LOG_ERROR, "The file dialog failed: %s", SDL_GetError());
+		}
+		else if (filelist[0] != nullptr)
+		{
+			path = std::string(filelist[0]);
+		}
+		auto onDone = std::move(request->onDone);
+		wzAsyncExecOnMainThread([onDone, path]() { onDone(path); });
+	}, request, WZwindow, request->filters.data(), static_cast<int>(request->filters.size()), nullptr, false);
+#endif
+}
+
+void wzSaveFileAs(const std::string &fileName, const std::vector<WzFileDialogFilter> &filters, const std::vector<char> &data, const std::function<void (bool saved)> &onDone)
+{
+#if defined(__EMSCRIPTEN__)
+	MAIN_THREAD_EM_ASM({
+		const bytes = HEAPU8.slice($0, $0 + $1);
+		const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+		bytes.fill(0);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = UTF8ToString($2);
+		a.click();
+		setTimeout(() => URL.revokeObjectURL(url), 10000);
+	}, data.data(), data.size(), fileName.c_str());
+	onDone(true);
+#else
+	auto request = new WzFileDialogRequest();
+	request->setFilters(filters);
+	// (wiped once the dialog's callback is done with it, whether it saves, is cancelled or fails)
+	std::shared_ptr<std::vector<char>> contents(new std::vector<char>(data), [](std::vector<char> *bytes) {
+		sodium_memzero(bytes->data(), bytes->size());
+		delete bytes;
+	});
+	request->onDone = [contents, onDone](nonstd::optional<std::string> path) {
+		bool saved = false;
+		if (path.has_value())
+		{
+			saved = SDL_SaveFile(path.value().c_str(), contents->data(), contents->size());
+			if (!saved)
+			{
+				debug(LOG_ERROR, "Couldn't save %s: %s", path.value().c_str(), SDL_GetError());
+			}
+		}
+		onDone(saved);
+	};
+	SDL_ShowSaveFileDialog([](void *userdata, const char * const *filelist, int) {
+		std::unique_ptr<WzFileDialogRequest> request(static_cast<WzFileDialogRequest *>(userdata));
+		nonstd::optional<std::string> path;
+		if (filelist == nullptr)
+		{
+			debug(LOG_ERROR, "The file dialog failed: %s", SDL_GetError());
+		}
+		else if (filelist[0] != nullptr)
+		{
+			path = std::string(filelist[0]);
+		}
+		auto onDone = std::move(request->onDone);
+		wzAsyncExecOnMainThread([onDone, path]() { onDone(path); });
+	}, request, WZwindow, request->filters.data(), static_cast<int>(request->filters.size()), fileName.c_str());
+#endif
+}
+
+static std::function<void (const std::string &path)> fileDropHandler;
+
+void wzSetFileDropHandler(const std::function<void (const std::string &path)> &handler)
+{
+	fileDropHandler = handler;
+}
+
+bool wzReadSystemFile(const std::string &path, size_t maxSize, std::vector<char> &data, int64_t *modified)
+{
+	SDL_PathInfo info;
+	if (!SDL_GetPathInfo(path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE || info.size > maxSize)
+	{
+		return false;
+	}
+	if (modified)
+	{
+		*modified = static_cast<int64_t>(info.modify_time / SDL_NS_PER_SECOND);
+	}
+	size_t size = 0;
+	void *bytes = SDL_LoadFile(path.c_str(), &size);
+	if (bytes == nullptr)
+	{
+		return false;
+	}
+	const bool fits = size <= maxSize;
+	if (fits)
+	{
+		data.assign(static_cast<char *>(bytes), static_cast<char *>(bytes) + size);
+	}
+	sodium_memzero(bytes, size);
+	SDL_free(bytes);
+	return fits;
+}
+
+void wzReleasePickedFile(const std::string &path)
+{
+#if defined(__EMSCRIPTEN__)
+	if (isMemoryFileIn(path, WZ_PICKED_FILE_DIR))
+	{
+		wipeMemoryFile(path);
+	}
+	else if (isMemoryFileIn(path, WZ_DROPPED_FILE_DIR))
+	{
+		wipeMemoryFile(path);
+		const std::string folder = path.substr(0, path.find_last_of('/'));
+		if (folder != WZ_DROPPED_FILE_DIR)
+		{
+			rmdir(folder.c_str());   // (only once it's empty)
+		}
+	}
+#else
+	(void)path;
+#endif
 }
 
 void StartTextInput(void* pTextInputRequester, const WzTextInputRect& textInputRect)
@@ -4280,6 +4583,9 @@ void wzEventLoopOneFrame(void* arg)
 	// Run work posted with wzAsyncExecOnMainThread.
 	// (Before polling, so SDL events that an exec causes - ex. from SDL_SetWindowSize - are handled this frame.)
 	wzProcessMainThreadExecs();
+#if defined(__EMSCRIPTEN__)
+	wzCheckFilePicked();
+#endif
 
 	const Uint64 eventsPolledAtNs = SDL_GetTicksNS();
 	/* Deal with any windows messages */
@@ -4334,6 +4640,17 @@ void wzEventLoopOneFrame(void* arg)
 		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
 		case SDL_EVENT_GAMEPAD_BUTTON_UP:
 			wzGamepadHandleSDLEvent(event);
+			break;
+		case SDL_EVENT_DROP_FILE:
+			if (fileDropHandler && event.drop.data)
+			{
+				auto handler = fileDropHandler;
+				handler(std::string(event.drop.data));
+			}
+			else if (event.drop.data)
+			{
+				wzReleasePickedFile(event.drop.data);
+			}
 			break;
 		case SDL_EVENT_QUIT:
 #if defined(__EMSCRIPTEN__)

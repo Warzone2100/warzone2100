@@ -33,8 +33,9 @@ class DropdownItemWrapper;
 class DropdownOverlay: public WIDGET
 {
 public:
-	DropdownOverlay(std::function<void ()> onClickedFunc)
+	DropdownOverlay(std::function<void ()> onClickedFunc, bool dropShadow)
 	: onClickedFunc(onClickedFunc)
+	, dropShadow(dropShadow)
 	{
 		setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
 			psWidget->setGeometry(0, 0, screenWidth - 1, screenHeight - 1);
@@ -48,11 +49,15 @@ public:
 
 	void display(int xOffset, int yOffset) override
 	{
-		displayChildDropShadows(this, xOffset, yOffset);
+		if (dropShadow)
+		{
+			displayChildDropShadows(this, xOffset, yOffset);
+		}
 	}
 
 private:
 	std::function<void ()> onClickedFunc;
+	bool dropShadow;
 };
 
 void DropdownItemWrapper::initialize(const std::shared_ptr<DropdownWidget>& newParent, const std::shared_ptr<WIDGET> &newItem, DropdownOnSelectHandler newOnSelect)
@@ -116,6 +121,12 @@ void DropdownItemWrapper::geometryChanged()
 
 void DropdownItemWrapper::display(int xOffset, int yOffset)
 {
+	auto lockedParent = parent.lock();
+	if (lockedParent && lockedParent->look.drawItem)
+	{
+		lockedParent->look.drawItem(WzRect(xOffset + x(), yOffset + y(), width(), height()), selected, isMouseOverWidget());
+		return;
+	}
 	if (selected)
 	{
 		auto x0 = xOffset + x();
@@ -129,6 +140,19 @@ DropdownWidget::DropdownWidget()
 	itemsList = ScrollableListWidget::make();
 	itemsList->setBackgroundColor(WZCOL_MENU_BACKGROUND);
 	setListHeight(100);
+}
+
+void DropdownWidget::setLook(const DropdownLook &newLook)
+{
+	look = newLook;
+	if (look.drawList)
+	{
+		itemsList->setBackgroundDisplay(look.drawList);
+	}
+	else
+	{
+		itemsList->setBackgroundDisplay(nullptr);
+	}
 }
 
 void DropdownWidget::run(W_CONTEXT *psContext)
@@ -283,7 +307,8 @@ void DropdownWidget::open()
 			}
 
 			auto newRootFrm = std::make_shared<DropdownOverlay>(
-				[pWeakThis]() { if (auto dropdownWidget = pWeakThis.lock()) { dropdownWidget->close(); } }
+				[pWeakThis]() { if (auto dropdownWidget = pWeakThis.lock()) { dropdownWidget->close(); } },
+				dropdownWidget->look.dropShadow
 			);
 			dropdownWidget->overlayScreen->psForm->attach(newRootFrm);
 
@@ -341,13 +366,17 @@ void DropdownWidget::display(int xOffset, int yOffset)
 	auto x0 = xOffset + x();
 	auto y0 = yOffset + y();
 
-	if (isOpen())
+	if (look.drawBox)
+	{
+		look.drawBox(WzRect(x0, y0, width(), height()), isOpen(), isMouseOverWidget(), getIsDisabled());
+	}
+	else if (isOpen())
 	{
 		drawOpenedHighlight(xOffset, yOffset);
 	}
 
 	auto itemWidth = getItemDisplayWidth();
-	drawDropdownCaretImage(xOffset, yOffset, WZCOL_TEXT_MEDIUM);
+	drawDropdownCaretImage(xOffset, yOffset, look.caretColor.value_or(WZCOL_TEXT_MEDIUM));
 
 	if (selectedItem)
 	{
@@ -489,6 +518,20 @@ void DropdownWidget::setDropdownCaretImage(optional<AtlasImage> image, const WzS
 		dropdownCaretImageSize = displaySize;
 		dropdownCaretImagePadding = padding;
 	}
+}
+
+void DropdownWidget::setDropdownCaretSpace(const WzSize& displaySize, const Padding& padding)
+{
+	dropdownCaretImage.reset();
+	dropdownCaretImageSize = displaySize;
+	dropdownCaretImagePadding = padding;
+}
+
+void DropdownWidget::setListScrollbar(ScrollBarStyle barStyle, const ScrollBarOverlayLook& overlayLook, int width)
+{
+	itemsList->setScrollbarStyle(barStyle);
+	itemsList->setScrollbarOverlayLook(overlayLook);
+	itemsList->setScrollbarWidth(width);
 }
 
 void DropdownWidget::setDisabled(bool _isDisabled)

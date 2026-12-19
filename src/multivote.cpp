@@ -18,6 +18,7 @@
 */
 
 #include "multivote.h"
+#include "profiles.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/file.h"
@@ -433,21 +434,20 @@ void PlayerPreferences::setAllBuiltin(bool pref)
 
 void loadMultiOptionPrefValues(const char *sPlayerName, uint32_t playerIndex)
 {
+	(void)sPlayerName;
 	ASSERT_OR_RETURN(, playerIndex < playerPreferences.size(), "Invalid player idx: %" PRIu32, playerIndex);
 	playerPreferences[playerIndex].reset();
 
-	// Stored alongside the profile, with the same filename but different extension
-	WzString fileName = WzString(MultiPlayersPath) + sPlayerName + WzString(".multiprefs");
-	auto result = wzLoadJsonObjectFromFile(fileName.toUtf8(), true);
-	if (!result.has_value())
+	// Stored in the active profile
+	Profile *profile = activeProfile();
+	if (!profile)
 	{
 		return;
 	}
 
 	// Load last used prefs set
-	const auto& rootObj = result.value();
-	auto it = rootObj.find("last");
-	if (it != rootObj.end())
+	auto it = profile->lobbyPrefs.find("last");
+	if (it != profile->lobbyPrefs.end())
 	{
 		playerPreferences[playerIndex].setPrefValuesFromJSON(it.value());
 	}
@@ -455,22 +455,17 @@ void loadMultiOptionPrefValues(const char *sPlayerName, uint32_t playerIndex)
 
 bool saveMultiOptionPrefValues(const char *sPlayerName, uint32_t playerIndex)
 {
+	(void)sPlayerName;
 	ASSERT_OR_RETURN(false, playerIndex < playerPreferences.size(), "Invalid player idx: %" PRIu32, playerIndex);
 
-	// Stored alongside the profile, with the same filename but different extension
-	WzString fileName = WzString(MultiPlayersPath) + sPlayerName + ".multiprefs";
-
-	nlohmann::json rootObj = nlohmann::json::object();
-	// Load existing file (to preserve any future saved pref sets)
-	auto result = wzLoadJsonObjectFromFile(fileName.toUtf8(), true);
-	if (result.has_value())
+	// Stored in the active profile, which keeps any other saved pref sets
+	Profile *profile = activeProfile();
+	if (!profile)
 	{
-		rootObj = std::move(result.value());
+		return false;
 	}
-	rootObj["last"] = playerPreferences[playerIndex].prefValuesToJSON();
-
-	auto dumpedJSON = rootObj.dump(4);
-	return saveFile(fileName.toUtf8().c_str(), dumpedJSON.data(), dumpedJSON.size());
+	profile->lobbyPrefs["last"] = playerPreferences[playerIndex].prefValuesToJSON();
+	return saveActiveProfile();
 }
 
 nlohmann::json getMultiOptionPrefValuesJSON(uint32_t playerIndex)

@@ -43,6 +43,7 @@
 #include <string>
 #include <chrono>
 #include <array>
+#include <functional>
 
 #include <nonstd/optional.hpp>
 using nonstd::optional;
@@ -84,6 +85,7 @@ struct MULTIPLAYERGAME
 	uint16_t	playerReconnectWaitSeconds = PLAYER_RECONNECT_WAIT_SECONDS_DEFAULT;	// Max seconds the host holds a dropped player's slot for a mid-match reconnect before declaring them left (0 = do not wait)
 	BLIND_MODE	blindMode = BLIND_MODE::NONE;
 	uint32_t	pathfindingBackend = 131071;	// congestion feature bitmask (PathfindingFeature), every feature on by default, synced, locked before the match starts
+	uint16_t	unitLimitSetting = UNIT_LIMIT_DEFAULT;	// The per-player unit limit chosen by the host (applied by the rules script, which may adjust it)
 
 	// NOTE: If adding to this struct, a lot of things probably require changing
 	// (send/recvOptions? loadMainFile/writeMainFile? to/from_json in multiint.h.cpp?)
@@ -143,7 +145,7 @@ struct MULTIPLAYERINGAME
 	bool				muteChat[MAX_CONNECTED_PLAYERS] = {false};		// the local client-set mute status for this player
 	std::vector<MULTISTRUCTLIMITS> structureLimits;
 	uint8_t				flags;  ///< Bitmask, shows which structures are disabled.
-	// NOTE: Must match up with limitIcons in multilobbyoptions.h !!!
+	// NOTE: Must match up with limitIcons in multiint.cpp !!!
 #define MPFLAGS_NO_TANKS	0x01  		///< Flag for tanks disabled
 #define MPFLAGS_NO_CYBORGS	0x02  		///< Flag for cyborgs disabled
 #define MPFLAGS_NO_VTOLS	0x04  		///< Flag for VTOLs disabled
@@ -255,9 +257,15 @@ WZ_DECL_WARN_UNUSED_RESULT FEATURE		*IdToFeature(const WorldObjectState& objStat
 WZ_DECL_WARN_UNUSED_RESULT DROID_TEMPLATE	*IdToTemplate(UDWORD tempId, UDWORD player);
 
 const char *getPlayerName(uint32_t player, bool treatAsNonHost = false);
+/// The name getPlayerName() shows, without the host's tag for a duplicate name, and that tag in \p nameTag (0: none)
+const char *getPlayerNameUntagged(uint32_t player, uint8_t &nameTag, bool treatAsNonHost = false);
+/// \p name with the host's tag for a duplicate name, ex. "Name #2" (\p name alone for a tag under 2)
+std::string playerNameWithTag(std::string const &name, uint8_t nameTag);
 bool setPlayerName(int player, const char *sName);
 void clearPlayerName(unsigned int player);
 const char *getPlayerColourName(int player);
+/// A team color's name (the lobby's colors, ex. Green)
+const char *getColourName(int colour);
 bool isHumanPlayer(int player);				//to tell if the player is a computer or not.
 bool myResponsibility(int player);
 bool responsibleFor(int player, int playerinquestion);
@@ -354,7 +362,6 @@ bool kickRedirectPlayer(uint32_t player_id, const KickRedirectInfo& redirectInfo
 bool kickRedirectPlayer(uint32_t player_id, JoinConnectionDescription::JoinConnectionType connectionType, uint16_t newPort, bool asSpectator, optional<std::string> gamePassword);
 
 // syncing.
-bool sendScoreCheck();							//score check only(frontend)
 void multiSyncResetAllChallenges();
 void multiSyncResetPlayerChallenge(uint32_t playerIdx);
 void multiSyncResetPlayerPingReplies(uint32_t playerIdx);
@@ -388,8 +395,14 @@ VIEWDATA *CreateBeaconViewData(SDWORD sender, UDWORD LocX, UDWORD LocY);
 void setPlayerMuted(uint32_t playerIdx, bool muted);
 bool isPlayerMuted(uint32_t sender);
 bool isLocalQuickChatOnlyMode();
+/// The sender's identity is overdue for verification with this client, outside a blind room
+bool isUnconfirmedSender(uint32_t sender);
 bool shouldHideFreeChatFrom(uint32_t sender);
 bool shouldHideHostFreeText();
+/// Called with the sender of each hidden free chat message (muted, unconfirmed, Quick Chat only), while one is set
+void setHiddenFreeChatListener(const std::function<void (uint32_t sender)> &listener);
+/// Tells the listener that free chat from the sender was hidden
+void noteHiddenFreeChat(uint32_t sender);
 
 bool setGameStoryLogPlayerDataValue(uint32_t playerIndex, const std::string& key_str, const std::string& value_str);
 bool makePlayerSpectator(uint32_t player_id, bool removeAllStructs = false, bool quietly = false);

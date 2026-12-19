@@ -31,6 +31,8 @@
 using nonstd::optional;
 using nonstd::nullopt;
 
+class MenuScreenFrame;
+
 class WzOptionsTitleUI : public WzTitleUI
 {
 public:
@@ -42,10 +44,13 @@ public:
 	void screenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight) override;
 
 	std::shared_ptr<WzTitleUI> getParentTitleUI();
+	const std::shared_ptr<OptionsBrowserForm>& getOptionsBrowserForm() const { return optionsBrowserForm; }
+	const std::shared_ptr<MenuScreenFrame>& getFrame() const { return frame; }
 
 private:
 	std::shared_ptr<W_SCREEN> screen;
 	std::shared_ptr<WzTitleUI> parent;
 	std::shared_ptr<OptionsBrowserForm> optionsBrowserForm;
+	std::shared_ptr<MenuScreenFrame> frame;
 	bool bAlreadyStarted = false;
 };

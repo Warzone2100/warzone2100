@@ -86,6 +86,45 @@ enum class PassId : uint16_t
 	SceneDebugOverlays,
 	GameStartFade,
 	InGameUI,
+	/// Design Bay (the animated 3D main menu backdrop, src/titleui/menuscene):
+	/// - its shadow atlas (the key light's map, then the sky-visibility maps)
+	/// - the floor's shadows (the key light's and the sky visibility, at half resolution)
+	/// - the floor reflection, and its blur for a glossy floor
+	/// - the scene
+	/// - the contact shading (at half resolution, from the scene's depth)
+	/// - the key light beam's haze (at half resolution, from the scene's depth)
+	/// - its detail (contact shading from the scene's depth, adding the haze)
+	/// - the depth of field (how the scene's colors vary in each 2x2 pixels, the largest blur and the colors' variation
+	///   in each 8x8 block, then within reach of it, its out-of-focus field gathered at half resolution, then the full
+	///   resolution pass)
+	/// - the settled accumulation (a running mean while the scene is still)
+	/// - the blur chain menu panels draw as frosted glass
+	/// - the frame the loading screen opens with: the composite again, into a surface that outlives the title (on the
+	///   frame before a game loads)
+	/// - the composite into the swapchain (before TitleUI)
+	TitleSceneShadow,
+	TitleSceneShadowDome,
+	TitleSceneFloorShadow,
+	TitleSceneReflection,
+	TitleSceneReflectionBlur,
+	TitleScene,
+	TitleSceneContact,
+	TitleSceneHaze,
+	TitleSceneDetail,
+	TitleSceneDofVariation,
+	TitleSceneDofTiles,
+	TitleSceneDofReach,
+	TitleSceneDofHalf,
+	TitleSceneDof,
+	TitleSceneAccum,
+	TitleSceneSmaaEdges,
+	TitleSceneSmaaWeights,
+	TitleSceneSmaaBlend,
+	TitleSceneBlur8,
+	TitleSceneBlur16,
+	TitleSceneLensFx,
+	TitleSceneHandoff,
+	TitleSceneComposite,
 	TitleUI,
 	LoadingBackdrop,
 	LoadingScreen,

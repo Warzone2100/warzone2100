@@ -21,6 +21,7 @@
 #include "lib/framework/wzapp.h"
 #include "screen.h"
 #include "gfx_api_gl.h"
+#include "glrenderername.h"
 #include "shader_catalog.h"
 #include "render_graph/pass_resolve.h"
 #include "render_graph/scene_post_effects.h"
@@ -1420,7 +1421,9 @@ void gl_pipeline_state_object::bind()
 			glDepthMask(GL_TRUE);
 			break;
 		case DEPTH_CMP_ALWAYS_WRT_ON:
-			glDisable(GL_DEPTH_TEST);
+			// (Disabling GL_DEPTH_TEST would also disable depth writes)
+			glEnable(GL_DEPTH_TEST);
+			glDepthFunc(GL_ALWAYS);
 			glDepthMask(GL_TRUE);
 			break;
 
@@ -3862,7 +3865,7 @@ const std::string& gl_context::getFormattedRendererInfoString() const
 	return formattedRendererInfoString;
 }
 
-std::string gl_context::calculateFormattedRendererInfoString() const
+std::string gl_context::getOpenGLVersionString() const
 {
 	std::string openGLVersionStr;
 	GLint gl_majorversion = wz_GetGLIntegerv(GL_MAJOR_VERSION, 0);
@@ -3911,12 +3914,16 @@ std::string gl_context::calculateFormattedRendererInfoString() const
 			openGLVersionStr = "<unknown version>";
 		}
 	}
-	std::string formattedStr = std::string("OpenGL ");
 	if (gles)
 	{
-		formattedStr += "ES ";
+		openGLVersionStr = "ES " + openGLVersionStr;
 	}
-	formattedStr += openGLVersionStr;
+	return openGLVersionStr;
+}
+
+std::string gl_context::calculateFormattedRendererInfoString() const
+{
+	std::string formattedStr = std::string("OpenGL ") + getOpenGLVersionString();
 	const char * pRendererStr = (const char*) glGetString(GL_RENDERER);
 	if (pRendererStr)
 	{
@@ -3924,6 +3931,16 @@ std::string gl_context::calculateFormattedRendererInfoString() const
 	}
 
 	return formattedStr;
+}
+
+gfx_api::BackendInfoForDisplay gl_context::getBackendInfoForDisplay()
+{
+	gfx_api::BackendInfoForDisplay info;
+	info.backend = "OpenGL";
+	info.version = getOpenGLVersionString();
+	info.renderer = getCleanGLRenderer((const char*)glGetString(GL_RENDERER));
+	info.estimatedVRAMinMiB = get_estimated_vram_mb(false);
+	return info;
 }
 
 static const unsigned int channelsPerPixel = 3;
@@ -4907,6 +4924,8 @@ gfx_api::SurfaceCapabilityHints gl_context::surfaceCapabilities() const
 	caps.displayColorFormat = caps.sceneColorFormat;
 	caps.depthStencilFormat = gfx_api::pixel_format::FORMAT_D24_UNORM_S8;
 	caps.depthSampledFormat = gfx_api::pixel_format::FORMAT_D32_SFLOAT;
+	// (if any float format renders, RGBA16F does: desktop GL 3 and EXT_color_buffer_float both require it)
+	caps.halfFloatColor = (floatSceneColorFormat != gfx_api::pixel_format::invalid);
 	return caps;
 }
 
@@ -5098,6 +5117,12 @@ void gl_context::beginScreenFrame()
 	_dynamicFBOCache.releaseAll();
 
 #if defined(WZ_GL_TIMER_QUERY_SUPPORTED) && !defined(WZ_STATIC_GL_BINDINGS)
+	gpuPassTimingFrameOpen = false;
+	gpuPassTimingFrameSkipped = false;
+	if (_gpuPassTimingEnabled)
+	{
+		pollGpuPassTimings();
+	}
 	if (_gpuFrameTimingEnabled && gpuTimingQueriesCreated)
 	{
 		pollGpuFrameTimings();
@@ -5115,6 +5140,22 @@ void gl_context::beginScreenFrame()
 void gl_context::finishScreenFrame()
 {
 #if defined(WZ_GL_TIMER_QUERY_SUPPORTED) && !defined(WZ_STATIC_GL_BINDINGS)
+	if (gpuPassTimingFrameOpen)
+	{
+		auto& slot = gpuPassTimingSlots[gpuPassTimingWriteIdx];
+		if (slot.passOpen)
+		{
+			slot.names.pop_back(); // (no end timestamp)
+			slot.passOpen = false;
+		}
+		gpuPassTimingFrameOpen = false;
+		if (!slot.names.empty())
+		{
+			slot.frameNum = frameNum;
+			slot.inFlight = true;
+			gpuPassTimingWriteIdx = (gpuPassTimingWriteIdx + 1) % gpuPassTimingSlots.size();
+		}
+	}
 	if (gpuTimingFrameOpen)
 	{
 		auto& slot = gpuTimingSlots[gpuTimingWriteIdx];
@@ -5270,6 +5311,32 @@ void gl_context::beginPass(const gfx_api::RenderPassDesc& pass, const gfx_api::C
 	const uint32_t passWidth = pass.viewportSize->first;
 	const uint32_t passHeight = pass.viewportSize->second;
 
+#if defined(WZ_GL_TIMER_QUERY_SUPPORTED) && !defined(WZ_STATIC_GL_BINDINGS)
+	if (_gpuPassTimingEnabled && !gpuPassTimingFrameSkipped)
+	{
+		auto& slot = gpuPassTimingSlots[gpuPassTimingWriteIdx];
+		if (!gpuPassTimingFrameOpen)
+		{
+			if (slot.inFlight)
+			{
+				gpuPassTimingFrameSkipped = true; // the ring is full
+			}
+			else
+			{
+				slot.names.clear();
+				gpuPassTimingFrameOpen = true;
+			}
+		}
+		slot.passOpen = false;
+		if (gpuPassTimingFrameOpen && slot.names.size() < GPU_PASS_TIMING_MAX_PASSES)
+		{
+			writeGpuTimestamp(slot.queries[2 * slot.names.size()]);
+			slot.names.push_back(_gpuPassTimingBatchName.empty() ? std::string("(unnamed pass)") : _gpuPassTimingBatchName);
+			slot.passOpen = true;
+		}
+	}
+#endif
+
 	set_depth_range(0.f, 1.f);
 
 	const bool usesDefaultFb = gfx_api::passTargetsSwapchainColor(pass);
@@ -5336,6 +5403,18 @@ void gl_context::endPass(const gfx_api::CompiledPass* /*compiledPass*/)
 	glViewport(0, 0, static_cast<GLsizei>(viewportWidth), static_cast<GLsizei>(viewportHeight));
 	_activePassDesc = gfx_api::RenderPassDesc();
 	hasActivePass = false;
+
+#if defined(WZ_GL_TIMER_QUERY_SUPPORTED) && !defined(WZ_STATIC_GL_BINDINGS)
+	if (gpuPassTimingFrameOpen)
+	{
+		auto& slot = gpuPassTimingSlots[gpuPassTimingWriteIdx];
+		if (slot.passOpen)
+		{
+			writeGpuTimestamp(slot.queries[2 * slot.names.size() - 1]);
+			slot.passOpen = false;
+		}
+	}
+#endif
 }
 
 void gl_context::resolveMsaaColorAttachment(const gfx_api::RenderPassDesc& pass, uint32_t passWidth, uint32_t passHeight)
@@ -6755,6 +6834,138 @@ bool gl_context::setGpuFrameTimingEnabled(bool enabled)
 	return true;
 }
 
+bool gl_context::setGpuPassTimingEnabled(bool enabled)
+{
+#if defined(WZ_GL_TIMER_QUERY_SUPPORTED) && !defined(WZ_STATIC_GL_BINDINGS)
+	if (!hasGpuTimestampSupport)
+	{
+		_gpuPassTimingEnabled = false;
+		return !enabled;
+	}
+	if (enabled == _gpuPassTimingEnabled)
+	{
+		return true;
+	}
+	if (enabled)
+	{
+		for (auto& slot : gpuPassTimingSlots)
+		{
+			slot = GpuPassTimingSlot();
+			slot.queries.assign(2 * GPU_PASS_TIMING_MAX_PASSES, 0);
+			if (gles) { glGenQueriesEXT(static_cast<GLsizei>(slot.queries.size()), slot.queries.data()); }
+			else { glGenQueries(static_cast<GLsizei>(slot.queries.size()), slot.queries.data()); }
+		}
+		gpuPassTimingWriteIdx = 0;
+		gpuPassTimingReadIdx = 0;
+		gpuPassTimingFrameOpen = false;
+		_gpuPassTimingEnabled = true;
+	}
+	else
+	{
+		destroyGpuPassTimingQueries();
+	}
+	return true;
+#else
+	_gpuPassTimingEnabled = false;
+	return !enabled;
+#endif
+}
+
+void gl_context::destroyGpuPassTimingQueries()
+{
+#if defined(WZ_GL_TIMER_QUERY_SUPPORTED) && !defined(WZ_STATIC_GL_BINDINGS)
+	for (auto& slot : gpuPassTimingSlots)
+	{
+		if (!slot.queries.empty())
+		{
+			if (gles) { glDeleteQueriesEXT(static_cast<GLsizei>(slot.queries.size()), slot.queries.data()); }
+			else { glDeleteQueries(static_cast<GLsizei>(slot.queries.size()), slot.queries.data()); }
+		}
+		slot = GpuPassTimingSlot();
+	}
+	gpuPassTimingWriteIdx = 0;
+	gpuPassTimingReadIdx = 0;
+	gpuPassTimingFrameOpen = false;
+#endif
+	_gpuPassTimingEnabled = false;
+	_lastGpuPassTimings = nullopt;
+}
+
+void gl_context::writeGpuTimestamp(GLuint query)
+{
+#if defined(WZ_GL_TIMER_QUERY_SUPPORTED) && !defined(WZ_STATIC_GL_BINDINGS)
+	if (gles) { glQueryCounterEXT(query, GL_TIMESTAMP_EXT); }
+	else { glQueryCounter(query, GL_TIMESTAMP); }
+#else
+	(void)query;
+#endif
+}
+
+void gl_context::pollGpuPassTimings()
+{
+#if defined(WZ_GL_TIMER_QUERY_SUPPORTED) && !defined(WZ_STATIC_GL_BINDINGS)
+	while (gpuPassTimingSlots[gpuPassTimingReadIdx].inFlight)
+	{
+		auto& slot = gpuPassTimingSlots[gpuPassTimingReadIdx];
+		// (queries complete in order: the last end timestamp landing means they all have)
+		const GLuint lastQuery = slot.queries[2 * slot.names.size() - 1];
+		GLuint resultAvailable = 0;
+		if (gles) { glGetQueryObjectuivEXT(lastQuery, GL_QUERY_RESULT_AVAILABLE, &resultAvailable); }
+		else { glGetQueryObjectuiv(lastQuery, GL_QUERY_RESULT_AVAILABLE, &resultAvailable); }
+		if (!resultAvailable)
+		{
+			// drop very old measurements so a frame that was never flushed cannot wedge the ring
+			if (frameNum > slot.frameNum + 64)
+			{
+				slot.inFlight = false;
+				gpuPassTimingReadIdx = (gpuPassTimingReadIdx + 1) % gpuPassTimingSlots.size();
+				continue;
+			}
+			break;
+		}
+		bool valid = true;
+		if (gles)
+		{
+			// a disjoint event (ex. a GPU clock change) invalidates any interval spanning it
+			GLint disjointOccurred = 0;
+			glGetIntegerv(GL_GPU_DISJOINT_EXT, &disjointOccurred);
+			valid = !disjointOccurred;
+		}
+		gfx_api::context::GpuPassTimings timings;
+		timings.frameNum = slot.frameNum;
+		timings.names = slot.names;
+		GLuint64 firstTime = 0;
+		for (size_t i = 0; valid && i < slot.names.size(); ++i)
+		{
+			GLuint64 beginTime = 0;
+			GLuint64 endTime = 0;
+			if (gles)
+			{
+				glGetQueryObjectui64vEXT(slot.queries[2 * i], GL_QUERY_RESULT, &beginTime);
+				glGetQueryObjectui64vEXT(slot.queries[2 * i + 1], GL_QUERY_RESULT, &endTime);
+			}
+			else
+			{
+				glGetQueryObjectui64v(slot.queries[2 * i], GL_QUERY_RESULT, &beginTime);
+				glGetQueryObjectui64v(slot.queries[2 * i + 1], GL_QUERY_RESULT, &endTime);
+			}
+			timings.durationsNs.push_back((endTime >= beginTime) ? static_cast<uint64_t>(endTime - beginTime) : 0u);
+			if (i == 0)
+			{
+				firstTime = beginTime;
+			}
+			timings.startsNs.push_back((beginTime >= firstTime) ? static_cast<uint64_t>(beginTime - firstTime) : 0u);
+		}
+		if (valid)
+		{
+			_lastGpuPassTimings = std::move(timings);
+		}
+		slot.inFlight = false;
+		gpuPassTimingReadIdx = (gpuPassTimingReadIdx + 1) % gpuPassTimingSlots.size();
+	}
+#endif
+}
+
 void gl_context::createGpuTimingQueries()
 {
 #if defined(WZ_GL_TIMER_QUERY_SUPPORTED) && !defined(WZ_STATIC_GL_BINDINGS)
@@ -6830,7 +7041,7 @@ void gl_context::pollGpuFrameTimings()
 		bool validResult = (endTime >= beginTime);
 		if (gles)
 		{
-			// a disjoint event (GPU clock change etc.) invalidates any interval spanning it
+			// a disjoint event (ex. a GPU clock change) invalidates any interval spanning it
 			GLint disjointOccurred = 0;
 			glGetIntegerv(GL_GPU_DISJOINT_EXT, &disjointOccurred);
 			if (disjointOccurred)
@@ -7121,6 +7332,7 @@ void gl_context::shutdown()
 
 	destroyGpuTimingQueries();
 	_gpuFrameTimingEnabled = false;
+	destroyGpuPassTimingQueries();
 
 #if !defined(__EMSCRIPTEN__)
 	if (GLAD_GL_VERSION_3_0) // if context is OpenGL 3.0+

@@ -147,6 +147,12 @@ bool gfx_api::context::isInitialized()
 	return current_backend_context != nullptr;
 }
 
+gfx_api::BackendInfoForDisplay gfx_api::getBackendInfoForDisplay()
+{
+	ASSERT_OR_RETURN(gfx_api::BackendInfoForDisplay(), current_backend_context != nullptr, "Gfx context is not initialized");
+	return current_backend_context->getBackendInfoForDisplay();
+}
+
 // MARK: - Per-texture compression overrides
 
 #include "lib/framework/file.h"
@@ -1346,6 +1352,15 @@ void gfx_api::context::executeCompiledRenderGraph(std::vector<RenderPassDesc>& p
 		// transitions are illegal inside an active render pass) and are coalesced into a single
 		// pipelineBarrier for the whole batch.
 		emitPrePassBarriers(batch, compileResult.passes);
+
+		if (_gpuPassTimingEnabled)
+		{
+			_gpuPassTimingBatchName = head.desc.debugName;
+			for (size_t j = batch.startIndex + 1; j < batchEnd; ++j)
+			{
+				_gpuPassTimingBatchName += " + " + compileResult.passes[j].desc.debugName;
+			}
+		}
 
 		beginPass(head.desc, &head);
 

@@ -481,6 +481,7 @@ struct gl_context final : public gfx_api::context
 	virtual bool setSceneDynamicResolution(bool enabled) override;
 	virtual bool supportsGpuFrameTiming() const override;
 	virtual bool setGpuFrameTimingEnabled(bool enabled) override;
+	virtual bool setGpuPassTimingEnabled(bool enabled) override;
 	virtual void beginPass(const gfx_api::RenderPassDesc& pass, const gfx_api::CompiledPass* compiledPass = nullptr) override;
 	virtual void endPass(const gfx_api::CompiledPass* compiledPass = nullptr) override;
 	virtual void emitPrePassBarriers(const gfx_api::ExecutionBatch& batch,
@@ -515,6 +516,7 @@ struct gl_context final : public gfx_api::context
 	virtual uint64_t debugGetPerfValue(PERF_POINT pp) override;
 	virtual std::map<std::string, std::string> getBackendGameInfo() override;
 	virtual const std::string& getFormattedRendererInfoString() const override;
+	virtual gfx_api::BackendInfoForDisplay getBackendInfoForDisplay() override;
 	virtual bool getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> callback) override;
 	virtual void handleWindowSizeChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight) override;
 	virtual std::pair<uint32_t, uint32_t> getDrawableDimensions() override;
@@ -604,10 +606,14 @@ private:
 	void createGpuTimingQueries();
 	void destroyGpuTimingQueries();
 	void pollGpuFrameTimings();
+	void destroyGpuPassTimingQueries();
+	void pollGpuPassTimings();
+	void writeGpuTimestamp(GLuint query);
 	bool ensurePatchVertices4();
 	bool enableDebugMessageCallbacks();
 	void enableVertexAttribArray(GLuint index);
 	void disableVertexAttribArray(GLuint index);
+	std::string getOpenGLVersionString() const;
 	std::string calculateFormattedRendererInfoString() const;
 	bool isBlocklistedGraphicsDriver() const;
 	uint32_t getSuggestedDefaultDepthBufferResolution() const;
@@ -661,6 +667,20 @@ private:
 	size_t gpuTimingReadIdx = 0;
 	bool gpuTimingQueriesCreated = false;
 	bool gpuTimingFrameOpen = false;
+	// GPU pass timing (setGpuPassTimingEnabled): a ring of frames, each a begin / end timestamp pair per pass
+	struct GpuPassTimingSlot
+	{
+		std::vector<GLuint> queries; // 2 per pass, created on enabling
+		std::vector<std::string> names;
+		size_t frameNum = 0;
+		bool passOpen = false;
+		bool inFlight = false;
+	};
+	std::array<GpuPassTimingSlot, 8> gpuPassTimingSlots;
+	size_t gpuPassTimingWriteIdx = 0;
+	size_t gpuPassTimingReadIdx = 0;
+	bool gpuPassTimingFrameOpen = false;    // this frame's slot is being written
+	bool gpuPassTimingFrameSkipped = false; // the ring is full: this frame is not timed
 	bool patchVertices4Set = false;
 	int32_t maxArrayTextureLayers = 0;
 	GLfloat maxTextureAnisotropy = 0.f;

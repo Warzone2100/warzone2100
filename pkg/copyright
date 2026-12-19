@@ -174,6 +174,12 @@ Files: 3rdparty/inih/*
 Copyright: 2009-2020 Ben Hoyt
 License: BSD-3-clause-inih
 
+Files: 3rdparty/mldsa-native/*
+       3rdparty/mldsa-native-wz/*
+Copyright: 2024-2026 The mldsa-native project authors
+License: ISC
+Comment: Also available under Apache-2.0 or Expat (see 3rdparty/mldsa-native/LICENSE).
+
 Files: 3rdparty/libplum/*
 Copyright: 2020-2021, Paul-Louis Ageneau
 License: MPL-2.0
@@ -461,6 +467,7 @@ Files: data/base/images/hud/icons/accuracy.svg
        data/base/images/hud/icons/volume-off.svg
        data/base/images/hud/icons/volume.svg
        data/base/images/hud/icons/weight.svg
+       data/base/images/menu/icons/*
 Copyright: 2020-2026 Paweł Kuna
 License: Expat
 Comment: Tabler Icons (https://tabler.io/icons), some adapted
@@ -478,7 +485,8 @@ Copyright: Ben Latimore
            Guangcong Luo
 License: CC0
 
-Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
+Files: data/base/menuscene/*
+       data/base/images/hud/icons/order-repair-heavy.fill.svg
        data/base/images/hud/icons/order-repair-medium.fill.svg
        data/base/images/hud/icons/order-repair-never.svg
        data/base/images/hud/icons/radar-blip-1.svg
@@ -537,14 +545,17 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        data/mp/tests/pathbench.js
        lib/framework/gamepad_input.h
        lib/framework/hash_combine.h
+       lib/framework/identity.*
        lib/framework/memory_pool.*
        lib/framework/object_list_iteration.h
        lib/framework/paged_entity_container.h
        lib/framework/pool_allocator.h
        lib/framework/stringsearch.*
        lib/gamelib/framepacer.*
+       lib/insignia/insignia.*
        lib/ivis_opengl/gfx_api_frame_resource_cache.h
        lib/ivis_opengl/gfx_api_mipmap_priv.h
+       lib/ivis_opengl/glrenderername.*
        lib/ivis_opengl/jpeg_util.*
        lib/ivis_opengl/pieshapes.*
        lib/ivis_opengl/png_util_spng.cpp
@@ -587,8 +598,12 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        lib/netplay/listen_socket.*
        lib/netplay/net_result.h
        lib/netplay/netlobby.*
+       lib/netplay/netsessions.*
+       lib/netplay/noisekk.*
        lib/netplay/open_connection_result.h
        lib/netplay/polling_util.*
+       lib/netplay/roomcert.*
+       lib/netplay/roomsession.*
        lib/netplay/tcp/sock_error.*
        lib/netplay/tcp/tcp_address_resolver.*
        lib/netplay/tcp/tcp_connection_address.*
@@ -619,12 +634,19 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        src/bloom_pass.*
        src/buildprovenance/*
        src/cameratrace.*
+       src/campaignvideos.*
        src/console_history.*
        src/contact_shadows.*
        src/corridor_gate.*
        src/corridor_map.*
        src/corridordump.*
        src/depth_aware_blur.h
+       src/downloads/downloadbackend.h
+       src/downloads/downloadmanager.*
+       src/downloads/downloads.*
+       src/downloads/nativefiles.*
+       src/downloads/networkcost.*
+       src/downloads/urlrequestdownloadbackend.*
        src/dynamicresolution.*
        src/effectlights.*
        src/emscripten_helpers.*
@@ -695,9 +717,19 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        src/hud/intel/playersview.*
        src/hud/intel/teamstrategyview.*
        src/hud/pregamescreen.*
+       src/identitymarks.*
        src/input/gamepadbindings.*
        src/input/gamepadcursor.*
+       src/knownplayers.*
+       src/mapbrowserinstalled.*
+       src/mapbrowsermodel.*
+       src/mapfavorites.*
+       src/mapgencachedb.*
+       src/mapsdatabaseclient.*
+       src/mapthumbnailworker.*
        src/movebench.*
+       src/multilobbyactions.*
+       src/multilobbyrules.*
        src/nethelpers.*
        src/object_lists_types.h
        src/objectives.*
@@ -705,6 +737,7 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        src/pathbench.*
        src/perfcounters.*
        src/playerstatsgraph.*
+       src/profiles.*
        src/render_topology_game.*
        src/researchlogviewer.*
        src/researchtree/*
@@ -726,9 +759,28 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        src/terrain_bake.*
        src/terrain_surface.*
        src/terrain_surface_math.h
+       src/titleui/campaign/*
+       src/titleui/campaignvideosscreen.*
+       src/titleui/gamebrowsermodel.*
+       src/titleui/ingamemenu.*
+       src/titleui/joindialogs.*
+       src/titleui/library/*
+       src/titleui/lobby/*
+       src/titleui/mainmenu.*
+       src/titleui/mapbrowser.*
+       src/titleui/mapbrowserwidgets.*
+       src/titleui/mapthumbnailcache.*
        src/titleui/options/hudoptions.*
-       src/titleui/widgets/blindwaitingroom.*
+       src/titleui/options/menuoptions.*
+       src/titleui/options/multiplayeroptions.*
+       src/titleui/menu/*
+       src/titleui/menuscene/*
+       src/titleui/multiplayerhub.*
+       src/titleui/profile/*
+       src/titleui/widgets/lobbyhostoptionsform.*
+       src/titleui/widgets/optionsbrowserparts.*
        src/titleui/widgets/optionsform.*
+       src/titleui/widgets/optionspickers.*
        src/tonemap_pass.*
        src/uiobjectrefs.*
        src/urlhelpers.cpp
@@ -744,6 +796,7 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        src/wzphysfszipioprovider.*
        src/wzpropertyproviders.*
        tests/console_test.cpp
+       tests/downloadmanager_test.cpp
        tests/framepacer_test.cpp
        tests/hud/compact.py
        tests/hud/compact.sh
@@ -751,8 +804,24 @@ Files: data/base/images/hud/icons/order-repair-heavy.fill.svg
        tests/hud/contract.sh
        tests/hud/geometry.sh
        tests/hud/imgcmp.py
+       tests/identity_test.cpp
+       tests/insignia_test.cpp
+       tests/multilobbyrules_test.cpp
+       tests/profiles_test.cpp
+       tests/sessions_test.cpp
+       tools/menuscene/*
 Copyright: 2020-2026, Warzone 2100 Project
 License: GPL-3+-WZ2100-Section-7-1.0+
+
+Files: lib/insignia/data/*
+       lib/insignia/js/*
+       lib/insignia/spec/*
+       lib/insignia/test/*
+       lib/insignia/README.md
+Copyright: 2026, Warzone 2100 Project
+License: GPL-3+
+Comment: The identity mark's specification, data and JavaScript library, kept free of the additional terms so
+ they can be used outside the game. lib/insignia/js/argon2.js is a plain JavaScript Argon2id.
 
 Files: src/urlrequest_curl.cpp
 Copyright: 2020-2026, Warzone 2100 Project
@@ -798,6 +867,23 @@ License: GPL-2+
  .
  On Debian systems, the complete text of the GNU General Public License
  can be found in `/usr/share/common-licenses/GPL-2'.
+
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ GNU General Public License for more details.
+ .
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <https://www.gnu.org/licenses/>.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in `/usr/share/common-licenses/GPL-3'.
 
 License: GPL-3+-WZ2100-Section-7-1.0+
  Warzone 2100 is free software: you can redistribute it and/or modify

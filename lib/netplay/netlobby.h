@@ -36,6 +36,7 @@
 #include <variant>
 #include <tuple>
 #include <atomic>
+#include <optional>
 #include <future>
 
 #include <nonstd/optional.hpp>
@@ -49,7 +50,7 @@ using nonstd::nullopt;
 
 #include <nlohmann/json_fwd.hpp>
 
-class EcKey;
+class Identity;
 class MessageWriter;
 class WIDGET;
 
@@ -66,15 +67,28 @@ struct NetcodeVer
 	}
 };
 
+/// The lobby's verification of a host's identity ("v" in the host object)
+struct HostVerification
+{
+	WzString name;  ///< the verified name ("n")
+	int level = 0;  ///< the verification level ("l", 0 if left out)
+};
+
+inline bool operator==(const HostVerification& lhs, const HostVerification& rhs)
+{
+	return lhs.name == rhs.name && lhs.level == rhs.level;
+}
+
 struct HostDetails
 {
 	WzString name;
-	std::string publicIdentity;
+	std::string publicIdentity;   ///< the host's ID (or old ID, from an older host's listing)
+	std::optional<HostVerification> verification; ///< set by the lobby only, for a host it verified
 };
 
 inline bool operator==(const HostDetails& lhs, const HostDetails& rhs)
 {
-	return lhs.name == rhs.name && lhs.publicIdentity == rhs.publicIdentity;
+	return lhs.name == rhs.name && lhs.publicIdentity == rhs.publicIdentity && lhs.verification == rhs.verification;
 }
 
 struct MapDetails
@@ -224,7 +238,7 @@ struct JoinRequest
 	std::string joinToken;
 	std::string ip;
 	std::string playerName;
-	std::string playerPublicIdentity;
+	std::string playerPublicIdentity;   ///< the joiner's ID
 	ConnectionMethod connectionMethod;
 	bool asSpectator;
 };
@@ -300,7 +314,7 @@ public:
 	virtual ~LobbyServerHostingHandlerProtocol();
 public:
 	// Requests a game listing
-	virtual bool createGameListing(const EcKey& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections) = 0;
+	virtual bool createGameListing(const Identity& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions, const std::vector<ConnectionInfo>& connections) = 0;
 
 	enum class LobbyConnectionCheckRequestError
 	{
@@ -316,10 +330,10 @@ public:
 	// Builds a response to a lobby connection check request.
 	// On success, the response string is delivered via a future (which may already be ready).
 	// Setting cancelFlag (when non-null) abandons any background response work.
-	virtual LobbyConnectionCheckResult respondToLobbyConnectionCheckRequest(const std::string& jsonRequest, const WzString& playerName, const EcKey& playerIdentity) = 0;
+	virtual LobbyConnectionCheckResult respondToLobbyConnectionCheckRequest(const std::string& jsonRequest, const WzString& playerName, const Identity& playerIdentity) = 0;
 
 	// Queues a game listing update
-	virtual void updateGameListing(const EcKey& hostIdentity, const GameDetails& gameDetails, const HostJoinOptions& joinOptions) = 0;
+	virtual void updateGameListing(const GameDetails& gameDetails, const HostJoinOptions& joinOptions) = 0;
 
 	typedef ::tl::expected<CheckJoinRequestResult, LobbyError> CheckJoinResult;
 	typedef std::function<void(CheckJoinResult)> CheckJoinRequestResultHandler;
@@ -364,10 +378,19 @@ struct GameListing
 	std::vector<ConnectionType> availableConnectionTypes;
 };
 
+/// The lobby's counts over a recent period ("stats" on the header line)
+struct LobbyStats
+{
+	uint64_t period = 0;           ///< the period's length in seconds
+	std::optional<uint64_t> games; ///< games hosted over the period
+	std::optional<uint64_t> joins; ///< joins over the period
+};
+
 struct ListResponse
 {
 	std::vector<GameListing> games;
 	std::string lobbyMOTD;
+	std::optional<LobbyStats> stats; ///< set when a trusted lobby sends them
 };
 
 typedef ::tl::expected<ListResponse, LobbyError> ListResult;
@@ -407,7 +430,7 @@ typedef ::tl::expected<RequestJoinDetailsResults, LobbyError> JoinResult;
 typedef std::function<void(JoinResult)> RequestJoinResultHandlerFunc;
 
 // The resultHandler is called on the main thread
-bool RequestJoinDetails(const std::string& lobbyAddress, const std::string& lobbyGameId, const WzString& playerName, const EcKey& playerIdentity, bool asSpectator, RequestJoinResultHandlerFunc resultHandler, optional<IPVersion> optIpVersion = nullopt, std::shared_ptr<LobbyErrorResolutionData> errorResolution = nullptr);
+bool RequestJoinDetails(const std::string& lobbyAddress, const std::string& lobbyGameId, const WzString& playerName, const Identity& playerIdentity, bool asSpectator, RequestJoinResultHandlerFunc resultHandler, optional<IPVersion> optIpVersion = nullopt, std::shared_ptr<LobbyErrorResolutionData> errorResolution = nullptr);
 
 // MARK: Defaults
 

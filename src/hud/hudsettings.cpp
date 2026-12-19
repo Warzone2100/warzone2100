@@ -277,15 +277,17 @@ void hudLoadSettings(const std::function<nonstd::optional<int> (const std::strin
 		auto value = getInteger(key);
 		return value.has_value() ? value.value() : fallback;
 	};
-	settings.skin = get("hudSkin", 0) == 1 ? HudSkinId::Modern : HudSkinId::Classic;
-	settings.tooltips = get("hudTooltips", 0) == 1 ? HudTooltips::Detailed : HudTooltips::Simple;
+	// A config without the look's settings (ex. a new one) gets the Modern preset's
+	const HudSettings defaults = hudPresetSettings(HudPreset::Modern);
+	settings.skin = get("hudSkin", static_cast<int>(defaults.skin)) == 1 ? HudSkinId::Modern : HudSkinId::Classic;
+	settings.tooltips = get("hudTooltips", static_cast<int>(defaults.tooltips)) == 1 ? HudTooltips::Detailed : HudTooltips::Simple;
 	for (size_t i = 0; i < HUD_MODULE_COUNT; ++i)
 	{
 		// (Configs from before the Objectives option: the card is on with the Modern skin)
-		const bool onByDefault = static_cast<HudModuleId>(i) == HudModuleId::Objectives && settings.skin == HudSkinId::Modern;
+		const bool onByDefault = static_cast<HudModuleId>(i) == HudModuleId::Objectives ? settings.skin == HudSkinId::Modern : defaults.modules[i];
 		settings.modules[i] = get(moduleInfo[i].key, onByDefault ? 1 : 0) != 0;
 	}
-	settings.textOutline = get("hudTextOutline", 0) != 0;
+	settings.textOutline = get("hudTextOutline", defaults.textOutline ? 1 : 0) != 0;
 	settings.accent = static_cast<HudAccent>(std::max(0, std::min(get("hudAccent", 0), static_cast<int>(HUD_ACCENT_COUNT) - 1)));
 	settings.panelTint = static_cast<HudPanelTint>(std::max(0, std::min(get("hudPanelTint", 0), static_cast<int>(HudPanelTint::None))));
 	settings.reduceMotion = get("hudReduceMotion", 0) != 0;

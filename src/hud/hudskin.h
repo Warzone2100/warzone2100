@@ -370,6 +370,9 @@ public:
 	virtual void releaseCaches() {}
 };
 
+/// An accent's color, as the Modern skin draws it (for the options screen's swatches)
+PIELIGHT hudAccentColor(HudAccent accent);
+
 /// The skin to draw with now: the chosen one in a game, Classic everywhere else (the title screens)
 HudSkin &currentHudSkin();
 
@@ -389,5 +392,19 @@ constexpr int HUD_OVERLAY_SCROLLBAR_WIDTH = 14;
 /// Gives `list` the current skin's scroll bar (scrollbarStyle and scrollbarOverlayLook). An overlay bar's area is
 /// HUD_OVERLAY_SCROLLBAR_WIDTH wide (a classic bar keeps the width the list has for it)
 void hudStyleScrollableList(ScrollableListWidget &list);
+
+/// While one is alive, currentHudSkin() is the given skin (ex. the lobby's chat bar and quick chat, drawn by the Modern
+/// skin on a title screen). They nest
+class HudSkinScope
+{
+public:
+	explicit HudSkinScope(HudSkin &skin);
+	~HudSkinScope();
+	HudSkinScope(const HudSkinScope &) = delete;
+	HudSkinScope &operator=(const HudSkinScope &) = delete;
+
+private:
+	HudSkin *previous;
+};
 
 #endif // __INCLUDED_SRC_HUD_HUDSKIN_H__

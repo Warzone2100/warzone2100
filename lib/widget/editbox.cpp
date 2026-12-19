@@ -127,15 +127,19 @@ void W_EDITBOX::initialise()
 {
 	state = WEDBS_FIXED;
 	printStart = 0;
-	maxStringSize = EB_MAX_STRINGSIZE;
 	fitStringStart();
 }
 
 
+bool W_EDITBOX::canTake(uint32_t codepoint) const
+{
+	return masked || (multiline && codepoint == '\n') || iV_CanDrawCharacter(codepoint, FontID);
+}
+
 /* Insert a character into a text buffer */
 bool W_EDITBOX::insertChar(WzUniCodepoint ch)
 {
-	if (ch.isNull())
+	if (ch.isNull() || !canTake(ch.UTF32()))
 	{
 		return false;
 	}
@@ -163,7 +167,7 @@ bool W_EDITBOX::insertChar(WzUniCodepoint ch)
 /* Put a character into a text buffer overwriting any text under the cursor */
 bool W_EDITBOX::overwriteChar(WzUniCodepoint ch)
 {
-	if (ch.isNull())
+	if (ch.isNull() || !canTake(ch.UTF32()))
 	{
 		return false;
 	}
@@ -233,7 +237,7 @@ void W_EDITBOX::fitStringStart()
 	// From QuesoGLC's notes: additional processing like kerning creates strings of text whose dimensions are not directly
 	// related to the simple juxtaposition of individual glyph metrics. For example, the advance width of "VA" isn't the
 	// sum of the advances of "V" and "A" taken separately.
-	WzString tmp = aText;
+	WzString tmp = shownText();
 	tmp.remove(0, printStart);  // Ignore the first printStart characters.
 
 	while (!tmp.isEmpty())
@@ -258,7 +262,7 @@ void W_EDITBOX::fitStringStart()
 /* Calculate how much of the end of a string can fit into the edit box */
 void W_EDITBOX::fitStringEnd()
 {
-	WzString tmp = aText;
+	WzString tmp = shownText();
 
 	printStart = 0;
 
@@ -283,7 +287,7 @@ void W_EDITBOX::fitStringEnd()
 
 void W_EDITBOX::setCursorPosPixels(int xPos)
 {
-	WzString tmp = aText;
+	WzString tmp = shownText();
 	tmp.remove(0, printStart);  // Consider only the visible text.
 	tmp.remove(printChars, tmp.length());
 
@@ -342,6 +346,15 @@ void W_EDITBOX::pasteFromClipboard()
 		clipText.replace(WzUniCodepoint::fromASCII('\r'), "");
 		clipText.replace(WzUniCodepoint::fromASCII('\n'), "");
 	}
+	std::vector<uint32_t> kept;
+	for (uint32_t codepoint : clipText.toUtf32())
+	{
+		if (canTake(codepoint))
+		{
+			kept.push_back(codepoint);
+		}
+	}
+	clipText = WzString::fromUtf32(kept);
 	// Truncate the clipboard text if it will overflow
 	int newLength = aText.length() + clipText.length();
 	if (newLength >= maxStringSize)
@@ -426,9 +439,17 @@ void W_EDITBOX::run(W_CONTEXT *psContext)
 			break;
 		case INPBUF_UP :
 			debug(LOG_INPUT, "EditBox cursor up");
+			if (onVerticalMove)
+			{
+				onVerticalMove(*this, -1);
+			}
 			break;
 		case INPBUF_DOWN :
 			debug(LOG_INPUT, "EditBox cursor down");
+			if (onVerticalMove)
+			{
+				onVerticalMove(*this, 1);
+			}
 			break;
 		case INPBUF_HOME :
 			/* Move the cursor to the start of the buffer */
@@ -497,6 +518,12 @@ void W_EDITBOX::run(W_CONTEXT *psContext)
 			break;
 		case INPBUF_CR :
 		case KEY_KPENTER:					// either normal return key || keypad enter
+			if (multiline && !keyDown(KEY_LCTRL) && !keyDown(KEY_RCTRL))
+			{
+				insertChar(WzUniCodepoint::fromUTF32('\n'));
+				fitStringStart();
+				break;
+			}
 			/* Finish editing */
 			StopTextInput(this);
 			if (onRetHandler)
@@ -788,11 +815,11 @@ void W_EDITBOX::display(int xOffset, int yOffset)
 	}
 
 	/* If there is more text than will fit into the box, display the bit with the cursor in it */
-	WzString displayedText = aText;
+	WzString displayedText = shownText();
 	displayedText.remove(0, printStart);  // Erase anything there isn't room to display.
 	displayedText.remove(printChars, displayedText.length());
 
-	PIELIGHT displayedTextColor = WZCOL_FORM_TEXT;
+	PIELIGHT displayedTextColor = fixedTextColor.value_or(WZCOL_FORM_TEXT);
 	if (aText.isEmpty() && !placeholderText.isEmpty())
 	{
 		displayCache.wzDisplayedText.setText(placeholderText, FontID);
@@ -819,7 +846,7 @@ void W_EDITBOX::display(int xOffset, int yOffset)
 	// Display the cursor if editing
 	if (((wzGetTicks() - blinkOffset) / WEDB_BLINKRATE) % 2 == 0)
 	{
-		auto visibleTextBeforeCursor = aText.substr(printStart, insPos - printStart);
+		auto visibleTextBeforeCursor = shownText().substr(printStart, insPos - printStart);
 		displayCache.modeText.setText(visibleTextBeforeCursor, FontID);
 		int cursorX = x0 + WEDB_XGAP + displayCache.modeText.width();
 		int cursorY = fy;
@@ -827,11 +854,11 @@ void W_EDITBOX::display(int xOffset, int yOffset)
 		if ((state & WEDBS_MASK) == WEDBS_INSERT)
 		{
 			// insert mode
-			iV_Line(cursorX, cursorY + aboveBase, cursorX, cursorY - belowBase, WZCOL_FORM_CURSOR);
+			iV_Line(cursorX, cursorY + aboveBase, cursorX, cursorY - belowBase, fixedCursorColor.value_or(WZCOL_FORM_CURSOR));
 		}
 		else if ((state & WEDBS_MASK) == WEDBS_OVER)
 		{
-			iV_Line(cursorX, cursorY, cursorX + WEDB_CURSORSIZE, cursorY, WZCOL_FORM_CURSOR);
+			iV_Line(cursorX, cursorY, cursorX + WEDB_CURSORSIZE, cursorY, fixedCursorColor.value_or(WZCOL_FORM_CURSOR));
 		}
 	}
 
@@ -843,6 +870,36 @@ void W_EDITBOX::display(int xOffset, int yOffset)
 			iV_Box(x0 - 2, y0 - 2, x1 + 2, y1 + 2, WZCOL_FORM_HILITE);
 		}
 	}
+}
+
+void W_EDITBOX::setTextColor(optional<PIELIGHT> color)
+{
+	fixedTextColor = color;
+}
+
+void W_EDITBOX::setCursorColor(optional<PIELIGHT> color)
+{
+	fixedCursorColor = color;
+}
+
+void W_EDITBOX::setMasked(bool value)
+{
+	masked = value;
+	fitStringStart();
+}
+
+WzString W_EDITBOX::shownText() const
+{
+	if (!masked)
+	{
+		return aText;
+	}
+	WzString dots;
+	for (int i = 0; i < aText.length(); ++i)
+	{
+		dots.append(WzUniCodepoint::fromUTF32(0x2022));
+	}
+	return dots;
 }
 
 void W_EDITBOX::setMaxStringSize(int size)

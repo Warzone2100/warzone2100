@@ -62,6 +62,9 @@
 #include "loadsave.h"
 #include "modding.h"
 #include "multistat.h"
+#include "profiles.h"
+#include "lib/netplay/netsessions.h"
+#include "lib/framework/displayname.h"
 #include "multiint.h"
 #include "multilimit.h"
 #include "multigifts.h"
@@ -120,6 +123,8 @@ void sendOptions()
 	game.playerReconnectWaitSeconds = clampPlayerReconnectWaitSeconds(game.playerReconnectWaitSeconds);
 	NETuint16_t(w, game.playerReconnectWaitSeconds);
 	NETuint32_t(w, game.pathfindingBackend);
+	applyDesiredUnitLimitSetting();
+	NETuint16_t(w, game.unitLimitSetting);
 
 	for (unsigned i = 0; i < MAX_PLAYERS; i++)
 	{
@@ -212,6 +217,9 @@ bool recvOptions(NETQUEUE queue)
 	}
 	game.maxPlayers = maxPlayers;
 	NETstring(r, game.name, 128);
+	// (the host may have it from its config file, so any punctuation or length can come)
+	static constexpr DisplayNameLimits receivedGameNameLimits = {sizeof(game.name) - 1, sizeof(game.name) - 1, 3, false, false};
+	sstrcpy(game.name, sanitizeDisplayName(game.name, receivedGameNameLimits).c_str());
 	NETuint32_t(r, game.power);
 	NETuint8_t(r, game.base);
 	NETuint8_t(r, game.alliance);
@@ -251,6 +259,15 @@ bool recvOptions(NETQUEUE queue)
 	}
 	game.playerReconnectWaitSeconds = tempPlayerReconnectWaitSeconds;
 	NETuint32_t(r, game.pathfindingBackend);
+	uint16_t tempUnitLimitSetting = 0;
+	NETuint16_t(r, tempUnitLimitSetting);
+	if (!isValidUnitLimitSetting(tempUnitLimitSetting))
+	{
+		debug(LOG_ERROR, "Invalid unitLimitSetting value specified: %" PRIu16, tempUnitLimitSetting);
+		NETend(r);
+		return false;
+	}
+	game.unitLimitSetting = tempUnitLimitSetting;
 
 	for (i = 0; i < MAX_PLAYERS; i++)
 	{
@@ -500,9 +517,19 @@ bool hostCampaign(const char *SessionName, char *hostPlayerName, bool spectatorH
 	PLAYERSTATS playerStats;
 	loadMultiStats(hostPlayerName, &playerStats);
 
-	if (!NEThostGame(SessionName, hostPlayerName, playerStats.identity, spectatorHost, static_cast<uint32_t>(game.type), static_cast<uint32_t>(game.blindMode), game.maxPlayers, desiredOpenSpectatorSlots, game.alliance, game.techLevel, game.power, game.base))
+	if (NetPlay.bComms && !multiStatsBeginRoom(playerStats, hostPlayerName, {}))
 	{
 		return false;
+	}
+
+	if (!NEThostGame(SessionName, hostPlayerName, playerStats.identity, spectatorHost, static_cast<uint32_t>(game.type), static_cast<uint32_t>(game.blindMode), game.maxPlayers, desiredOpenSpectatorSlots, game.alliance, game.techLevel, game.power, game.base))
+	{
+		NETsessionsEndRoom();
+		return false;
+	}
+	if (NetPlay.bComms)
+	{
+		confirmActiveProfile();
 	}
 
 	/* Skip resetting AIs if we are doing autohost */
@@ -531,10 +558,8 @@ bool hostCampaign(const char *SessionName, char *hostPlayerName, bool spectatorH
 	bMultiPlayer = true;
 	bMultiMessages = true; // enable messages
 
-	setMultiStats(selectedPlayer, playerStats, false);
-	setMultiStats(selectedPlayer, playerStats, true);
-
-	multiStatsSetVerifiedHostIdentityFromJoin(playerStats.identity.toBytes(EcKey::Public));
+	setMultiStats(selectedPlayer, playerStats);
+	multiStatsSetVerifiedHostIdentityAsHost();
 
 	ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
 	return true;
@@ -662,6 +687,9 @@ void playerResponding()
 		ingame.JoiningInProgress[selectedPlayer] = false;
 	}
 
+	// A blind player's signed list of its sessions, for the host to reveal
+	NETsessionsSendBlindSessions();
+
 	// Tell the world we're here
 	auto w = NETbeginEncode(NETbroadcastQueue(), NET_PLAYERRESPONDING);
 	NETuint32_t(w, selectedPlayer);
@@ -716,6 +744,7 @@ bool multiGameShutdown()
 		}
 	}
 
+	knownGameShutdown();
 	shutdownGameStartScreen();	// make sure the start screen overlay is closed (in case the game shuts down before it fully starts)
 
 	sendLeavingMsg();							// say goodbye
@@ -899,6 +928,7 @@ static void NETlockedOptions(MessageWriter& w, const MultiplayOptionsLocked& loc
 	NETbool(w, lockedOpts.name);
 	NETbool(w, lockedOpts.readybeforefull);
 	NETbool(w, lockedOpts.cheats);
+	NETbool(w, lockedOpts.unitLimit);
 }
 
 static void NETlockedOptions(MessageReader &r, MultiplayOptionsLocked& lockedOpts)
@@ -915,6 +945,7 @@ static void NETlockedOptions(MessageReader &r, MultiplayOptionsLocked& lockedOpt
 	NETbool(r, lockedOpts.name);
 	NETbool(r, lockedOpts.readybeforefull);
 	NETbool(r, lockedOpts.cheats);
+	NETbool(r, lockedOpts.unitLimit);
 }
 
 void sendHostConfig()

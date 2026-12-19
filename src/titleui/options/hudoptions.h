@@ -38,5 +38,7 @@ class OptionsForm;
 
 /// Adds the HUD section and its options to the Interface options form
 void addHudOptions(const std::shared_ptr<OptionsForm> &form);
+/// Adds Accent Color and Panel Tint, which the HUD and the menus share, to the current section
+void addAccentOptions(const std::shared_ptr<OptionsForm> &form);
 
 #endif // __INCLUDED_SRC_TITLEUI_OPTIONS_HUDOPTIONS_H__

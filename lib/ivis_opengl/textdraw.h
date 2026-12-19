@@ -54,7 +54,27 @@ enum iV_fonts
 	font_display_4,
 	font_display_5,
 	font_display_6,
+	font_menu_1, // menu text: sized, faced and letter-spaced by iV_BindMenuFont (the menus' skin)
+	font_menu_2,
+	font_menu_3,
+	font_menu_4,
+	font_menu_5,
+	font_menu_6,
+	font_menu_7,
+	font_menu_8,
+	font_menu_9,
+	font_menu_10,
+	font_menu_11,
 	font_count
+};
+
+/// The faces a menu text font can be bound to (iV_BindMenuFont)
+enum class iV_MenuFontFace : uint8_t
+{
+	Regular,       ///< DejaVu Sans
+	Bold,          ///< DejaVu Sans Bold
+	CondensedBold, ///< DejaVu Sans Condensed Bold (as the display fonts)
+	Mono,          ///< DejaVu Sans Mono
 };
 
 struct WzTextFit
@@ -88,8 +108,13 @@ public:
 	// The drawn pixels' top, from the baseline, and their height (in points)
 	float inkTop();
 	float inkHeight();
+	/// The drawn pixels' width (in points)
+	float inkWidth();
 	/// The pen position across that centers the drawn pixels in the rectangle (in points), on whole pixels of the display
 	float inkCenteredX(const WzRect &rect);
+	/// The baseline that centers the font's line (its ascent to its descent) in the rectangle (in points), on a whole
+	/// pixel of the display
+	float lineCenteredBaseline(const WzRect &rect);
 	/// With its drawn pixels centered in the rectangle (in points), on whole pixels of the display.
 	/// Vertically, when `aboveBaseline` is given, the height of its drawn pixels above the baseline instead
 	/// (ex. all the digits', so numbers share a baseline)
@@ -117,6 +142,9 @@ private:
 	int mPtsAboveBase = 0;
 	int mPtsBelowBase = 0;
 	int mPtsLineSize = 0;
+	// The font's ascent and descent (in pixels, the descent negative)
+	int mPixelsAscender = 0;
+	int mPixelsDescender = 0;
 	Vector2i offsets = Vector2i(0, 0);
 	Vector2i dimensions = Vector2i(0, 0);
 	// The drawn pixels (the bitmap's can have empty edges), from the pen position like `offsets`
@@ -172,6 +200,9 @@ void iV_UnbindVideoFonts();
 /// Text in it re-renders at the new size. (DejaVu Sans Bold if DejaVu Sans Condensed Bold can't be loaded, CJK text
 /// in the bundled CJK font's bold without the spacing)
 bool iV_BindDisplayFont(iV_fonts fontID, float pointSize, float letterSpacing = 0.f);
+/// Sets the size (in points), face and letter spacing (in ems) of a menu text font (font_menu_1 ... font_menu_11),
+/// and re-renders text in it. CJK text takes the bundled CJK font in the face's weight, without the spacing.
+bool iV_BindMenuFont(iV_fonts fontID, float pointSize, iV_MenuFontFace face, float letterSpacing = 0.f);
 
 int iV_GetEllipsisWidth(iV_fonts fontID);
 void iV_DrawEllipsis(iV_fonts fontID, Vector2f position, PIELIGHT colour, float rotation = 0.0f);
@@ -184,6 +215,8 @@ int iV_GetTextLineSize(iV_fonts fontID);
 unsigned int iV_GetTextWidth(const WzString& String, iV_fonts fontID);
 unsigned int iV_GetCountedTextWidth(const char *string, size_t string_length, iV_fonts fontID);
 unsigned int iV_GetCharWidth(uint32_t charCode, iV_fonts fontID);
+// Whether the font (or the face it uses for the character's script) has a glyph for the character
+bool iV_CanDrawCharacter(uint32_t charCode, iV_fonts fontID);
 
 unsigned int iV_GetTextHeight(const char *string, iV_fonts fontID);
 void iV_SetTextColour(PIELIGHT colour);

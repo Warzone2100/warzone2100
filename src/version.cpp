@@ -186,6 +186,25 @@ const char *version_getVersionString()
 	return version_string;
 }
 
+const char *version_getBuildIdentifier()
+{
+	if (strlen(vcs_tag))
+	{
+		return vcs_tag;
+	}
+	else if (strlen(vcs_branch_cstr))
+	{
+		return vcs_branch_cstr;
+	}
+	// not a branch or a tag, so we are detached most likely.
+	return VCS_EXTRA;
+}
+
+const char *version_getShortCommitHash()
+{
+	return VCS_SHORT_HASH;
+}
+
 const char *version_getLatestTag()
 {
 	if(strlen(VCS_TAG))
@@ -338,4 +357,64 @@ std::string version_getHTTPUserAgentString()
 	userAgentString += "+https://github.com/Warzone2100/warzone2100)";
 
 	return userAgentString;
+}
+
+// VCS_ORIGIN as an https URL, or empty if there's none or it can't go in a user agent's comment
+static std::string originURL(const std::string& origin)
+{
+	for (char c : origin)
+	{
+		const unsigned char u = static_cast<unsigned char>(c);
+		if (u <= 0x20 || u >= 0x7F || c == '(' || c == ')' || c == ';' || c == '\\')
+		{
+			return {};
+		}
+	}
+	std::string path = origin;
+	// An SCP-style remote's host:path becomes host/path (a host:port stays)
+	const size_t colon = path.find(':');
+	if (colon != std::string::npos && colon < path.find('/'))
+	{
+		const size_t portEnd = std::min(path.find('/', colon), path.size());
+		const auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
+		const bool isPort = portEnd > colon + 1 && std::all_of(path.begin() + colon + 1, path.begin() + portEnd, isDigit);
+		if (!isPort)
+		{
+			if (colon + 1 < path.size() && path[colon + 1] == '/')
+			{
+				path.erase(colon, 1);
+			}
+			else
+			{
+				path[colon] = '/';
+			}
+		}
+	}
+	if (path.empty() || path.front() == '/')
+	{
+		return {};
+	}
+	return "https://" + path;
+}
+
+static std::string makeOriginUserAgentString(const std::string& tag, const std::string& mostRecentTaggedVersion,
+	const std::string& origin)
+{
+	std::string userAgentString = "Warzone2100/" + (tag.empty() ? mostRecentTaggedVersion : tag);
+	std::string comment = tag.empty() ? "compatible" : "";
+	const std::string url = originURL(origin);
+	if (!url.empty())
+	{
+		comment += (comment.empty() ? "+" : "; +") + url;
+	}
+	if (!comment.empty())
+	{
+		userAgentString += " (" + comment + ")";
+	}
+	return userAgentString;
+}
+
+std::string version_getOriginUserAgentString()
+{
+	return makeOriginUserAgentString(vcs_tag, VCS_MOST_RECENT_TAGGED_VERSION, VCS_ORIGIN);
 }
