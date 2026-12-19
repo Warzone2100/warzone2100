@@ -13,6 +13,9 @@ HQTerrain=Yüksek Kaliteli Arazi
 AddonMusic=Ek Müzikler
 AddonCampaigns=Ek Görevler
 Videos=Videolar
+EnglishHQ=İngilizce (Yüksek Kalite)
+EnglishStd=İngilizce (Standart)
+EnglishLQ=İngilizce (Düşük Kalite)
 KeepExisting=Mevcut Olanları Tut
 MSSysLibraries=Önemli Microsoft Runtime DLL dosyaları
 
