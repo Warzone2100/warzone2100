@@ -126,6 +126,28 @@ int main()
 			const double d = glm::length(glm::dvec3(pose.position) - stepped(p, age));
 			worst = std::max(worst, d);
 		}
+		// The contact times are when the chip is down on the ground plane, and it is up between them
+		float contacts[8];
+		const int contactCount = chipContactTimes(p, contacts, 8);
+		check(contactCount >= 1 && contactCount <= p.maxHops + 1, "contact count", contactCount);
+		check(std::fabs(contacts[0] - p.t1) < 1e-6f, "the first contact is the landing", contacts[0] - p.t1);
+		const glm::vec3 landing = p.p0 + p.v0 * p.t1 - glm::vec3(0.f, 0.5f * CHIP_GRAVITY * p.t1 * p.t1, 0.f);
+		auto aboveGround = [&](float age) {
+			const glm::vec3 at = chipMotion(p, age).position;
+			const float plane = (landing.y - p.radius) + glm::dot(p.slope, glm::vec2(at.x - landing.x, at.z - landing.z));
+			return at.y - plane - p.radius;
+		};
+		for (int k = 0; k < std::min(contactCount, 8); ++k)
+		{
+			check(std::fabs(aboveGround(contacts[k])) < 0.05f, "down on the ground at each contact (units)", aboveGround(contacts[k]));
+			if (k > 0)
+			{
+				check(contacts[k] > contacts[k - 1], "contacts in order", contacts[k] - contacts[k - 1]);
+				check(aboveGround(0.5f * (contacts[k - 1] + contacts[k])) > 0.f, "up between contacts", aboveGround(0.5f * (contacts[k - 1] + contacts[k])));
+			}
+		}
+		check(chipMotion(p, contacts[std::min(contactCount, 8) - 1] + 0.001f).settle == 1.f, "settled after the last contact", 0.0);
+
 		// No jump in height when it comes to rest, even with a resting height below the bounding radius
 		ChipPath q = p;
 		q.restRadius = 1.5f;

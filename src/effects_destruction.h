@@ -28,7 +28,7 @@
  * The Remastered destruction effects (the Destruction Effects graphics option): destroyed objects break apart along
  * the hit that killed them, in place of Classic's generic bouncing debris.
  *
- * A thrown piece is one or more of the object's own models moving as one, or a piece cut from one.
+ * A thrown piece is one or more of the object's own models moving as one, or a fragment cut from a structure's model.
  * The CPU evaluates its motion each frame with the debris chips' closed form (chip_motion.h).
  * A piece that lands hard breaks into smaller ones, and each crumbles into debris chips after lying a few seconds.
  */
@@ -39,6 +39,7 @@
 #include <glm/fwd.hpp>
 
 struct DROID;
+struct STRUCTURE;
 struct ImpactContext;
 
 /// True when Destruction Effects is Remastered and the game is drawn
@@ -47,6 +48,10 @@ bool destructionRemastered();
 /// Throws a destroyed droid's turrets and propulsion from where they are drawn.
 /// `kill`, when given, says which way and how hard the killing hit throws them.
 void destructionThrowDroid(const DROID *psDroid, const ImpactContext *kill, unsigned effectTime);
+
+/// Breaks a destroyed structure into solid fragments cut from its model (see destruction_models.h), and throws its turrets.
+/// `kill`, when given, says which way and how hard the killing hit throws them.
+void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext *kill, unsigned effectTime);
 
 /// Breaks the thrown pieces that land hard, and crumbles away those that have lain long enough.
 /// Before the chips' frame begins, since it throws chips.

@@ -40,6 +40,7 @@
 #include "effects_chips.h"
 #include "component.h"
 #include "droiddef.h"
+#include "faction.h"
 #include "game_world.h"
 #include "main.h"
 #include "map.h"
@@ -71,6 +72,8 @@ static constexpr size_t PIECE_SHAPES = 2;
 static constexpr size_t PIECE_LIMIT = 512;
 /// Seconds a piece takes to shrink away, once it has lain long enough
 static constexpr float PIECE_RETIRE_TIME = 0.4f;
+/// How bright the structure renderer draws a structure about to be destroyed, which its fragments start from
+static constexpr int STRUCTURE_DESTROYED_BRIGHTNESS = 100;
 /// How bright the renderers draw an undamaged object, which debris chip colors are made to match
 static constexpr float UNDAMAGED_BRIGHTNESS = 200.f;
 /// Seconds a piece that lands in water takes to go under
@@ -81,6 +84,12 @@ static constexpr float PIECE_HOPS_TIME = 0.8f;
 static constexpr float PIECE_BREAK_SPEED = 230.f;
 /// and is at least this big across
 static constexpr float PIECE_BREAK_SIZE = 20.f;
+/// Ground contacts of a crumbling piece kept track of, at most: its first landing and the ends of its hops
+static constexpr int PIECE_CONTACTS = 4;
+/// The share of its size a crumbling piece loses at each contact before its last, where it crumbles completely
+static constexpr float PIECE_CONTACT_SHED = 0.25f;
+/// Seconds a crumbling piece takes to shrink after a contact
+static constexpr float PIECE_SHED_TIME = 0.12f;
 /// Seconds a piece that comes down too softly to bounce takes to turn onto its side
 static constexpr float PIECE_SOFT_SETTLE_TIME = 0.4f;
 
@@ -106,7 +115,12 @@ struct Piece
 	bool sinkAtLanding = false; ///< Lands in water, and goes under there
 	bool hitsStructure = false; ///< Comes down on a structure, and crumbles against it at the end of its life
 	bool breaks = false;        ///< Lands hard enough to break into smaller pieces
+	bool crumbles = false;      ///< Crumbles as it bounces: smaller at each contact, gone at its last
 	Shards *shards = nullptr;   ///< What a piece of one model breaks into, if anything
+	std::array<float, PIECE_CONTACTS> contacts = {}; ///< Seconds after launch it meets the ground, when it crumbles
+	int contactCount = 0;
+	int contactsShed = 0;       ///< Contacts it has shed rubble at so far
+	bool landOnStructures = false;
 	int generation = 0;         ///< 0 when thrown off the object, 1 when broken off a piece
 	int colour = 0;             ///< Player color index
 	PIELIGHT brightness;
@@ -123,10 +137,12 @@ struct PieceLaunch
 	float outward = 0.f;        ///< Extra speed away from the first model's origin, toward the piece's center
 	float spin = 0.f;           ///< rad/s
 	int hops = 1;
-	float groundTime = 2.f;     ///< Seconds it lies on the ground before it crumbles away
+	float groundTime = 2.f;     ///< Seconds it lies on the ground before it crumbles away, unless it crumbles as it bounces
+	bool crumbles = false;      ///< Crumbles as it bounces, like broken masonry
 	Shards *shards = nullptr;   ///< What a piece of one model breaks into, if anything
 	int colour = 0;             ///< Player color index
 	PIELIGHT brightness;
+	bool landOnStructures = false;
 	ImpactContext material;
 	int generation = 0;
 };
@@ -269,7 +285,7 @@ static void launchPiece(const PieceModel *models, size_t count, const PieceLaunc
 	piece.path.slope = drawnGroundSlope(landing.x, landing.y);
 	const MAPTILE *tile = mapTile(gameWorld.map, map_coord(static_cast<int>(landing.x)), map_coord(static_cast<int>(-landing.y)));
 	piece.sinkAtLanding = terrainType(tile) == TER_WATER;
-	piece.hitsStructure = !piece.sinkAtLanding && TileHasStructure(tile);
+	piece.hitsStructure = !piece.sinkAtLanding && !launch.landOnStructures && TileHasStructure(tile);
 	if (terrainType(tile) == TER_CLIFFFACE || glm::length(piece.path.slope) > 0.9f)
 	{
 		piece.path.maxHops = 0; // too steep to bounce: it slides to rest
@@ -308,7 +324,13 @@ static void launchPiece(const PieceModel *models, size_t count, const PieceLaunc
 	{
 		piece.life = structureContact(piece.path, static_cast<const STRUCTURE *>(tile->psObject));
 	}
+	piece.landOnStructures = launch.landOnStructures;
+	piece.crumbles = launch.crumbles;
 	piece.shards = launch.shards;
+	if (piece.crumbles)
+	{
+		piece.contactCount = std::min(chipContactTimes(piece.path, piece.contacts.data(), PIECE_CONTACTS), PIECE_CONTACTS);
+	}
 	piece.generation = launch.generation;
 	piece.colour = launch.colour;
 	piece.brightness = launch.brightness;
@@ -429,11 +451,131 @@ void destructionThrowDroid(const DROID *psDroid, const ImpactContext *kill, unsi
 	}
 }
 
+/// Throws a structure's weapon, sensor or ECM turrets on one model level, as its renderer places them
+static void throwStructureTurrets(const STRUCTURE *psStructure, const iIMDShape *level, const glm::mat4& matrix, const glm::vec3& push,
+                                  float weight, int colour, const ImpactContext& material, unsigned effectTime, std::mt19937& rng)
+{
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+	for (int i = 0; i < std::max<int>(1, psStructure->numWeaps) && static_cast<size_t>(i) < level->connectors.size(); ++i)
+	{
+		const iIMDBaseShape *weapon = nullptr;
+		const iIMDBaseShape *mount = nullptr;
+		if (psStructure->asWeaps[i].nStat > 0)
+		{
+			weapon = asWeaponStats[psStructure->asWeaps[i].nStat].pIMD;
+			mount = asWeaponStats[psStructure->asWeaps[i].nStat].pMountGraphic;
+		}
+		else if (i == 0 && psStructure->pStructureType->pECM != nullptr)
+		{
+			weapon = psStructure->pStructureType->pECM->pIMD;
+			mount = psStructure->pStructureType->pECM->pMountGraphic;
+		}
+		else if (i == 0 && psStructure->pStructureType->pSensor != nullptr)
+		{
+			weapon = psStructure->pStructureType->pSensor->pIMD;
+			mount = psStructure->pStructureType->pSensor->pMountGraphic;
+		}
+		if (weapon == nullptr)
+		{
+			continue;
+		}
+		const Rotation rot = structureGetInterpolatedWeaponRotation(psStructure, i, effectTime);
+		glm::mat4 turret = matrix * glm::translate(glm::vec3(level->connectors[i].xzy())) * glm::rotate(UNDEG(-rot.direction), glm::vec3(0.f, 1.f, 0.f));
+		std::array<PieceModel, PIECE_SHAPES> models;
+		size_t count = 0;
+		if (mount != nullptr)
+		{
+			const iIMDShape *mountShape = mount->displayModel();
+			models[count++] = {mountShape, turret};
+			if (!mountShape->connectors.empty())
+			{
+				turret *= glm::translate(glm::vec3(mountShape->connectors[0].xzy()));
+			}
+		}
+		turret *= glm::rotate(UNDEG(rot.pitch), glm::vec3(1.f, 0.f, 0.f));
+		models[count++] = {weapon->displayModel(), turret};
+		PieceLaunch thrown;
+		thrown.velocity = turretVelocity(push, weight, rng);
+		thrown.spin = randomSpin(4.f, 9.f, rng);
+		thrown.hops = 2;
+		thrown.groundTime = 2.5f + 1.5f * unit(rng);
+		thrown.colour = colour;
+		thrown.brightness = pal_SetBrightness(static_cast<UBYTE>(110 + 40 * unit(rng)));
+		thrown.landOnStructures = true;
+		thrown.material = material;
+		thrown.shards = (count == 1) ? &destructionShards(models[0].shape) : nullptr;
+		launchPiece(models.data(), count, thrown, effectTime, rng);
+	}
+}
+
 /// Whether what was thrown at `startTime` shows yet. An object is destroyed in a game tick, which is up to a tick ahead of
 /// what is drawn, and is itself drawn until then.
 static bool hasStarted(unsigned startTime, unsigned now)
 {
 	return static_cast<int32_t>(now - startTime) >= 0;
+}
+
+void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext *kill, unsigned effectTime)
+{
+	// One being built is drawn growing out of the ground
+	if (!destructionRemastered() || psStructure->status != SS_BUILT || psStructure->sDisplay.imd == nullptr)
+	{
+		return;
+	}
+	const iIMDShape *model = getFactionDisplayIMD(getPlayerFaction(psStructure->player), psStructure->sDisplay.imd->displayModel());
+	if (model == nullptr)
+	{
+		return;
+	}
+	std::mt19937 rng(psStructure->id * 2654435761u ^ effectTime);
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+	glm::vec3 push;
+	float weight;
+	killPush(kill, push, weight);
+	const int colour = getPlayerColour(psStructure->player);
+	ImpactContext material;
+	material.surface = ImpactSurface::Structure;
+	material.objectType = static_cast<uint8_t>(psStructure->pStructureType->type);
+	const glm::vec3 middle(psStructure->pos.x, psStructure->pos.z, -psStructure->pos.y);
+	const glm::mat4 matrix = glm::translate(middle) * glm::rotate(UNDEG(-psStructure->rot.direction), glm::vec3(0.f, 1.f, 0.f));
+
+	// Which fragments it throws was chosen when its model was cut
+	StructureCut& cut = destructionStructureCut(model);
+	for (CutFragment& fragment : cut.fragments)
+	{
+		const PieceModel piece = {destructionFragmentModel(fragment), matrix};
+		if (piece.shape == nullptr)
+		{
+			continue;
+		}
+		// Out from the middle and along the hit: a heavy hit blows it apart, a light one lets it crumble
+		const glm::vec3 centre(matrix * glm::vec4(fragment.place.centre(), 1.f));
+		glm::vec3 out(centre.x - middle.x, 0.f, centre.z - middle.z);
+		out = (glm::length(out) > 1.f) ? glm::normalize(out) : randomFlat(rng);
+		const glm::vec3 velocity = glm::vec3(0.f, (60.f + 240.f * weight) * (0.5f + unit(rng)), 0.f)
+			+ push * (40.f + 320.f * weight) * (0.5f + unit(rng))
+			+ out * (40.f + 160.f * weight) * (0.5f + unit(rng))
+			+ randomFlat(rng) * 30.f * unit(rng);
+		PieceLaunch launch;
+		launch.velocity = velocity;
+		launch.spin = randomSpin(1.f, 4.f, rng);
+		launch.hops = 2;
+		launch.groundTime = 2.f + 1.5f * unit(rng);
+		launch.crumbles = true;
+		launch.colour = colour;
+		launch.brightness = pal_SetBrightness(static_cast<UBYTE>(STRUCTURE_DESTROYED_BRIGHTNESS + 40 * unit(rng)));
+		launch.landOnStructures = true;
+		launch.material = material;
+		launch.shards = &fragment.shards;
+		launchPiece(&piece, 1, launch, effectTime, rng);
+	}
+	for (const iIMDShape *level = model; level != nullptr; level = level->next.get())
+	{
+		if (!level->connectors.empty())
+		{
+			throwStructureTurrets(psStructure, level, matrix, push, weight, colour, material, effectTime, rng);
+		}
+	}
 }
 
 /// A piece breaks where it first lands, into smaller pieces bouncing off from there, with a little rubble.
@@ -479,10 +621,12 @@ static void breakPiece(const Piece& piece, unsigned now)
 		PieceLaunch thrown;
 		thrown.velocity = bounce + apart * (50.f + 60.f * unit(rng)) + glm::vec3(0.f, 40.f + 40.f * unit(rng), 0.f);
 		thrown.spin = randomSpin(3.f, 8.f, rng);
-		thrown.hops = 1;
+		thrown.hops = piece.crumbles ? 2 : 1;
 		thrown.groundTime = 1.2f + 1.f * unit(rng);
+		thrown.crumbles = piece.crumbles;
 		thrown.colour = piece.colour;
 		thrown.brightness = piece.brightness;
+		thrown.landOnStructures = piece.landOnStructures;
 		thrown.material = piece.material;
 		thrown.generation = piece.generation + 1;
 		launchPiece(&model, 1, thrown, now, rng);
@@ -504,13 +648,14 @@ void destructionUpdate()
 	const unsigned now = graphicsTime;
 	destructionModelsCollect();
 
-	// A piece that lands hard enough breaks there, and any other crumbles away when it has lain long enough.
-	// Rubble is thrown at the time each happened, so that what happened a while ago (ex. while fast-forwarding) leaves none.
+	// A piece that lands hard enough breaks there. A crumbling one sheds rubble at each contact and crumbles away at its last,
+	// and any other crumbles away when it has lain long enough. Rubble is thrown at the time each happened, so that
+	// what happened a while ago (ex. while fast-forwarding) leaves none.
 	std::vector<Piece> breaking;
 	auto crumble = [](const Piece& piece, const glm::vec3& position, float size, float age) {
 		const unsigned when = timeInto(piece.startTime, age);
 		ImpactContext rubble = piece.material;
-		rubble.seed = piece.startTime * 2654435761u ^ when;
+		rubble.seed = piece.startTime * 2654435761u ^ when ^ static_cast<uint32_t>(piece.contactsShed);
 		rubble.shade = piece.brightness.byte.r / UNDAMAGED_BRIGHTNESS;
 		chipsSpawnCrumble(rubble, position, size, when);
 	};
@@ -528,6 +673,21 @@ void destructionUpdate()
 		{
 			breaking.push_back(piece);
 			return true;
+		}
+		if (piece.crumbles)
+		{
+			while (piece.contactsShed < piece.contactCount && age >= piece.contacts[piece.contactsShed])
+			{
+				const float left = 1.f - PIECE_CONTACT_SHED * static_cast<float>(piece.contactsShed);
+				const glm::vec3 position = chipMotion(piece.path, piece.contacts[piece.contactsShed]).position;
+				if (piece.contactsShed == piece.contactCount - 1)
+				{
+					crumble(piece, position, left * piece.size, piece.contacts[piece.contactsShed]);
+					return true;
+				}
+				crumble(piece, position, PIECE_CONTACT_SHED * piece.size, piece.contacts[piece.contactsShed]);
+				++piece.contactsShed;
+			}
 		}
 		if (age > piece.life)
 		{
@@ -595,11 +755,17 @@ void destructionDrawPieces(const glm::mat4& viewMatrix)
 			position.y -= piece.sinkDepth * std::min(1.f, (age - piece.path.t1) / PIECE_SINK_TIME);
 		}
 
+		// A crumbling piece shrinks after each contact, lowered so it still meets the ground
 		float scale = 1.f;
+		for (int k = 0; piece.crumbles && k < piece.contactCount - 1; ++k)
+		{
+			const float shrink = std::clamp((age - piece.contacts[k]) / PIECE_SHED_TIME, 0.f, 1.f);
+			scale -= PIECE_CONTACT_SHED * shrink * shrink * (3.f - 2.f * shrink);
+		}
 		if (piece.retiring)
 		{
 			const float gone = std::clamp(static_cast<float>(static_cast<int32_t>(now - piece.retireTime)) / (1000.f * PIECE_RETIRE_TIME), 0.f, 1.f);
-			scale = 1.f - gone * gone * (3.f - 2.f * gone);
+			scale *= 1.f - gone * gone * (3.f - 2.f * gone);
 		}
 		position.y -= (1.f - scale) * (piece.path.radius + (piece.path.restRadius - piece.path.radius) * pose.settle);
 

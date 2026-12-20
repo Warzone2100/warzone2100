@@ -76,6 +76,10 @@ ChipPose chipMotion(const ChipPath& path, float age);
 /// The points it samples stay between `lo` and `hi`, the edges of the map, where the height is known.
 glm::vec2 chipGroundSlope(const std::function<float(float x, float z)>& groundHeight, float x, float z, const glm::vec2& lo, const glm::vec2& hi);
 
+/// The times (since launch) the chip meets the ground: its first landing, then the end of each hop.
+/// Writes at most `capacity` of them to `times` and returns how many there are.
+int chipContactTimes(const ChipPath& path, float *times, int capacity);
+
 /// Solves the first landing of a chip launched from p0 at v0, against the ground at the landing point.
 /// Returns false if the trajectory never comes down to the ground there.
 bool chipSolveLanding(const glm::vec3& p0, const glm::vec3& v0, float radius, float gravity,
