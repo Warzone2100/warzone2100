@@ -947,7 +947,11 @@ int32_t structureDamage(GameWorld& world, STRUCTURE *psStructure, PROJECTILE *ps
 	if (relativeDamage < 0)
 	{
 		debug(LOG_ATTACK, "Structure (id %d) DESTROYED", psStructure->id);
-		destroyStruct(psStructure, impactTime, world);
+		// Heat and damage over time throw the debris radially
+		ImpactContext kill;
+		const bool thrown = !isDamagePerSecond && weaponClass != WC_HEAT
+			&& makeKillContext(psProjectile, psStructure, damage, psStructure->structureBody(), kill);
+		destroyStruct(psStructure, impactTime, world, thrown ? &kill : nullptr);
 	}
 	else
 	{
@@ -4911,7 +4915,7 @@ static bool structureLossRumbles(STRUCTURE_TYPE type)
 }
 
 /* Remove a structure */
-bool destroyStruct(STRUCTURE *psDel, unsigned impactTime, GameWorld& world)
+bool destroyStruct(STRUCTURE *psDel, unsigned impactTime, GameWorld& world, const ImpactContext *kill)
 {
 	UDWORD			widthScatter, breadthScatter, heightScatter;
 
@@ -4994,7 +4998,7 @@ bool destroyStruct(STRUCTURE *psDel, unsigned impactTime, GameWorld& world)
 		{
 			addEffect(&pos, EFFECT_DESTRUCTION, DESTRUCTION_TYPE_STRUCTURE, false, nullptr, 0, impactTime);
 		}
-		ImpactContext object;
+		ImpactContext object = kill ? *kill : ImpactContext();
 		object.surface = ImpactSurface::Structure;
 		object.objectType = static_cast<uint8_t>(psDel->pStructureType->type);
 		object.shade = DESTROYED_STRUCTURE_CHIP_SHADE;

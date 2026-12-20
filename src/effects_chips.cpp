@@ -978,11 +978,23 @@ void chipsSpawnDestruction(const ImpactContext& object, const Vector3i& position
 	{
 		return;
 	}
-	const ChipProfile& profile = d.profiles[profileIndex];
+	ChipProfile profile = d.profiles[profileIndex];
 	const glm::vec3 origin(position.x, position.y, -static_cast<float>(position.z));
-	// Radially out and up. The object is going, so its own tiles don't swallow the chips.
-	spawnChips(profile, d.materials[materialIndex], object, origin, glm::vec3(0.f, 1.f, 0.f), glm::radians(profile.cone),
-		true, true, effectTime);
+	// Radially out and up, unless a killing hit says otherwise.
+	// The object is going, so its own tiles don't swallow the chips.
+	glm::vec3 axis(0.f, 1.f, 0.f);
+	const glm::vec3 push(object.direction.x, object.direction.y, -object.direction.z);
+	if (glm::length(push) > 0.f)
+	{
+		// Along the killing hit: a heavy one throws farther and higher in a tighter spray, a light one lets it crumble
+		const float w = object.weight;
+		const glm::vec3 pushFlat(push.x, 0.f, push.z);
+		axis = glm::normalize(glm::vec3(0.f, 1.2f - 0.5f * w + std::max(0.f, push.y), 0.f) + pushFlat * (0.4f + w));
+		profile.cone *= 1.f - 0.45f * w;
+		profile.speed.lo *= 0.6f + 0.7f * w;
+		profile.speed.hi *= 0.6f + 0.7f * w;
+	}
+	spawnChips(profile, d.materials[materialIndex], object, origin, axis, glm::radians(profile.cone), true, true, effectTime);
 }
 
 void chipsReloadData()

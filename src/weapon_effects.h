@@ -35,6 +35,7 @@
 #include "lib/framework/vector.h"
 #include "lib/ivis_opengl/pietypes.h"
 
+struct BASE_OBJECT;
 struct PROJECTILE;
 struct WEAPON_STATS;
 
@@ -64,7 +65,8 @@ constexpr float DESTROYED_STRUCTURE_CHIP_SHADE = 0.75f * OBJECT_CHIP_SHADE;
 /// What hit what, as plain data with no object pointers
 struct ImpactContext
 {
-	/// The projectile's travel at impact, unit length (x, height, map y), or zero
+	/// The projectile's travel at impact, unit length (x, height, map y), or zero.
+	/// For a destroyed object, which way the killing hit pushes it.
 	Vector3f direction = Vector3f(0.f, 0.f, 0.f);
 	ImpactSurface surface = ImpactSurface::Ground;
 	uint8_t terrainType = 0;                     ///< TYPE_OF_TERRAIN of the impact tile
@@ -72,10 +74,15 @@ struct ImpactContext
 	PIELIGHT paint = PIELIGHT();                 ///< The hit droid's player color (alpha 0 if none)
 	float shade = 1.f;                           ///< Darkens the chips to go with what they come from (1: as they are)
 	uint32_t seed = 0;                           ///< Per impact, for the effects' own random numbers
+	float weight = 0.f;                          ///< How heavy the killing hit was, from 0 to 1 (destroyed objects only)
 };
 
 /// What the effects need to know about an impact: which way the shot went, and what it hit
 ImpactContext makeImpactContext(const PROJECTILE *psObj);
+
+/// Which way and how hard a killing hit throws `target`'s debris, from the hit's raw damage and the target's original body.
+/// False when nothing would show it: Classic Destruction Effects, the target out of sight, or no projectile.
+bool makeKillContext(const PROJECTILE *psProjectile, const BASE_OBJECT *target, unsigned damage, unsigned originalBody, ImpactContext& kill);
 
 /// Called once per impact, at the impact position (x, height, map y),
 /// behind the same visibility checks as the classic graphics

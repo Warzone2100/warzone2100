@@ -55,7 +55,8 @@ void chipsDeclarePipelines(MeshDepthPassMode depthPassMode, std::vector<void (*)
 /// Throws chips from an impact at `position` (x, height, map y)
 void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const ImpactContext& impact, unsigned effectTime);
 
-/// Throws chips out of a destroyed droid, structure or feature at `position` (x, height, map y)
+/// Throws chips out of a destroyed droid, structure or feature at `position` (x, height, map y),
+/// along `object.direction` and harder with `object.weight` when it has a direction
 void chipsSpawnDestruction(const ImpactContext& object, const Vector3i& position, unsigned effectTime);
 
 /// Re-reads the chip sections of the particle data folder

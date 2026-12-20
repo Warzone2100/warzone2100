@@ -54,6 +54,7 @@
 #define ACTION_START_TIME	0
 
 struct GameWorld;
+struct ImpactContext;
 struct WorldMapState;
 struct WorldObjectState;
 
@@ -124,7 +125,8 @@ nonstd::optional<STRUCTURE> buildBlueprint(WorldMapState& mapState, STRUCTURE_ST
 void structureUpdate(STRUCTURE *psBuilding, GameWorld& world);
 
 /* Remove a structure and free it's memory */
-bool destroyStruct(STRUCTURE *psDel, unsigned impactTime, GameWorld& world);
+/// `kill`, when given, says which way and how hard the killing hit throws the structure's debris
+bool destroyStruct(STRUCTURE *psDel, unsigned impactTime, GameWorld& world, const ImpactContext *kill = nullptr);
 
 // remove a structure from a game without any visible effects
 // bDestroy = true if the object is to be destroyed
