@@ -27,6 +27,7 @@
 
 #include "lib/framework/frame.h"
 #include "effects_chips.h"
+#include "effects_destruction.h"
 
 #include "lib/framework/file.h"
 #include "lib/framework/physfs_ext.h"
@@ -806,7 +807,8 @@ static ChipQuality chipQuality()
 
 bool chipsActive()
 {
-	return war_getImpactDebris() && !headlessGameMode() && !chipsState().gpuFailed;
+	return (war_getImpactDebris() || war_getDestructionStyle() == DESTRUCTION_STYLE::REMASTERED)
+		&& !headlessGameMode() && !chipsState().gpuFailed;
 }
 
 /// Throws one profile's chips of one material from `origin` (drawn coordinates) around `axis`.
@@ -904,7 +906,7 @@ static void spawnChips(const ChipProfile& profile, const ChipMaterial& material,
 
 void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const ImpactContext& impact, unsigned effectTime)
 {
-	if (!chipsActive() || impact.surface == ImpactSurface::Water || impact.surface == ImpactSurface::Cyborg)
+	if (!chipsActive() || !war_getImpactDebris() || impact.surface == ImpactSurface::Water || impact.surface == ImpactSurface::Cyborg)
 	{
 		return;
 	}
@@ -954,7 +956,7 @@ void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const
 
 void chipsSpawnDestruction(const ImpactContext& object, const Vector3i& position, unsigned effectTime)
 {
-	if (!chipsActive())
+	if (!chipsActive() || !destructionRemastered())
 	{
 		return;
 	}

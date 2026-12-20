@@ -25,8 +25,8 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 /** @file effects_chips.h
- * Debris chips (the Impact Debris graphics option): small pieces of ground, rock or metal thrown out by hits,
- * which tumble, bounce in shrinking hops, settle flat and sink away.
+ * Debris chips: small pieces of ground, rock or metal thrown out by hits (the Impact Debris graphics option)
+ * and by destroyed objects (Remastered Destruction Effects), which tumble, bounce in shrinking hops, settle flat and sink away.
  *
  * The CPU solves each chip's first landing once, at spawn, and writes one record.
  * After that the vertex shader evaluates the chip's whole life in closed form,
@@ -44,7 +44,8 @@ struct WEAPON_STATS;
 struct ImpactContext;
 enum class MeshDepthPassMode;
 
-/// True when Impact Debris is on, the game is drawn, and creating the chips' GPU resources hasn't failed
+/// True when Impact Debris is on or Destruction Effects is Remastered, the game is drawn,
+/// and creating the chips' GPU resources hasn't failed
 bool chipsActive();
 
 /// The pipelines the chips may bind in this mesh pass, with the current options (to build them ahead: see

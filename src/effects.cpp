@@ -74,6 +74,7 @@
 
 #include "effects.h"
 #include "effects_chips.h"
+#include "effects_destruction.h"
 #include "effects_weather.h"
 
 #include "miscimd.h"
@@ -1261,7 +1262,12 @@ static bool updateDestruction(EFFECT *psEffect, LightingData& lightData)
 		case 8:
 		case 9:
 		case 10:
-			if (psEffect->type == DESTRUCTION_TYPE_STRUCTURE)
+			if (destructionRemastered())
+			{
+				// The Remastered destruction effects stand in for bouncing debris
+				addEffect(&pos, EFFECT_SMOKE, SMOKE_TYPE_DRIFTING, false, nullptr, 0);
+			}
+			else if (psEffect->type == DESTRUCTION_TYPE_STRUCTURE)
 			{
 				addEffect(&pos, EFFECT_GRAVITON, GRAVITON_TYPE_EMITTING_ST, true, getRandomDebrisImd()->displayModel(), 0);
 			}
