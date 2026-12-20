@@ -74,6 +74,11 @@ void notifyScrollLimitHit();
 bool setHeightSpring(const char *spec);
 void overrideHeightSpring(double &stiffness, double &damping);
 
+/// Touch pan glide (input/touchbindings.cpp)
+enum class GlideEnd { Slowed = 1, Touched = 2, Other = 3 };
+void markGlideStart(double screenSpeed, double speedX, double speedZ);
+void markGlideStep(double speedX, double speedZ, int stepX, int stepZ);
+void markGlideEnd(GlideEnd reason);
 /// Height follow and draw (display3d.cpp)
 void markHeightTarget(int averageTerrainHeight, int desiredHeight);
 /// resting: the follower sat at the target
@@ -121,6 +126,10 @@ inline void markScrollSample(bool) {}
 inline void markScrollStep(double, double, double, double, double, double, double, int, int) {}
 inline void applyAutoPan(int &, int &) {}
 inline void notifyScrollLimitHit() {}
+enum class GlideEnd { Slowed = 1, Touched = 2, Other = 3 };
+inline void markGlideStart(double, double, double) {}
+inline void markGlideStep(double, double, int, int) {}
+inline void markGlideEnd(GlideEnd) {}
 inline void markHeightTarget(int, int) {}
 inline void markHeightUpdate(double, float, float, float, bool = false) {}
 inline void markDraw(int, int, int, int, int, float, bool) {}

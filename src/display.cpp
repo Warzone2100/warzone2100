@@ -1375,6 +1375,15 @@ void cameraDragGround(float fromX, float fromY, float toX, float toY)
 	CheckScrollLimits(gameWorld.map);
 }
 
+Vector2i cameraMoveTo(Vector2i world)
+{
+	playerPos.p.x = world.x;
+	playerPos.p.z = world.y;
+	setWarCamActive(false);
+	CheckScrollLimits(gameWorld.map);
+	return Vector2i(playerPos.p.x, playerPos.p.z);
+}
+
 // While a touchscreen transform goes on, the ground that was under the fingers' focal point when it began stays under
 // it (or under where it began, with the two-finger pan off)
 static nonstd::optional<Vector2i> transformAnchor;

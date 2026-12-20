@@ -33,8 +33,8 @@
 #include "lib/framework/input.h"
 #include "lib/framework/touch_input.h"
 #include "lib/gamelib/gtime.h"
-#include "lib/ivis_opengl/pieclip.h"
 #include "../ai.h"
+#include "../cameratrace.h"
 #include "../display.h"
 #include "../display3d.h"
 #include "../edit3d.h"
@@ -51,6 +51,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 // The world touch modes, in priority order, and the one that took the drag in progress
 static std::vector<WorldTouchMode *> worldTouchModes;
@@ -348,54 +350,111 @@ static float panLastY = 0.f;
 static bool boxing = false;
 static bool inspecting = false;
 
-// A pan's release velocity, in logical pixels per second, decaying while the camera glides on
-static constexpr float FLING_TIME_CONSTANT = 0.3f;   // seconds
-static constexpr float FLING_MIN_SPEED = 30.f;
+// A pan's ground speed, in world units per second, decaying while the camera glides on
+static constexpr double FLING_TIME_CONSTANT = 0.3;   // seconds
+static constexpr float FLING_MIN_SPEED = 30.f;       // the finger's, in logical pixels per second
 static constexpr float FLING_MAX_SPEED = 5000.f;
-static float flingVelocityX = 0.f;
-static float flingVelocityY = 0.f;
+static bool flinging = false;
+static double flingVelocityX = 0.0;
+static double flingVelocityZ = 0.0;
+static double flingStopSpeed = 0.0;
+static double flingX = 0.0;
+static double flingZ = 0.0;
+static Vector2i flingCommitted(0, 0);
 
-static void stopFling()
+struct PanSample
 {
-	flingVelocityX = flingVelocityY = 0.f;
+	uint64_t timeMs;
+	Vector2i camera;
+};
+static std::vector<PanSample> panSamples;
+
+static void stopFling(camtrace::GlideEnd reason = camtrace::GlideEnd::Other)
+{
+	if (flinging)
+	{
+		camtrace::markGlideEnd(reason);
+	}
+	flinging = false;
+	flingVelocityX = flingVelocityZ = 0.0;
 }
 
-static void startFling(float vx, float vy)
+static void startFling(const TouchGesture &release)
 {
-	const float speed = std::hypot(vx, vy);
-	if (speed < FLING_MIN_SPEED)
+	stopFling();
+	const float screenSpeed = std::hypot(release.velocityX, release.velocityY);
+	if (screenSpeed < FLING_MIN_SPEED || panSamples.empty())
 	{
-		stopFling();
 		return;
 	}
-	const float clamp = std::min(1.f, FLING_MAX_SPEED / speed);
-	flingVelocityX = vx * clamp;
-	flingVelocityY = vy * clamp;
+	const uint32_t windowMs = inputTouchGestureTunables().flingSampleMs;
+	const uint64_t windowStart = (release.timeMs > windowMs) ? release.timeMs - windowMs : 0;
+	const auto first = std::find_if(panSamples.begin(), panSamples.end(), [windowStart](const PanSample &s) { return s.timeMs >= windowStart; });
+	const PanSample &last = panSamples.back();
+	if (first == panSamples.end() || last.timeMs <= first->timeMs)
+	{
+		return;
+	}
+	const double dt = static_cast<double>(last.timeMs - first->timeMs) / 1000.0;
+	const double clamp = std::min(1.0, static_cast<double>(FLING_MAX_SPEED / screenSpeed));
+	flingVelocityX = static_cast<double>(last.camera.x - first->camera.x) / dt * clamp;
+	flingVelocityZ = static_cast<double>(last.camera.y - first->camera.y) / dt * clamp;
+	const double worldSpeed = std::hypot(flingVelocityX, flingVelocityZ);
+	if (worldSpeed <= 0.0)
+	{
+		return;
+	}
+	flingStopSpeed = worldSpeed * FLING_MIN_SPEED / (screenSpeed * clamp);
+	flingX = playerPos.p.x;
+	flingZ = playerPos.p.z;
+	flingCommitted = Vector2i(playerPos.p.x, playerPos.p.z);
+	flinging = true;
+	camtrace::markGlideStart(screenSpeed, flingVelocityX, flingVelocityZ);
 }
 
 // The exact distance an exponentially decaying velocity covers in dt
 static void updateFling()
 {
-	if (flingVelocityX == 0.f && flingVelocityY == 0.f)
+	if (!flinging)
 	{
 		return;
 	}
 	if ((inputTouchFingersDown(TouchRoute::World) > 0))
 	{
-		stopFling();
+		stopFling(camtrace::GlideEnd::Touched);
 		return;
 	}
-	const float dt = static_cast<float>(frameTimeDeltaSeconds());
-	const float decay = std::exp(-dt / FLING_TIME_CONSTANT);
-	const float distance = FLING_TIME_CONSTANT * (1.f - decay);
-	const float cx = static_cast<float>(pie_GetVideoBufferWidth()) / 2.f;
-	const float cy = static_cast<float>(pie_GetVideoBufferHeight()) / 2.f;
-	cameraDragGround(cx, cy, cx + flingVelocityX * distance, cy + flingVelocityY * distance);
-	flingVelocityX *= decay;
-	flingVelocityY *= decay;
-	if (std::hypot(flingVelocityX, flingVelocityY) < FLING_MIN_SPEED)
+	const double dt = frameTimeDeltaSeconds();
+	const double decay = std::exp(-dt / FLING_TIME_CONSTANT);
+	const double distance = FLING_TIME_CONSTANT * (1.0 - decay);
+	if (playerPos.p.x != flingCommitted.x || playerPos.p.z != flingCommitted.y)
 	{
-		stopFling();
+		// (moved by something else, ex. the keyboard)
+		flingX = playerPos.p.x;
+		flingZ = playerPos.p.z;
+	}
+	flingX += flingVelocityX * distance;
+	flingZ += flingVelocityZ * distance;
+	const Vector2i target(static_cast<int>(std::lround(flingX)), static_cast<int>(std::lround(flingZ)));
+	const Vector2i before(playerPos.p.x, playerPos.p.z);
+	const Vector2i at = cameraMoveTo(target);
+	if (at.x != target.x)
+	{
+		flingX = at.x;
+		flingVelocityX = 0.0;
+	}
+	if (at.y != target.y)
+	{
+		flingZ = at.y;
+		flingVelocityZ = 0.0;
+	}
+	flingCommitted = at;
+	flingVelocityX *= decay;
+	flingVelocityZ *= decay;
+	camtrace::markGlideStep(flingVelocityX, flingVelocityZ, at.x - before.x, at.y - before.y);
+	if (std::hypot(flingVelocityX, flingVelocityZ) < flingStopSpeed)
+	{
+		stopFling(camtrace::GlideEnd::Slowed);
 	}
 }
 
@@ -532,11 +591,14 @@ static void runLongPress(const TouchGesture &gesture)
 	}
 }
 
-static void panTo(float x, float y)
+static void panTo(float x, float y, uint64_t timeMs)
 {
 	cameraDragGround(panLastX, panLastY, x, y);
 	panLastX = x;
 	panLastY = y;
+	const uint32_t keepMs = 2 * inputTouchGestureTunables().flingSampleMs;
+	panSamples.erase(panSamples.begin(), std::find_if(panSamples.begin(), panSamples.end(), [timeMs, keepMs](const PanSample &s) { return s.timeMs + keepMs >= timeMs; }));
+	panSamples.push_back({timeMs, Vector2i(playerPos.p.x, playerPos.p.z)});
 }
 
 static void boxTo(const TouchGesture &gesture)
@@ -624,7 +686,8 @@ void touchProcessWorldBindings()
 					panning = true;
 					panLastX = gesture.startX;
 					panLastY = gesture.startY;
-					panTo(gesture.x, gesture.y);
+					panSamples.clear();
+					panTo(gesture.x, gesture.y, gesture.timeMs);
 				}
 				else
 				{
@@ -639,7 +702,7 @@ void touchProcessWorldBindings()
 				}
 				else if (panning)
 				{
-					panTo(gesture.x, gesture.y);
+					panTo(gesture.x, gesture.y, gesture.timeMs);
 				}
 				else if (boxing)
 				{
@@ -654,9 +717,9 @@ void touchProcessWorldBindings()
 				}
 				else if (panning)
 				{
-					panTo(gesture.x, gesture.y);
+					panTo(gesture.x, gesture.y, gesture.timeMs);
 					panning = false;
-					startFling(gesture.velocityX, gesture.velocityY);
+					startFling(gesture);
 				}
 				else if (boxing)
 				{

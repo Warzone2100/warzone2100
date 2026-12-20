@@ -77,6 +77,8 @@ OrderSource pointerOrderSource(const WorldPoint &at, bool viaTouch);
 
 /// Moves the camera so the ground under one screen point moves to another (both from the last drawn frame)
 void cameraDragGround(float fromX, float fromY, float toX, float toY);
+/// Moves the camera to a world position (x, z) within the scroll limits, and returns where it ended up
+Vector2i cameraMoveTo(Vector2i world);
 
 /* The selection box, in screen coordinates */
 void worldSelectionBoxDrag(int x1, int y1, int x2, int y2);
