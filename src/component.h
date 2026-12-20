@@ -24,9 +24,19 @@
 #include "lib/ivis_opengl/pietypes.h"
 #include "droiddef.h"
 #include "structuredef.h"
-#include <glm/fwd.hpp>
+#include <glm/mat4x4.hpp>
+#include <vector>
 
 struct iIMDShape;
+
+/// One of a droid's models where it is drawn, for throwing the droid apart
+struct DroidPartModel
+{
+	const iIMDShape *shape;
+	glm::mat4 matrix; ///< Model to drawn coordinates
+	int part;         ///< Models of the same part move as one: each turret, then each side of the propulsion
+	bool propulsion;
+};
 
 /*
 	Header file for component.c
@@ -77,6 +87,9 @@ void compPersonToBits(DROID *psDroid, Vector3f &velocity);
 
 SDWORD rescaleButtonObject(SDWORD radius, SDWORD baseScale, SDWORD baseRadius);
 void destroyFXDroid(DROID *psDroid, unsigned impactTime, Vector3f &velocity);
+
+/// The droid's turrets and propulsion, placed as displayComponentObject draws them at `time`. None for transporters.
+std::vector<DroidPartModel> droidPartModels(const DROID *psDroid, unsigned time);
 
 void drawMuzzleFlash(WEAPON sWeap, const iIMDShape *weaponImd, const iIMDShape *flashImd, PIELIGHT buildingBrightness, int pieFlag, int pieFlagData, glm::mat4 modelMatrix, const glm::mat4 &viewMatrix, float heightAboveTerrain, UBYTE colour = 0);
 

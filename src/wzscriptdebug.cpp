@@ -70,7 +70,9 @@
 #include "power.h"
 #include "hci.h"
 #include "display.h"
+#include "destruction_models.h"
 #include "effects_chips.h"
+#include "effects_destruction.h"
 #include "effects_weather.h"
 #include "input/manager.h"
 #include "input/debugmappings.h"
@@ -1121,6 +1123,16 @@ static bool debugReloadSelectedObjectDisplayModels()
 	return true;
 }
 
+/// Reloads display models with `reload`, letting go of what the destruction effects cut from the old ones
+template <typename Reload>
+static void reloadDisplayModels(Reload reload)
+{
+	destructionReset();
+	destructionModelsRelease();
+	reload();
+	destructionModelsBeginPreparing();
+}
+
 class WzGraphicsPanel : public W_FORM
 {
 public:
@@ -1158,12 +1170,12 @@ public:
 		auto modelsLabel = panel->createLabel(1, font_regular_bold, "Objects:");
 		prevButton = panel->createButton(1, "Reload Selected Models", [](){
 			debug(LOG_INFO, "Reloading selected object display models");
-			debugReloadSelectedObjectDisplayModels();
+			reloadDisplayModels(debugReloadSelectedObjectDisplayModels);
 			debug(LOG_INFO, "Done");
 		}, modelsLabel);
 		prevButton = panel->createButton(1, "Reload All Models", [](){
 			debug(LOG_INFO, "Reloading all object display models");
-			debugReloadAllDisplayModels();
+			reloadDisplayModels(debugReloadAllDisplayModels);
 			debug(LOG_INFO, "Done");
 		}, prevButton);
 

@@ -1,0 +1,464 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-WZ2100-GPL-3.0-Section-7-1.0-or-later
+
+/*
+	This file is part of Warzone 2100.
+	Copyright (C) 2026  Warzone 2100 Project (https://github.com/Warzone2100)
+
+	Warzone 2100 is free software: you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	Additional terms under Section 7 of the GNU General Public License
+	version 3 apply to this file: version 1.0 of the Warzone 2100
+	additional terms, or (at your option) any later version, as published
+	by the Warzone 2100 Project. They are provided in COPYING.SECTION7 in
+	the top-level directory of the source distribution. This notice must
+	be kept intact.
+
+	Warzone 2100 is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#include "destruction_models.h"
+
+#include "lib/framework/frame.h"
+#include "lib/framework/background_tasks.h"
+#include "lib/ivis_opengl/gfx_api.h"
+#include "lib/ivis_opengl/imd.h"
+#include "lib/ivis_opengl/ivisdef.h"
+#include "effects_destruction.h"
+#include "stats.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <chrono>
+#include <cmath>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+
+#include <glm/geometric.hpp>
+
+/// A model's triangles are cut down to this edge length first, so the pieces of big flat surfaces can be small
+static constexpr float FRAGMENT_EDGE = 24.f;
+/// Surface area of a piece something breaks into
+static constexpr float SHARD_AREA = 900.f;
+/// A piece's front is simplified as far as keeping it within this of where it was allows (model units)
+static constexpr float SHARD_ERROR = 1.5f;
+
+static std::unordered_map<const iIMDShape *, std::unique_ptr<PropulsionCut>> propulsionCuts;
+static std::unordered_map<const iIMDShape *, std::unique_ptr<Shards>> partShards;
+
+/// Cutting on the workers
+struct Preparing
+{
+	std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+	std::vector<std::pair<const iIMDShape *, wz::BackgroundResult<PropulsionCut>>> propulsion;
+	std::vector<std::pair<const iIMDShape *, wz::BackgroundResult<Shards>>> parts;
+};
+static std::unique_ptr<Preparing> preparing;
+static bool prepared = false; // since the models were last released
+
+/// A model's triangles, to cut up. Each keeps the index of its polygon, and the file's normals if it has them.
+static FragmentMesh surfaceOf(const iIMDShape& shape)
+{
+	FragmentMesh surface;
+	surface.points.assign(shape.points.begin(), shape.points.end());
+	const bool normals = shape.cornerNormals.size() == shape.polys.size() * 3;
+	for (uint32_t i = 0; i < shape.polys.size(); ++i)
+	{
+		const iIMDPoly& poly = shape.polys[i];
+		FragmentTriangle triangle;
+		triangle.corner = {poly.pindex[0], poly.pindex[1], poly.pindex[2]};
+		triangle.uv = poly.texCoord;
+		triangle.source = i;
+		if (normals)
+		{
+			for (int k = 0; k < 3; ++k)
+			{
+				const glm::vec3 normal = shape.cornerNormals[i * 3 + k];
+				const float length = glm::length(normal);
+				triangle.normal[k] = (length > 1e-6f) ? normal / length : glm::vec3(0.f);
+			}
+		}
+		surface.triangles.push_back(triangle);
+	}
+	return surface;
+}
+
+/// Whether a model level's normal map is in tangent space: it has file normals, from which the loader made tangents
+static bool tangentSpace(const iIMDShape& level)
+{
+	return !level.cornerNormals.empty() && level.buffers[VBO_TANGENT] != nullptr;
+}
+
+static CutPlace boundsOf(const FragmentMesh& mesh)
+{
+	CutPlace place;
+	place.lo = glm::vec3(FLT_MAX);
+	place.hi = glm::vec3(-FLT_MAX);
+	for (const glm::vec3& point : mesh.points)
+	{
+		place.lo = glm::min(place.lo, point);
+		place.hi = glm::max(place.hi, point);
+	}
+	return place;
+}
+
+/// A patch simplified within `error` and closed into a slab, about a fifth as thick as it is across, within the given limits
+static CutMesh solidOf(const FragmentMesh& patch, float thinnest, float thickest, float error)
+{
+	CutMesh solid;
+	const float thickness = std::clamp(0.2f * std::sqrt(fragmentArea(patch)), thinnest, thickest);
+	solid.mesh = fragmentThicken(fragmentSimplify(patch, 0, error), thickness);
+	solid.place = boundsOf(solid.mesh);
+	return solid;
+}
+
+/// A surface broken into 2 to 4 solid pieces, or none if it is too simple to break
+static std::vector<CutMesh> breakSurface(const FragmentMesh& surface)
+{
+	std::vector<CutMesh> meshes;
+	if (surface.triangles.size() < 4)
+	{
+		return meshes;
+	}
+	const size_t count = std::clamp<size_t>(static_cast<size_t>(std::lround(fragmentArea(surface) / SHARD_AREA)), 2, 4);
+	for (const std::vector<uint32_t>& group : fragmentClusters(surface, count))
+	{
+		meshes.push_back(solidOf(fragmentPatch(surface, group), 2.f, 5.f, SHARD_ERROR));
+	}
+	if (meshes.size() < 2)
+	{
+		meshes.clear();
+	}
+	return meshes;
+}
+
+/// Remembers where each of the shards' pieces is, so that stays known once the meshes are freed
+static void placeShards(Shards& shards)
+{
+	shards.places.clear();
+	for (const CutMesh& mesh : shards.meshes)
+	{
+		shards.places.push_back(mesh.place);
+	}
+}
+
+/// What a whole model breaks into. Reads the model only, so it can run on a worker.
+static Shards cutShards(const iIMDShape *model)
+{
+	Shards shards;
+	shards.source = model;
+	shards.meshes = breakSurface(fragmentSubdivide(surfaceOf(*model), FRAGMENT_EDGE));
+	placeShards(shards);
+	return shards;
+}
+
+/// A propulsion model's sides, or none for a model of one side. Most models have both sides in one,
+/// as separate pieces of mesh, and those go to the side their middle is on. Pieces across the middle, like a hover's skirt,
+/// make a third part when they are a good share of the model, and otherwise go to the nearer side.
+/// A model of one piece of mesh is split by which side each triangle's middle is on.
+/// Reads the model only, so it can run on a worker.
+static PropulsionCut cutPropulsion(const iIMDShape *model)
+{
+	PropulsionCut cut;
+	const size_t polyCount = model->polys.size();
+	if (polyCount == 0)
+	{
+		return cut;
+	}
+
+	// Pieces of mesh: triangles that share a point
+	std::vector<uint32_t> parent(model->points.size());
+	for (uint32_t i = 0; i < parent.size(); ++i)
+	{
+		parent[i] = i;
+	}
+	auto root = [&parent](uint32_t i) {
+		while (parent[i] != i)
+		{
+			parent[i] = parent[parent[i]];
+			i = parent[i];
+		}
+		return i;
+	};
+	for (const iIMDPoly& poly : model->polys)
+	{
+		parent[root(poly.pindex[1])] = root(poly.pindex[0]);
+		parent[root(poly.pindex[2])] = root(poly.pindex[0]);
+	}
+	auto middleX = [model](const iIMDPoly& poly) {
+		return (model->points[poly.pindex[0]].x + model->points[poly.pindex[1]].x + model->points[poly.pindex[2]].x) / 3.f;
+	};
+	std::unordered_map<uint32_t, std::pair<float, std::vector<uint32_t>>> meshPieces; // x sum and triangles of each
+	for (uint32_t i = 0; i < polyCount; ++i)
+	{
+		auto& meshPiece = meshPieces[root(model->polys[i].pindex[0])];
+		meshPiece.first += middleX(model->polys[i]);
+		meshPiece.second.push_back(i);
+	}
+
+	std::vector<uint32_t> left, right, middle;
+	const float band = 0.08f * static_cast<float>(model->max.x - model->min.x);
+	for (const auto& entry : meshPieces)
+	{
+		const float x = entry.second.first / static_cast<float>(entry.second.second.size());
+		std::vector<uint32_t>& side = (x < -band) ? left : (x > band) ? right : middle;
+		side.insert(side.end(), entry.second.second.begin(), entry.second.second.end());
+	}
+	bool open = false;
+	if (left.empty() || right.empty())
+	{
+		left.clear();
+		right.clear();
+		middle.clear();
+		for (uint32_t i = 0; i < polyCount; ++i)
+		{
+			(middleX(model->polys[i]) < 0.f ? left : right).push_back(i);
+		}
+		open = true; // the cut leaves each side open
+		if (left.empty() || right.empty())
+		{
+			return cut;
+		}
+	}
+	if (!middle.empty() && middle.size() * 100 < polyCount * 15)
+	{
+		for (uint32_t i : middle)
+		{
+			(middleX(model->polys[i]) < 0.f ? left : right).push_back(i);
+		}
+		middle.clear();
+	}
+	const FragmentMesh surface = surfaceOf(*model);
+	for (std::vector<uint32_t>* group : {&left, &right, &middle})
+	{
+		if (group->empty())
+		{
+			continue;
+		}
+		PropulsionSide side;
+		side.open = open;
+		side.shards.source = model;
+		side.shards.meshes = breakSurface(fragmentSubdivide(fragmentPatch(surface, *group), FRAGMENT_EDGE));
+		placeShards(side.shards);
+		side.polys = std::move(*group);
+		cut.sides.push_back(std::move(side));
+	}
+	if (cut.sides.size() < 2)
+	{
+		cut.sides.clear();
+	}
+	return cut;
+}
+
+/// A display model of a slab cut from `source`. Its triangles keep their polygon's texture and flags.
+/// From a model with file normals it gets normals and tangents, so its normal map lights it as it does the model.
+/// An object-space normal map would light its back and sides like its front, so it goes without one.
+static std::unique_ptr<iIMDShape> modelOfMesh(const iIMDShape& source, const FragmentMesh& mesh)
+{
+	const bool tangents = tangentSpace(source);
+	std::vector<Vector3f> points(mesh.points.begin(), mesh.points.end());
+	std::vector<iIMDPoly> polys;
+	std::vector<Vector3f> cornerNormals;
+	polys.reserve(mesh.triangles.size());
+	for (const FragmentTriangle& triangle : mesh.triangles)
+	{
+		const glm::vec3 facing = fragmentFacing(mesh, triangle);
+		if (glm::length(facing) <= 0.f)
+		{
+			continue;
+		}
+		iIMDPoly poly = source.polys[triangle.source];
+		std::copy(triangle.corner.begin(), triangle.corner.end(), poly.pindex);
+		poly.texCoord = triangle.uv;
+		poly.normal = glm::normalize(facing);
+		poly.zcentre = 0;
+		polys.push_back(poly);
+		for (int k = 0; k < 3 && tangents; ++k)
+		{
+			cornerNormals.push_back(fragmentNormal(mesh, triangle, k));
+		}
+	}
+	return iV_DisplayModelFromPolys(source, std::move(points), std::move(polys), std::move(cornerNormals), tangents);
+}
+
+void destructionModelsBeginPreparing()
+{
+	destructionModelsRelease();
+	if (!destructionRemastered())
+	{
+		return;
+	}
+	preparing = std::make_unique<Preparing>();
+	prepared = true;
+
+	// Every turret and mount, and every propulsion model with its sides
+	std::unordered_set<const iIMDShape *> parts;
+	auto part = [&parts](const iIMDBaseShape *base) {
+		const iIMDShape *model = (base != nullptr) ? base->displayModel() : nullptr;
+		if (model != nullptr && parts.insert(model).second)
+		{
+			preparing->parts.emplace_back(model, wz::deferToBackgroundWithResult([model] { return cutShards(model); }));
+		}
+	};
+	for (const WEAPON_STATS& stats : asWeaponStats) { part(stats.pIMD); part(stats.pMountGraphic); }
+	for (const SENSOR_STATS& stats : asSensorStats) { part(stats.pIMD); part(stats.pMountGraphic); }
+	for (const ECM_STATS& stats : asECMStats) { part(stats.pIMD); part(stats.pMountGraphic); }
+	for (const REPAIR_STATS& stats : asRepairStats) { part(stats.pIMD); part(stats.pMountGraphic); }
+	for (const CONSTRUCT_STATS& stats : asConstructStats) { part(stats.pIMD); part(stats.pMountGraphic); }
+	std::unordered_set<const iIMDShape *> propulsion;
+	for (const BODY_STATS& stats : asBodyStats)
+	{
+		for (const iIMDBaseShape *base : stats.ppIMDList)
+		{
+			const iIMDShape *model = (base != nullptr) ? base->displayModel() : nullptr;
+			if (model != nullptr && propulsion.insert(model).second)
+			{
+				preparing->propulsion.emplace_back(model, wz::deferToBackgroundWithResult([model] { return cutPropulsion(model); }));
+				part(base);
+			}
+		}
+	}
+}
+
+void destructionModelsFinishPreparing()
+{
+	if (!preparing)
+	{
+		return;
+	}
+	std::unique_ptr<Preparing> done = std::move(preparing);
+	const auto waitStarted = std::chrono::steady_clock::now();
+	for (auto& entry : done->propulsion)
+	{
+		if (!entry.second.valid())
+		{
+			continue;
+		}
+		propulsionCuts.emplace(entry.first, std::make_unique<PropulsionCut>(entry.second.take()));
+	}
+	for (auto& entry : done->parts)
+	{
+		if (!entry.second.valid())
+		{
+			continue;
+		}
+		partShards.emplace(entry.first, std::make_unique<Shards>(entry.second.take()));
+	}
+	const auto finished = std::chrono::steady_clock::now();
+	auto ms = [](std::chrono::steady_clock::duration d) { return static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(d).count()); };
+	debug(LOG_WZ, "Cut %zu propulsion and %zu turret models for the destruction effects in %lld ms, the last %lld ms waited for",
+		done->propulsion.size(), done->parts.size(), ms(finished - done->started), ms(finished - waitStarted));
+}
+
+void destructionModelsRelease()
+{
+	if (preparing && wz::backgroundWorkerCount() > 0)
+	{
+		// The workers may still be cutting: let them finish before forgetting it all
+		destructionModelsFinishPreparing();
+	}
+	preparing.reset();
+	propulsionCuts.clear();
+	partShards.clear();
+	prepared = false;
+}
+
+bool destructionModelsPrepared()
+{
+	return prepared;
+}
+
+void destructionModelsCollect()
+{
+	if (!preparing)
+	{
+		return;
+	}
+	auto ready = [](const auto& entries) {
+		return std::all_of(entries.begin(), entries.end(), [](const auto& entry) { return !entry.second.valid() || entry.second.done(); });
+	};
+	if (wz::backgroundWorkerCount() > 0 && ready(preparing->propulsion) && ready(preparing->parts))
+	{
+		destructionModelsFinishPreparing();
+		wz::stopIdleBackgroundWorkers();
+	}
+}
+
+/// Takes one model's cut from those being prepared, waiting for that one alone
+template <typename Entries, typename Cuts>
+static void takePrepared(Entries& entries, Cuts& cuts, const iIMDShape *model)
+{
+	auto entry = std::find_if(entries.begin(), entries.end(), [model](const auto& candidate) { return candidate.first == model && candidate.second.valid(); });
+	if (entry == entries.end())
+	{
+		return;
+	}
+	using Cut = typename Cuts::mapped_type::element_type;
+	cuts.emplace(model, std::make_unique<Cut>(entry->second.take()));
+	entry->second = {};
+}
+
+PropulsionCut& destructionPropulsionCut(const iIMDShape *model)
+{
+	if (preparing)
+	{
+		takePrepared(preparing->propulsion, propulsionCuts, model);
+	}
+	auto found = propulsionCuts.find(model);
+	if (found == propulsionCuts.end())
+	{
+		found = propulsionCuts.emplace(model, std::make_unique<PropulsionCut>(cutPropulsion(model))).first;
+	}
+	return *found->second;
+}
+
+Shards& destructionShards(const iIMDShape *model)
+{
+	if (preparing)
+	{
+		takePrepared(preparing->parts, partShards, model);
+	}
+	auto found = partShards.find(model);
+	if (found == partShards.end())
+	{
+		found = partShards.emplace(model, std::make_unique<Shards>(cutShards(model))).first;
+	}
+	return *found->second;
+}
+
+const iIMDShape *destructionSideModel(PropulsionSide& side, const iIMDShape& propulsion)
+{
+	if (!side.model)
+	{
+		side.model = iV_DisplayModelPart(propulsion, side.polys, side.open);
+	}
+	return side.model.get();
+}
+
+const std::vector<std::unique_ptr<iIMDShape>>& destructionShardModels(Shards& shards)
+{
+	if (!shards.made)
+	{
+		for (const CutMesh& mesh : shards.meshes)
+		{
+			std::unique_ptr<iIMDShape> model = modelOfMesh(*shards.source, mesh.mesh);
+			if (model && model->vertexCount > 0)
+			{
+				shards.models.push_back(std::move(model));
+			}
+		}
+		shards.meshes.clear();
+		shards.meshes.shrink_to_fit();
+		shards.made = true;
+	}
+	return shards.models;
+}

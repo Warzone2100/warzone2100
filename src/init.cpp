@@ -73,6 +73,8 @@
 #include "edit3d.h"
 #include "effects.h"
 #include "effects_chips.h"
+#include "destruction_models.h"
+#include "effects_destruction.h"
 #include "effects_weather.h"
 #include "formation.h"
 #include "fpath.h"
@@ -1210,6 +1212,8 @@ void systemShutdown()
 
 	shutdownEffectsSystem();
 	chipsShutdown();
+	destructionReset();
+	destructionModelsRelease();
 	weatherShutdown();
 	wzSceneEnd(nullptr);  // Might want to end the "Main menu loop" or "Main game loop".
 	gInputManager.shutdown();
@@ -1579,6 +1583,8 @@ bool stageOneShutDown()
 	gridShutDown();
 
 	debug(LOG_TEXTURE, "== stageOneShutDown ==");
+	// Loading the level may have failed after the destruction effects' models started being cut from these
+	destructionModelsRelease();
 	modelShutdown();
 	pie_TexShutDown();
 
@@ -2053,10 +2059,13 @@ LoadingTask<> stageThreeInitialiseTask(ResourceLoadingController& controller)
 	modelUpdateTilesetIdx(modelTilesetIdx);
 	if (!headlessGameMode())
 	{
+		// The models the destruction effects throw are cut on the workers while the textures load
+		destructionModelsBeginPreparing();
 		if (!(co_await preloadAllModelTexturesTask(controller)))
 		{
 			co_return load_fail();
 		}
+		destructionModelsFinishPreparing();
 	}
 	// The level's background work is done, so let the workers stop once they're idle
 	wz::stopIdleBackgroundWorkers();
@@ -2106,6 +2115,10 @@ bool stageThreeShutDown()
 	}
 
 	audio_StopAll();
+
+	// Nothing thrown outlives the match, nor the models cut for it
+	destructionReset();
+	destructionModelsRelease();
 
 	if (bMultiPlayer)
 	{

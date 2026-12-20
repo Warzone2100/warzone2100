@@ -60,6 +60,8 @@ How many chips, and how they fly. All fields are optional.
 - `subclass`: weapon subclasses (as in the weapon stats, ex. `CANNON`, `MACHINE GUN`) to profiles.
 - `weapon`: weapon ids to profiles, overriding their subclass. `null` means no chips.
 - `destroyed`: `droid`, `structure` and `feature` to the profiles their destruction uses.
+- `crumbled`: `droid` and `structure` to the profiles used when a piece thrown by Remastered Destruction Effects
+  breaks on landing or crumbles away. Counts scale with the piece's size.
 
 The script debugger's Graphics tab has a button to reload this folder.
 

@@ -173,6 +173,15 @@ int main()
 	const float restHeight = chipMotion(edge, edge.t1 + 5.f).position.y;
 	check(std::fabs(restHeight - 100.f) < 10.f, "rests by the edge at the ground's height", restHeight);
 
+	// Thrown into a hillside higher than it flies: the solver gives up there, following it finds where they meet
+	auto hill = [](float x, float) { return (x > 50.f) ? 2.f * (x - 50.f) : 0.f; };
+	const glm::vec3 from(0.f, 10.f, 0.f), at(200.f, 100.f, 0.f);
+	check(!chipSolveLanding(from, at, 4.f, CHIP_GRAVITY, hill, t1), "no landing solved on a hillside", 0.0);
+	check(chipFollowToLanding(from, at, 4.f, CHIP_GRAVITY, hill, t1), "a hillside is met", 0.0);
+	const float above = from.y + at.y * t1 - 0.5f * CHIP_GRAVITY * t1 * t1 - 4.f - hill(from.x + at.x * t1, 0.f);
+	check(std::fabs(above) < 0.1f, "on the hillside when they meet", above);
+	check(!chipFollowToLanding(from, at, 4.f, CHIP_GRAVITY, [](float, float) { return -100000.f; }, t1), "no ground off the map", 0.0);
+
 	std::printf("%d checks, %d failures (worst %.4f units, largest step %.3f)\n", checks, failures, worst, worstStep);
 	return failures == 0 ? 0 : 1;
 }

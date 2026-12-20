@@ -59,6 +59,16 @@ void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const
 /// along `object.direction` and harder with `object.weight` when it has a direction
 void chipsSpawnDestruction(const ImpactContext& object, const Vector3i& position, unsigned effectTime);
 
+/// Throws a little rubble where a piece thrown by the Remastered destruction effects breaks or crumbles away,
+/// at `position` (drawn coordinates: x, height, -map y), more for a bigger piece (`size` across).
+/// `object` is the destroyed droid or structure the piece came from, with the piece's shade.
+void chipsSpawnCrumble(const ImpactContext& object, const glm::vec3& position, float size, unsigned effectTime);
+
+/// The ground's height at a drawn position (x, height, -map y), far below everything off the map
+float drawnGroundHeight(float x, float z);
+/// The ground's gradient at a drawn position, along x and z. At the edge of the map it is that of the ground on it.
+glm::vec2 drawnGroundSlope(float x, float z);
+
 /// Re-reads the chip sections of the particle data folder
 void chipsReloadData();
 

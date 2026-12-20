@@ -65,6 +65,7 @@
 #include "miscimd.h"
 #include "effects.h"
 #include "effects_chips.h"
+#include "effects_destruction.h"
 #include "effects_weather.h"
 #include "edit3d.h"
 #include "feature.h"
@@ -1481,6 +1482,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	/* This is done here as effects can light the terrain - pause mode problems though */
 	wzPerfBegin(PERF_EFFECTS, "3D scene - effects");
 	processEffects(perspectiveViewMatrix, lightData);
+	destructionUpdate();
 	chipsBeginFrame();
 	// The drops cover the visible tiles around the camera's target, and fade in from the camera
 	weatherBeginFrame({glm::vec2(player->p.x, player->p.z),
@@ -1537,6 +1539,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayStaticObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	displayFeatures(viewMatrix, perspectiveViewMatrix);
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
+	destructionDrawPieces(viewMatrix);
 	if (doWeDrawProximitys())
 	{
 		displayProximityMsgs(viewMatrix, perspectiveViewMatrix);

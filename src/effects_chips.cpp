@@ -137,6 +137,8 @@ struct ChipData
 	int droidDestroyed = -1;
 	int structureDestroyed = -1;
 	int featureDestroyed = -1;
+	int droidCrumbled = -1;
+	int structureCrumbled = -1;
 };
 
 static const std::vector<uint32_t> RING_LIFETIMES = {1600, 2000, 2800}; // ms (see LifetimeRings)
@@ -607,7 +609,7 @@ static void loadChipData()
 	};
 	d.subclassProfile.fill(-1);
 	const nlohmann::json& bindings = sections["chipBindings"];
-	reportUnknownKeys(bindings, {"subclass", "weapon", "destroyed"}, "chipBindings");
+	reportUnknownKeys(bindings, {"subclass", "weapon", "destroyed", "crumbled"}, "chipBindings");
 	if (bindings.contains("subclass") && bindings["subclass"].is_object())
 	{
 		for (auto it = bindings["subclass"].begin(); it != bindings["subclass"].end(); ++it)
@@ -649,6 +651,13 @@ static void loadChipData()
 		d.structureDestroyed = destroyed.contains("structure") ? profile(destroyed["structure"], "chipBindings.destroyed.structure") : -1;
 		d.featureDestroyed = destroyed.contains("feature") ? profile(destroyed["feature"], "chipBindings.destroyed.feature") : -1;
 	}
+	if (bindings.contains("crumbled") && bindings["crumbled"].is_object())
+	{
+		const nlohmann::json& crumbled = bindings["crumbled"];
+		reportUnknownKeys(crumbled, {"droid", "structure"}, "chipBindings.crumbled");
+		d.droidCrumbled = crumbled.contains("droid") ? profile(crumbled["droid"], "chipBindings.crumbled.droid") : -1;
+		d.structureCrumbled = crumbled.contains("structure") ? profile(crumbled["structure"], "chipBindings.crumbled.structure") : -1;
+	}
 
 	d.loaded = !d.materials.empty() && !d.profiles.empty();
 	if (!d.loaded)
@@ -675,8 +684,7 @@ static bool renderOnMap(float x, float z)
 	return worldOnMap(gameWorld.map, static_cast<int>(x), static_cast<int>(-z));
 }
 
-/// Ground height at a drawn position (x, height, -map y)
-static float groundHeight(float x, float z)
+float drawnGroundHeight(float x, float z)
 {
 	if (!renderOnMap(x, z))
 	{
@@ -685,11 +693,11 @@ static float groundHeight(float x, float z)
 	return static_cast<float>(map_Height(gameWorld.map, static_cast<int>(x), static_cast<int>(-z)));
 }
 
-static glm::vec2 groundSlope(float x, float z)
+glm::vec2 drawnGroundSlope(float x, float z)
 {
 	const float maxX = static_cast<float>((gameWorld.map.width << TILE_SHIFT) - 1);
 	const float maxY = static_cast<float>((gameWorld.map.height << TILE_SHIFT) - 1);
-	return chipGroundSlope(groundHeight, x, z, {0.f, -maxY}, {maxX, 0.f});
+	return chipGroundSlope(drawnGroundHeight, x, z, {0.f, -maxY}, {maxX, 0.f});
 }
 
 static glm::vec3 groundNormal(const glm::vec2& slope)
@@ -847,7 +855,7 @@ static void spawnChips(const ChipProfile& profile, const ChipMaterial& material,
 		path.restitution = std::min(0.8f, profile.restitution.at(unit(rng)) * material.bounce);
 		path.retention = profile.retention;
 		path.spin = profile.spin.at(unit(rng)) * (1.f - 0.4f * sizeT);
-		if (!chipSolveLanding(path.p0, path.v0, path.radius, CHIP_GRAVITY, groundHeight, path.t1))
+		if (!chipSolveLanding(path.p0, path.v0, path.radius, CHIP_GRAVITY, drawnGroundHeight, path.t1))
 		{
 			continue;
 		}
@@ -856,7 +864,7 @@ static void spawnChips(const ChipProfile& profile, const ChipMaterial& material,
 		{
 			continue;
 		}
-		path.slope = groundSlope(landing.x, landing.y);
+		path.slope = drawnGroundSlope(landing.x, landing.y);
 
 		// What the chip lands on
 		uint32_t flags = 0;
@@ -941,8 +949,8 @@ void chipsSpawnImpact(const WEAPON_STATS& stats, const Vector3i& position, const
 	if (impact.surface == ImpactSurface::Ground)
 	{
 		// Around the ground normal, leaning along the shot: low hits throw forward, steep ones a crown
-		axis = glm::normalize(groundNormal(groundSlope(impactPos.x, impactPos.z)) + profile.skew * travelFlat);
-		origin.y = std::max(impactPos.y, groundHeight(impactPos.x, impactPos.z));
+		axis = glm::normalize(groundNormal(drawnGroundSlope(impactPos.x, impactPos.z)) + profile.skew * travelFlat);
+		origin.y = std::max(impactPos.y, drawnGroundHeight(impactPos.x, impactPos.z));
 	}
 	else
 	{
@@ -995,6 +1003,42 @@ void chipsSpawnDestruction(const ImpactContext& object, const Vector3i& position
 		profile.speed.hi *= 0.6f + 0.7f * w;
 	}
 	spawnChips(profile, d.materials[materialIndex], object, origin, axis, glm::radians(profile.cone), true, true, effectTime);
+}
+
+void chipsSpawnCrumble(const ImpactContext& object, const glm::vec3& position, float size, float shade, unsigned effectTime)
+{
+	if (!chipsActive() || !destructionRemastered())
+	{
+		return;
+	}
+	const ChipData& d = chipData();
+	if (!d.loaded)
+	{
+		return;
+	}
+	const int profileIndex = (object.surface == ImpactSurface::Structure) ? d.structureCrumbled : d.droidCrumbled;
+	const int materialIndex = chipMaterial(d, object);
+	if (profileIndex < 0 || materialIndex < 0)
+	{
+		return;
+	}
+	ChipProfile profile = d.profiles[profileIndex];
+	const float scale = std::clamp(size / 48.f, 0.4f, 2.f);
+	profile.count.lo *= scale;
+	profile.count.hi *= scale;
+	// As dark as the piece it comes from, paint included
+	const float darken = std::clamp(shade, 0.f, 1.f);
+	ChipMaterial material = d.materials[materialIndex];
+	for (int c = 0; c < 3; ++c)
+	{
+		material.lo[c] = static_cast<uint8_t>(material.lo[c] * darken);
+		material.hi[c] = static_cast<uint8_t>(material.hi[c] * darken);
+	}
+	ImpactContext shaded = object;
+	shaded.paint.byte.r = static_cast<uint8_t>(shaded.paint.byte.r * darken);
+	shaded.paint.byte.g = static_cast<uint8_t>(shaded.paint.byte.g * darken);
+	shaded.paint.byte.b = static_cast<uint8_t>(shaded.paint.byte.b * darken);
+	spawnChips(profile, material, shaded, position, glm::vec3(0.f, 1.f, 0.f), glm::radians(profile.cone), true, true, effectTime);
 }
 
 void chipsReloadData()

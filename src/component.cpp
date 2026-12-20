@@ -33,7 +33,6 @@
 #include "lib/ivis_opengl/pielighting.h"
 #include "warzoneconfig.h"
 #include "effects.h"
-#include "effects_destruction.h"
 #include "intdisplay.h"
 #include "loop.h"
 #include "map.h"
@@ -1183,16 +1182,137 @@ void destroyFXDroid(DROID *psDroid, unsigned impactTime, Vector3f &velocity)
 		}
 		if (psImd == nullptr)
 		{
-			if (destructionRemastered() && !psDroid->isCyborg())
-			{
-				continue; // the Remastered destruction effects stand in for generic debris
-			}
 			psImd = getRandomDebrisImd();
 		}
 		// Tell the effect system that it needs to use this player's color for the next effect
 		SetEffectForPlayer(psDroid->player);
 		addEffect(&pos, EFFECT_GRAVITON, GRAVITON_TYPE_EMITTING_DR, true, psImd->displayModel(), getPlayerColour(psDroid->player), impactTime, nullptr, &velocity);
 	}
+}
+
+std::vector<DroidPartModel> droidPartModels(const DROID *psDroid, unsigned time)
+{
+	std::vector<DroidPartModel> parts;
+	const PROPULSION_STATS *psPropStats = psDroid->getPropulsionStats();
+	const iIMDBaseShape *psBaseShapeBody = BODY_IMD(psDroid, psDroid->player);
+	const iIMDShape *psShapeBody = (psBaseShapeBody) ? psBaseShapeBody->displayModel() : nullptr;
+	if (psPropStats == nullptr || psShapeBody == nullptr || psDroid->isTransporter())
+	{
+		return parts;
+	}
+
+	const Spacetime st = interpolateObjectSpacetime(psDroid, time);
+	const float terrainDelta = getTerrainVisualObjectHeightDelta(gameWorld.map, st.pos.x, st.pos.y, st.pos.z);
+	glm::mat4 droidMatrix = glm::translate(glm::vec3(st.pos.x, st.pos.z + terrainDelta, -st.pos.y)) *
+		glm::rotate(UNDEG(-st.rot.direction), glm::vec3(0.f, 1.f, 0.f)) *
+		glm::rotate(UNDEG(st.rot.pitch), glm::vec3(1.f, 0.f, 0.f)) *
+		glm::rotate(UNDEG(st.rot.roll), glm::vec3(0.f, 0.f, 1.f));
+	if (psPropStats->propulsionType == PROPULSION_TYPE_PROPELLOR)
+	{
+		droidMatrix *= glm::translate(glm::vec3(0.f, -world_coord(1) / 2.3f, 0.f));
+	}
+
+	const iIMDBaseShape *sides[] = {getLeftPropulsionIMD(psDroid), getRightPropulsionIMD(psDroid)};
+	for (int side = 0; side < 2; ++side)
+	{
+		if (sides[side] != nullptr)
+		{
+			parts.push_back({sides[side]->displayModel(), droidMatrix, MAX_WEAPONS + side, true});
+		}
+	}
+	if (psShapeBody->connectors.empty())
+	{
+		return parts;
+	}
+
+	switch (psDroid->droidType)
+	{
+	case DROID_DEFAULT:
+	case DROID_WEAPON:
+	case DROID_COMMAND:
+	{
+		// VTOL weapons hang upside down from the connectors after the ground units' ones
+		const bool vtol = psPropStats->propulsionType == PROPULSION_TYPE_LIFT && psDroid->droidType == DROID_WEAPON;
+		for (int i = 0; i < psDroid->numWeaps; ++i)
+		{
+			if (psDroid->asWeaps[i].nStat == 0 && psDroid->droidType != DROID_DEFAULT)
+			{
+				continue;
+			}
+			const Rotation rot = getInterpolatedWeaponRotation(psDroid, i, time);
+			const size_t connector = vtol ? VTOL_CONNECTOR_START + i : i;
+			glm::mat4 matrix = droidMatrix;
+			if (connector < psShapeBody->connectors.size())
+			{
+				matrix *= glm::translate(glm::vec3(psShapeBody->connectors[connector].xzy()));
+			}
+			matrix *= glm::rotate(UNDEG(-rot.direction), glm::vec3(0.f, 1.f, 0.f));
+			if (vtol)
+			{
+				matrix *= glm::rotate(UNDEG(65536 / 2), glm::vec3(0.f, 0.f, 1.f));
+			}
+			const iIMDBaseShape *mount = WEAPON_MOUNT_IMD(psDroid, i);
+			const iIMDShape *mountShape = (mount) ? mount->displayModel() : nullptr;
+			if (mountShape)
+			{
+				parts.push_back({mountShape, matrix, i, false});
+				if (!mountShape->connectors.empty())
+				{
+					matrix *= glm::translate(glm::vec3(mountShape->connectors[0].xzy()));
+				}
+			}
+			matrix *= glm::rotate(UNDEG(vtol ? -rot.pitch : rot.pitch), glm::vec3(1.f, 0.f, 0.f));
+			const iIMDBaseShape *weapon = WEAPON_IMD(psDroid, i);
+			if (weapon)
+			{
+				parts.push_back({weapon->displayModel(), matrix, i, false});
+			}
+		}
+		break;
+	}
+	case DROID_SENSOR:
+	case DROID_CONSTRUCT:
+	case DROID_ECM:
+	case DROID_REPAIR:
+	{
+		const iIMDBaseShape *mount = nullptr;
+		const iIMDBaseShape *turret = nullptr;
+		switch (psDroid->droidType)
+		{
+		case DROID_SENSOR:
+			mount = SENSOR_MOUNT_IMD(psDroid, psDroid->player);
+			turret = SENSOR_IMD(psDroid, psDroid->player);
+			break;
+		case DROID_CONSTRUCT:
+			mount = CONSTRUCT_MOUNT_IMD(psDroid, psDroid->player);
+			turret = CONSTRUCT_IMD(psDroid, psDroid->player);
+			break;
+		case DROID_ECM:
+			mount = ECM_MOUNT_IMD(psDroid, psDroid->player);
+			turret = ECM_IMD(psDroid, psDroid->player);
+			break;
+		default:
+			mount = REPAIR_MOUNT_IMD(psDroid, psDroid->player);
+			turret = REPAIR_IMD(psDroid, psDroid->player);
+			break;
+		}
+		const Rotation rot = getInterpolatedWeaponRotation(psDroid, 0, time);
+		const glm::mat4 matrix = droidMatrix * glm::translate(glm::vec3(psShapeBody->connectors[0].xzy())) *
+			glm::rotate(UNDEG(-rot.direction), glm::vec3(0.f, 1.f, 0.f));
+		if (mount)
+		{
+			parts.push_back({mount->displayModel(), matrix, 0, false});
+		}
+		if (turret)
+		{
+			parts.push_back({turret->displayModel(), matrix, 0, false});
+		}
+		break;
+	}
+	default:
+		break;
+	}
+	return parts;
 }
 
 

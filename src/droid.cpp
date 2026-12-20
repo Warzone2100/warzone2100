@@ -50,6 +50,7 @@
 #include "power.h"
 #include "effects.h"
 #include "effects_chips.h"
+#include "effects_destruction.h"
 #include "weapon_effects.h"
 #include "feature.h"
 #include "action.h"
@@ -719,7 +720,14 @@ static void removeDroidFX(DROID *psDel, unsigned impactTime, const ImpactContext
 	}
 	else
 	{
-		destroyFXDroid(psDel, impactTime, velocity);
+		if (destructionRemastered() && !psDel->isCyborg() && !psDel->isTransporter())
+		{
+			destructionThrowDroid(psDel, kill, impactTime);
+		}
+		else
+		{
+			destroyFXDroid(psDel, impactTime, velocity);
+		}
 		pos.x = psDel->pos.x;
 		pos.z = psDel->pos.y;
 		pos.y = psDel->pos.z;

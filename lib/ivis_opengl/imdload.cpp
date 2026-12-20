@@ -30,6 +30,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <array>
+#include <cmath>
 #include <limits>
 
 #include "lib/framework/frame.h"
@@ -120,6 +121,7 @@ iIMDShape& iIMDShape::operator=(iIMDShape&& other) noexcept
 		std::swap(nShadowEdges, other.nShadowEdges);
 		std::swap(points, other.points);
 		std::swap(polys, other.polys);
+		std::swap(cornerNormals, other.cornerNormals);
 		std::swap(altShadowPoints, other.altShadowPoints);
 		std::swap(altShadowPolys, other.altShadowPolys);
 		if (!altShadowPoints.empty() && !altShadowPolys.empty())
@@ -1495,14 +1497,30 @@ static inline uint16_t addVertex(iIMDShape &s, size_t i, const iIMDPoly *p, size
 //     bitangent = w * cross(normal, tangent)
 // reconstruction, with w taken straight from MikkTSpace's fSign.
 
-static inline size_t mikkVertexIndex(int iFace, int iVert)
+/// Separate triangles for MikkTSpace: corner k of triangle i is element 3i + k of each array
+struct MikkTriangles
 {
-	return static_cast<size_t>(indices[static_cast<size_t>(iFace) * 3 + static_cast<size_t>(iVert)]);
+	const float *positions = nullptr; ///< 3 per corner
+	const float *normals = nullptr;   ///< 3 per corner
+	const float *texcoords = nullptr; ///< `texcoordStride` per corner, u and v first
+	size_t texcoordStride = 2;
+	float *tangents = nullptr;        ///< 4 per corner, written
+	size_t triangles = 0;
+};
+
+static inline const MikkTriangles& mikkTriangles(const SMikkTSpaceContext *context)
+{
+	return *static_cast<const MikkTriangles *>(context->m_pUserData);
 }
 
-static int mikkGetNumFaces(const SMikkTSpaceContext *)
+static inline size_t mikkCorner(int iFace, int iVert)
 {
-	return static_cast<int>(indices.size() / 3);
+	return static_cast<size_t>(iFace) * 3 + static_cast<size_t>(iVert);
+}
+
+static int mikkGetNumFaces(const SMikkTSpaceContext *context)
+{
+	return static_cast<int>(mikkTriangles(context).triangles);
 }
 
 static int mikkGetNumVerticesOfFace(const SMikkTSpaceContext *, const int)
@@ -1510,36 +1528,87 @@ static int mikkGetNumVerticesOfFace(const SMikkTSpaceContext *, const int)
 	return 3; // the loader triangulates on read
 }
 
-static void mikkGetPosition(const SMikkTSpaceContext *, float fvPosOut[], const int iFace, const int iVert)
+static void mikkGetPosition(const SMikkTSpaceContext *context, float fvPosOut[], const int iFace, const int iVert)
 {
-	const size_t i = mikkVertexIndex(iFace, iVert);
-	fvPosOut[0] = vertices[i * 3 + 0];
-	fvPosOut[1] = vertices[i * 3 + 1];
-	fvPosOut[2] = vertices[i * 3 + 2];
+	const float *position = mikkTriangles(context).positions + mikkCorner(iFace, iVert) * 3;
+	fvPosOut[0] = position[0];
+	fvPosOut[1] = position[1];
+	fvPosOut[2] = position[2];
 }
 
-static void mikkGetNormal(const SMikkTSpaceContext *, float fvNormOut[], const int iFace, const int iVert)
+static void mikkGetNormal(const SMikkTSpaceContext *context, float fvNormOut[], const int iFace, const int iVert)
 {
-	const size_t i = mikkVertexIndex(iFace, iVert);
-	fvNormOut[0] = normals[i * 3 + 0];
-	fvNormOut[1] = normals[i * 3 + 1];
-	fvNormOut[2] = normals[i * 3 + 2];
+	const float *normal = mikkTriangles(context).normals + mikkCorner(iFace, iVert) * 3;
+	fvNormOut[0] = normal[0];
+	fvNormOut[1] = normal[1];
+	fvNormOut[2] = normal[2];
 }
 
-static void mikkGetTexCoord(const SMikkTSpaceContext *, float fvTexcOut[], const int iFace, const int iVert)
+static void mikkGetTexCoord(const SMikkTSpaceContext *context, float fvTexcOut[], const int iFace, const int iVert)
 {
-	const size_t i = mikkVertexIndex(iFace, iVert);
-	fvTexcOut[0] = texcoords[i * 4 + 0];
-	fvTexcOut[1] = 1.f - texcoords[i * 4 + 1]; // V flip - see the note above
+	const MikkTriangles& mesh = mikkTriangles(context);
+	const float *texcoord = mesh.texcoords + mikkCorner(iFace, iVert) * mesh.texcoordStride;
+	fvTexcOut[0] = texcoord[0];
+	fvTexcOut[1] = 1.f - texcoord[1]; // V flip - see the note above
 }
 
-static void mikkSetTSpaceBasic(const SMikkTSpaceContext *, const float fvTangent[], const float fSign, const int iFace, const int iVert)
+static void mikkSetTSpaceBasic(const SMikkTSpaceContext *context, const float fvTangent[], const float fSign, const int iFace, const int iVert)
 {
-	const size_t i = mikkVertexIndex(iFace, iVert);
-	tangents[i * 4 + 0] = fvTangent[0];
-	tangents[i * 4 + 1] = fvTangent[1];
-	tangents[i * 4 + 2] = fvTangent[2];
-	tangents[i * 4 + 3] = fSign;
+	float *tangent = mikkTriangles(context).tangents + mikkCorner(iFace, iVert) * 4;
+	tangent[0] = fvTangent[0];
+	tangent[1] = fvTangent[1];
+	tangent[2] = fvTangent[2];
+	tangent[3] = fSign;
+}
+
+/// Writes `mesh.tangents`. Corners whose texture gives no direction, like those of a triangle whose texture is
+/// stretched to a line, get one at right angles to their normal. False if MikkTSpace fails.
+static bool mikkGenerate(MikkTriangles& mesh)
+{
+	SMikkTSpaceInterface mikkInterface = {};
+	mikkInterface.m_getNumFaces = mikkGetNumFaces;
+	mikkInterface.m_getNumVerticesOfFace = mikkGetNumVerticesOfFace;
+	mikkInterface.m_getPosition = mikkGetPosition;
+	mikkInterface.m_getNormal = mikkGetNormal;
+	mikkInterface.m_getTexCoord = mikkGetTexCoord;
+	mikkInterface.m_setTSpaceBasic = mikkSetTSpaceBasic;
+
+	SMikkTSpaceContext mikkContext = {};
+	mikkContext.m_pInterface = &mikkInterface;
+	mikkContext.m_pUserData = &mesh;
+
+	// Degenerate triangles (zero area, or collapsed UVs) are handled internally:
+	// their vertices inherit the tangent space of neighbouring good triangles.
+	if (!genTangSpaceDefault(&mikkContext))
+	{
+		debug(LOG_WARNING, "MikkTSpace tangent generation failed");
+		return false;
+	}
+
+	// A degenerate triangle with no good neighbor is left without a direction
+	for (size_t corner = 0; corner < mesh.triangles * 3; ++corner)
+	{
+		float *tangent = mesh.tangents + corner * 4;
+		const glm::vec3 normal(mesh.normals[corner * 3], mesh.normals[corner * 3 + 1], mesh.normals[corner * 3 + 2]);
+		glm::vec3 direction(tangent[0], tangent[1], tangent[2]);
+		direction -= normal * glm::dot(normal, direction);
+		const float length = glm::length(direction);
+		if (std::isfinite(length) && length > 1e-4f)
+		{
+			continue;
+		}
+		const glm::vec3 axis = (std::abs(normal.x) < 0.9f) ? glm::vec3(1.f, 0.f, 0.f) : glm::vec3(0.f, 0.f, 1.f);
+		direction = glm::normalize(glm::cross(glm::cross(normal, axis), normal));
+		if (!std::isfinite(direction.x))
+		{
+			direction = axis;
+		}
+		tangent[0] = direction.x;
+		tangent[1] = direction.y;
+		tangent[2] = direction.z;
+		tangent[3] = (tangent[3] < 0.f) ? -1.f : 1.f;
+	}
+	return true;
 }
 
 // Returns false if tangents could not be generated, in which case the caller
@@ -1563,28 +1632,113 @@ static bool generateTangents()
 	                 "Tangent generation requires unwelded vertices (%zu indices, %u vertices)",
 	                 indices.size(), static_cast<unsigned>(vertexCount));
 
-	SMikkTSpaceInterface mikkInterface = {};
-	mikkInterface.m_getNumFaces = mikkGetNumFaces;
-	mikkInterface.m_getNumVerticesOfFace = mikkGetNumVerticesOfFace;
-	mikkInterface.m_getPosition = mikkGetPosition;
-	mikkInterface.m_getNormal = mikkGetNormal;
-	mikkInterface.m_getTexCoord = mikkGetTexCoord;
-	mikkInterface.m_setTSpaceBasic = mikkSetTSpaceBasic;
+	MikkTriangles mesh;
+	mesh.positions = vertices.data();
+	mesh.normals = normals.data();
+	mesh.texcoords = texcoords.data();
+	mesh.texcoordStride = 4;
+	mesh.tangents = tangents.data();
+	mesh.triangles = indices.size() / 3;
+	return mikkGenerate(mesh);
+}
 
-	SMikkTSpaceContext mikkContext = {};
-	mikkContext.m_pInterface = &mikkInterface;
-	mikkContext.m_pUserData = nullptr;
-
-	// Degenerate triangles (zero area, or collapsed UVs) are handled internally:
-	// their vertices inherit the tangent space of neighbouring good triangles.
-	// (This is why no explicit guard against a zero UV determinant is needed here.)
-	if (!genTangSpaceDefault(&mikkContext))
+std::vector<glm::vec4> iV_TriangleTangents(const std::vector<glm::vec3> &positions, const std::vector<glm::vec3> &cornerNormals, const std::vector<glm::vec2> &uvs)
+{
+	ASSERT_OR_RETURN({}, positions.size() % 3 == 0 && cornerNormals.size() == positions.size() && uvs.size() == positions.size(),
+	                 "Mismatched triangles (%zu positions, %zu normals, %zu texture coordinates)", positions.size(), cornerNormals.size(), uvs.size());
+	std::vector<glm::vec4> result(positions.size(), glm::vec4(0.f));
+	if (positions.empty())
 	{
-		debug(LOG_WARNING, "MikkTSpace tangent generation failed");
-		return false;
+		return result;
+	}
+	MikkTriangles mesh;
+	mesh.positions = &positions[0].x;
+	mesh.normals = &cornerNormals[0].x;
+	mesh.texcoords = &uvs[0].x;
+	mesh.texcoordStride = 2;
+	mesh.tangents = &result[0].x;
+	mesh.triangles = positions.size() / 3;
+	if (!mikkGenerate(mesh))
+	{
+		result.clear();
+	}
+	return result;
+}
+
+/// Welds one level's polygons into vertices and uploads them, with tangents when the level has file normals.
+/// Empty `pie_level_normals` means each polygon's face normal.
+static void uploadLevelBuffers(iIMDShape &s, std::vector<Vector3f> &pie_level_normals, const WzString &filename, const std::string &key)
+{
+	vertexCount = 0;
+	if (pie_level_normals.empty())
+	{
+		vertexWelder.reset(s.polys.size() * 3);
+	}
+	// Go through all polygons for each frame
+	for (size_t npol = 0; npol < s.polys.size(); ++npol)
+	{
+		const iIMDPoly& p = s.polys[npol];
+		// Do we already have the vertex data for this polygon?
+		indices.emplace_back(addVertex(s, 0, &p, npol, pie_level_normals));
+		indices.emplace_back(addVertex(s, 1, &p, npol, pie_level_normals));
+		indices.emplace_back(addVertex(s, 2, &p, npol, pie_level_normals));
 	}
 
-	return true;
+	s.vertexCount = vertexCount;
+
+	// Tangents are optional, only if normals were loaded and passed sanity check above
+	if (!pie_level_normals.empty())
+	{
+		tangents.clear();
+		tangents.resize(static_cast<size_t>(vertexCount) * 4, 0.f);
+
+		const bool haveTangents = generateTangents();
+
+		if (haveTangents && !tangents.empty())
+		{
+			if (!s.buffers[VBO_TANGENT])
+				s.buffers[VBO_TANGENT] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "tangent buffer");
+			s.buffers[VBO_TANGENT]->upload(tangents.size() * sizeof(gfx_api::gfxFloat), tangents.data());
+		}
+	}
+
+	if (!s.buffers[VBO_VERTEX])
+		s.buffers[VBO_VERTEX] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "vertex buffer");
+	if (vertices.empty())
+	{
+		debug(LOG_ERROR, "_imd_load_level: file corrupt? - no vertices?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
+	}
+	s.buffers[VBO_VERTEX]->upload(vertices.size() * sizeof(gfx_api::gfxFloat), vertices.data());
+
+	if (!s.buffers[VBO_NORMAL])
+		s.buffers[VBO_NORMAL] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "normals buffer");
+	if (normals.empty())
+	{
+		debug(LOG_ERROR, "_imd_load_level: file corrupt? - no normals?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
+	}
+	s.buffers[VBO_NORMAL]->upload(normals.size() * sizeof(gfx_api::gfxFloat), normals.data());
+
+	if (!s.buffers[VBO_INDEX])
+		s.buffers[VBO_INDEX] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::index_buffer, gfx_api::context::buffer_storage_hint::static_draw, "index buffer");
+	if (indices.empty())
+	{
+		debug(LOG_ERROR, "_imd_load_level: file corrupt? - no indices?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
+	}
+	s.buffers[VBO_INDEX]->upload(indices.size() * sizeof(uint16_t), indices.data());
+
+	if (!s.buffers[VBO_TEXCOORD])
+		s.buffers[VBO_TEXCOORD] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "tex coords buffer");
+	if (texcoords.empty())
+	{
+		debug(LOG_ERROR, "_imd_load_level: file corrupt? - no texcoords?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
+	}
+	s.buffers[VBO_TEXCOORD]->upload(texcoords.size() * sizeof(gfx_api::gfxFloat), texcoords.data());
+
+	indices.resize(0);
+	vertices.resize(0);
+	texcoords.resize(0);
+	normals.resize(0);
+	tangents.resize(0);
 }
 
 /*!
@@ -1879,80 +2033,13 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 		s.altShadowPolys.clear();
 	}
 
+	s.cornerNormals = pie_level_normals;
+
 	// FINALLY, massage the data into what can stream directly to GPU buffers
 	if (!skipGPUData)
 	{
-		vertexCount = 0;
-		if (pie_level_normals.empty())
-		{
-			vertexWelder.reset(s.polys.size() * 3);
-		}
-		// Go through all polygons for each frame
-		for (size_t npol = 0; npol < s.polys.size(); ++npol)
-		{
-			const iIMDPoly& p = s.polys[npol];
-			// Do we already have the vertex data for this polygon?
-			indices.emplace_back(addVertex(s, 0, &p, npol, pie_level_normals));
-			indices.emplace_back(addVertex(s, 1, &p, npol, pie_level_normals));
-			indices.emplace_back(addVertex(s, 2, &p, npol, pie_level_normals));
-		}
-
-		s.vertexCount = vertexCount;
-
-		// Tangents are optional, only if normals were loaded and passed sanity check above
-		if (!pie_level_normals.empty())
-		{
-			tangents.clear();
-			tangents.resize(static_cast<size_t>(vertexCount) * 4, 0.f);
-
-			const bool haveTangents = generateTangents();
-
-			if (haveTangents && !tangents.empty())
-			{
-				if (!s.buffers[VBO_TANGENT])
-					s.buffers[VBO_TANGENT] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "tangent buffer");
-				s.buffers[VBO_TANGENT]->upload(tangents.size() * sizeof(gfx_api::gfxFloat), tangents.data());
-			}
-		}
-
-		if (!s.buffers[VBO_VERTEX])
-			s.buffers[VBO_VERTEX] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "vertex buffer");
-		if (vertices.empty())
-		{
-			debug(LOG_ERROR, "_imd_load_level: file corrupt? - no vertices?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
-		}
-		s.buffers[VBO_VERTEX]->upload(vertices.size() * sizeof(gfx_api::gfxFloat), vertices.data());
-
-		if (!s.buffers[VBO_NORMAL])
-			s.buffers[VBO_NORMAL] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "normals buffer");
-		if (normals.empty())
-		{
-			debug(LOG_ERROR, "_imd_load_level: file corrupt? - no normals?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
-		}
-		s.buffers[VBO_NORMAL]->upload(normals.size() * sizeof(gfx_api::gfxFloat), normals.data());
-
-		if (!s.buffers[VBO_INDEX])
-			s.buffers[VBO_INDEX] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::index_buffer, gfx_api::context::buffer_storage_hint::static_draw, "index buffer");
-		if (indices.empty())
-		{
-			debug(LOG_ERROR, "_imd_load_level: file corrupt? - no indices?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
-		}
-		s.buffers[VBO_INDEX]->upload(indices.size() * sizeof(uint16_t), indices.data());
-
-		if (!s.buffers[VBO_TEXCOORD])
-			s.buffers[VBO_TEXCOORD] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "tex coords buffer");
-		if (texcoords.empty())
-		{
-			debug(LOG_ERROR, "_imd_load_level: file corrupt? - no texcoords?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
-		}
-		s.buffers[VBO_TEXCOORD]->upload(texcoords.size() * sizeof(gfx_api::gfxFloat), texcoords.data());
+		uploadLevelBuffers(s, pie_level_normals, filename, key);
 	}
-
-	indices.resize(0);
-	vertices.resize(0);
-	texcoords.resize(0);
-	normals.resize(0);
-	tangents.resize(0);
 
 	*ppFileData = pFileData;
 
@@ -1966,6 +2053,106 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 	_imd_determine_tileset_texture_files(s, globalLevelSettings, levelSettings);
 
 	return pAllocatedShape;
+}
+
+/// Gives a model made from part of `source` its textures and flags, then its bounds and GPU buffers,
+/// with tangents if it has corner normals
+static void finishModelPart(iIMDShape &part, const iIMDShape &source, bool normalMap)
+{
+	part.flags = source.flags;
+	part.interpolate = source.interpolate;
+	part.modelName = source.modelName;
+	part.modelLevel = source.modelLevel;
+	part.tilesetTextureFiles = source.tilesetTextureFiles;
+	if (!normalMap)
+	{
+		for (TilesetTextureFiles &files : part.tilesetTextureFiles)
+		{
+			files.normalfile.clear();
+		}
+	}
+	_imd_calc_bounds(part);
+
+	ASSERT(part.cornerNormals.empty() || part.cornerNormals.size() == part.polys.size() * 3, "%zu corner normals for %zu polygons", part.cornerNormals.size(), part.polys.size());
+	if (part.cornerNormals.size() != part.polys.size() * 3)
+	{
+		part.cornerNormals.clear();
+	}
+	uploadLevelBuffers(part, part.cornerNormals, source.modelName, "part");
+}
+
+std::unique_ptr<iIMDShape> iV_DisplayModelPart(const iIMDShape &source, const std::vector<uint32_t> &polys, bool doubleSided)
+{
+	auto part = std::make_unique<iIMDShape>();
+	std::vector<int64_t> remap(source.points.size(), -1);
+	for (uint32_t polyIdx : polys)
+	{
+		ASSERT_OR_RETURN(nullptr, polyIdx < source.polys.size(), "Invalid polygon %" PRIu32 " of %zu", polyIdx, source.polys.size());
+		iIMDPoly poly = source.polys[polyIdx];
+		for (uint32_t &index : poly.pindex)
+		{
+			ASSERT_OR_RETURN(nullptr, index < source.points.size(), "Invalid point %" PRIu32 " of %zu", index, source.points.size());
+			if (remap[index] < 0)
+			{
+				remap[index] = static_cast<int64_t>(part->points.size());
+				part->points.push_back(source.points[index]);
+			}
+			index = static_cast<uint32_t>(remap[index]);
+		}
+		part->polys.push_back(poly);
+		if (source.cornerNormals.size() == source.polys.size() * 3)
+		{
+			part->cornerNormals.insert(part->cornerNormals.end(), source.cornerNormals.begin() + polyIdx * 3, source.cornerNormals.begin() + polyIdx * 3 + 3);
+		}
+	}
+	ASSERT_OR_RETURN(nullptr, !part->polys.empty() && part->polys.size() * (doubleSided ? 2 : 1) <= MAX_PIE_POLYGONS, "Invalid polygon count %zu", part->polys.size());
+
+	// Shadows keep one side
+	part->altShadowPoints = part->points;
+	part->altShadowPolys = part->polys;
+	part->pShadowPoints = &part->altShadowPoints;
+	part->pShadowPolys = &part->altShadowPolys;
+	if (doubleSided)
+	{
+		const size_t singleSided = part->polys.size();
+		for (size_t i = 0; i < singleSided; ++i)
+		{
+			iIMDPoly back = part->polys[i];
+			std::swap(back.pindex[1], back.pindex[2]);
+			std::swap(back.texCoord[1], back.texCoord[2]);
+			back.normal = -back.normal;
+			part->polys.push_back(back);
+			if (!part->cornerNormals.empty())
+			{
+				const Vector3f *front = &part->cornerNormals[i * 3];
+				const Vector3f reversed[3] = {-front[0], -front[2], -front[1]};
+				part->cornerNormals.insert(part->cornerNormals.end(), reversed, reversed + 3);
+			}
+		}
+	}
+
+	finishModelPart(*part, source, true);
+	return part;
+}
+
+std::unique_ptr<iIMDShape> iV_DisplayModelFromPolys(const iIMDShape &source, std::vector<Vector3f> points, std::vector<iIMDPoly> polys, std::vector<Vector3f> cornerNormals, bool normalMap)
+{
+	ASSERT_OR_RETURN(nullptr, !polys.empty() && polys.size() <= MAX_PIE_POLYGONS, "Invalid polygon count %zu", polys.size());
+	for (const iIMDPoly &poly : polys)
+	{
+		for (uint32_t index : poly.pindex)
+		{
+			ASSERT_OR_RETURN(nullptr, index < points.size(), "Invalid point %" PRIu32 " of %zu", index, points.size());
+		}
+	}
+	auto part = std::make_unique<iIMDShape>();
+	part->points = std::move(points);
+	part->polys = std::move(polys);
+	part->pShadowPoints = &part->points;
+	part->pShadowPolys = &part->polys;
+	part->cornerNormals = std::move(cornerNormals);
+	finishModelPart(*part, source, normalMap);
+	return part;
 }
 
 /*!
