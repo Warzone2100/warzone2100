@@ -1003,6 +1003,29 @@ int matchAIbyName(const char *name)
 	return AI_NOT_FOUND;
 }
 
+static void translateAI(AIDATA &ai)
+{
+	sstrcpy(ai.name, _(ai.nameSource.c_str()));
+	for (int i = 0; i < ARRAY_SIZE(ai.difficultyTips); i++)
+	{
+		// note that the empty string "" must never be translated
+		sstrcpy(ai.difficultyTips[i], ai.difficultyTipSources[i].empty() ? "" : _(ai.difficultyTipSources[i].c_str()));
+	}
+	sstrcpy(ai.tip, _(ai.tipSource.c_str()));
+
+	int total = ai.wins + ai.losses + ai.draws;
+	if (total)
+	{
+		float win_percentage = static_cast<float>(ai.wins) / total * 100;
+		float loss_percentage = static_cast<float>(ai.losses) / total * 100;
+		float draw_percentage = static_cast<float>(ai.draws) / total * 100;
+		sstrcat(ai.tip, "\n");
+		char statistics[127];
+		ssprintf(statistics, _("AI tournament: %3.1f%% wins, %3.1f%% losses, %3.1f%% draws"), win_percentage, loss_percentage, draw_percentage);
+		sstrcat(ai.tip, statistics);
+	}
+}
+
 void readAIs()
 {
 	char basepath[PATH_MAX];
@@ -1024,14 +1047,7 @@ void readAIs()
 		AIDATA ai;
 		aiconf.beginGroup("AI");
 
-		if (aiconf.contains("name"))
-		{
-			sstrcpy(ai.name, _(aiconf.value("name", "").toWzString().toUtf8().c_str()));
-		}
-		else
-		{
-			sstrcpy(ai.name, _("MISSING AI NAME"));
-		}
+		ai.nameSource = aiconf.contains("name") ? aiconf.value("name", "").toWzString().toUtf8() : N_("MISSING AI NAME");
 
 		sstrcpy(ai.js, aiconf.value("js", "").toWzString().toUtf8().c_str());
 
@@ -1040,38 +1056,17 @@ void readAIs()
 		{
 			if (aiconf.contains(difficultyKeys[i]))
 			{
-				sstrcpy(ai.difficultyTips[i], _(aiconf.value(difficultyKeys[i], "").toWzString().toUtf8().c_str()));
-			}
-			else
-			{
-				// note that the empty string "" must never be translated
-				sstrcpy(ai.difficultyTips[i], "");
+				ai.difficultyTipSources[i] = aiconf.value(difficultyKeys[i], "").toWzString().toUtf8();
 			}
 		}
 
-		if (aiconf.contains("tip"))
-		{
-			sstrcpy(ai.tip, _(aiconf.value("tip", "").toWzString().toUtf8().c_str()));
-		}
-		else
-		{
-			sstrcpy(ai.tip, _("MISSING AI DESCRIPTION"));
-		}
+		ai.tipSource = aiconf.contains("tip") ? aiconf.value("tip", "").toWzString().toUtf8() : N_("MISSING AI DESCRIPTION");
 
-		int wins = aiconf.value("wins", 0).toInt();
-		int losses = aiconf.value("losses", 0).toInt();
-		int draws = aiconf.value("draws", 0).toInt();
-		int total = wins + losses + draws;
-		if (total)
-		{
-			float win_percentage = static_cast<float>(wins) / total * 100;
-			float loss_percentage = static_cast<float>(losses) / total * 100;
-			float draw_percentage = static_cast<float>(draws) / total * 100;
-			sstrcat(ai.tip, "\n");
-			char statistics[127];
-			ssprintf(statistics, _("AI tournament: %3.1f%% wins, %3.1f%% losses, %3.1f%% draws"), win_percentage, loss_percentage, draw_percentage);
-			sstrcat(ai.tip, statistics);
-		}
+		ai.wins = aiconf.value("wins", 0).toInt();
+		ai.losses = aiconf.value("losses", 0).toInt();
+		ai.draws = aiconf.value("draws", 0).toInt();
+
+		translateAI(ai);
 
 		if (strcmp(ai.js, defaultSkirmishAI.c_str()) == 0)
 		{
@@ -1084,6 +1079,14 @@ void readAIs()
 		aiconf.endGroup();
 		return true; // continue
 	});
+}
+
+void retranslateAIs()
+{
+	for (AIDATA &ai : aidata)
+	{
+		translateAI(ai);
+	}
 }
 
 //sets sWRFILE form game.map
