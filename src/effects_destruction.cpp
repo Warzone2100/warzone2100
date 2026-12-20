@@ -72,7 +72,11 @@ static constexpr size_t PIECE_SHAPES = 2;
 static constexpr size_t PIECE_LIMIT = 512;
 /// Seconds a piece takes to shrink away, once it has lain long enough
 static constexpr float PIECE_RETIRE_TIME = 0.4f;
-/// How bright the structure renderer draws a structure about to be destroyed, which its fragments start from
+/// Seconds a structure takes to sink into the ground
+static constexpr float COLLAPSE_TIME = 1.8f;
+/// Collapsing structures at most: the oldest goes first
+static constexpr size_t COLLAPSE_LIMIT = 16;
+/// How bright the structure renderer draws a structure about to be destroyed, which its collapse and fragments start from
 static constexpr int STRUCTURE_DESTROYED_BRIGHTNESS = 100;
 /// How bright the renderers draw an undamaged object, which debris chip colors are made to match
 static constexpr float UNDAMAGED_BRIGHTNESS = 200.f;
@@ -147,7 +151,24 @@ struct PieceLaunch
 	int generation = 0;
 };
 
+/// A large structure sinking into the ground where it stood, tipping toward the killing hit
+struct Collapse
+{
+	const iIMDShape *model = nullptr;   ///< The first level, the others follow it
+	glm::vec3 middle = glm::vec3(0.f);  ///< Where it stood, on the ground
+	glm::quat turn = glm::quat(1.f, 0.f, 0.f, 0.f); ///< Its rotation where it stood
+	glm::vec3 tiltAxis = glm::vec3(1.f, 0.f, 0.f);
+	float tilt = 0.f;                   ///< Radians it tips over by the end
+	float depth = 0.f;                  ///< How far it sinks, its height and a little more
+	glm::vec2 halfSize = glm::vec2(0.f); ///< Half its footprint, x and drawn z
+	int colour = 0;                     ///< Player color index
+	ImpactContext material;             ///< For the dust it throws up
+	int dustBursts = 0;                 ///< Thrown so far
+	unsigned startTime = 0;
+};
+
 static std::vector<Piece> pieces;
+static std::vector<Collapse> collapses;
 
 bool destructionRemastered()
 {
@@ -539,8 +560,36 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 	const glm::vec3 middle(psStructure->pos.x, psStructure->pos.z, -psStructure->pos.y);
 	const glm::mat4 matrix = glm::translate(middle) * glm::rotate(UNDEG(-psStructure->rot.direction), glm::vec3(0.f, 1.f, 0.f));
 
-	// Which fragments it throws was chosen when its model was cut
-	StructureCut& cut = destructionStructureCut(model);
+	// A large structure collapses into the ground, throwing fragments only from its top and edges.
+	// A smaller one breaks apart. Which fragments it throws was chosen when its model was cut.
+	const StructureBounds bounds = getStructureBounds(psStructure);
+	const bool collapsing = bounds.size.x * bounds.size.y >= DESTRUCTION_COLLAPSE_TILES;
+	StructureCut& cut = destructionStructureCut(model, collapsing);
+	if (collapsing)
+	{
+		Collapse collapse;
+		collapse.model = model;
+		collapse.middle = middle;
+		collapse.turn = glm::angleAxis(UNDEG(-psStructure->rot.direction), glm::vec3(0.f, 1.f, 0.f));
+		const glm::vec3 toward = (glm::length(push) > 0.f) ? push : randomFlat(rng);
+		collapse.tiltAxis = glm::normalize(glm::cross(glm::vec3(0.f, 1.f, 0.f), toward));
+		collapse.tilt = glm::radians(4.f + 8.f * weight) * (0.8f + 0.4f * unit(rng));
+		float height = 0.f;
+		for (const iIMDShape *level = model; level != nullptr; level = level->next.get())
+		{
+			height = std::max(height, static_cast<float>(level->max.y));
+		}
+		collapse.depth = height + 16.f;
+		collapse.halfSize = glm::vec2(world_coord(bounds.size.x), world_coord(bounds.size.y)) * 0.5f;
+		collapse.colour = colour;
+		collapse.material = material;
+		collapse.startTime = effectTime;
+		if (collapses.size() >= COLLAPSE_LIMIT)
+		{
+			collapses.erase(collapses.begin());
+		}
+		collapses.push_back(collapse);
+	}
 	for (CutFragment& fragment : cut.fragments)
 	{
 		const PieceModel piece = {destructionFragmentModel(fragment), matrix};
@@ -574,6 +623,32 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 		if (!level->connectors.empty())
 		{
 			throwStructureTurrets(psStructure, level, matrix, push, weight, colour, material, effectTime, rng);
+		}
+	}
+}
+
+/// Queues the collapsing structures, and forgets those that have sunk away
+static void drawCollapses(const glm::mat4& viewMatrix, unsigned now)
+{
+	collapses.erase(std::remove_if(collapses.begin(), collapses.end(), [now](const Collapse& collapse) {
+		return static_cast<float>(static_cast<int32_t>(now - collapse.startTime)) / 1000.f > COLLAPSE_TIME;
+	}), collapses.end());
+	for (const Collapse& collapse : collapses)
+	{
+		if (!hasStarted(collapse.startTime, now))
+		{
+			continue;
+		}
+		const float t = std::clamp(static_cast<float>(static_cast<int32_t>(now - collapse.startTime)) / 1000.f / COLLAPSE_TIME, 0.f, 1.f);
+		// It shudders, then sinks faster and faster while tipping over, darkening with dust
+		const float shudder = (t < 0.2f) ? 2.f * std::sin(t * 90.f) * (1.f - t / 0.2f) : 0.f;
+		const glm::vec3 position = collapse.middle + glm::vec3(shudder, -collapse.depth * t * t, 0.f);
+		const float tip = collapse.tilt * t * t * (3.f - 2.f * t);
+		const glm::mat4 matrix = glm::translate(position) * glm::mat4_cast(glm::angleAxis(tip, collapse.tiltAxis) * collapse.turn);
+		const PIELIGHT brightness = pal_SetBrightness(static_cast<UBYTE>(STRUCTURE_DESTROYED_BRIGHTNESS - 40.f * t));
+		for (const iIMDShape *level = collapse.model; level != nullptr; level = level->next.get())
+		{
+			pie_Draw3DShape(level, 0, collapse.colour, brightness, pie_SHADOW, 0, matrix, viewMatrix);
 		}
 	}
 }
@@ -647,6 +722,30 @@ void destructionUpdate()
 {
 	const unsigned now = graphicsTime;
 	destructionModelsCollect();
+
+	// A collapsing structure throws up dust around its footprint as it goes down
+	for (Collapse& collapse : collapses)
+	{
+		const float t = static_cast<float>(static_cast<int32_t>(now - collapse.startTime)) / 1000.f / COLLAPSE_TIME;
+		while (collapse.dustBursts < 3 && t >= 0.15f + 0.3f * collapse.dustBursts)
+		{
+			std::mt19937 rng(collapse.startTime * 2654435761u ^ static_cast<uint32_t>(collapse.dustBursts));
+			std::uniform_real_distribution<float> unit(-1.f, 1.f);
+			for (int i = 0; i < 4; ++i)
+			{
+				// A point on the footprint's edge
+				glm::vec2 edge(unit(rng), unit(rng));
+				(i % 2 == 0 ? edge.x : edge.y) = (unit(rng) < 0.f) ? -1.f : 1.f;
+				const float x = collapse.middle.x + edge.x * collapse.halfSize.x;
+				const float z = collapse.middle.z + edge.y * collapse.halfSize.y;
+				ImpactContext dust = collapse.material;
+				dust.seed = collapse.startTime * 2654435761u ^ static_cast<uint32_t>(collapse.dustBursts * 4 + i);
+				dust.shade = (STRUCTURE_DESTROYED_BRIGHTNESS - 40.f * std::min(t, 1.f)) / UNDAMAGED_BRIGHTNESS;
+				chipsSpawnCrumble(dust, glm::vec3(x, drawnGroundHeight(x, z), z), 64.f, timeInto(collapse.startTime, COLLAPSE_TIME * (0.15f + 0.3f * static_cast<float>(collapse.dustBursts))));
+			}
+			++collapse.dustBursts;
+		}
+	}
 
 	// A piece that lands hard enough breaks there. A crumbling one sheds rubble at each contact and crumbles away at its last,
 	// and any other crumbles away when it has lain long enough. Rubble is thrown at the time each happened, so that
@@ -728,6 +827,7 @@ void destructionUpdate()
 void destructionDrawPieces(const glm::mat4& viewMatrix)
 {
 	const unsigned now = graphicsTime;
+	drawCollapses(viewMatrix, now);
 	for (const Piece& piece : pieces)
 	{
 		if (!hasStarted(piece.startTime, now))
@@ -789,4 +889,5 @@ void destructionStyleChanged()
 void destructionReset()
 {
 	pieces.clear();
+	collapses.clear();
 }

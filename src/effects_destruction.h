@@ -50,18 +50,19 @@ bool destructionRemastered();
 void destructionThrowDroid(const DROID *psDroid, const ImpactContext *kill, unsigned effectTime);
 
 /// Breaks a destroyed structure into solid fragments cut from its model (see destruction_models.h), and throws its turrets.
+/// A large one instead collapses into the ground, throwing fragments only from its top and edges.
 /// `kill`, when given, says which way and how hard the killing hit throws them.
 void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext *kill, unsigned effectTime);
 
-/// Breaks the thrown pieces that land hard, and crumbles away those that have lain long enough.
-/// Before the chips' frame begins, since it throws chips.
+/// Breaks the thrown pieces that land hard, crumbles away those that have lain long enough,
+/// and throws up dust around collapsing structures. Before the chips' frame begins, since it throws chips.
 void destructionUpdate();
 
-/// Queues the thrown pieces with the other meshes
+/// Queues the thrown pieces and collapsing structures with the other meshes, and forgets collapses that are done
 void destructionDrawPieces(const glm::mat4& viewMatrix);
 
 /// Starts cutting the models to throw when Remastered was just chosen during a match (see destruction_models.h)
 void destructionStyleChanged();
 
-/// Forgets every thrown piece (destruction_models.h keeps the cut models until the match ends)
+/// Forgets every thrown piece and collapsing structure (destruction_models.h keeps the cut models until the match ends)
 void destructionReset();
