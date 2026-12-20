@@ -1018,6 +1018,14 @@ if(WZ_BUILD_CHIP_MOTION_TEST)
 	target_link_libraries(chip_motion_test PRIVATE framework)
 endif()
 
+# Cutting a surface into solid chunks (src/fragment_mesh.cpp)
+option(WZ_BUILD_FRAGMENT_MESH_TEST "Build the fragment mesh unit test (tests/fragment_mesh_test.cpp)" OFF)
+if(WZ_BUILD_FRAGMENT_MESH_TEST)
+	add_executable(fragment_mesh_test "${PROJECT_SOURCE_DIR}/tests/fragment_mesh_test.cpp" "${PROJECT_SOURCE_DIR}/src/fragment_mesh.cpp")
+	target_include_directories(fragment_mesh_test PRIVATE "${PROJECT_SOURCE_DIR}")
+	target_link_libraries(fragment_mesh_test PRIVATE framework meshoptimizer)
+endif()
+
 # Spawn record ring bookkeeping (src/spawn_ring.h), without a GPU
 option(WZ_BUILD_SPAWN_RING_TEST "Build the spawn ring unit test (tests/spawn_ring_test.cpp)" OFF)
 if(WZ_BUILD_SPAWN_RING_TEST)

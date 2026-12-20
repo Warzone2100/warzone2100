@@ -667,6 +667,7 @@ Files: data/base/menuscene/*
        src/effects_weather.*
        src/emscripten_helpers.*
        src/fog_pass.*
+       src/fragment_mesh.*
        src/frame_render_init.*
        src/game_pipeline_prewarm.*
        src/game_world.*
@@ -817,6 +818,7 @@ Files: data/base/menuscene/*
        tests/chip_motion_test.cpp
        tests/console_test.cpp
        tests/downloadmanager_test.cpp
+       tests/fragment_mesh_test.cpp
        tests/framepacer_test.cpp
        tests/hud/compact.py
        tests/hud/compact.sh
