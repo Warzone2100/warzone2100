@@ -39,6 +39,9 @@ public:
 	virtual int64_t totalTime()              const override { return m_duration; };
 	virtual int     channels() 	             const override { return 2; };
 	virtual size_t  frequency()              const override { return 48000l; };
+	virtual bool    floatSamples()           const override { return m_floatSamples; }
+	/// Decode to float samples, which keep peaks beyond full scale instead of soft-clipping them
+	void setFloatSamples(bool floatSamples) { m_floatSamples = floatSamples; }
 	virtual ~WZOpusDecoder()
 	{
 		op_free(m_of);
@@ -66,4 +69,5 @@ private:
 //	const int m_nlinks = 1;
 //	const OpusHead *m_head = nullptr;
 	const int m_nchannels = 2;
+	bool m_floatSamples = false;
 };
