@@ -86,6 +86,8 @@ public:
 
   /** Sampling rate of the bitstream */
   virtual size_t  frequency()       const = 0;
+  /** Whether decode() gives 32-bit float samples (else 16-bit integer ones) */
+  virtual bool    floatSamples()    const { return false; }
   virtual ~WZDecoder()                      = default;
 
 };

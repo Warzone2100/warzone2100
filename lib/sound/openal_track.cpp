@@ -57,6 +57,8 @@
 static ALuint current_queue_sample = -1;
 
 static bool openal_initialized = false;
+// AL_EXT_float32: music streams decode to float buffers, so peaks beyond full scale reach OpenAL's mix
+static bool floatBuffersSupported = false;
 static const size_t bufferSize = 16 * 1024;
 static const unsigned int buffer_count = 32;
 
@@ -472,6 +474,9 @@ bool sound_InitLibrary(HRTFMode hrtf)
 	debug(LOG_SOUND, "%s", buf);
 
 	openal_initialized = true;
+#if defined(AL_EXT_float32)
+	floatBuffersSupported = (alIsExtensionPresent("AL_EXT_float32") == AL_TRUE);
+#endif
 
 #if defined(ALC_SOFT_HRTF)
 	if(alcIsExtensionPresent(device, "ALC_SOFT_HRTF"))
@@ -1142,14 +1147,22 @@ bool sound_Play3DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample)
 static int sound_fillNBuffers(ALuint* alBuffersIds, WZDecoder* decoder, size_t n, size_t buffSize)
 {
 	ASSERT_OR_RETURN(-1, n <= static_cast<size_t>(std::numeric_limits<int>::max()), "number of buffers (%zu) exceeds int::max", n);
-	static uint8_t *pcm = (uint8_t*) malloc(buffSize);
+	// (twice the size for float samples, so a buffer holds as long a stretch either way)
+	static uint8_t *pcm = (uint8_t*) malloc(buffSize * 2);
 	if (!pcm)
 	{
-		debug(LOG_ERROR, "can't allocate buff of size %zu", buffSize);
+		debug(LOG_ERROR, "can't allocate buff of size %zu", buffSize * 2);
 		return -1;
 	}
 	// Determine PCM data format
 	ALenum format = (decoder->channels() == 1) ? AL_FORMAT_MONO16 : AL_FORMAT_STEREO16;
+#if defined(AL_EXT_float32)
+	if (decoder->floatSamples())
+	{
+		format = (decoder->channels() == 1) ? AL_FORMAT_MONO_FLOAT32 : AL_FORMAT_STEREO_FLOAT32;
+		buffSize *= 2;
+	}
+#endif
 	int i = 0;
 	const int i_max = static_cast<int>(n);
 	for (; i < i_max; ++i)
@@ -1218,7 +1231,12 @@ AUDIO_STREAM *sound_PlayStream(const char* fileName, bool bufferEntireStream,
 	}
 	else if (len > 5 && (strncasecmp(fileName + len - 5, ".opus", 5) == 0))
 	{
-		decoder = WZOpusDecoder::fromFilename(fileName, bufferEntireStream);
+		WZOpusDecoder *opusDecoder = WZOpusDecoder::fromFilename(fileName, bufferEntireStream);
+		if (opusDecoder)
+		{
+			opusDecoder->setFloatSamples(floatBuffersSupported);
+		}
+		decoder = opusDecoder;
 	}
 	if (!decoder)
 	{

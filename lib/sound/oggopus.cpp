@@ -327,6 +327,8 @@ optional<size_t> WZOpusDecoder::decode(uint8_t* buffer, size_t bufferSize)
 	// sample_rate (48000/sec) * depth (2 bytes) * 120 milliseconds
 	constexpr size_t TMP_BUF = 48 * 2 * 120;
 	opus_int16 pcm[TMP_BUF];
+	float pcmFloat[TMP_BUF];
+	const size_t sampleSize = (m_floatSamples) ? sizeof(float) : sizeof(opus_int16);
 
 	size_t		bufferOffset = 0;
 	int		    samples_per_chan = 0;
@@ -336,10 +338,10 @@ optional<size_t> WZOpusDecoder::decode(uint8_t* buffer, size_t bufferSize)
 	{
 		size_t spaceLeft = bufferSize - bufferOffset;
 		ASSERT(spaceLeft <= static_cast<size_t>(std::numeric_limits<int>::max()), "spaceLeft (%zu) exceeds int::max", spaceLeft);
-		int toRead = static_cast<int>(std::min<size_t>(TMP_BUF, spaceLeft / sizeof(opus_int16)));
+		int toRead = static_cast<int>(std::min<size_t>(TMP_BUF, spaceLeft / sampleSize));
 
 		// Note: the return value is the number of *samples per channel*, not *bytes* !!
-		samples_per_chan = op_read_stereo(m_of, pcm, toRead);
+		samples_per_chan = (m_floatSamples) ? op_read_float_stereo(m_of, pcmFloat, toRead) : op_read_stereo(m_of, pcm, toRead);
 		switch (samples_per_chan)
 		{
 		case OP_HOLE:
@@ -379,6 +381,13 @@ optional<size_t> WZOpusDecoder::decode(uint8_t* buffer, size_t bufferSize)
 			break;
 		}
 		ASSERT(samples_per_chan >= 0, "Unexpected Opus error %i", samples_per_chan);
+		if (m_floatSamples)
+		{
+			const size_t bytes = static_cast<size_t>(m_nchannels * std::max(samples_per_chan, 0)) * sizeof(float);
+			memcpy(buffer + bufferOffset, pcmFloat, bytes);
+			bufferOffset += bytes;
+			continue;
+		}
 		// convert to little endian
 		for (int si = 0; si < m_nchannels * samples_per_chan; si++)
 		{
@@ -386,6 +395,6 @@ optional<size_t> WZOpusDecoder::decode(uint8_t* buffer, size_t bufferSize)
 			buffer[bufferOffset + 1] = (uint8_t)(pcm[si] >> 8 & 0xFF);
 			bufferOffset +=2;
 		}
-	} while ((samples_per_chan != 0 && bufferOffset < std::min(bufferSize, TMP_BUF)));
+	} while ((samples_per_chan != 0 && bufferOffset < std::min(bufferSize, TMP_BUF * sampleSize / sizeof(opus_int16))));
 	return bufferOffset;
 }
