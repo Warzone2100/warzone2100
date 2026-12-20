@@ -41,6 +41,7 @@
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -55,6 +56,8 @@ static constexpr float FRAGMENT_EDGE = 24.f;
 static constexpr size_t FRAGMENT_LEVEL_LIMIT = 200;
 /// Fragments thrown from one structure at most
 static constexpr size_t FRAGMENTS_THROWN = 32;
+/// Fragments thrown from a collapsing structure
+static constexpr size_t FRAGMENTS_COLLAPSING = 16;
 /// Surface area of a piece something breaks into
 static constexpr float SHARD_AREA = 900.f;
 /// A fragment's front is simplified as far as keeping it within this of where it was allows (model units)
@@ -192,10 +195,10 @@ static std::vector<size_t> spreadChoice(const std::vector<glm::vec3>& points, si
 	return chosen;
 }
 
-/// Cuts each level of a structure model into patches of about FRAGMENT_AREA of its surface, and keeps the ones it throws,
-/// spread over it. Each is closed into a slab, and broken into the pieces it breaks into.
-/// Reads the model only, so it can run on a worker.
-static StructureCut cutStructure(const iIMDShape *model)
+/// Cuts each level of a structure model into patches of about FRAGMENT_AREA of its surface, and keeps the ones it throws:
+/// from the top and edges for a collapsing structure, otherwise spread over it. Each is closed into a slab, and broken
+/// into the pieces it breaks into. Reads the model only, so it can run on a worker.
+static StructureCut cutStructure(const iIMDShape *model, bool collapses)
 {
 	struct Candidate
 	{
@@ -216,14 +219,34 @@ static StructureCut cutStructure(const iIMDShape *model)
 		}
 	}
 
-	std::vector<glm::vec3> centres;
-	for (const Candidate& candidate : candidates)
+	std::vector<size_t> chosen;
+	if (collapses)
 	{
-		centres.push_back(candidate.centre);
+		std::vector<std::pair<float, size_t>> ranked;
+		for (size_t i = 0; i < candidates.size(); ++i)
+		{
+			const glm::vec3& c = candidates[i].centre;
+			ranked.emplace_back(c.y + 0.5f * std::sqrt(c.x * c.x + c.z * c.z), i);
+		}
+		const size_t keep = std::min(FRAGMENTS_COLLAPSING, ranked.size());
+		std::partial_sort(ranked.begin(), ranked.begin() + static_cast<std::ptrdiff_t>(keep), ranked.end(), std::greater<>());
+		for (size_t i = 0; i < keep; ++i)
+		{
+			chosen.push_back(ranked[i].second);
+		}
+	}
+	else
+	{
+		std::vector<glm::vec3> centres;
+		for (const Candidate& candidate : candidates)
+		{
+			centres.push_back(candidate.centre);
+		}
+		chosen = spreadChoice(centres, FRAGMENTS_THROWN);
 	}
 
 	StructureCut cut;
-	for (size_t i : spreadChoice(centres, FRAGMENTS_THROWN))
+	for (size_t i : chosen)
 	{
 		const Candidate& candidate = candidates[i];
 		CutMesh solid = solidOf(candidate.patch, 3.f, 8.f, FRAGMENT_ERROR);
@@ -389,7 +412,7 @@ void destructionModelsBeginPreparing()
 	preparing = std::make_unique<Preparing>();
 	prepared = true;
 
-	// Every structure model the factions in play can show
+	// Every structure model the factions in play can show, with whether a structure using it collapses
 	std::unordered_set<const iIMDShape *> seen;
 	for (FactionID factionID : getEnabledFactions())
 	{
@@ -397,12 +420,13 @@ void destructionModelsBeginPreparing()
 		for (UDWORD i = 0; i < numStructureStats; ++i)
 		{
 			const STRUCTURE_STATS& stats = asStructureStats[i];
+			const bool collapses = static_cast<int>(stats.baseWidth * stats.baseBreadth) >= DESTRUCTION_COLLAPSE_TILES;
 			for (const iIMDBaseShape *base : stats.pIMD)
 			{
 				const iIMDShape *model = (base != nullptr) ? getFactionDisplayIMD(faction, base->displayModel()) : nullptr;
 				if (model != nullptr && seen.insert(model).second)
 				{
-					preparing->structures.emplace_back(model, wz::deferToBackgroundWithResult([model] { return cutStructure(model); }));
+					preparing->structures.emplace_back(model, wz::deferToBackgroundWithResult([model, collapses] { return cutStructure(model, collapses); }));
 				}
 			}
 		}
@@ -524,7 +548,7 @@ static void takePrepared(Entries& entries, Cuts& cuts, const iIMDShape *model)
 	entry->second = {};
 }
 
-StructureCut& destructionStructureCut(const iIMDShape *model)
+StructureCut& destructionStructureCut(const iIMDShape *model, bool collapses)
 {
 	if (preparing)
 	{
@@ -533,7 +557,7 @@ StructureCut& destructionStructureCut(const iIMDShape *model)
 	auto found = structureCuts.find(model);
 	if (found == structureCuts.end())
 	{
-		found = structureCuts.emplace(model, std::make_unique<StructureCut>(cutStructure(model))).first;
+		found = structureCuts.emplace(model, std::make_unique<StructureCut>(cutStructure(model, collapses))).first;
 	}
 	return *found->second;
 }

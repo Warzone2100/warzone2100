@@ -44,6 +44,9 @@
 
 struct iIMDShape;
 
+/// Structures with at least this many tiles collapse into the ground, throwing fragments only from the top and edges
+constexpr int DESTRUCTION_COLLAPSE_TILES = 4;
+
 /// Where a cut piece sits in its model's coordinates
 struct CutPlace
 {
@@ -115,7 +118,7 @@ void destructionModelsCollect();
 void destructionModelsRelease();
 
 /// The fragments a destroyed structure drawn with `model` throws. Cut now if it was not on the workers.
-StructureCut& destructionStructureCut(const iIMDShape *model);
+StructureCut& destructionStructureCut(const iIMDShape *model, bool collapses);
 
 /// A propulsion model's sides. Cut now if it was not on the workers.
 PropulsionCut& destructionPropulsionCut(const iIMDShape *model);
