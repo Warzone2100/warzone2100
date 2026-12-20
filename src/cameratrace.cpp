@@ -99,6 +99,13 @@ struct FrameRecord
 	int64_t presentId = kUnset;
 	double dtMeasured = kNaN, dt = kNaN, dtMotion = kNaN, dtPredicted = kNaN, pacePeriod = kNaN, paceDrift = kNaN;
 	int64_t paceSnapped = kUnset, paceFromPresentation = kUnset;
+
+	int glideStart = 0;
+	double glideScreenSpeed = kNaN;
+	int glideStep = 0;
+	double glideSpeedX = kNaN, glideSpeedZ = kNaN;
+	int64_t glideStepX = kUnset, glideStepZ = kUnset;
+	int64_t glideEnd = kUnset;
 };
 
 static FrameRecord cur;
@@ -149,7 +156,8 @@ static const char *columns =
 	",t_present,graphics_time,delta_graphics_time,game_time"
 	",t_realtime,real_time,delta_real_time"
 	",t_render_begin,t_audio_end,t_scene_end,t_render_end"
-	",present_id,dt_measured_ms,dt_ms,pace_period_ms,pace_snapped,pace_from_presentation,pace_drift_ms,dt_motion_ms,dt_predicted_ms";
+	",present_id,dt_measured_ms,dt_ms,pace_period_ms,pace_snapped,pace_from_presentation,pace_drift_ms,dt_motion_ms,dt_predicted_ms"
+	",glide_start,glide_screen_speed,glide_step,glide_speed_x,glide_speed_z,glide_step_x,glide_step_z,glide_end";
 
 static void writeRow(const FrameRecord &r)
 {
@@ -170,6 +178,8 @@ static void writeRow(const FrameRecord &r)
 	putInt(r.tRenderBegin); putInt(r.tAudioEnd); putInt(r.tSceneEnd); putInt(r.tRenderEnd);
 	putInt(r.presentId); putDouble(r.dtMeasured); putDouble(r.dt); putDouble(r.pacePeriod);
 	putInt(r.paceSnapped); putInt(r.paceFromPresentation); putDouble(r.paceDrift); putDouble(r.dtMotion); putDouble(r.dtPredicted);
+	putInt(r.glideStart); putDouble(r.glideScreenSpeed); putInt(r.glideStep); putDouble(r.glideSpeedX); putDouble(r.glideSpeedZ);
+	putInt(r.glideStepX); putInt(r.glideStepZ); putInt(r.glideEnd);
 	fputc('\n', outFile);
 }
 
@@ -426,6 +436,40 @@ void notifyScrollLimitHit()
 			autoPan.phaseStart = now;
 		}
 	}
+}
+
+void markGlideStart(double screenSpeed, double speedX, double speedZ)
+{
+	if (!g_enabled)
+	{
+		return;
+	}
+	cur.glideStart = 1;
+	cur.glideScreenSpeed = screenSpeed;
+	cur.glideSpeedX = speedX;
+	cur.glideSpeedZ = speedZ;
+}
+
+void markGlideStep(double speedX, double speedZ, int stepX, int stepZ)
+{
+	if (!g_enabled)
+	{
+		return;
+	}
+	cur.glideStep = 1;
+	cur.glideSpeedX = speedX;
+	cur.glideSpeedZ = speedZ;
+	cur.glideStepX = stepX;
+	cur.glideStepZ = stepZ;
+}
+
+void markGlideEnd(GlideEnd reason)
+{
+	if (!g_enabled)
+	{
+		return;
+	}
+	cur.glideEnd = static_cast<int64_t>(reason);
 }
 
 void markHeightTarget(int averageTerrainHeight, int desiredHeight)
