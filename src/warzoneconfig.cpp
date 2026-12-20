@@ -143,6 +143,7 @@ struct WARZONE_GLOBALS
 	SSR_MODE ssrMode = SSR_MODE::OFF; // screen-space reflections (default off)
 	CONTACT_SHADOWS_MODE contactShadowsMode = CONTACT_SHADOWS_MODE::OFF; // screen-space contact shadows (default off)
 	bool impactDebris = false;
+	DESTRUCTION_STYLE destructionStyle = DESTRUCTION_STYLE::CLASSIC;
 	WEATHER_STYLE weatherStyle = WEATHER_STYLE::CLASSIC;
 	EFFECTS_QUALITY effectsQuality = EFFECTS_QUALITY::HIGH;
 	// UI config
@@ -1199,6 +1200,16 @@ bool war_getImpactDebris()
 void war_setImpactDebris(bool enabled)
 {
 	warGlobs.impactDebris = enabled;
+}
+
+DESTRUCTION_STYLE war_getDestructionStyle()
+{
+	return warGlobs.destructionStyle;
+}
+
+void war_setDestructionStyle(DESTRUCTION_STYLE style)
+{
+	warGlobs.destructionStyle = style;
 }
 
 WEATHER_STYLE war_getWeatherStyle()

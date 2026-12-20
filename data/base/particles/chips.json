@@ -1,5 +1,5 @@
 {
-	"_comment": "Debris chips thrown by impacts and destruction (the Debris graphics option). Cosmetic only. See README.md in this folder.",
+	"_comment": "Debris chips thrown by impacts (the Debris graphics option) and destruction (Remastered Destruction Effects). Cosmetic only. See README.md in this folder.",
 	"version": 1,
 	"chipMaterials": {
 		"_comment": "Ground materials are darker than the terrain they come from, like freshly turned soil.",

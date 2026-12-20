@@ -158,8 +158,9 @@ static void setWeatherChoice(WeatherChoice choice)
 static OptionInfo::AvailabilityResult EffectsQualityApplies(const OptionInfo&)
 {
 	OptionInfo::AvailabilityResult result;
-	result.available = war_getImpactDebris() || (currentWeatherChoice() == WeatherChoice::Enhanced);
-	result.localizedUnavailabilityReason = _("Applies when Impact Debris is on or Weather is set to Enhanced.");
+	result.available = war_getImpactDebris() || war_getDestructionStyle() == DESTRUCTION_STYLE::REMASTERED
+		|| currentWeatherChoice() == WeatherChoice::Enhanced;
+	result.localizedUnavailabilityReason = _("Applies when Impact Debris is on, Destruction Effects is set to Remastered, or Weather is set to Enhanced.");
 	return result;
 }
 
@@ -170,17 +171,20 @@ enum class EffectsPreset
 	Custom,
 };
 
-/// Classic or Enhanced when Impact Debris, the weather style, Fog and (for Enhanced) Effects Quality match it,
+/// Classic or Enhanced when Impact Debris, Destruction Effects, the weather style, Fog and (for Enhanced) Effects Quality match it,
 /// otherwise Custom. Whether there is weather at all isn't part of either.
 static EffectsPreset currentEffectsPreset()
 {
 	const bool weatherOff = !atmosGetWeatherEnabled();
 	const bool fog = pie_GetFogEnabled();
-	if (!war_getImpactDebris() && (weatherOff || war_getWeatherStyle() == WEATHER_STYLE::CLASSIC) && !fog)
+	const DESTRUCTION_STYLE destruction = war_getDestructionStyle();
+	if (!war_getImpactDebris() && destruction == DESTRUCTION_STYLE::CLASSIC
+		&& (weatherOff || war_getWeatherStyle() == WEATHER_STYLE::CLASSIC) && !fog)
 	{
 		return EffectsPreset::Classic;
 	}
-	if (war_getImpactDebris() && (weatherOff || war_getWeatherStyle() == WEATHER_STYLE::ENHANCED) && fog
+	if (war_getImpactDebris() && destruction == DESTRUCTION_STYLE::REMASTERED
+		&& (weatherOff || war_getWeatherStyle() == WEATHER_STYLE::ENHANCED) && fog
 		&& war_getEffectsQuality() == EFFECTS_QUALITY::HIGH)
 	{
 		return EffectsPreset::Enhanced;
@@ -205,6 +209,7 @@ static void applyEffectsPreset(EffectsPreset preset)
 	}
 	const bool enhanced = (preset == EffectsPreset::Enhanced);
 	war_setImpactDebris(enhanced);
+	war_setDestructionStyle(enhanced ? DESTRUCTION_STYLE::REMASTERED : DESTRUCTION_STYLE::CLASSIC);
 	war_setWeatherStyle(enhanced ? WEATHER_STYLE::ENHANCED : WEATHER_STYLE::CLASSIC);
 	if (enhanced)
 	{
@@ -613,7 +618,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Effects:
 	result->addSection(OptionsSection(N_("Effects"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.effectsPreset", N_("Effects Preset"), N_("Sets Effects Quality, Impact Debris, Weather and Fog together. Weather that is off stays off."));
+		auto optionInfo = OptionInfo("gfx.effectsPreset", N_("Effects Preset"), N_("Sets Effects Quality, Impact Debris, Destruction Effects, Weather and Fog together. Weather that is off stays off."));
 		optionInfo.setIsPreset(true);
 		auto valueChanger = OptionsDropdown<EffectsPreset>::make(
 			[]() {
@@ -658,7 +663,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("gfx.impactDebris", N_("Impact Debris"), N_("Hits and explosions throw chips of rock, metal, concrete, etc."));
+		auto optionInfo = OptionInfo("gfx.impactDebris", N_("Impact Debris"), N_("Hits throw chips of rock, metal, concrete, etc."));
 		auto valueChanger = OptionsToggleSwitch::make(
 			[]() {
 				OptionChoices<bool> result;
@@ -671,6 +676,25 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 			},
 			[](const auto& newValue) -> bool {
 				war_setImpactDebris(newValue);
+				return true;
+			}, true
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		auto optionInfo = OptionInfo("gfx.destructionStyle", N_("Destruction Effects"), N_("How destroyed units and structures break apart. Remastered throws their parts along the hit that destroyed them."));
+		auto valueChanger = OptionsDropdown<DESTRUCTION_STYLE>::make(
+			[]() {
+				OptionChoices<DESTRUCTION_STYLE> result;
+				result.choices = {
+					{ _("Classic"), "", DESTRUCTION_STYLE::CLASSIC },
+					{ _("Remastered"), "", DESTRUCTION_STYLE::REMASTERED },
+				};
+				result.setCurrentIdxForValue(war_getDestructionStyle());
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				war_setDestructionStyle(newValue);
 				return true;
 			}, true
 		);

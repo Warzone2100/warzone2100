@@ -379,9 +379,18 @@ enum class CONTACT_SHADOWS_MODE : uint8_t
 CONTACT_SHADOWS_MODE war_getContactShadowsMode();
 void war_setContactShadowsMode(CONTACT_SHADOWS_MODE mode);
 
-/// Whether hits and destruction throw debris chips
+/// Whether hits throw debris chips
 bool war_getImpactDebris();
 void war_setImpactDebris(bool enabled);
+
+/// How destroyed units, structures and features break apart
+enum class DESTRUCTION_STYLE : uint8_t
+{
+	CLASSIC,     // generic bouncing debris (effects.cpp's gravitons)
+	REMASTERED,  // thrown along the killing hit (effects_destruction.cpp)
+};
+DESTRUCTION_STYLE war_getDestructionStyle();
+void war_setDestructionStyle(DESTRUCTION_STYLE style);
 
 /// How rain and snow are drawn, when weather is on
 enum class WEATHER_STYLE : uint8_t

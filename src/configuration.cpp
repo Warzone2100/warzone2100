@@ -1032,6 +1032,21 @@ bool loadConfig()
 	}
 	war_setImpactDebris(iniGetBool("impactDebris", false).value());
 	{
+		std::string destructionStyleValue = iniGetString("destructionStyle", "classic").value();
+		if (destructionStyleValue == "remastered")
+		{
+			war_setDestructionStyle(DESTRUCTION_STYLE::REMASTERED);
+		}
+		else
+		{
+			if (destructionStyleValue != "classic")
+			{
+				debug(LOG_WARNING, "Unsupported / invalid destructionStyle value: \"%s\"; using \"classic\"", destructionStyleValue.c_str());
+			}
+			war_setDestructionStyle(DESTRUCTION_STYLE::CLASSIC);
+		}
+	}
+	{
 		std::string weatherStyleValue = iniGetString("weatherStyle", "classic").value();
 		if (weatherStyleValue == "enhanced")
 		{
@@ -1376,6 +1391,7 @@ bool saveConfig()
 		case CONTACT_SHADOWS_MODE::HIGH: iniSetString("contactShadows", "high"); break;
 	}
 	iniSetBool("impactDebris", war_getImpactDebris());
+	iniSetString("destructionStyle", war_getDestructionStyle() == DESTRUCTION_STYLE::REMASTERED ? "remastered" : "classic");
 	iniSetString("weatherStyle", war_getWeatherStyle() == WEATHER_STYLE::ENHANCED ? "enhanced" : "classic");
 	switch (war_getEffectsQuality())
 	{

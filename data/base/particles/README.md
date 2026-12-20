@@ -8,7 +8,7 @@ Every `*.json` file in this folder is loaded in name order and merged key by key
 
 Small pieces of ground, rock, metal or wood thrown out by weapon impacts and by destroyed droids, structures and features.
 They tumble, bounce in shrinking hops, slide to rest, lie flat and sink away. The sections below are in `chips.json`.
-Players turn them on with Options → Graphics → Debris.
+Players turn on the impact chips with Options → Graphics → Debris, and the destruction chips by setting Destruction Effects to Remastered.
 
 ### `chipMaterials`
 

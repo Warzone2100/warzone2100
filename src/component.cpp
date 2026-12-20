@@ -33,6 +33,7 @@
 #include "lib/ivis_opengl/pielighting.h"
 #include "warzoneconfig.h"
 #include "effects.h"
+#include "effects_destruction.h"
 #include "intdisplay.h"
 #include "loop.h"
 #include "map.h"
@@ -1182,6 +1183,10 @@ void destroyFXDroid(DROID *psDroid, unsigned impactTime, Vector3f &velocity)
 		}
 		if (psImd == nullptr)
 		{
+			if (destructionRemastered() && !psDroid->isCyborg())
+			{
+				continue; // the Remastered destruction effects stand in for generic debris
+			}
 			psImd = getRandomDebrisImd();
 		}
 		// Tell the effect system that it needs to use this player's color for the next effect
