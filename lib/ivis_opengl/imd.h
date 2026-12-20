@@ -24,10 +24,15 @@
 
 #include "lib/framework/wzstring.h"
 #include "lib/framework/loading_task_fwd.h"
+#include "lib/framework/vector.h"
+#include <glm/vec4.hpp>
 #include <functional>
+#include <memory>
+#include <vector>
 
 class ResourceLoadingController;
 
+struct iIMDPoly;
 struct iIMDShape;
 struct iIMDBaseShape;
 struct iIMDShapeTextures;
@@ -80,6 +85,22 @@ LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller)
 /// Get filename of model pointer. This is really slow, so do not abuse for logging
 /// purposes, for example.
 const WzString &modelName(const iIMDShape *model);
+
+/// A new display model made of `polys` (indices into `source.polys`) of one level of `source`, with its textures and flags,
+/// and its corner normals and tangents if it has them.
+/// With `doubleSided`, each polygon is also added facing the other way, so a piece cut out of a model has no see-through side.
+/// Display only. Null if `polys` is empty or invalid.
+std::unique_ptr<iIMDShape> iV_DisplayModelPart(const iIMDShape &source, const std::vector<uint32_t> &polys, bool doubleSided);
+
+/// A new display model of `points` and `polys`, in `source`'s model coordinates, with `source`'s textures and flags.
+/// With `cornerNormals` (outward, three per polygon) it gets tangents, as a model with file normals does.
+/// Without `normalMap` it leaves out `source`'s normal map. Shadows use all of it. Display only. Null if `polys` is empty or invalid.
+std::unique_ptr<iIMDShape> iV_DisplayModelFromPolys(const iIMDShape &source, std::vector<Vector3f> points, std::vector<iIMDPoly> polys,
+	std::vector<Vector3f> cornerNormals = {}, bool normalMap = true);
+
+/// Tangents for separate triangles (three corners each, with outward normals), made as for a model with file normals:
+/// the direction of the texture's u in xyz and the handedness in w. Empty if they can't be made.
+std::vector<glm::vec4> iV_TriangleTangents(const std::vector<glm::vec3> &positions, const std::vector<glm::vec3> &cornerNormals, const std::vector<glm::vec2> &uvs);
 
 iIMDBaseShape *modelGet(const WzString &filename);
 

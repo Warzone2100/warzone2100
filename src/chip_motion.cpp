@@ -131,6 +131,32 @@ bool chipSolveLanding(const glm::vec3& p0, const glm::vec3& v0, float radius, fl
 	return t1 >= 0.f;
 }
 
+bool chipFollowToLanding(const glm::vec3& p0, const glm::vec3& v0, float radius, float gravity,
+                         const std::function<float (float x, float z)>& groundHeight, float& t1)
+{
+	const float step = 1.f / 60.f;
+	auto above = [&](float t) {
+		const float y = p0.y + v0.y * t - 0.5f * gravity * t * t;
+		return y - radius - groundHeight(p0.x + v0.x * t, p0.z + v0.z * t);
+	};
+	for (float t = step; t < 5.f; t += step)
+	{
+		if (above(t) <= 0.f)
+		{
+			float lo = t - step;
+			float hi = t;
+			for (int i = 0; i < 8; ++i)
+			{
+				const float middle = 0.5f * (lo + hi);
+				(above(middle) > 0.f ? lo : hi) = middle;
+			}
+			t1 = hi;
+			return true;
+		}
+	}
+	return false;
+}
+
 glm::vec2 chipGroundSlope(const std::function<float(float x, float z)>& groundHeight, float x, float z, const glm::vec2& lo, const glm::vec2& hi)
 {
 	const float d = 16.f;

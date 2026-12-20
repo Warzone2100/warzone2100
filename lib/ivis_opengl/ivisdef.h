@@ -213,6 +213,7 @@ struct iIMDShape
 	// The old rendering data
 	std::vector<Vector3f> points; // NOTE: This is used to calculate some of the values above on imd load (in _imd_calc_bounds)
 	std::vector<iIMDPoly> polys;
+	std::vector<Vector3f> cornerNormals; ///< Outward, from the model file: three per polygon, at its corners. Empty if the file has none.
 
 	// Data used for stencil shadows
 	std::vector<Vector3f> altShadowPoints;

@@ -28,10 +28,599 @@
 #include "effects_destruction.h"
 
 #include "lib/framework/frame.h"
+#include "lib/framework/fixedpoint.h"
+#include "lib/framework/trig.h"
+#include "lib/gamelib/gtime.h"
+#include "lib/ivis_opengl/ivisdef.h"
+#include "lib/ivis_opengl/piedef.h"
+#include "lib/ivis_opengl/piedraw.h"
+#include "lib/ivis_opengl/piepalette.h"
+#include "chip_motion.h"
+#include "destruction_models.h"
+#include "effects_chips.h"
+#include "component.h"
+#include "droiddef.h"
+#include "game_world.h"
+#include "main.h"
+#include "map.h"
+#include "stats.h"
+#include "structure.h"
 #include "warzoneconfig.h"
+#include "weapon_effects.h"
 #include "wrappers.h"
+
+#include <algorithm>
+#include <array>
+#include <cfloat>
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <random>
+#include <utility>
+#include <vector>
+#ifndef GLM_ENABLE_EXPERIMENTAL
+	#define GLM_ENABLE_EXPERIMENTAL
+#endif
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtx/quaternion.hpp>
+#include <glm/gtx/transform.hpp>
+
+/// Models of one piece, at most: a turret's mount and its weapon
+static constexpr size_t PIECE_SHAPES = 2;
+/// Live pieces at most: past it the oldest goes
+static constexpr size_t PIECE_LIMIT = 512;
+/// Seconds a piece takes to shrink away, once it has lain long enough
+static constexpr float PIECE_RETIRE_TIME = 0.4f;
+/// How bright the renderers draw an undamaged object, which debris chip colors are made to match
+static constexpr float UNDAMAGED_BRIGHTNESS = 200.f;
+/// Seconds a piece that lands in water takes to go under
+static constexpr float PIECE_SINK_TIME = 0.5f;
+/// Seconds a piece spends bouncing after it first lands, about
+static constexpr float PIECE_HOPS_TIME = 0.8f;
+/// A piece thrown off an object breaks into smaller ones when it first lands at least this fast, units/s
+static constexpr float PIECE_BREAK_SPEED = 230.f;
+/// and is at least this big across
+static constexpr float PIECE_BREAK_SIZE = 20.f;
+/// Seconds a piece that comes down too softly to bounce takes to turn onto its side
+static constexpr float PIECE_SOFT_SETTLE_TIME = 0.4f;
+
+struct PieceModel
+{
+	const iIMDShape *shape = nullptr;
+	glm::mat4 matrix = glm::mat4(1.f); ///< Model to drawn coordinates at launch
+};
+
+struct Piece
+{
+	std::array<const iIMDShape *, PIECE_SHAPES> shapes = {};
+	std::array<glm::mat4, PIECE_SHAPES> local = {}; ///< Model to the piece's frame, centered on its bounds
+	size_t shapeCount = 0;
+	ChipPath path;
+	glm::quat start = glm::quat(1.f, 0.f, 0.f, 0.f); ///< Orientation at launch
+	glm::quat rest = glm::quat(1.f, 0.f, 0.f, 0.f);  ///< Orientation lying on one side on the ground
+	glm::vec3 axis = glm::vec3(1.f, 0.f, 0.f);       ///< Tumble axis
+	float sinkDepth = 0.f;
+	float size = 0.f;           ///< Its bounds' largest side
+	float life = 0.f;           ///< Seconds before it crumbles away
+	bool softLanding = false;   ///< Comes down too softly to bounce: turns onto its side after landing
+	bool sinkAtLanding = false; ///< Lands in water, and goes under there
+	bool hitsStructure = false; ///< Comes down on a structure, and crumbles against it at the end of its life
+	bool breaks = false;        ///< Lands hard enough to break into smaller pieces
+	Shards *shards = nullptr;   ///< What a piece of one model breaks into, if anything
+	int generation = 0;         ///< 0 when thrown off the object, 1 when broken off a piece
+	int colour = 0;             ///< Player color index
+	PIELIGHT brightness;
+	ImpactContext material;     ///< The object it came from, for the rubble it crumbles into
+	unsigned startTime = 0;
+	bool retiring = false;      ///< Crumbling away: it has lain long enough
+	unsigned retireTime = 0;
+};
+
+/// How a piece is thrown
+struct PieceLaunch
+{
+	glm::vec3 velocity = glm::vec3(0.f);
+	float outward = 0.f;        ///< Extra speed away from the first model's origin, toward the piece's center
+	float spin = 0.f;           ///< rad/s
+	int hops = 1;
+	float groundTime = 2.f;     ///< Seconds it lies on the ground before it crumbles away
+	Shards *shards = nullptr;   ///< What a piece of one model breaks into, if anything
+	int colour = 0;             ///< Player color index
+	PIELIGHT brightness;
+	ImpactContext material;
+	int generation = 0;
+};
+
+static std::vector<Piece> pieces;
 
 bool destructionRemastered()
 {
 	return war_getDestructionStyle() == DESTRUCTION_STYLE::REMASTERED && !headlessGameMode();
+}
+
+/// A random horizontal unit vector
+static glm::vec3 randomFlat(std::mt19937& rng)
+{
+	const float a = std::uniform_real_distribution<float>(0.f, 6.2831853f)(rng);
+	return glm::vec3(std::cos(a), 0.f, std::sin(a));
+}
+
+/// The resting orientation nearest `stopped` with one side of a box of `extent` (in the piece's frame) flat on the ground,
+/// and the height of the box's middle above the ground in it. Standing on a narrow end needs to be nearer than lying on a broad side.
+static glm::quat restingPose(const glm::quat& stopped, const glm::vec3& extent, float& height)
+{
+	const glm::vec3 down(0.f, -1.f, 0.f);
+	glm::quat pose = stopped;
+	float best = FLT_MAX;
+	height = 0.5f * extent.y;
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		const float tall = extent[axis];
+		const float base = std::min(extent[(axis + 1) % 3], extent[(axis + 2) % 3]);
+		const float narrow = 0.8f * std::clamp(tall / std::max(base, 1.f) - 1.f, 0.f, 1.f);
+		for (float sign : {-1.f, 1.f})
+		{
+			glm::vec3 side(0.f);
+			side[axis] = sign;
+			const glm::vec3 facing = stopped * side;
+			const float turn = std::acos(std::clamp(glm::dot(facing, down), -1.f, 1.f));
+			if (turn + narrow < best)
+			{
+				best = turn + narrow;
+				pose = glm::rotation(facing, down) * stopped;
+				height = 0.5f * tall;
+			}
+		}
+	}
+	return glm::normalize(pose);
+}
+
+/// Seconds after launch that a piece landing on a structure's tile meets the structure
+static float structureContact(const ChipPath& path, const STRUCTURE *psStructure)
+{
+	int height = 0;
+	for (const iIMDShape *level = psStructure->sDisplay.imd ? psStructure->sDisplay.imd->displayModel() : nullptr; level != nullptr; level = level->next.get())
+	{
+		height = std::max(height, level->max.y);
+	}
+	const float top = static_cast<float>(psStructure->pos.z + height);
+	for (float age = path.t1; age > 0.f; age -= 1.f / 60.f)
+	{
+		const glm::vec3 position = chipMotion(path, age).position;
+		const int x = map_coord(static_cast<int>(position.x));
+		const int y = map_coord(static_cast<int>(-position.z));
+		if (position.y - path.radius >= top || !tileOnMap(gameWorld.map, x, y) || mapTile(gameWorld.map, x, y)->psObject != psStructure)
+		{
+			return age;
+		}
+	}
+	return path.t1; // it was thrown from inside
+}
+
+/// Launches `models` as one piece from where they are, or crumbles it there if it would land off the map
+static void launchPiece(const PieceModel *models, size_t count, const PieceLaunch& launch, unsigned effectTime, std::mt19937& rng)
+{
+	glm::vec3 velocity = launch.velocity;
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+	const glm::mat4& base = models[0].matrix;
+	const glm::mat4 toBase = glm::inverse(base);
+
+	// Bounds in the first model's frame
+	glm::vec3 lo(FLT_MAX), hi(-FLT_MAX);
+	for (size_t k = 0; k < count; ++k)
+	{
+		const glm::mat4 rel = toBase * models[k].matrix;
+		const glm::vec3 mn(models[k].shape->min);
+		const glm::vec3 mx(models[k].shape->max);
+		for (int c = 0; c < 8; ++c)
+		{
+			const glm::vec3 corner((c & 1) ? mx.x : mn.x, (c & 2) ? mx.y : mn.y, (c & 4) ? mx.z : mn.z);
+			const glm::vec3 p(rel * glm::vec4(corner, 1.f));
+			lo = glm::min(lo, p);
+			hi = glm::max(hi, p);
+		}
+	}
+	const glm::vec3 extent = hi - lo;
+	if (extent.x <= 0.f || extent.y <= 0.f || extent.z <= 0.f)
+	{
+		return;
+	}
+	const glm::vec3 centre = 0.5f * (lo + hi);
+
+	Piece piece;
+	for (size_t k = 0; k < count; ++k)
+	{
+		piece.shapes[k] = models[k].shape;
+		piece.local[k] = glm::translate(-centre) * toBase * models[k].matrix;
+	}
+	piece.shapeCount = count;
+	piece.start = glm::normalize(glm::quat_cast(glm::mat3(base)));
+
+	// Off-center pieces, like each side of the propulsion, fly away from the middle
+	const glm::vec3 offset = glm::mat3(base) * glm::vec3(centre.x, 0.f, centre.z);
+	if (glm::length(offset) > 1.f)
+	{
+		velocity += glm::normalize(offset) * launch.outward;
+	}
+
+	const float largest = std::max(extent.x, std::max(extent.y, extent.z));
+	piece.path.restRadius = centre.y - lo.y;
+	piece.path.p0 = glm::vec3(base * glm::vec4(centre, 1.f));
+	// Tumbling clear of the ground needs about a third of its size, but a piece starting lower keeps its height
+	const float ground = drawnGroundHeight(piece.path.p0.x, piece.path.p0.z);
+	piece.path.radius = std::clamp(0.35f * largest, piece.path.restRadius, std::max(piece.path.restRadius, piece.path.p0.y - ground - 1.f));
+	piece.path.p0.y = std::max(piece.path.p0.y, ground + piece.path.radius + 1.f);
+	piece.path.v0 = velocity;
+	piece.path.restitution = 0.3f;
+	piece.path.retention = 0.4f;
+	piece.path.spin = launch.spin;
+	piece.path.maxHops = launch.hops;
+	const bool lands = chipSolveLanding(piece.path.p0, piece.path.v0, piece.path.radius, CHIP_GRAVITY, drawnGroundHeight, piece.path.t1)
+		|| chipFollowToLanding(piece.path.p0, piece.path.v0, piece.path.radius, CHIP_GRAVITY, drawnGroundHeight, piece.path.t1);
+	const glm::vec2 landing(piece.path.p0.x + piece.path.v0.x * piece.path.t1, piece.path.p0.z + piece.path.v0.z * piece.path.t1);
+	if (!lands || !worldOnMap(gameWorld.map, static_cast<int>(landing.x), static_cast<int>(-landing.y)))
+	{
+		ImpactContext rubble = launch.material;
+		rubble.seed = effectTime * 2654435761u ^ static_cast<uint32_t>(pieces.size());
+		rubble.shade = launch.brightness.byte.r / UNDAMAGED_BRIGHTNESS;
+		chipsSpawnCrumble(rubble, piece.path.p0, largest, effectTime);
+		return;
+	}
+	piece.path.slope = drawnGroundSlope(landing.x, landing.y);
+	const MAPTILE *tile = mapTile(gameWorld.map, map_coord(static_cast<int>(landing.x)), map_coord(static_cast<int>(-landing.y)));
+	piece.sinkAtLanding = terrainType(tile) == TER_WATER;
+	piece.hitsStructure = !piece.sinkAtLanding && TileHasStructure(tile);
+	if (terrainType(tile) == TER_CLIFFFACE || glm::length(piece.path.slope) > 0.9f)
+	{
+		piece.path.maxHops = 0; // too steep to bounce: it slides to rest
+	}
+
+	const glm::vec3 flat(velocity.x, 0.f, velocity.z);
+	const glm::vec3 across = (glm::length(flat) > 1.f) ? glm::normalize(glm::cross(glm::vec3(0.f, 1.f, 0.f), flat)) : randomFlat(rng);
+	piece.axis = glm::normalize(across + glm::vec3(0.f, unit(rng) - 0.5f, 0.f));
+
+	// It comes to rest on whichever side is nearest to down when it stops tumbling
+	const glm::quat stopped = glm::angleAxis(chipMotion(piece.path, piece.path.t1 + 60.f).angle, piece.axis) * piece.start;
+	piece.rest = restingPose(stopped, extent, piece.path.restRadius);
+
+	// chipMotion bounces only when the ground-relative impact speed survives one bounce above the rest speed.
+	// Otherwise the piece comes down at its resting height and turns onto its side after landing.
+	const glm::vec3 v1 = piece.path.v0 - glm::vec3(0.f, CHIP_GRAVITY * piece.path.t1, 0.f);
+	const float impact = -(v1.y - glm::dot(piece.path.slope, glm::vec2(v1.x, v1.z)));
+	piece.softLanding = piece.path.maxHops == 0 || impact * piece.path.restitution < CHIP_REST_SPEED;
+	// A piece of more than one model comes apart, and a piece of one breaks into what was cut from it
+	const bool breakable = count > 1 || (launch.shards != nullptr && !launch.shards->places.empty());
+	piece.breaks = breakable && launch.generation == 0 && !piece.softLanding && !piece.sinkAtLanding && !piece.hitsStructure && impact >= PIECE_BREAK_SPEED && largest >= PIECE_BREAK_SIZE;
+	const float landingRadius = piece.softLanding ? piece.path.restRadius : std::max(piece.path.radius, piece.path.restRadius);
+	// Where it never gets that high, it rises to its resting height as it settles
+	float landingTime = 0.f;
+	if (landingRadius != piece.path.radius
+	    && chipSolveLanding(piece.path.p0, piece.path.v0, landingRadius, CHIP_GRAVITY, drawnGroundHeight, landingTime))
+	{
+		piece.path.radius = landingRadius;
+		piece.path.t1 = landingTime;
+	}
+
+	piece.sinkDepth = largest + 4.f;
+	piece.size = largest;
+	piece.life = piece.path.t1 + (piece.softLanding ? PIECE_SOFT_SETTLE_TIME : PIECE_HOPS_TIME) + launch.groundTime;
+	if (piece.hitsStructure)
+	{
+		piece.life = structureContact(piece.path, static_cast<const STRUCTURE *>(tile->psObject));
+	}
+	piece.shards = launch.shards;
+	piece.generation = launch.generation;
+	piece.colour = launch.colour;
+	piece.brightness = launch.brightness;
+	piece.material = launch.material;
+	piece.startTime = effectTime;
+
+	if (pieces.size() >= PIECE_LIMIT)
+	{
+		pieces.erase(pieces.begin());
+	}
+	pieces.push_back(piece);
+}
+
+/// The killing hit's horizontal push (drawn coordinates, unit or zero) and weight, or a moderate blast without one
+static void killPush(const ImpactContext *kill, glm::vec3& push, float& weight)
+{
+	push = glm::vec3(0.f);
+	weight = 0.3f;
+	if (kill != nullptr)
+	{
+		const glm::vec3 flat(kill->direction.x, 0.f, -kill->direction.z);
+		push = (glm::length(flat) > 0.f) ? glm::normalize(flat) : glm::vec3(0.f);
+		weight = kill->weight;
+	}
+}
+
+/// A turret's velocity: light, so it flies up and along the hit
+static glm::vec3 turretVelocity(const glm::vec3& push, float weight, std::mt19937& rng)
+{
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+	return glm::vec3(0.f, (140.f + 260.f * weight) * (0.8f + 0.4f * unit(rng)), 0.f)
+		+ push * (60.f + 300.f * weight) * (0.75f + 0.5f * unit(rng))
+		+ randomFlat(rng) * 60.f * unit(rng);
+}
+
+static float randomSpin(float lo, float hi, std::mt19937& rng)
+{
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+	return (lo + (hi - lo) * unit(rng)) * (unit(rng) < 0.5f ? -1.f : 1.f);
+}
+
+void destructionThrowDroid(const DROID *psDroid, const ImpactContext *kill, unsigned effectTime)
+{
+	if (!destructionRemastered())
+	{
+		return;
+	}
+	const std::vector<DroidPartModel> models = droidPartModels(psDroid, effectTime);
+	if (models.empty())
+	{
+		return;
+	}
+	std::mt19937 rng(psDroid->id * 2654435761u ^ effectTime);
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+
+	// Carried along at the droid's speed, and pushed along the killing hit
+	const int speed = psDroid->sMove.speed;
+	const glm::vec3 carried(iSinR(psDroid->sMove.moveDir, speed), 0.f, -iCosR(psDroid->sMove.moveDir, speed));
+	glm::vec3 push;
+	float weight;
+	killPush(kill, push, weight);
+	const int colour = getPlayerColour(psDroid->player);
+	ImpactContext material;
+	material.surface = ImpactSurface::Droid;
+	material.paint = pal_GetTeamColour(colour);
+
+	for (int part = 0; part < MAX_WEAPONS + 2; ++part)
+	{
+		std::array<PieceModel, PIECE_SHAPES> gathered;
+		size_t count = 0;
+		bool propulsion = false;
+		for (const DroidPartModel& model : models)
+		{
+			if (model.part == part && count < PIECE_SHAPES)
+			{
+				gathered[count++] = {model.shape, model.matrix};
+				propulsion = model.propulsion;
+			}
+		}
+		if (count == 0)
+		{
+			continue;
+		}
+		// The propulsion is heavy and mostly falls off to the sides, each side on its own
+		auto launch = [&](const PieceModel *pieceModels, size_t pieceCount, Shards *shards) {
+			PieceLaunch thrown;
+			thrown.velocity = carried + (propulsion
+				? glm::vec3(0.f, (70.f + 130.f * weight) * (0.8f + 0.4f * unit(rng)), 0.f)
+					+ push * (27.f + 135.f * weight) * (0.75f + 0.5f * unit(rng))
+					+ randomFlat(rng) * 60.f * unit(rng)
+				: turretVelocity(push, weight, rng));
+			thrown.outward = propulsion ? 30.f + 150.f * weight : 0.f;
+			thrown.spin = propulsion ? randomSpin(2.f, 4.f, rng) : randomSpin(4.f, 9.f, rng);
+			thrown.hops = 2;
+			thrown.groundTime = 2.5f + 1.5f * unit(rng);
+			thrown.colour = colour;
+			thrown.brightness = pal_SetBrightness(static_cast<UBYTE>(110 + 40 * unit(rng)));
+			thrown.material = material;
+			thrown.shards = shards;
+			launchPiece(pieceModels, pieceCount, thrown, effectTime, rng);
+		};
+		PropulsionCut *sides = (propulsion && count == 1) ? &destructionPropulsionCut(gathered[0].shape) : nullptr;
+		if (sides != nullptr && !sides->sides.empty())
+		{
+			for (PropulsionSide& side : sides->sides)
+			{
+				const PieceModel sideModel = {destructionSideModel(side, *gathered[0].shape), gathered[0].matrix};
+				if (sideModel.shape != nullptr)
+				{
+					launch(&sideModel, 1, &side.shards);
+				}
+			}
+		}
+		else
+		{
+			launch(gathered.data(), count, (count == 1) ? &destructionShards(gathered[0].shape) : nullptr);
+		}
+	}
+}
+
+/// Whether what was thrown at `startTime` shows yet. An object is destroyed in a game tick, which is up to a tick ahead of
+/// what is drawn, and is itself drawn until then.
+static bool hasStarted(unsigned startTime, unsigned now)
+{
+	return static_cast<int32_t>(now - startTime) >= 0;
+}
+
+/// A piece breaks where it first lands, into smaller pieces bouncing off from there, with a little rubble.
+/// A turret's mount and weapon come apart, and anything else breaks into the pieces cut from its model.
+static void breakPiece(const Piece& piece, unsigned now)
+{
+	const ChipPose pose = chipMotion(piece.path, piece.path.t1);
+	const glm::mat4 frame = glm::translate(pose.position) * glm::mat4_cast(glm::angleAxis(pose.angle, piece.axis) * piece.start);
+	std::vector<PieceModel> models;
+	if (piece.shapeCount > 1)
+	{
+		for (size_t k = 0; k < piece.shapeCount; ++k)
+		{
+			models.push_back({piece.shapes[k], frame * piece.local[k]});
+		}
+	}
+	else if (piece.shards != nullptr)
+	{
+		for (const std::unique_ptr<iIMDShape>& shard : destructionShardModels(*piece.shards))
+		{
+			models.push_back({shard.get(), frame * piece.local[0]});
+		}
+	}
+	if (models.empty())
+	{
+		Piece whole = piece;
+		whole.breaks = false;
+		pieces.push_back(whole);
+		return;
+	}
+
+	std::mt19937 rng(piece.startTime * 2654435761u ^ static_cast<uint32_t>(piece.size * 1000.f));
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+	// Its landing speed, bounced: down turns up and loses most of it, sideways keeps some
+	const glm::vec3 landing = piece.path.v0 - glm::vec3(0.f, CHIP_GRAVITY * piece.path.t1, 0.f);
+	const glm::vec3 bounce(0.45f * landing.x, 0.3f * std::abs(landing.y), 0.45f * landing.z);
+	for (const PieceModel& model : models)
+	{
+		const glm::vec3 middle = glm::vec3(model.shape->min + model.shape->max) * 0.5f;
+		const glm::vec3 centre(model.matrix * glm::vec4(middle, 1.f));
+		glm::vec3 apart(centre.x - pose.position.x, 0.f, centre.z - pose.position.z);
+		apart = (glm::length(apart) > 1.f) ? glm::normalize(apart) : randomFlat(rng);
+		PieceLaunch thrown;
+		thrown.velocity = bounce + apart * (50.f + 60.f * unit(rng)) + glm::vec3(0.f, 40.f + 40.f * unit(rng), 0.f);
+		thrown.spin = randomSpin(3.f, 8.f, rng);
+		thrown.hops = 1;
+		thrown.groundTime = 1.2f + 1.f * unit(rng);
+		thrown.colour = piece.colour;
+		thrown.brightness = piece.brightness;
+		thrown.material = piece.material;
+		thrown.generation = piece.generation + 1;
+		launchPiece(&model, 1, thrown, now, rng);
+	}
+	ImpactContext rubble = piece.material;
+	rubble.seed = piece.startTime * 2654435761u ^ now;
+	rubble.shade = piece.brightness.byte.r / UNDAMAGED_BRIGHTNESS;
+	chipsSpawnCrumble(rubble, pose.position, 0.7f * piece.size, now);
+}
+
+/// The time (as graphicsTime) `seconds` into something that started at `startTime`
+static unsigned timeInto(unsigned startTime, float seconds)
+{
+	return startTime + static_cast<unsigned>(std::lround(1000.f * seconds));
+}
+
+void destructionUpdate()
+{
+	const unsigned now = graphicsTime;
+	destructionModelsCollect();
+
+	// A piece that lands hard enough breaks there, and any other crumbles away when it has lain long enough.
+	// Rubble is thrown at the time each happened, so that what happened a while ago (ex. while fast-forwarding) leaves none.
+	std::vector<Piece> breaking;
+	auto crumble = [](const Piece& piece, const glm::vec3& position, float size, float age) {
+		const unsigned when = timeInto(piece.startTime, age);
+		ImpactContext rubble = piece.material;
+		rubble.seed = piece.startTime * 2654435761u ^ when;
+		rubble.shade = piece.brightness.byte.r / UNDAMAGED_BRIGHTNESS;
+		chipsSpawnCrumble(rubble, position, size, when);
+	};
+	auto finished = [now, &breaking, &crumble](Piece& piece) {
+		if (piece.retiring)
+		{
+			return static_cast<int32_t>(now - piece.retireTime) >= static_cast<int32_t>(1000.f * PIECE_RETIRE_TIME);
+		}
+		const float age = static_cast<float>(static_cast<int32_t>(now - piece.startTime)) / 1000.f;
+		if (piece.sinkAtLanding)
+		{
+			return age > piece.path.t1 + PIECE_SINK_TIME;
+		}
+		if (piece.breaks && age >= piece.path.t1)
+		{
+			breaking.push_back(piece);
+			return true;
+		}
+		if (age > piece.life)
+		{
+			crumble(piece, chipMotion(piece.path, piece.life).position, piece.size, piece.life);
+			if (piece.hitsStructure)
+			{
+				return true;
+			}
+			piece.retiring = true;
+			piece.retireTime = timeInto(piece.startTime, piece.life);
+		}
+		return false;
+	};
+	do
+	{
+		breaking.clear();
+		size_t kept = 0;
+		for (size_t i = 0; i < pieces.size(); ++i)
+		{
+			if (!finished(pieces[i]))
+			{
+				if (kept != i)
+				{
+					pieces[kept] = std::move(pieces[i]);
+				}
+				++kept;
+			}
+		}
+		pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(kept), pieces.end());
+		for (const Piece& piece : breaking)
+		{
+			breakPiece(piece, timeInto(piece.startTime, piece.path.t1));
+		}
+		// What they broke into may already be done too, but doesn't break again
+	} while (!breaking.empty());
+}
+
+void destructionDrawPieces(const glm::mat4& viewMatrix)
+{
+	const unsigned now = graphicsTime;
+	for (const Piece& piece : pieces)
+	{
+		if (!hasStarted(piece.startTime, now))
+		{
+			continue;
+		}
+		const float age = static_cast<float>(static_cast<int32_t>(now - piece.startTime)) / 1000.f;
+		const ChipPose pose = chipMotion(piece.path, age);
+		float settle = pose.settle;
+		if (piece.softLanding)
+		{
+			settle = pose.landed ? std::min(1.f, (age - piece.path.t1) / PIECE_SOFT_SETTLE_TIME) : 0.f;
+		}
+		settle = settle * settle * (3.f - 2.f * settle);
+		const glm::quat tumbling = glm::angleAxis(pose.angle, piece.axis) * piece.start;
+		const glm::quat orientation = glm::slerp(tumbling, piece.rest, settle);
+
+		glm::vec3 position = pose.position;
+		if (piece.softLanding && pose.landed)
+		{
+			position.y -= (piece.path.restRadius - piece.path.radius) * (1.f - settle);
+		}
+		if (piece.sinkAtLanding && age > piece.path.t1)
+		{
+			position.y -= piece.sinkDepth * std::min(1.f, (age - piece.path.t1) / PIECE_SINK_TIME);
+		}
+
+		float scale = 1.f;
+		if (piece.retiring)
+		{
+			const float gone = std::clamp(static_cast<float>(static_cast<int32_t>(now - piece.retireTime)) / (1000.f * PIECE_RETIRE_TIME), 0.f, 1.f);
+			scale = 1.f - gone * gone * (3.f - 2.f * gone);
+		}
+		position.y -= (1.f - scale) * (piece.path.radius + (piece.path.restRadius - piece.path.radius) * pose.settle);
+
+		const glm::mat4 frame = glm::translate(position) * glm::mat4_cast(orientation) * glm::scale(glm::vec3(scale));
+		for (size_t k = 0; k < piece.shapeCount; ++k)
+		{
+			pie_Draw3DShape(piece.shapes[k], 0, piece.colour, piece.brightness, pie_SHADOW, 0, frame * piece.local[k], viewMatrix);
+		}
+	}
+}
+
+void destructionStyleChanged()
+{
+	if (destructionRemastered() && GetGameMode() == GS_NORMAL && !destructionModelsPrepared())
+	{
+		destructionReset();
+		destructionModelsBeginPreparing();
+	}
+}
+
+void destructionReset()
+{
+	pieces.clear();
 }

@@ -31,6 +31,7 @@
 #include "../../display.h"
 #include "../../display3d.h"
 #include "../../scene_effect_surfaces.h"
+#include "../../effects_destruction.h"
 #include "lib/ivis_opengl/piestate.h"
 #include "../../texture.h"
 #include "lib/framework/wzapp.h"
@@ -210,6 +211,7 @@ static void applyEffectsPreset(EffectsPreset preset)
 	const bool enhanced = (preset == EffectsPreset::Enhanced);
 	war_setImpactDebris(enhanced);
 	war_setDestructionStyle(enhanced ? DESTRUCTION_STYLE::REMASTERED : DESTRUCTION_STYLE::CLASSIC);
+	destructionStyleChanged();
 	war_setWeatherStyle(enhanced ? WEATHER_STYLE::ENHANCED : WEATHER_STYLE::CLASSIC);
 	if (enhanced)
 	{
@@ -695,6 +697,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 			},
 			[](const auto& newValue) -> bool {
 				war_setDestructionStyle(newValue);
+				destructionStyleChanged();
 				return true;
 			}, true
 		);

@@ -81,4 +81,9 @@ glm::vec2 chipGroundSlope(const std::function<float(float x, float z)>& groundHe
 bool chipSolveLanding(const glm::vec3& p0, const glm::vec3& v0, float radius, float gravity,
                       const std::function<float (float x, float z)>& groundHeight, float& t1);
 
+/// Follows a path until it first meets the ground. Slower than chipSolveLanding, but also finds where one meets a hillside
+/// higher than it ever flies. Returns false if it meets no ground within a few seconds.
+bool chipFollowToLanding(const glm::vec3& p0, const glm::vec3& v0, float radius, float gravity,
+                         const std::function<float (float x, float z)>& groundHeight, float& t1);
+
 #endif // __INCLUDED_SRC_CHIP_MOTION_H__

@@ -251,6 +251,7 @@ void initEffectsSystem()
 {
 	shutdownEffectsSystem();
 	chipsReset();
+	destructionReset();
 	weatherReset();
 }
 

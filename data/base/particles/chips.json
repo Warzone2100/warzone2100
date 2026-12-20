@@ -61,6 +61,9 @@
 		},
 		"featureDestroyed": {
 			"count": [8, 14], "size": [6, 26], "speed": [160, 320], "cone": 70, "life": [2.2, 3.5], "lift": 12, "spread": 32
+		},
+		"pieceCrumbled": {
+			"count": [4, 7], "size": [4, 14], "speed": [40, 120], "cone": 80, "life": [1.2, 2.0], "lift": 4, "spread": 10
 		}
 	},
 	"chipBindings": {
@@ -77,6 +80,10 @@
 			"droid": "droidDestroyed",
 			"structure": "structureDestroyed",
 			"feature": "featureDestroyed"
+		},
+		"crumbled": {
+			"droid": "pieceCrumbled",
+			"structure": "pieceCrumbled"
 		}
 	}
 }
