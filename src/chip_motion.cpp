@@ -30,6 +30,41 @@
 #include <algorithm>
 #include <cmath>
 
+/// The hops after the first landing
+struct HopSchedule
+{
+	float e;       ///< restitution
+	float u1;      ///< impact speed relative to the ground plane
+	float a;       ///< 2 * u1 / g, the first hop's duration divided by e
+	int hops;
+	float hopsEnd; ///< time after the first landing when the last hop ends
+};
+
+static HopSchedule hopSchedule(const ChipPath& path)
+{
+	const float g = CHIP_GRAVITY;
+	HopSchedule h;
+	h.e = std::clamp(path.restitution, 0.05f, 0.8f);
+	const glm::vec3 v1 = path.v0 - glm::vec3(0.f, g * path.t1, 0.f);
+	h.u1 = -(v1.y - glm::dot(path.slope, glm::vec2(v1.x, v1.z)));
+	h.a = 2.f * std::max(h.u1, 0.f) / g;
+	h.hops = (h.u1 > CHIP_REST_SPEED)
+		? std::min(path.maxHops, static_cast<int>(std::floor(std::log(CHIP_REST_SPEED / h.u1) / std::log(h.e))))
+		: 0;
+	h.hopsEnd = h.a * h.e * (1.f - std::pow(h.e, static_cast<float>(h.hops))) / (1.f - h.e);
+	return h;
+}
+
+int chipContactTimes(const ChipPath& path, float *times, int capacity)
+{
+	const HopSchedule h = hopSchedule(path);
+	for (int k = 0; k <= h.hops && k < capacity; ++k)
+	{
+		times[k] = path.t1 + h.a * h.e * (1.f - std::pow(h.e, static_cast<float>(k))) / (1.f - h.e);
+	}
+	return h.hops + 1;
+}
+
 // Each hop is an ordinary ballistic arc in the height above the ground plane, whatever the slope,
 // because the horizontal velocity is constant within a hop.
 // With a constant restitution e the hop times form a geometric series,
@@ -43,20 +78,19 @@ ChipPose chipMotion(const ChipPath& path, float age)
 		return {pos, path.spin * age, 0.f, false};
 	}
 
-	const float e = std::clamp(path.restitution, 0.05f, 0.8f);
+	const HopSchedule schedule = hopSchedule(path);
+	const float e = schedule.e;
 	const float f = std::clamp(path.retention, 0.f, 0.95f);
 	const float s = CHIP_SPIN_RETENTION;
 	const glm::vec3 v1 = path.v0 - glm::vec3(0.f, g * path.t1, 0.f);
 	const glm::vec3 landing = path.p0 + path.v0 * path.t1 - glm::vec3(0.f, 0.5f * g * path.t1 * path.t1, 0.f);
 	const glm::vec2 v1xz(v1.x, v1.z);
 	const float groundAtLanding = landing.y - path.radius;
-	const float u1 = -(v1.y - glm::dot(path.slope, v1xz)); // impact speed relative to the ground plane
+	const float u1 = schedule.u1;
 	const float tau = age - path.t1;
-	const float a = 2.f * std::max(u1, 0.f) / g;           // 2 * u1 / g, the first hop's duration divided by e
-	const int hops = (u1 > CHIP_REST_SPEED)
-		? std::min(path.maxHops, static_cast<int>(std::floor(std::log(CHIP_REST_SPEED / u1) / std::log(e))))
-		: 0;
-	const float hopsEnd = a * e * (1.f - std::pow(e, static_cast<float>(hops))) / (1.f - e);
+	const float a = schedule.a;
+	const int hops = schedule.hops;
+	const float hopsEnd = schedule.hopsEnd;
 
 	float n, tauHop, u, settle;
 	glm::vec2 h;

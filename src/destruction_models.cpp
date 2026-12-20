@@ -33,7 +33,9 @@
 #include "lib/ivis_opengl/imd.h"
 #include "lib/ivis_opengl/ivisdef.h"
 #include "effects_destruction.h"
+#include "faction.h"
 #include "stats.h"
+#include "structure.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -45,13 +47,22 @@
 
 #include <glm/geometric.hpp>
 
-/// A model's triangles are cut down to this edge length first, so the pieces of big flat surfaces can be small
+/// Surface area of a structure fragment: about a third of a tile across
+static constexpr float FRAGMENT_AREA = 2000.f;
+/// A model's triangles are cut down to this edge length first, so fragments of big flat walls can be small
 static constexpr float FRAGMENT_EDGE = 24.f;
+/// Fragments of one model level at most
+static constexpr size_t FRAGMENT_LEVEL_LIMIT = 200;
+/// Fragments thrown from one structure at most
+static constexpr size_t FRAGMENTS_THROWN = 32;
 /// Surface area of a piece something breaks into
 static constexpr float SHARD_AREA = 900.f;
-/// A piece's front is simplified as far as keeping it within this of where it was allows (model units)
+/// A fragment's front is simplified as far as keeping it within this of where it was allows (model units)
+static constexpr float FRAGMENT_ERROR = 1.f;
+/// And a piece something breaks into, which is smaller and seen for less time
 static constexpr float SHARD_ERROR = 1.5f;
 
+static std::unordered_map<const iIMDShape *, std::unique_ptr<StructureCut>> structureCuts;
 static std::unordered_map<const iIMDShape *, std::unique_ptr<PropulsionCut>> propulsionCuts;
 static std::unordered_map<const iIMDShape *, std::unique_ptr<Shards>> partShards;
 
@@ -59,6 +70,7 @@ static std::unordered_map<const iIMDShape *, std::unique_ptr<Shards>> partShards
 struct Preparing
 {
 	std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+	std::vector<std::pair<const iIMDShape *, wz::BackgroundResult<StructureCut>>> structures;
 	std::vector<std::pair<const iIMDShape *, wz::BackgroundResult<PropulsionCut>>> propulsion;
 	std::vector<std::pair<const iIMDShape *, wz::BackgroundResult<Shards>>> parts;
 };
@@ -149,6 +161,83 @@ static void placeShards(Shards& shards)
 	{
 		shards.places.push_back(mesh.place);
 	}
+}
+
+/// The indices of `count` of `points`, spread out: the highest first, then each the one farthest from those chosen
+static std::vector<size_t> spreadChoice(const std::vector<glm::vec3>& points, size_t count)
+{
+	std::vector<size_t> chosen;
+	if (points.empty())
+	{
+		return chosen;
+	}
+	std::vector<float> nearest(points.size(), FLT_MAX);
+	size_t pick = 0;
+	for (size_t i = 1; i < points.size(); ++i)
+	{
+		if (points[i].y > points[pick].y)
+		{
+			pick = i;
+		}
+	}
+	while (chosen.size() < std::min(count, points.size()))
+	{
+		chosen.push_back(pick);
+		for (size_t i = 0; i < points.size(); ++i)
+		{
+			nearest[i] = std::min(nearest[i], glm::distance(points[i], points[pick]));
+		}
+		pick = static_cast<size_t>(std::max_element(nearest.begin(), nearest.end()) - nearest.begin());
+	}
+	return chosen;
+}
+
+/// Cuts each level of a structure model into patches of about FRAGMENT_AREA of its surface, and keeps the ones it throws,
+/// spread over it. Each is closed into a slab, and broken into the pieces it breaks into.
+/// Reads the model only, so it can run on a worker.
+static StructureCut cutStructure(const iIMDShape *model)
+{
+	struct Candidate
+	{
+		const iIMDShape *level;
+		FragmentMesh patch;
+		glm::vec3 centre;
+	};
+	std::vector<Candidate> candidates;
+	for (const iIMDShape *level = model; level != nullptr; level = level->next.get())
+	{
+		const FragmentMesh surface = fragmentSubdivide(surfaceOf(*level), FRAGMENT_EDGE);
+		const size_t count = std::clamp<size_t>(static_cast<size_t>(std::lround(fragmentArea(surface) / FRAGMENT_AREA)), 1, FRAGMENT_LEVEL_LIMIT);
+		for (const std::vector<uint32_t>& group : fragmentClusters(surface, count))
+		{
+			Candidate candidate{level, fragmentPatch(surface, group), glm::vec3(0.f)};
+			candidate.centre = boundsOf(candidate.patch).centre();
+			candidates.push_back(std::move(candidate));
+		}
+	}
+
+	std::vector<glm::vec3> centres;
+	for (const Candidate& candidate : candidates)
+	{
+		centres.push_back(candidate.centre);
+	}
+
+	StructureCut cut;
+	for (size_t i : spreadChoice(centres, FRAGMENTS_THROWN))
+	{
+		const Candidate& candidate = candidates[i];
+		CutMesh solid = solidOf(candidate.patch, 3.f, 8.f, FRAGMENT_ERROR);
+		CutFragment fragment;
+		fragment.level = candidate.level;
+		fragment.place = solid.place;
+		fragment.mesh = std::move(solid.mesh);
+		fragment.shards.source = candidate.level;
+		fragment.shards.meshes = breakSurface(candidate.patch);
+		placeShards(fragment.shards);
+		cut.fragments.push_back(std::move(fragment));
+	}
+
+	return cut;
 }
 
 /// What a whole model breaks into. Reads the model only, so it can run on a worker.
@@ -300,6 +389,25 @@ void destructionModelsBeginPreparing()
 	preparing = std::make_unique<Preparing>();
 	prepared = true;
 
+	// Every structure model the factions in play can show
+	std::unordered_set<const iIMDShape *> seen;
+	for (FactionID factionID : getEnabledFactions())
+	{
+		const FACTION *faction = getFactionByID(factionID);
+		for (UDWORD i = 0; i < numStructureStats; ++i)
+		{
+			const STRUCTURE_STATS& stats = asStructureStats[i];
+			for (const iIMDBaseShape *base : stats.pIMD)
+			{
+				const iIMDShape *model = (base != nullptr) ? getFactionDisplayIMD(faction, base->displayModel()) : nullptr;
+				if (model != nullptr && seen.insert(model).second)
+				{
+					preparing->structures.emplace_back(model, wz::deferToBackgroundWithResult([model] { return cutStructure(model); }));
+				}
+			}
+		}
+	}
+
 	// Every turret and mount, and every propulsion model with its sides
 	std::unordered_set<const iIMDShape *> parts;
 	auto part = [&parts](const iIMDBaseShape *base) {
@@ -337,6 +445,14 @@ void destructionModelsFinishPreparing()
 	}
 	std::unique_ptr<Preparing> done = std::move(preparing);
 	const auto waitStarted = std::chrono::steady_clock::now();
+	for (auto& entry : done->structures)
+	{
+		if (!entry.second.valid())
+		{
+			continue; // it was needed before the rest
+		}
+		structureCuts.emplace(entry.first, std::make_unique<StructureCut>(entry.second.take()));
+	}
 	for (auto& entry : done->propulsion)
 	{
 		if (!entry.second.valid())
@@ -355,8 +471,8 @@ void destructionModelsFinishPreparing()
 	}
 	const auto finished = std::chrono::steady_clock::now();
 	auto ms = [](std::chrono::steady_clock::duration d) { return static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(d).count()); };
-	debug(LOG_WZ, "Cut %zu propulsion and %zu turret models for the destruction effects in %lld ms, the last %lld ms waited for",
-		done->propulsion.size(), done->parts.size(), ms(finished - done->started), ms(finished - waitStarted));
+	debug(LOG_WZ, "Cut %zu structure, %zu propulsion and %zu turret models for the destruction effects in %lld ms, the last %lld ms waited for",
+		done->structures.size(), done->propulsion.size(), done->parts.size(), ms(finished - done->started), ms(finished - waitStarted));
 }
 
 void destructionModelsRelease()
@@ -367,6 +483,7 @@ void destructionModelsRelease()
 		destructionModelsFinishPreparing();
 	}
 	preparing.reset();
+	structureCuts.clear();
 	propulsionCuts.clear();
 	partShards.clear();
 	prepared = false;
@@ -386,7 +503,7 @@ void destructionModelsCollect()
 	auto ready = [](const auto& entries) {
 		return std::all_of(entries.begin(), entries.end(), [](const auto& entry) { return !entry.second.valid() || entry.second.done(); });
 	};
-	if (wz::backgroundWorkerCount() > 0 && ready(preparing->propulsion) && ready(preparing->parts))
+	if (wz::backgroundWorkerCount() > 0 && ready(preparing->structures) && ready(preparing->propulsion) && ready(preparing->parts))
 	{
 		destructionModelsFinishPreparing();
 		wz::stopIdleBackgroundWorkers();
@@ -405,6 +522,20 @@ static void takePrepared(Entries& entries, Cuts& cuts, const iIMDShape *model)
 	using Cut = typename Cuts::mapped_type::element_type;
 	cuts.emplace(model, std::make_unique<Cut>(entry->second.take()));
 	entry->second = {};
+}
+
+StructureCut& destructionStructureCut(const iIMDShape *model)
+{
+	if (preparing)
+	{
+		takePrepared(preparing->structures, structureCuts, model);
+	}
+	auto found = structureCuts.find(model);
+	if (found == structureCuts.end())
+	{
+		found = structureCuts.emplace(model, std::make_unique<StructureCut>(cutStructure(model))).first;
+	}
+	return *found->second;
 }
 
 PropulsionCut& destructionPropulsionCut(const iIMDShape *model)
@@ -433,6 +564,16 @@ Shards& destructionShards(const iIMDShape *model)
 		found = partShards.emplace(model, std::make_unique<Shards>(cutShards(model))).first;
 	}
 	return *found->second;
+}
+
+const iIMDShape *destructionFragmentModel(CutFragment& fragment)
+{
+	if (!fragment.model && !fragment.mesh.triangles.empty())
+	{
+		fragment.model = modelOfMesh(*fragment.level, fragment.mesh);
+		fragment.mesh = FragmentMesh();
+	}
+	return fragment.model.get();
 }
 
 const iIMDShape *destructionSideModel(PropulsionSide& side, const iIMDShape& propulsion)

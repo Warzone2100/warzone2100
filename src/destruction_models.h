@@ -25,10 +25,10 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 /** @file destruction_models.h
- * The models the Remastered destruction effects throw, cut from the game's own:
+ * The models the Remastered destruction effects throw, cut from the game's own: a structure's fragments,
  * each side of a propulsion model, and the smaller pieces anything thrown breaks into.
  *
- * They are cut on worker threads while a match loads, or once Remastered is chosen during one,
+ * They are cut on worker threads while a match loads, or once Remastered is chosen during one, for the factions in play,
  * and kept until it ends.
  * Each is made into a display model (and its mesh freed) the first time it is thrown.
  */
@@ -69,6 +69,22 @@ struct Shards
 	bool made = false;
 };
 
+/// A fragment a destroyed structure throws, with what it breaks into
+struct CutFragment
+{
+	const iIMDShape *level = nullptr;  ///< The model level it was cut from
+	CutPlace place;
+	FragmentMesh mesh;                 ///< Freed once it is made into a model
+	std::unique_ptr<iIMDShape> model;
+	Shards shards;
+};
+
+/// The fragments a structure drawn with one model throws when destroyed
+struct StructureCut
+{
+	std::vector<CutFragment> fragments;
+};
+
 /// One side of a propulsion model, thrown on its own
 struct PropulsionSide
 {
@@ -85,7 +101,7 @@ struct PropulsionCut
 };
 
 /// Starts cutting, on worker threads, every model the Remastered destruction effects may throw in this match:
-/// every droid turret, mount and propulsion. Nothing for Classic or headless.
+/// the structures of the factions in play, and every droid turret, mount and propulsion. Nothing for Classic or headless.
 void destructionModelsBeginPreparing();
 
 /// Waits for the cutting to finish and keeps what it cut
@@ -98,11 +114,17 @@ void destructionModelsCollect();
 /// Frees every cut model. Nothing thrown may still use them.
 void destructionModelsRelease();
 
+/// The fragments a destroyed structure drawn with `model` throws. Cut now if it was not on the workers.
+StructureCut& destructionStructureCut(const iIMDShape *model);
+
 /// A propulsion model's sides. Cut now if it was not on the workers.
 PropulsionCut& destructionPropulsionCut(const iIMDShape *model);
 
 /// What a whole thrown model breaks into. Cut now if it was not on the workers.
 Shards& destructionShards(const iIMDShape *model);
+
+/// A fragment's display model, made the first time
+const iIMDShape *destructionFragmentModel(CutFragment& fragment);
 
 /// A propulsion side's display model, made the first time
 const iIMDShape *destructionSideModel(PropulsionSide& side, const iIMDShape& propulsion);
