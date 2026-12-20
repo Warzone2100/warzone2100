@@ -517,6 +517,8 @@ public:
 		panel->initialize(first);
 		setCalcLayout([](WIDGET *widget) {
 			widget->setGeometry(0, 0, static_cast<int>(screenWidth), static_cast<int>(screenHeight));
+			// (The safe area can change without the screen's size)
+			static_cast<IntelRoot *>(widget)->layoutPanel();
 		});
 	}
 
@@ -543,15 +545,18 @@ public:
 			});
 			return;
 		}
+		const int safeWidth = width() - SAFE_LEFT - SAFE_RIGHT;
+		const int safeHeight = height() - SAFE_TOP - SAFE_BOTTOM;
 		if (panel->compact)
 		{
-			panel->setGeometry(COMPACT_MARGIN, COMPACT_MARGIN, width() - 2 * COMPACT_MARGIN, height() - 2 * COMPACT_MARGIN);
+			panel->setGeometry(SAFE_LEFT + COMPACT_MARGIN, SAFE_TOP + COMPACT_MARGIN,
+				safeWidth - 2 * COMPACT_MARGIN, safeHeight - 2 * COMPACT_MARGIN);
 			return;
 		}
 		const bool withOthers = panel->withOthers;
-		const WzSize size = panel->preferredSize(width() - 24, height() - 24 - (withOthers ? RESERVED_BOTTOM / 2 : 0));
-		const int top = withOthers ? std::max(12, (height() - RESERVED_BOTTOM - size.height()) / 2) : (height() - size.height()) / 2;
-		panel->setGeometry((width() - size.width()) / 2, top, size.width(), size.height());
+		const WzSize size = panel->preferredSize(safeWidth - 24, safeHeight - 24 - (withOthers ? RESERVED_BOTTOM / 2 : 0));
+		const int top = withOthers ? std::max(12, (safeHeight - RESERVED_BOTTOM - size.height()) / 2) : (safeHeight - size.height()) / 2;
+		panel->setGeometry(SAFE_LEFT + (safeWidth - size.width()) / 2, SAFE_TOP + top, size.width(), size.height());
 	}
 
 	void display(int xOffset, int yOffset) override
