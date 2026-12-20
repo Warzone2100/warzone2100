@@ -157,7 +157,7 @@ std::vector<uint32_t> gameSpectators()
 /// A team's label, in capitals ("TEAM A")
 std::string teamName(int32_t team)
 {
-	return astringf(_("TEAM %c"), static_cast<char>('A' + std::max(0, std::min(team, 25))));
+	return astringf(_("TEAM %c"), 'A' + std::max(0, std::min(team, 25)));
 }
 
 /// Whether any team has two players (otherwise, free for all: no team names)
