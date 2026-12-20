@@ -872,6 +872,12 @@ CHECK_CXX_SYMBOL_EXISTS(setenv "stdlib.h" HAVE_SETENV)
 CHECK_CXX_SYMBOL_EXISTS(posix_spawn "spawn.h" HAVE_POSIX_SPAWN)
 CHECK_CXX_SYMBOL_EXISTS(posix_spawnp "spawn.h" HAVE_POSIX_SPAWNP)
 CHECK_CXX_SYMBOL_EXISTS(environ "unistd.h" HAVE_ENVIRON_DECL)
+if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+	# Newer macOS SDKs declare functions (like pipe2) that are only available on newer macOS versions.
+	# By default, clang only *warns* when they are used with an older deployment target (and weak-links them),
+	# so the check would succeed - make these availability warnings errors for the following check(s).
+	set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} -Werror=unguarded-availability -Werror=unguarded-availability-new")
+endif()
 CHECK_CXX_SOURCE_COMPILES("
 	#include <unistd.h>
 	int main(void) {
