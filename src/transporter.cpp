@@ -284,6 +284,7 @@ bool intAddTransporterContents()
 	transContentForm->setHudSkinned(true);
 	parent->attach(transContentForm);
 	transContentForm->id = IDTRANS_CONTENTFORM;
+	hudNoteStatsColumnPanel(transContentForm);
 	transContentForm->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
 		psWidget->setGeometry(TRANSCONT_X, TRANSCONT_Y, TRANSCONT_WIDTH, TRANSCONT_HEIGHT);
 	}));

@@ -37,11 +37,14 @@
 #include "../hci.h"
 #include "../hci/groups.h"
 #include "../hci/objects_stats.h"
+#include "../transporter.h"
 #include "../game_world.h"
 #include "../radar.h"
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <vector>
 
 namespace
 {
@@ -256,10 +259,47 @@ size_t hudRadarMaxSize()
 	return static_cast<size_t>(static_cast<float>(safeHeight()) * RADAR_MAX_FRACTION);
 }
 
+// The panels noted as opening in the stats panel's column, and whether one is in the widget tree
+static std::vector<std::weak_ptr<WIDGET>> statsColumnPanels;
+static bool statsColumnPanelOpen = false;
+
+void hudNoteStatsColumnPanel(const std::shared_ptr<WIDGET> &panel)
+{
+	statsColumnPanels.push_back(panel);
+}
+
 int hudTransporterButtonX(int classicX)
 {
-	// Right of the stats panel's column
-	return hudCompactLayout() ? STAT_X + STAT_WIDTH + BASE_GAP : classicX;
+	// Right of the stats panel's column, while a panel is open there
+	return (hudCompactLayout() && statsColumnPanelOpen) ? STAT_X + STAT_WIDTH + BASE_GAP : classicX;
+}
+
+void hudPlaceTransporterButtons()
+{
+	// (a panel that's gone, however it was removed, has expired or has no parent)
+	bool open = false;
+	statsColumnPanels.erase(std::remove_if(statsColumnPanels.begin(), statsColumnPanels.end(),
+		[&open](const std::weak_ptr<WIDGET> &weakPanel) {
+			const auto panel = weakPanel.lock();
+			open = open || (panel != nullptr && panel->parent() != nullptr);
+			return panel == nullptr;
+		}), statsColumnPanels.end());
+	if (open == statsColumnPanelOpen)
+	{
+		return;
+	}
+	statsColumnPanelOpen = open;
+	if (!hudCompactLayout() || psWScreen == nullptr)
+	{
+		return;
+	}
+	for (UDWORD id : { IDTRANTIMER_BUTTON, IDTRANS_LAUNCH })
+	{
+		if (WIDGET *button = widgGetFromID(psWScreen, id))
+		{
+			button->callCalcLayout();
+		}
+	}
 }
 
 void hudLayoutSettingsChanged()

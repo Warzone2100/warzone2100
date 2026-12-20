@@ -31,7 +31,7 @@
  *  - the stats panel from the top of the screen down to the reticule, as many rows as fit
  *  - the groups bar one slim row of chips, the object row moved down onto the room it leaves
  *  - the radar capped at 40% of the height
- *  - the transporter's button right of the left column
+ *  - the transporter's button right of the left column, while a panel is open there
  *  Geometry only, so both skins get it.
  */
 
@@ -41,6 +41,9 @@
 #include "lib/framework/geometry.h"
 
 #include <cstddef>
+#include <memory>
+
+class WIDGET;
 
 /// The layout in use (the Layout setting, and with Auto the screen's height)
 bool hudCompactLayout();
@@ -76,6 +79,10 @@ WzRect hudGroupsPanelRect();
 size_t hudRadarMaxSize();
 /// The transporter's timer and launch buttons' left edge
 int hudTransporterButtonX(int classicX);
+/// A panel opening in the stats panel's column (the transporter's buttons make room for it while it's open)
+void hudNoteStatsColumnPanel(const std::shared_ptr<WIDGET> &panel);
+/// Each frame: lays the transporter's buttons out again when a panel in the stats panel's column opens or closes
+void hudPlaceTransporterButtons();
 
 /// The settings changed: everything is laid out again, and what the layout builds differently is rebuilt
 void hudLayoutSettingsChanged();

@@ -1223,6 +1223,8 @@ INT_RETVAL intRunWidgets()
 		intRunMissionResult();
 	}
 
+	hudPlaceTransporterButtons();
+
 	/* Run the current set of widgets */
 	std::vector<unsigned> retIDs;
 	if (!bLoadSaveUp)
@@ -2356,6 +2358,7 @@ static bool intAddDebugStatsForm(BASE_STATS **_ppsStatsList, UDWORD numStats)
 	statForm->setHudSkinned(true);
 	parent->attach(statForm);
 	statForm->id = IDSTAT_FORM;
+	hudNoteStatsColumnPanel(statForm);
 	statForm->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
 		psWidget->setGeometry(hudStatsPanelRect());
 	}));

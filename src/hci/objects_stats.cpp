@@ -580,6 +580,7 @@ void StatsForm::initialize()
 	setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
 		psWidget->setGeometry(hudStatsPanelRect());
 	}));
+	hudNoteStatsColumnPanel(shared_from_this());
 
 	addCloseButton();
 	addTabList();
