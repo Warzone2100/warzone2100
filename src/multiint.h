@@ -68,6 +68,7 @@ struct WzMultiButton : public W_BUTTON
 
 void calcBackdropLayoutForMultiplayerOptionsTitleUI(WIDGET *psWidget);
 void readAIs();	///< step 1, load AI definition files
+void retranslateAIs();
 void loadMultiScripts();	///< step 2, load the actual AI scripts
 
 /// The settings file whose "scripts" group (extra / rules scripts) the current game was started with, and the
@@ -89,6 +90,12 @@ struct AIDATA
 	char tip[255 + 128];            ///< may contain optional AI tournament data
 	char difficultyTips[5][255];    ///< optional difficulty level info
 	int assigned;                   ///< How many AIs have we assigned of this type
+	std::string nameSource;
+	std::string tipSource;
+	std::string difficultyTipSources[5];
+	int wins = 0;
+	int losses = 0;
+	int draws = 0;
 };
 const std::vector<AIDATA>& getAIData();
 

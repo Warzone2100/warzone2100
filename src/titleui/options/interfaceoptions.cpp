@@ -136,7 +136,7 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 					return false;
 				}
 				// hack to update translations of AI names and tooltips
-				readAIs();
+				retranslateAIs();
 				// call the language change handler
 				if (languageDidChangeHandler)
 				{
