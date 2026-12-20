@@ -48,6 +48,8 @@
 #include <utility>
 #include <vector>
 
+class W_EDITBOX;
+
 enum class VirtualKeyboardMode : uint8_t
 {
 	Automatic = 0,  // when a gamepad or touch is in use, unless the platform shows its own keyboard
@@ -76,6 +78,10 @@ std::vector<std::pair<std::string, WzString>> virtualKeyboardLayoutChoices();
 // Call when the player did something to enter text (ex. opened the chat), just before code focuses an edit box.
 // The next edit box to start editing within a moment counts as requested, as if the player had pressed it.
 void virtualKeyboardRequestForNextTextEntry();
+
+// Called by an edit box the player pressed (by the end of the frame, a screen that swallows input may have cleared
+// the press from the mouse state)
+void virtualKeyboardNoteEditBoxPressed(const W_EDITBOX *editBox);
 
 // Call once per frame, after game and widget code have run
 void virtualKeyboardUpdate();

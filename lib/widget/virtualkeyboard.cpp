@@ -104,6 +104,7 @@ struct VirtualKeyboardState
 	bool sessionRequested = false;  // the player asked for the keyboard (code focusing an edit box doesn't count)
 	bool sessionShown = false;
 	uint32_t physicalKeyPressCount = 0;
+	const W_EDITBOX *pressedEditBox = nullptr;  // this frame, by virtualKeyboardNoteEditBoxPressed()
 
 	bool nextSessionRequested = false;  // by virtualKeyboardRequestForNextTextEntry()
 	uint32_t nextSessionRequestExpiry = 0;
@@ -1556,11 +1557,18 @@ void virtualKeyboardRequestForNextTextEntry()
 	vk.nextSessionRequestExpiry = now + NEXT_SESSION_REQUEST_MS;
 }
 
+void virtualKeyboardNoteEditBoxPressed(const W_EDITBOX *editBox)
+{
+	state().pressedEditBox = editBox;
+}
+
 void virtualKeyboardUpdate()
 {
 	auto& vk = state();
 	notePhysicalKeyPresses();
 	auto editBox = W_EDITBOX::currentEditBox();
+	const bool editBoxPressed = editBox && vk.pressedEditBox == editBox.get();
+	vk.pressedEditBox = nullptr;
 	if (!editBox || vk.mode == VirtualKeyboardMode::System || vk.mode == VirtualKeyboardMode::Disabled)
 	{
 		hideKeyboard();
@@ -1568,8 +1576,6 @@ void virtualKeyboardUpdate()
 		return;
 	}
 
-	const bool editBoxPressed = mousePressed(MOUSE_LMB)
-		&& WzRect(editBox->screenPosX(), editBox->screenPosY(), editBox->width(), editBox->height()).contains(mouseX(), mouseY());
 	if (vk.sessionEditBox.lock() != editBox)
 	{
 		// a new editing session

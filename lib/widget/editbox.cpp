@@ -635,6 +635,7 @@ void W_EDITBOX::clicked(W_CONTEXT *psContext, WIDGET_KEY)
 	{
 		return;
 	}
+	virtualKeyboardNoteEditBoxPressed(this);
 
 	// Set cursor position to the click location.
 	setCursorPosPixels(psContext->mx - x());
