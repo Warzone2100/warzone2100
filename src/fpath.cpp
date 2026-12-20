@@ -234,7 +234,8 @@ static void fpathWaitForIdle()
 	}
 	for (auto& fence : fences)
 	{
-		fence.get();
+		// Only waiting for completion - the (dummy) result is intentionally discarded
+		(void)fence.get();
 	}
 }
 
