@@ -31,9 +31,38 @@ endif()
 set(_fullPathToThisScript "${CMAKE_SCRIPT_MODE_FILE}")
 get_filename_component(_repoBase "${_fullPathToThisScript}" DIRECTORY) # assumes configure_mac.cmake is in the base of the repo
 
+# Detect Xcode version (newer Xcode versions may raise the minimum deployment target they support)
+set(XCODE_VERSION "")
+set(XCODE_MIN_DEPLOYMENT_TARGET "")
+execute_process(
+	COMMAND xcodebuild -version
+	OUTPUT_VARIABLE _xcodebuild_version_output
+	ERROR_QUIET
+	RESULT_VARIABLE _xcodebuild_version_result
+)
+if(_xcodebuild_version_result EQUAL 0 AND _xcodebuild_version_output MATCHES "Xcode ([0-9]+(\\.[0-9]+)*)")
+	set(XCODE_VERSION "${CMAKE_MATCH_1}")
+	execute_process(COMMAND ${CMAKE_COMMAND} -E echo "++ Detected Xcode version: ${XCODE_VERSION}")
+	if(XCODE_VERSION VERSION_GREATER_EQUAL "27.0")
+		# Xcode 27+ refuses to build for macOS deployment targets < 12.0
+		set(XCODE_MIN_DEPLOYMENT_TARGET "12.0")
+	endif()
+else()
+	message(WARNING "Unable to detect Xcode version via `xcodebuild -version` - is Xcode installed and selected (xcode-select)?")
+endif()
+unset(_xcodebuild_version_output)
+unset(_xcodebuild_version_result)
+
+if(XCODE_MIN_DEPLOYMENT_TARGET AND (MIN_SUPPORTED_MACOSX_DEPLOYMENT_TARGET VERSION_LESS XCODE_MIN_DEPLOYMENT_TARGET))
+	execute_process(COMMAND ${CMAKE_COMMAND} -E echo "++ Xcode ${XCODE_VERSION} requires a minimum deployment target of ${XCODE_MIN_DEPLOYMENT_TARGET} - raising MIN_SUPPORTED_MACOSX_DEPLOYMENT_TARGET from ${MIN_SUPPORTED_MACOSX_DEPLOYMENT_TARGET}")
+	set(MIN_SUPPORTED_MACOSX_DEPLOYMENT_TARGET "${XCODE_MIN_DEPLOYMENT_TARGET}")
+endif()
+
 # Check MACOSX_DEPLOYMENT_TARGET (should be >= MIN_SUPPORTED_MACOSX_DEPLOYMENT_TARGET)
 if(DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
-	if("$ENV{MACOSX_DEPLOYMENT_TARGET}" VERSION_LESS "${MIN_SUPPORTED_MACOSX_DEPLOYMENT_TARGET}")
+	if(XCODE_MIN_DEPLOYMENT_TARGET AND ("$ENV{MACOSX_DEPLOYMENT_TARGET}" VERSION_LESS "${XCODE_MIN_DEPLOYMENT_TARGET}"))
+		message(FATAL_ERROR "Environment variable MACOSX_DEPLOYMENT_TARGET ($ENV{MACOSX_DEPLOYMENT_TARGET}) is less than ${XCODE_MIN_DEPLOYMENT_TARGET}, the minimum supported by Xcode ${XCODE_VERSION}. Set MACOSX_DEPLOYMENT_TARGET to ${XCODE_MIN_DEPLOYMENT_TARGET} or higher (or unset it), or use an older Xcode.")
+	elseif("$ENV{MACOSX_DEPLOYMENT_TARGET}" VERSION_LESS "${MIN_SUPPORTED_MACOSX_DEPLOYMENT_TARGET}")
 		message(WARNING "Environment variable MACOSX_DEPLOYMENT_TARGET ($ENV{MACOSX_DEPLOYMENT_TARGET}) is less than ${MIN_SUPPORTED_MACOSX_DEPLOYMENT_TARGET}. This configuration may not be supported.")
 	endif()
 else()
