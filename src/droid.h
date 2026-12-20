@@ -81,6 +81,7 @@ struct INITIAL_DROID_ORDERS
 };
 
 struct GameWorld;
+struct ImpactContext;
 struct WorldMapState;
 struct WorldObjectState;
 
@@ -171,7 +172,8 @@ bool droidUpdateRestore(DROID *psDroid);
 void recycleDroid(DROID *psDel);
 
 /* Remove a droid and free it's memory */
-bool destroyDroid(DROID *psDel, unsigned impactTime, GameWorld& world);
+/// `kill`, when given, says which way and how hard the killing hit throws the droid's debris
+bool destroyDroid(DROID *psDel, unsigned impactTime, GameWorld& world, const ImpactContext *kill = nullptr);
 
 /* Same as destroy droid except no graphical effects */
 void vanishDroid(DROID *psDel, WorldObjectState& objState);

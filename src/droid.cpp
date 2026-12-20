@@ -422,6 +422,10 @@ int32_t droidDamage(GameWorld& world, DROID *psDroid, PROJECTILE *psProjectile, 
 				psDroid->animationEvent = ANIM_EVENT_DYING; // set this so that removeDroidFX (called by destroyDroid) knows not to do certain effects
 			}
 		}
+		// Heat and damage over time throw the debris radially
+		ImpactContext kill;
+		const bool thrown = !isDamagePerSecond && weaponClass != WC_HEAT
+			&& makeKillContext(psProjectile, psDroid, damage, psDroid->originalBody, kill);
 		// Destroy the droid
 		debug(LOG_DEATH, "%s droid %d (%p) is toast", objInfo(psDroid), (int)psDroid->id, static_cast<void *>(psDroid));
 		// This should be sent even if multi messages are turned off, as the group message that was
@@ -429,12 +433,12 @@ int32_t droidDamage(GameWorld& world, DROID *psDroid, PROJECTILE *psProjectile, 
 		if (bMultiPlayer && !bMultiMessages)
 		{
 			bMultiMessages = true;
-			destroyDroid(psDroid, impactTime, world);
+			destroyDroid(psDroid, impactTime, world, thrown ? &kill : nullptr);
 			bMultiMessages = false;
 		}
 		else
 		{
-			destroyDroid(psDroid, impactTime, world);
+			destroyDroid(psDroid, impactTime, world, thrown ? &kill : nullptr);
 		}
 	}
 
@@ -685,7 +689,7 @@ bool removeDroidBase(DROID *psDel, WorldObjectState& objState)
 	return true;
 }
 
-static void removeDroidFX(DROID *psDel, unsigned impactTime)
+static void removeDroidFX(DROID *psDel, unsigned impactTime, const ImpactContext *kill)
 {
 	Vector3i pos;
 
@@ -728,7 +732,7 @@ static void removeDroidFX(DROID *psDel, unsigned impactTime)
 			addEffect(&pos, EFFECT_DESTRUCTION, DESTRUCTION_TYPE_DROID, false, nullptr, 0, impactTime);
 			if (!psDel->isCyborg())
 			{
-				ImpactContext object;
+				ImpactContext object = kill ? *kill : ImpactContext();
 				object.surface = ImpactSurface::Droid;
 				object.paint = pal_GetTeamColour(getPlayerColour(psDel->player));
 				object.seed = psDel->id * 2654435761u ^ impactTime;
@@ -739,7 +743,7 @@ static void removeDroidFX(DROID *psDel, unsigned impactTime)
 	}
 }
 
-bool destroyDroid(DROID *psDel, unsigned impactTime, GameWorld& world)
+bool destroyDroid(DROID *psDel, unsigned impactTime, GameWorld& world, const ImpactContext *kill)
 {
 	ASSERT(gameTime - deltaGameTime <= impactTime, "Expected %u <= %u, gameTime = %u, bad impactTime", gameTime - deltaGameTime, impactTime, gameTime);
 
@@ -764,7 +768,7 @@ bool destroyDroid(DROID *psDel, unsigned impactTime, GameWorld& world)
 		}
 	}
 
-	removeDroidFX(psDel, impactTime);
+	removeDroidFX(psDel, impactTime, kill);
 	removeDroidBase(psDel, world.objects);
 	psDel->died = impactTime;
 	return true;

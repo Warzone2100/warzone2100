@@ -30,14 +30,28 @@
 #include "weapon_effects.h"
 #include "component.h"
 #include "effects_chips.h"
+#include "effects_destruction.h"
 #include "game_world.h"
 #include "map.h"
 #include "projectiledef.h"
 #include "structure.h"
 
-ImpactContext makeImpactContext(const PROJECTILE *psObj)
+#include <algorithm>
+
+/// A hit pushes a destroyed object fully heavy at a quarter of its original body in one hit
+static constexpr float KILL_HEAVY_BODY_SHARE = 0.25f;
+/// Splash radii from a cannon's (64) to a heavy howitzer's (256) take a kill from light to fully heavy
+static constexpr float KILL_LIGHT_SPLASH_RADIUS = 64.f;
+static constexpr float KILL_HEAVY_SPLASH_RADIUS = 256.f;
+
+static Vector3f unitOrZero(const Vector3f& v)
 {
-	ImpactContext impact;
+	return (glm::length(v) > 0.f) ? glm::normalize(v) : Vector3f(0.f, 0.f, 0.f);
+}
+
+/// The projectile's travel at impact (x, height, map y), unit length, or zero
+static Vector3f projectileTravel(const PROJECTILE *psObj)
+{
 	const Position travelled = psObj->pos - psObj->prevSpacetime.pos;
 	Vector3f direction(static_cast<float>(travelled.x), static_cast<float>(travelled.z), static_cast<float>(travelled.y));
 	if (glm::length(direction) <= 0.f)
@@ -45,7 +59,13 @@ ImpactContext makeImpactContext(const PROJECTILE *psObj)
 		const Vector3i aimed = psObj->dst - psObj->src;
 		direction = Vector3f(static_cast<float>(aimed.x), static_cast<float>(aimed.z), static_cast<float>(aimed.y));
 	}
-	impact.direction = (glm::length(direction) > 0.f) ? glm::normalize(direction) : Vector3f(0.f, 0.f, 0.f);
+	return unitOrZero(direction);
+}
+
+ImpactContext makeImpactContext(const PROJECTILE *psObj)
+{
+	ImpactContext impact;
+	impact.direction = projectileTravel(psObj);
 	impact.terrainType = terrainType(mapTile(gameWorld.map, map_coord(psObj->pos.x), map_coord(psObj->pos.y)));
 	impact.seed = psObj->id * 2654435761u ^ psObj->time;
 
@@ -81,6 +101,34 @@ ImpactContext makeImpactContext(const PROJECTILE *psObj)
 		impact.shade = OBJECT_CHIP_SHADE;
 	}
 	return impact;
+}
+
+bool makeKillContext(const PROJECTILE *psProjectile, const BASE_OBJECT *target, unsigned damage, unsigned originalBody, ImpactContext& kill)
+{
+	if (psProjectile == nullptr || target == nullptr || !destructionRemastered() || !target->visibleForLocalDisplay())
+	{
+		return false;
+	}
+	if (psProjectile->psDest == target)
+	{
+		// A direct hit pushes along the shot
+		kill.direction = projectileTravel(psProjectile);
+	}
+	else
+	{
+		// Splash pushes away from the blast, and up when the blast is below
+		const Vector3i away = target->pos - psProjectile->pos;
+		kill.direction = unitOrZero(Vector3f(static_cast<float>(away.x), static_cast<float>(away.z), static_cast<float>(away.y)));
+	}
+	const float bodyShare = (originalBody > 0) ? static_cast<float>(damage) / (KILL_HEAVY_BODY_SHARE * originalBody) : 1.f;
+	float splash = 0.f;
+	if (psProjectile->psWStats != nullptr)
+	{
+		const float radius = static_cast<float>(psProjectile->psWStats->upgrade[psProjectile->player].radius);
+		splash = (radius - KILL_LIGHT_SPLASH_RADIUS) / (KILL_HEAVY_SPLASH_RADIUS - KILL_LIGHT_SPLASH_RADIUS);
+	}
+	kill.weight = std::clamp(std::max(bodyShare, splash), 0.f, 1.f);
+	return true;
 }
 
 void addWeaponEffect(const WEAPON_STATS& stats, WeaponEffectSlot slot, const Vector3i& position, unsigned effectTime, const ImpactContext* impact)
