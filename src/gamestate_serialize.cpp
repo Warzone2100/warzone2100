@@ -3577,9 +3577,9 @@ static void readDroidPass1(GameWorld &world, const nlohmann::ordered_json &j, st
 			}
 		}
 	}
-	else if (!(d->isTransporter() || d->droidType == DROID_COMMAND))
+	else if (d->psGroup != nullptr)
 	{
-		d->psGroup = nullptr;
+		d->psGroup->remove(d);
 	}
 
 	// Movement state:
@@ -3827,6 +3827,10 @@ static void readDroidListPass1(GameWorld &constructWorld, PerPlayerDroidLists &t
 		else
 		{
 			addDroid(d, targetList);
+			if (aigroup < 0 && d->psGroup != nullptr)
+			{
+				d->psGroup->remove(d);
+			}
 		}
 	}
 	// Re-establish command-group membership in the saved psList order (deferred out of pass 1). Members
