@@ -508,6 +508,8 @@ Files: data/base/menuscene/*
        data/mp/multiplay/maps/MoveBench-*/game.js
        data/mp/multiplay/maps/PathBench/game.js
        data/mp/tests/chips_*.js
+       data/mp/tests/destruction_preview.js
+       data/mp/tests/destruction_stress.js
        data/mp/tests/effects_bench.js
        data/mp/tests/movebench_blob.js
        data/mp/tests/movebench_common.js

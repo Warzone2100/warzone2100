@@ -1,0 +1,30 @@
+{
+	"challenge": {
+		"bases": 1,
+		"map": "Sk-RollingHills",
+		"maxPlayers": 4,
+		"powerLevel": 1,
+		"scavengers": "false",
+		"name": "Destruction stress test",
+		"version": 2
+	},
+	"scripts": {
+		"extra": "destruction_stress.js"
+	},
+	"player_0": {
+		"team": 0,
+		"ai": "tests/chips_idle_ai.js"
+	},
+	"player_1": {
+		"team": 1,
+		"ai": "tests/chips_idle_ai.js"
+	},
+	"player_2": {
+		"team": 2,
+		"ai": "tests/chips_idle_ai.js"
+	},
+	"player_3": {
+		"team": 3,
+		"ai": "tests/chips_idle_ai.js"
+	}
+}
