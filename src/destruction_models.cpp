@@ -37,6 +37,8 @@
 #include "stats.h"
 #include "structure.h"
 
+#include <meshoptimizer.h>
+
 #include <algorithm>
 #include <cfloat>
 #include <chrono>
@@ -60,6 +62,9 @@ static constexpr size_t FRAGMENTS_THROWN = 32;
 static constexpr size_t FRAGMENTS_COLLAPSING = 16;
 /// Surface area of a piece something breaks into
 static constexpr float SHARD_AREA = 900.f;
+/// Most vertices one structure's pieces may have. Past it, the smallest fragments lose the pieces they break into,
+/// then the smallest fragments are left out.
+static constexpr size_t STRUCTURE_PIECE_VERTICES = 16384;
 /// A fragment's front is simplified as far as keeping it within this of where it was allows (model units)
 static constexpr float FRAGMENT_ERROR = 1.f;
 /// And a piece something breaks into, which is smaller and seen for less time
@@ -195,10 +200,84 @@ static std::vector<size_t> spreadChoice(const std::vector<glm::vec3>& points, si
 	return chosen;
 }
 
+static bool assembleBatch(StructureCut& cut, BatchMesh& out);
+
+/// Trims a cut's pieces to STRUCTURE_PIECE_VERTICES, remaking its mesh if it does. False if that fails.
+static bool fitBudget(StructureCut& cut, BatchMesh& mesh)
+{
+	const size_t before = mesh.positions.size();
+	if (before <= STRUCTURE_PIECE_VERTICES)
+	{
+		return true;
+	}
+	std::vector<size_t> perPiece(mesh.pieceCount, 0);
+	for (const glm::vec4& texcoord : mesh.texcoords)
+	{
+		++perPiece[static_cast<size_t>(texcoord.z)];
+	}
+	std::vector<size_t> smallestFirst(cut.fragments.size());
+	for (size_t i = 0; i < smallestFirst.size(); ++i)
+	{
+		smallestFirst[i] = i;
+	}
+	auto size = [&cut](size_t i) { return glm::length(cut.fragments[i].place.hi - cut.fragments[i].place.lo); };
+	std::stable_sort(smallestFirst.begin(), smallestFirst.end(), [&size](size_t a, size_t b) { return size(a) < size(b); });
+
+	size_t total = before;
+	for (size_t i : smallestFirst)
+	{
+		if (total <= STRUCTURE_PIECE_VERTICES)
+		{
+			break;
+		}
+		Shards& shards = cut.fragments[i].shards;
+		for (const CutPlace& place : shards.places)
+		{
+			total -= perPiece[place.batchPiece];
+		}
+		shards.meshes.clear();
+		shards.places.clear();
+	}
+	std::vector<uint8_t> dropped(cut.fragments.size(), 0);
+	size_t left = cut.fragments.size();
+	for (size_t i : smallestFirst)
+	{
+		if (total <= STRUCTURE_PIECE_VERTICES || left <= 1)
+		{
+			break;
+		}
+		total -= perPiece[cut.fragments[i].place.batchPiece];
+		dropped[i] = 1;
+		--left;
+	}
+	size_t kept = 0;
+	for (size_t i = 0; i < cut.fragments.size(); ++i)
+	{
+		if (!dropped[i])
+		{
+			if (kept != i)
+			{
+				cut.fragments[kept] = std::move(cut.fragments[i]);
+			}
+			++kept;
+		}
+	}
+	cut.fragments.resize(kept);
+
+	mesh = BatchMesh();
+	if (!assembleBatch(cut, mesh))
+	{
+		return false;
+	}
+	debug(LOG_WZ, "Trimmed %s's destruction pieces from %zu to %zu vertices", cut.fragments.front().level->modelName.toUtf8().c_str(), before, mesh.positions.size());
+	return true;
+}
+
 /// Cuts each level of a structure model into patches of about FRAGMENT_AREA of its surface, and keeps the ones it throws:
 /// from the top and edges for a collapsing structure, otherwise spread over it. Each is closed into a slab, and broken
-/// into the pieces it breaks into. Reads the model only, so it can run on a worker.
-static StructureCut cutStructure(const iIMDShape *model, bool collapses)
+/// into the pieces it breaks into. Where pieces are drawn together, they are put in one mesh, within
+/// STRUCTURE_PIECE_VERTICES, and the pieces' own meshes freed. Reads the model only, so it can run on a worker.
+static StructureCut cutStructure(const iIMDShape *model, bool collapses, bool batched)
 {
 	struct Candidate
 	{
@@ -260,6 +339,17 @@ static StructureCut cutStructure(const iIMDShape *model, bool collapses)
 		cut.fragments.push_back(std::move(fragment));
 	}
 
+	auto mesh = std::make_unique<BatchMesh>();
+	if (batched && assembleBatch(cut, *mesh) && fitBudget(cut, *mesh))
+	{
+		for (CutFragment& fragment : cut.fragments)
+		{
+			fragment.mesh = FragmentMesh();
+			fragment.shards.meshes.clear();
+			fragment.shards.meshes.shrink_to_fit();
+		}
+		cut.mesh = std::move(mesh);
+	}
 	return cut;
 }
 
@@ -413,6 +503,7 @@ void destructionModelsBeginPreparing()
 	prepared = true;
 
 	// Every structure model the factions in play can show, with whether a structure using it collapses
+	const bool batched = destructionPiecesBatched();
 	std::unordered_set<const iIMDShape *> seen;
 	for (FactionID factionID : getEnabledFactions())
 	{
@@ -426,7 +517,7 @@ void destructionModelsBeginPreparing()
 				const iIMDShape *model = (base != nullptr) ? getFactionDisplayIMD(faction, base->displayModel()) : nullptr;
 				if (model != nullptr && seen.insert(model).second)
 				{
-					preparing->structures.emplace_back(model, wz::deferToBackgroundWithResult([model, collapses] { return cutStructure(model, collapses); }));
+					preparing->structures.emplace_back(model, wz::deferToBackgroundWithResult([model, collapses, batched] { return cutStructure(model, collapses, batched); }));
 				}
 			}
 		}
@@ -469,13 +560,16 @@ void destructionModelsFinishPreparing()
 	}
 	std::unique_ptr<Preparing> done = std::move(preparing);
 	const auto waitStarted = std::chrono::steady_clock::now();
+	size_t batchVertices = 0;
 	for (auto& entry : done->structures)
 	{
 		if (!entry.second.valid())
 		{
 			continue; // it was needed before the rest
 		}
-		structureCuts.emplace(entry.first, std::make_unique<StructureCut>(entry.second.take()));
+		auto cut = std::make_unique<StructureCut>(entry.second.take());
+		batchVertices += cut->mesh ? cut->mesh->positions.size() : 0;
+		structureCuts.emplace(entry.first, std::move(cut));
 	}
 	for (auto& entry : done->propulsion)
 	{
@@ -495,8 +589,8 @@ void destructionModelsFinishPreparing()
 	}
 	const auto finished = std::chrono::steady_clock::now();
 	auto ms = [](std::chrono::steady_clock::duration d) { return static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(d).count()); };
-	debug(LOG_WZ, "Cut %zu structure, %zu propulsion and %zu turret models for the destruction effects in %lld ms, the last %lld ms waited for",
-		done->structures.size(), done->propulsion.size(), done->parts.size(), ms(finished - done->started), ms(finished - waitStarted));
+	debug(LOG_WZ, "Cut %zu structure (%zu vertices to draw them), %zu propulsion and %zu turret models for the destruction effects in %lld ms, the last %lld ms waited for",
+		done->structures.size(), batchVertices, done->propulsion.size(), done->parts.size(), ms(finished - done->started), ms(finished - waitStarted));
 }
 
 void destructionModelsRelease()
@@ -557,7 +651,7 @@ StructureCut& destructionStructureCut(const iIMDShape *model, bool collapses)
 	auto found = structureCuts.find(model);
 	if (found == structureCuts.end())
 	{
-		found = structureCuts.emplace(model, std::make_unique<StructureCut>(cutStructure(model, collapses))).first;
+		found = structureCuts.emplace(model, std::make_unique<StructureCut>(cutStructure(model, collapses, destructionPiecesBatched()))).first;
 	}
 	return *found->second;
 }
@@ -588,6 +682,248 @@ Shards& destructionShards(const iIMDShape *model)
 		found = partShards.emplace(model, std::make_unique<Shards>(cutShards(model))).first;
 	}
 	return *found->second;
+}
+
+PieceBatch::PieceBatch() = default;
+PieceBatch::~PieceBatch() = default;
+
+/// Whether two model levels name the same textures, and read their normal maps the same way
+static bool sameTextures(const iIMDShape& a, const iIMDShape& b)
+{
+	for (size_t i = 0; i < a.tilesetTextureFiles.size(); ++i)
+	{
+		const TilesetTextureFiles& ta = a.tilesetTextureFiles[i];
+		const TilesetTextureFiles& tb = b.tilesetTextureFiles[i];
+		if (ta.texfile != tb.texfile || ta.tcmaskfile != tb.tcmaskfile || ta.normalfile != tb.normalfile || ta.specfile != tb.specfile)
+		{
+			return false;
+		}
+	}
+	return tangentSpace(a) == tangentSpace(b);
+}
+
+static bool hasNormalMap(const iIMDShape& level)
+{
+	return std::any_of(level.tilesetTextureFiles.begin(), level.tilesetTextureFiles.end(), [](const TilesetTextureFiles& files) { return !files.normalfile.empty(); });
+}
+
+/// Puts every piece of a cut into one mesh and numbers the pieces, welding corners that match.
+/// The backs and sides of the slabs weld whatever their faces' normals, and get the average of those.
+/// So do the fronts of pieces lit by an object-space normal map, as the map gives their light.
+/// False if the cut's levels can't share textures.
+static bool assembleBatch(StructureCut& cut, BatchMesh& out)
+{
+	if (cut.fragments.empty())
+	{
+		return false;
+	}
+	const iIMDShape& textured = *cut.fragments.front().level;
+	for (const CutFragment& fragment : cut.fragments)
+	{
+		if (fragment.mesh.triangles.empty() || !sameTextures(*fragment.level, textured))
+		{
+			return false;
+		}
+	}
+	out.tangentSpace = tangentSpace(textured);
+	const bool objectSpaceMap = !out.tangentSpace && hasNormalMap(textured);
+
+	// Every triangle's corners, then welded
+	enum Kind : uint8_t
+	{
+		OwnNormals,      ///< A front that keeps its normals
+		MapLitFront,     ///< A front lit by an object-space normal map, whose vertex normals hardly matter
+		BackOrSide,      ///< A slab's back or side, whose normals are averaged where corners weld
+	};
+	std::vector<glm::vec3> positions;
+	std::vector<glm::vec3> normals;
+	std::vector<glm::vec2> uvs;
+	std::vector<glm::vec3> shown;
+	std::vector<float> pieces;
+	std::vector<uint8_t> kinds;
+	uint16_t pieceCount = 0;
+	auto add = [&](const FragmentMesh& mesh, const glm::vec3& centre) {
+		out.pieceIndices.push_back(static_cast<uint32_t>(positions.size()));
+		const float piece = static_cast<float>(pieceCount++);
+		for (const FragmentTriangle& triangle : mesh.triangles)
+		{
+			if (glm::length(fragmentFacing(mesh, triangle)) <= 0.f)
+			{
+				continue;
+			}
+			for (int k = 0; k < 3; ++k)
+			{
+				positions.push_back(mesh.points[triangle.corner[k]] - centre);
+				normals.push_back(fragmentNormal(mesh, triangle, k));
+				uvs.push_back(triangle.uv[k]);
+				shown.push_back(fragmentShownNormal(mesh, triangle, k));
+				pieces.push_back(piece);
+				const bool front = glm::dot(triangle.shown[k], triangle.shown[k]) == 0.f;
+				kinds.push_back(!front ? BackOrSide : objectSpaceMap ? MapLitFront : OwnNormals);
+			}
+		}
+	};
+	for (CutFragment& fragment : cut.fragments)
+	{
+		fragment.place.batchPiece = pieceCount;
+		add(fragment.mesh, fragment.place.centre());
+	}
+	out.fragmentPieces = pieceCount;
+	for (CutFragment& fragment : cut.fragments)
+	{
+		for (size_t i = 0; i < fragment.shards.meshes.size(); ++i)
+		{
+			fragment.shards.places[i].batchPiece = pieceCount;
+			add(fragment.shards.meshes[i].mesh, fragment.shards.places[i].centre());
+		}
+	}
+	const size_t corners = positions.size();
+	out.pieceIndices.push_back(static_cast<uint32_t>(corners));
+	if (corners == 0)
+	{
+		return false;
+	}
+
+	// Corners at the same place weld when the rest matches: exactly for the piece and kind, closely for the rest
+	auto close = [](const glm::vec3& a, const glm::vec3& b) { return glm::dot(a, b) >= 0.9999f; };
+	auto sameSpot = [&](unsigned int a, unsigned int b) {
+		return pieces[a] == pieces[b] && kinds[a] == kinds[b] && std::abs(uvs[a].x - uvs[b].x) <= 1e-6f && std::abs(uvs[a].y - uvs[b].y) <= 1e-6f;
+	};
+
+	// First the corners whose normals are averaged: they share them, and what they show, where they weld
+	std::vector<unsigned int> remap(corners);
+	size_t vertexCount = meshopt_generateVertexRemapCustom(remap.data(), static_cast<const unsigned int *>(nullptr), corners, &positions[0].x, corners, sizeof(glm::vec3),
+		[&](unsigned int a, unsigned int b) { return sameSpot(a, b) && (kinds[a] != OwnNormals || close(normals[a], normals[b])); });
+	std::vector<glm::vec3> normalSum(vertexCount, glm::vec3(0.f));
+	std::vector<glm::vec3> shownSum(vertexCount, glm::vec3(0.f));
+	for (size_t i = 0; i < corners; ++i)
+	{
+		normalSum[remap[i]] += normals[i];
+		shownSum[remap[i]] += shown[i];
+	}
+	auto unit = [](const glm::vec3& sum, const glm::vec3& otherwise) {
+		const float length = glm::length(sum);
+		return (length > 1e-6f) ? sum / length : otherwise;
+	};
+	for (size_t i = 0; i < corners; ++i)
+	{
+		if (kinds[i] == OwnNormals)
+		{
+			continue;
+		}
+		normals[i] = unit(normalSum[remap[i]], normals[i]);
+		// A front shows its own surface, so its normal map is not turned
+		shown[i] = (kinds[i] == MapLitFront) ? normals[i] : unit(shownSum[remap[i]], shown[i]);
+	}
+
+	std::vector<glm::vec4> tangents;
+	if (out.tangentSpace)
+	{
+		tangents = iV_TriangleTangents(positions, normals, uvs);
+		if (tangents.size() != corners)
+		{
+			return false;
+		}
+	}
+	else
+	{
+		for (const glm::vec3& normal : shown)
+		{
+			tangents.push_back(glm::vec4(normal, 0.f));
+		}
+	}
+
+	// Then every corner, now that the averaged ones match
+	vertexCount = meshopt_generateVertexRemapCustom(remap.data(), static_cast<const unsigned int *>(nullptr), corners, &positions[0].x, corners, sizeof(glm::vec3),
+		[&](unsigned int a, unsigned int b) {
+			return sameSpot(a, b) && close(normals[a], normals[b]) && close(glm::vec3(tangents[a]), glm::vec3(tangents[b])) && tangents[a].w == tangents[b].w;
+		});
+	out.positions.assign(vertexCount, glm::vec3(0.f));
+	out.normals.assign(vertexCount, glm::vec3(0.f));
+	out.texcoords.assign(vertexCount, glm::vec4(0.f));
+	out.tangents.assign(vertexCount, glm::vec4(0.f));
+	for (size_t i = corners; i-- > 0;)
+	{
+		const unsigned int v = remap[i];
+		out.positions[v] = positions[i];
+		out.normals[v] = normals[i];
+		out.texcoords[v] = glm::vec4(uvs[i], pieces[i], 0.f);
+		out.tangents[v] = tangents[i];
+	}
+	// Each piece's triangles stay together, ordered for the vertex cache. The weld numbers the vertices in the order the
+	// corners come, so each piece's are together too.
+	out.indices.assign(remap.begin(), remap.end());
+	for (size_t piece = 0; piece < pieceCount; ++piece)
+	{
+		const auto begin = out.indices.begin() + static_cast<std::ptrdiff_t>(out.pieceIndices[piece]);
+		const auto end = out.indices.begin() + static_cast<std::ptrdiff_t>(out.pieceIndices[piece + 1]);
+		if (begin == end)
+		{
+			continue;
+		}
+		const auto range = std::minmax_element(begin, end);
+		const uint32_t first = *range.first;
+		const uint32_t count = *range.second - first + 1;
+		std::transform(begin, end, begin, [first](uint32_t index) { return index - first; });
+		meshopt_optimizeVertexCache(&*begin, &*begin, static_cast<size_t>(end - begin), count);
+		std::transform(begin, end, begin, [first](uint32_t index) { return index + first; });
+	}
+	out.pieceCount = pieceCount;
+	return true;
+}
+
+const PieceBatch *destructionStructureBatch(StructureCut& cut)
+{
+	if (cut.batchTried)
+	{
+		return cut.batch.get();
+	}
+	cut.batchTried = true;
+	std::unique_ptr<BatchMesh> made = std::move(cut.mesh);
+	if (!made)
+	{
+		// Cut where pieces were not drawn together
+		made = std::make_unique<BatchMesh>();
+		if (!assembleBatch(cut, *made) || !fitBudget(cut, *made))
+		{
+			return nullptr;
+		}
+	}
+	const BatchMesh& mesh = *made;
+
+	auto upload = [](gfx_api::buffer::usage kind, const void *data, size_t size, const char *name) {
+		std::unique_ptr<gfx_api::buffer> buffer(gfx_api::context::get().create_buffer_object(kind, gfx_api::context::buffer_storage_hint::static_draw, name));
+		if (buffer)
+		{
+			buffer->upload(size, data);
+		}
+		return buffer;
+	};
+	auto batch = std::make_unique<PieceBatch>();
+	batch->positions = upload(gfx_api::buffer::usage::vertex_buffer, mesh.positions.data(), mesh.positions.size() * sizeof(glm::vec3), "destruction piece positions");
+	batch->normals = upload(gfx_api::buffer::usage::vertex_buffer, mesh.normals.data(), mesh.normals.size() * sizeof(glm::vec3), "destruction piece normals");
+	batch->texcoords = upload(gfx_api::buffer::usage::vertex_buffer, mesh.texcoords.data(), mesh.texcoords.size() * sizeof(glm::vec4), "destruction piece texcoords");
+	batch->tangents = upload(gfx_api::buffer::usage::vertex_buffer, mesh.tangents.data(), mesh.tangents.size() * sizeof(glm::vec4), "destruction piece tangents");
+	batch->indices = upload(gfx_api::buffer::usage::index_buffer, mesh.indices.data(), mesh.indices.size() * sizeof(uint32_t), "destruction piece indices");
+	if (!batch->positions || !batch->normals || !batch->texcoords || !batch->tangents || !batch->indices)
+	{
+		return nullptr;
+	}
+	batch->pieceIndices = mesh.pieceIndices;
+	batch->pieceCount = mesh.pieceCount;
+	batch->fragmentPieces = mesh.fragmentPieces;
+	batch->tangentSpace = mesh.tangentSpace;
+	batch->textures = cut.fragments.front().level;
+
+	// Drawn from the batch from now on
+	for (CutFragment& fragment : cut.fragments)
+	{
+		fragment.mesh = FragmentMesh();
+		fragment.shards.meshes.clear();
+		fragment.shards.meshes.shrink_to_fit();
+	}
+	cut.batch = std::move(batch);
+	return cut.batch.get();
 }
 
 const iIMDShape *destructionFragmentModel(CutFragment& fragment)

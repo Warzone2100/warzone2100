@@ -1057,6 +1057,7 @@ namespace gfx_api
 	inline constexpr char kSampler_TextureSpecular[] = "TextureSpecular";
 	inline constexpr char kSampler_shadowMap[] = "shadowMap";
 	inline constexpr char kSampler_contactShadowTex[] = "contactShadowTex";
+	inline constexpr char kSampler_piecePoses[] = "piecePoses";
 	inline constexpr char kSampler_lightmap_tex[] = "lightmap_tex";
 	inline constexpr char kSampler_groundTex[] = "groundTex";
 	inline constexpr char kSampler_groundNormal[] = "groundNormal";
@@ -1704,6 +1705,10 @@ namespace gfx_api
 	constexpr std::size_t chip_a1 = 6;
 	constexpr std::size_t chip_a2 = 7;
 	constexpr std::size_t chip_a3 = 8;
+
+	// for destroyed structures' pieces: the mesh shares locations 0, 1 and 3, and the instance's origin and first pose slot
+	// take location 5 (its team color stays at instance_TeamColour)
+	constexpr std::size_t piece_instance = 5;
 
 	using notexture = std::tuple<>;
 

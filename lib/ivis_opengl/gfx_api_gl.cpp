@@ -2094,6 +2094,8 @@ static void bindUsedVertexAttribLocations(GLuint program, const std::unordered_s
 	bindIfUsed(gfx_api::chip_a1, "chipA1");
 	bindIfUsed(gfx_api::chip_a2, "chipA2");
 	bindIfUsed(gfx_api::chip_a3, "chipA3");
+	// destroyed structures' pieces (share location 5)
+	bindIfUsed(gfx_api::piece_instance, "pieceInstance");
 }
 
 void gl_pipeline_state_object::build_program(gl_context& ctx,

@@ -1034,6 +1034,14 @@ if(WZ_BUILD_SPAWN_RING_TEST)
 	target_link_libraries(spawn_ring_test PRIVATE ivis-opengl framework)
 endif()
 
+# Layout of the destruction pieces' pose texture (src/pose_slots.h)
+option(WZ_BUILD_POSE_SLOTS_TEST "Build the pose slot layout unit test (tests/pose_slots_test.cpp)" OFF)
+if(WZ_BUILD_POSE_SLOTS_TEST)
+	add_executable(pose_slots_test "${PROJECT_SOURCE_DIR}/tests/pose_slots_test.cpp")
+	target_include_directories(pose_slots_test PRIVATE "${PROJECT_SOURCE_DIR}")
+	target_link_libraries(pose_slots_test PRIVATE framework)
+endif()
+
 # On-screen keyboard layouts and typing logic (lib/widget/kblayout.cpp), against the shipped data files
 option(WZ_BUILD_VIRTUAL_KEYBOARD_TEST "Build the on-screen keyboard unit test (tests/virtual_keyboard_test.cpp)" OFF)
 if(WZ_BUILD_VIRTUAL_KEYBOARD_TEST)
