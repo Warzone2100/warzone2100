@@ -75,9 +75,20 @@ struct MeshPassContext
 	gfx_api::texture* lightmapTexture;
 };
 
-/// Registers a draw that runs right after the opaque meshes, in the scene pass and both prepass modes
-/// (not in shadow maps). Only with instanced rendering. Pass an empty function to remove it.
-void pie_SetExtraOpaqueMeshDraw(std::function<void (const MeshPassContext&)> draw);
+/// Draws added to the opaque meshes, one in each slot
+enum class ExtraMeshDraw : uint8_t
+{
+	Chips,
+	DestructionPieces,
+	Count
+};
+
+/// Registers a draw that runs right after the opaque meshes, in the scene pass and both prepass modes, and in the shadow
+/// maps too if it casts shadows. Only with instanced rendering. Pass an empty function to remove it.
+void pie_SetExtraOpaqueMeshDraw(ExtraMeshDraw slot, std::function<void (const MeshPassContext&)> draw, bool castsShadows = false);
+
+/// Whether meshes are drawn instanced, which the extra opaque mesh draws need
+bool pie_InstancedMeshRendering();
 
 void pie_StartMeshes();
 void pie_UpdateLightmap(gfx_api::texture* lightmapTexture, const glm::mat4& modelUVLightmapMatrix);

@@ -1900,6 +1900,7 @@ VkPSO::VkPSO(vk::Device _dev,
 		{
 			case gfx_api::shader_stage::tessellation_evaluation: return vk::ShaderStageFlagBits::eTessellationEvaluation;
 			case gfx_api::shader_stage::compute: return vk::ShaderStageFlagBits::eCompute;
+			case gfx_api::shader_stage::vertex: return vk::ShaderStageFlagBits::eVertex;
 			case gfx_api::shader_stage::fragment: break;
 		}
 		return vk::ShaderStageFlagBits::eFragment;
@@ -6635,10 +6636,11 @@ bool VkRoot::supportsTessellationShaders() const
 
 vk::PipelineStageFlags VkRoot::textureSamplingStages() const
 {
-	// Fragment and compute both sample VkTexture / VkTextureArray.
+	// Vertex, fragment and compute all sample VkTexture / VkTextureArray.
 	// Tessellation evaluation does too, when the device feature is enabled
 	// (that stage is invalid in a barrier otherwise).
-	vk::PipelineStageFlags stages = vk::PipelineStageFlagBits::eFragmentShader
+	vk::PipelineStageFlags stages = vk::PipelineStageFlagBits::eVertexShader
+		| vk::PipelineStageFlagBits::eFragmentShader
 		| vk::PipelineStageFlagBits::eComputeShader;
 	if (supportsTessellationShaders())
 	{
