@@ -29,6 +29,7 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/wzapp.h"
+#include "lib/framework/waitlog.h"
 #include "lib/gamelib/gtime.h"
 #include "lib/ivis_opengl/vectorimage.h"
 
@@ -406,9 +407,12 @@ void identityMarksShutdown()
 			wzSemaphorePost(workers->semaphore);
 		}
 		// a run in progress finishes first: at most a few seconds
-		for (auto *thread : workers->threads)
 		{
-			wzThreadJoin(thread);
+			WaitLog waitLog("the identity mark workers");
+			for (auto *thread : workers->threads)
+			{
+				wzThreadJoin(thread);
+			}
 		}
 		wzSemaphoreDestroy(workers->semaphore);
 		workers.reset();

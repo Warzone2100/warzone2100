@@ -45,6 +45,7 @@
 #include "src/console.h"
 #include "src/levels.h"
 #include "lib/framework/wzapp.h"
+#include "lib/framework/waitlog.h"
 
 #include <time.h>
 #include <vector>
@@ -246,6 +247,7 @@ static void screenshotSaveFinished()
 void screenShutDown()
 {
 	{
+		WaitLog waitLog("the screenshots being written");
 		std::unique_lock<std::mutex> lock(screenshotSavesMutex);
 		screenshotSavesDone.wait(lock, []() { return screenshotSavesRunning == 0; });
 	}

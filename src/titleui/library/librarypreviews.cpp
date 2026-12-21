@@ -30,6 +30,7 @@
 #include "lib/framework/file.h"
 #include "lib/framework/physfs_ext.h"
 #include "lib/framework/wzapp.h"
+#include "lib/framework/waitlog.h"
 #include "lib/ivis_opengl/gfx_api.h"
 #include "lib/ivis_opengl/png_util.h"
 #include "lib/netplay/netplay.h"
@@ -361,6 +362,7 @@ struct LibraryPreviews::Impl : public std::enable_shared_from_this<LibraryPrevie
 		wake.notify_all();
 		if (thread.joinable())
 		{
+			WaitLog waitLog("the library preview worker");
 			thread.join();
 		}
 		mapWorker.reset();

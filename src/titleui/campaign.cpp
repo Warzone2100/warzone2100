@@ -28,6 +28,7 @@
 #include "../difficulty.h"
 #include "lib/framework/physfs_ext.h"
 #include "lib/framework/wzapp.h"
+#include "lib/framework/waitlog.h"
 #include "lib/framework/file.h"
 #include "lib/framework/file_ext.h"
 #include "../modding.h"
@@ -310,6 +311,7 @@ void loadCampaignModsAsync(LoadCampaignModsCompletion completionHandler)
 
 void campaignModsShutdown()
 {
+	WaitLog waitLog("the campaign mod listings");
 	std::unique_lock<std::mutex> lock(campaignModListings.mutex);
 	campaignModListings.shutDown = true;
 	campaignModListings.idle.wait(lock, []() { return campaignModListings.running == 0; });

@@ -34,6 +34,7 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/wzapp.h"
+#include "lib/framework/waitlog.h"
 
 #include <nlohmann/json.hpp>
 #include <sodium.h>
@@ -223,9 +224,12 @@ void WzDownloadManager::shutdown()
 
 	// A check cut short runs again on the next start
 	stopVerifying = true;
-	for (WZ_THREAD* thread : verifyThreads)
 	{
-		wzThreadJoin(thread);
+		WaitLog waitLog("the downloads being checked");
+		for (WZ_THREAD* thread : verifyThreads)
+		{
+			wzThreadJoin(thread);
+		}
 	}
 	verifyThreads.clear();
 	stopVerifying = false;

@@ -36,6 +36,7 @@
 #include "lib/framework/crc.h"			// sha256Sum
 #include "lib/framework/physfs_ext.h"
 #include "lib/framework/wzapp.h"
+#include "lib/framework/waitlog.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/png_util.h"	// iV_loadImage_PNG
 
@@ -696,7 +697,10 @@ MapThumbnailWorker::~MapThumbnailWorker()
 		impl->queuedLevelNames.clear();
 	}
 	wzSemaphorePost(impl->queueSemaphore);	// (wakes the thread to see stopRequested)
-	wzThreadJoin(impl->thread);				// (waits for a running job to finish)
+	{
+		WaitLog waitLog("the map thumbnail worker");
+		wzThreadJoin(impl->thread);			// (waits for a running job to stop)
+	}
 	wzSemaphoreDestroy(impl->queueSemaphore);
 }
 

@@ -31,6 +31,7 @@
 #include <utility>
 
 #include "lib/framework/background_tasks.h"
+#include "lib/framework/waitlog.h"
 #include "lib/framework/frameresource.h"
 #include "lib/framework/file.h"
 #include "lib/framework/physfs_ext.h"
@@ -1236,7 +1237,10 @@ void systemShutdown()
 	}
 
 	// Background work (such as textures still being prepared) reads files: finish it before anything is torn down
-	wz::shutdownBackgroundWorkers();
+	{
+		WaitLog waitLog("the background workers");
+		wz::shutdownBackgroundWorkers();
+	}
 
 	debug(LOG_MAIN, "shutting down graphics subsystem");
 	levShutDown();
