@@ -2111,6 +2111,9 @@ void mainShutdown()
 	writeFavoriteStructsFile(FavoriteStructuresPath);
 	notificationsSavePreferences();
 	saveActiveProfile();
+
+	// Nothing draws from here on
+	wzHideWindow();
 #if defined(ENABLE_DISCORD)
 	discordRPCShutdown();
 #endif

@@ -63,6 +63,8 @@ void wzPumpEventsWhileLoading();
 void wzQuit(int exitCode);              ///< Quit game
 int wzGetQuitExitCode();
 void wzShutdown();
+/// Hides the window for the rest of the shutdown, which must not draw
+void wzHideWindow();
 std::vector<WINDOW_MODE> wzSupportedWindowModes();
 bool wzIsSupportedWindowMode(WINDOW_MODE mode);
 WINDOW_MODE wzGetNextWindowMode(WINDOW_MODE currentMode);
