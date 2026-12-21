@@ -45,6 +45,7 @@
 #include <string.h>
 #include <vector>
 #include <algorithm>
+#include <array>
 #include <unordered_set>
 #include <utility>
 
@@ -2039,20 +2040,37 @@ static void pie_Draw3DShape2_Instanced(ShaderOnce& globalsOnce, const gfx_api::D
 	polyCount += shape->polys.size();
 }
 
-static std::function<void (const MeshPassContext&)> extraOpaqueMeshDraw;
-
-void pie_SetExtraOpaqueMeshDraw(std::function<void (const MeshPassContext&)> draw)
+struct ExtraOpaqueMeshDraw
 {
-	extraOpaqueMeshDraw = std::move(draw);
+	std::function<void (const MeshPassContext&)> draw;
+	bool castsShadows = false;
+};
+static std::array<ExtraOpaqueMeshDraw, static_cast<size_t>(ExtraMeshDraw::Count)> extraOpaqueMeshDraws;
+
+void pie_SetExtraOpaqueMeshDraw(ExtraMeshDraw slot, std::function<void (const MeshPassContext&)> draw, bool castsShadows)
+{
+	extraOpaqueMeshDraws[static_cast<size_t>(slot)] = ExtraOpaqueMeshDraw{std::move(draw), castsShadows};
+}
+
+bool pie_InstancedMeshRendering()
+{
+	return instancedMeshRenderer.instancedRendering();
 }
 
 void InstancedMeshRenderer::Draw3DShapes_Instanced(uint64_t currentGameFrame, ShaderOnce& globalsOnce, const gfx_api::Draw3DShapeInstancedGlobalUniforms& globalUniforms, const gfx_api::SceneLightingInputs& lighting, int drawParts, MeshDepthPassMode depthPassMode)
 {
 	const bool opaque = (drawParts & DrawParts::ShadowCastingShapes) == DrawParts::ShadowCastingShapes;
 	auto drawExtraOpaque = [&]() {
-		if (opaque && extraOpaqueMeshDraw && depthPassMode != MeshDepthPassMode::ShadowMap)
+		if (!opaque)
 		{
-			extraOpaqueMeshDraw(MeshPassContext{depthPassMode, globalUniforms, lighting, lightmapTexture});
+			return;
+		}
+		for (const ExtraOpaqueMeshDraw& extra : extraOpaqueMeshDraws)
+		{
+			if (extra.draw && (depthPassMode != MeshDepthPassMode::ShadowMap || extra.castsShadows))
+			{
+				extra.draw(MeshPassContext{depthPassMode, globalUniforms, lighting, lightmapTexture});
+			}
 		}
 	};
 	if (finalizedDrawCalls.empty())

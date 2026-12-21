@@ -1231,7 +1231,7 @@ void chipsBeginFrame()
 	{
 		if (s.drawRegistered)
 		{
-			pie_SetExtraOpaqueMeshDraw(nullptr);
+			pie_SetExtraOpaqueMeshDraw(ExtraMeshDraw::Chips, nullptr);
 			s.drawRegistered = false;
 		}
 		s.clear();
@@ -1244,7 +1244,7 @@ void chipsBeginFrame()
 	}
 	if (!s.drawRegistered)
 	{
-		pie_SetExtraOpaqueMeshDraw(drawChips);
+		pie_SetExtraOpaqueMeshDraw(ExtraMeshDraw::Chips, drawChips);
 		s.drawRegistered = true;
 	}
 	const size_t limit = chipQuality().liveLimit;
@@ -1272,7 +1272,7 @@ void chipsShutdown()
 	ChipsState& s = chipsState();
 	if (s.drawRegistered)
 	{
-		pie_SetExtraOpaqueMeshDraw(nullptr);
+		pie_SetExtraOpaqueMeshDraw(ExtraMeshDraw::Chips, nullptr);
 		s.drawRegistered = false;
 	}
 	for (ChipSet *set : s.sets())

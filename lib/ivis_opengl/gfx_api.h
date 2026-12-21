@@ -311,6 +311,7 @@ namespace gfx_api
 		fragment,
 		tessellation_evaluation,
 		compute,
+		vertex,
 	};
 
 	// Vulkan descriptor bindings for compute resources, in the same set as the sampled textures
@@ -1113,6 +1114,12 @@ namespace gfx_api
 		pixel_format_target target = pixel_format_target::texture_2d,
 		border_color border = border_color::none>
 	using tess_texture_description = texture_description<texture_unit, sampler, glsl_name, target, border, shader_stage::tessellation_evaluation>;
+
+	/// A texture sampled by the vertex stage
+	template<std::size_t texture_unit, sampler_type sampler, const char* glsl_name,
+		pixel_format_target target = pixel_format_target::texture_2d,
+		border_color border = border_color::none>
+	using vertex_texture_description = texture_description<texture_unit, sampler, glsl_name, target, border, shader_stage::vertex>;
 
 	template<REND_MODE render_mode, DEPTH_MODE depth_mode, uint8_t output_mask, polygon_offset offset, stencil_mode stencil, cull_mode cull>
 	struct rasterizer_state
