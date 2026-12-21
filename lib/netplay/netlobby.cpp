@@ -1460,6 +1460,7 @@ static bool LobbyDeleteGameImpl(const std::string& lobbyServerAddress, HostGameC
 	}
 	request.protocol = InternetProtocol::IPv4;
 	request.setDelete();
+	request.waitOnShutdown = true;
 
 	request.autoRetryStrategy = URLRequestAutoRetryStrategy::RetryAfter(std::chrono::milliseconds(3000), 3, {HttpRequestConnectionFailure, HttpStatusTooManyRequests});
 

@@ -132,6 +132,10 @@ public:
 	// NOTE: Only supported with cURL backend.
 	uint32_t totalTimeoutMs = 0;
 
+	// Whether urlRequestShutdown() lets the request finish (for a few seconds at most) instead of canceling it.
+	// NOTE: Only supported with cURL backend.
+	bool waitOnShutdown = false;
+
 	// Explicitly set the User-Agent header value
 	// NOTE: Only supported with the cURL backend currently.
 	std::string userAgent;

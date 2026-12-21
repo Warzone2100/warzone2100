@@ -107,7 +107,7 @@
 #undef max
 #undef min
 
-#define MAX_WAIT_ON_SHUTDOWN_SECONDS 15
+#define MAX_WAIT_ON_SHUTDOWN_SECONDS 5
 
 static volatile bool urlRequestQuit = false;
 
@@ -746,7 +746,7 @@ public:
 
 	virtual bool onProgressUpdate(int64_t dltotal, int64_t dlnow, int64_t ultotal, int64_t ulnow) { return false; }
 
-	virtual bool waitOnShutdown() const { return method() != URLRequestMethod::Get; }
+	virtual bool waitOnShutdown() const = 0;
 
 	virtual URLRequestHandlingBehavior handleRequestDone(CURLcode result) { return URLRequestHandlingBehavior::Done(); }
 	virtual void requestFailedToFinish(URLRequestFailureType type) { }
@@ -901,6 +901,11 @@ public:
 	virtual uint32_t connectTimeoutMs() const override
 	{
 		return getBaseRequest().connectTimeoutMs;
+	}
+
+	virtual bool waitOnShutdown() const override
+	{
+		return getBaseRequest().waitOnShutdown;
 	}
 
 	virtual uint32_t totalTimeoutMs() const override
@@ -1630,8 +1635,7 @@ static int urlRequestThreadFunc(void *)
 	while (!runningTransfers.empty())
 	{
 		performTransfers(true);
-		auto currentWaitDuration = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::high_resolution_clock::now() - waitForTransfersStart);
-		if (currentWaitDuration.count() > MAX_WAIT_ON_SHUTDOWN_SECONDS)
+		if (std::chrono::high_resolution_clock::now() - waitForTransfersStart >= std::chrono::seconds(MAX_WAIT_ON_SHUTDOWN_SECONDS))
 		{
 			printf("Failed to finish all \"waitOnShutdown\" transfers before timeout: %d\n", MAX_WAIT_ON_SHUTDOWN_SECONDS);
 			break;
