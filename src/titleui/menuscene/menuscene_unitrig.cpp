@@ -112,6 +112,7 @@ void UnitRig::clear()
 	m_hoverBob.set(0.f);
 	m_lockEvents.clear();
 	m_surfaceAnchors.clear();
+	m_attachments.clear();
 	m_hologram = Hologram();
 	// The turntable turns freely again (a scene put away while it was settled would otherwise keep it held)
 	m_turntableSettling = false;
