@@ -1085,6 +1085,15 @@ if(WZ_BUILD_MAPBROWSER_TEST)
 	target_link_libraries(mapbrowser_test PRIVATE framework utf8proc nlohmann_json optional-lite wzmaplib)
 endif()
 
+# Stopping a map script with WzMap::Map::loadFromPath()'s stop check (lib/wzmaplib), with a map script in the base data
+option(WZ_BUILD_MAPSCRIPT_STOP_TEST "Build the map script stop unit test (tests/mapscript_stop_test.cpp)" OFF)
+if(WZ_BUILD_MAPSCRIPT_STOP_TEST)
+	find_package(Threads REQUIRED)
+	add_executable(mapscript_stop_test "${PROJECT_SOURCE_DIR}/tests/mapscript_stop_test.cpp")
+	target_compile_definitions(mapscript_stop_test PRIVATE "WZ_MAPS_DIR=\"${PROJECT_SOURCE_DIR}/data/mp/multiplay/maps\"")
+	target_link_libraries(mapscript_stop_test PRIVATE wzmaplib Threads::Threads)
+endif()
+
 # Install base text / info files
 if(CMAKE_SYSTEM_NAME MATCHES "Windows")
 	# Target system is Windows
