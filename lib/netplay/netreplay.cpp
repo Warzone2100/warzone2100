@@ -23,6 +23,7 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/physfs_ext.h"
 #include "lib/framework/wzapp.h"
+#include "lib/framework/waitlog.h"
 #include "lib/gamelib/gtime.h"
 
 #if defined(__clang__)
@@ -257,6 +258,7 @@ bool NETreplaySaveStop(ReplayOptionsHandler const &optionsHandler)
 	// Wait for writing thread to finish
 	if (saveThread)
 	{
+		WaitLog waitLog("the replay writer");
 		wzThreadJoin(saveThread);
 		saveThread = nullptr;
 	}

@@ -60,6 +60,7 @@
 #include "urlrequest.h"
 #include "urlrequest_private.h"
 #include "lib/framework/wzapp.h"
+#include "lib/framework/waitlog.h"
 #include <atomic>
 #include <list>
 #include <algorithm>
@@ -1894,7 +1895,11 @@ void urlRequestShutdown()
 		wzMutexUnlock(urlRequestMutex);
 		wzSemaphorePost(urlRequestSemaphore);  // Wake up thread.
 
-		wzThreadJoin(urlRequestThread);
+		{
+			// (it first finishes the requests that wait on shutdown)
+			WaitLog waitLog("the URL request thread");
+			wzThreadJoin(urlRequestThread);
+		}
 		urlRequestThread = nullptr;
 		wzMutexDestroy(urlRequestMutex);
 		urlRequestMutex = nullptr;
