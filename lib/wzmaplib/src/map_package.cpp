@@ -1632,7 +1632,7 @@ bool MapPackage::isScriptGeneratedMap() const
 
 // Get the map data
 // Returns nullptr if the loading failed
-std::shared_ptr<Map> MapPackage::loadMap(uint32_t seed, std::shared_ptr<LoggingProtocol> logger /*= nullptr*/)
+std::shared_ptr<Map> MapPackage::loadMap(uint32_t seed, std::shared_ptr<LoggingProtocol> logger /*= nullptr*/, const StopCheck& shouldStop /*= nullptr*/)
 {
 	if (m_loadedMap)
 	{
@@ -1650,7 +1650,7 @@ std::shared_ptr<Map> MapPackage::loadMap(uint32_t seed, std::shared_ptr<LoggingP
 				debug(logger.get(), LOG_ERROR, "Map has a script generation seed (so supposedly script-generated), but flag for wasScriptGenerated is false??");
 				return nullptr;
 			}
-			return m_loadedMap->generateFromExistingScriptMap(seed, std::move(logger));
+			return m_loadedMap->generateFromExistingScriptMap(seed, std::move(logger), shouldStop);
 		}
 	}
 	else
@@ -1665,7 +1665,7 @@ std::shared_ptr<Map> MapPackage::loadMap(uint32_t seed, std::shared_ptr<LoggingP
 	}
 
 	std::string fullPathToMapFolder = m_mapIO->pathJoin(m_pathToMapPackage, m_levelDetails.mapFolderPath);
-	m_loadedMap = Map::loadFromPath(fullPathToMapFolder, m_levelDetails.type, m_levelDetails.players, seed, std::move(logger), m_mapIO);
+	m_loadedMap = Map::loadFromPath(fullPathToMapFolder, m_levelDetails.type, m_levelDetails.players, seed, std::move(logger), m_mapIO, shouldStop);
 	return m_loadedMap;
 }
 

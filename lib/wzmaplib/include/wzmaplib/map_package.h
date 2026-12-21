@@ -142,7 +142,7 @@ public:
 
 	// Get the map data
 	// Returns nullptr if the loading failed
-	std::shared_ptr<Map> loadMap(uint32_t seed, std::shared_ptr<LoggingProtocol> logger = nullptr);
+	std::shared_ptr<Map> loadMap(uint32_t seed, std::shared_ptr<LoggingProtocol> logger = nullptr, const StopCheck& shouldStop = nullptr);
 
 	// Get whether the package is a plain map, or a "map mod"
 	enum class MapPackageType {
