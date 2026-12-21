@@ -32,6 +32,8 @@
 #include <emscripten/eventloop.h>
 #include <cstdlib>
 #include <algorithm>
+#include <unistd.h>
+#include <sodium.h>
 #include "lib/ivis_opengl/gfx_api.h"
 
 /* Older Emscriptens don't have this, but it's needed for wasm64 compatibility. */
@@ -48,6 +50,48 @@ EM_JS_DEPS(wz2100emhelpers, "$stringToUTF8,$UTF8ToString");
 static std::string windowLocationURL;
 static WzString emBottomRendererSystemInfoText;
 
+static const char *randomImplementationName()
+{
+	return "getentropy";
+}
+
+static void randomBuf(void * const buf, const size_t size)
+{
+	auto *p = static_cast<unsigned char *>(buf);
+	for (size_t left = size; left > 0; )
+	{
+		const size_t chunk = std::min<size_t>(left, 256); // getentropy's limit
+		if (getentropy(p, chunk) != 0)
+		{
+			sodium_misuse();
+		}
+		p += chunk;
+		left -= chunk;
+	}
+}
+
+static uint32_t randomValue()
+{
+	uint32_t value;
+	randomBuf(&value, sizeof(value));
+	return value;
+}
+
+/// libsodium's own web source sets up its JavaScript only in the thread that first uses it, and fails in any other
+/// (ex. a mark worker's Argon2id run, which fills its output with random bytes first)
+static void setSodiumRandomImplementation()
+{
+	static const randombytes_implementation implementation = {
+		randomImplementationName,
+		randomValue,
+		nullptr, // stir
+		nullptr, // uniform
+		randomBuf,
+		nullptr  // close
+	};
+	randombytes_set_implementation(&implementation);
+}
+
 std::string WZ_GetEmscriptenWindowLocationURL()
 {
 	return windowLocationURL;
@@ -55,6 +99,8 @@ std::string WZ_GetEmscriptenWindowLocationURL()
 
 void initWZEmscriptenHelpers()
 {
+	setSodiumRandomImplementation();
+
 	// Get window location URL
 	char *str = (char*)MAIN_THREAD_EM_ASM_PTR({
 	  let jsString = window.location.href;
