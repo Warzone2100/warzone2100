@@ -42,6 +42,7 @@
 #include "destruction_models.h"
 #include "effects_chips.h"
 #include "component.h"
+#include "display3d.h"
 #include "droiddef.h"
 #include "faction.h"
 #include "game_world.h"
@@ -73,9 +74,15 @@
 
 /// Models of one piece, at most: a turret's mount and its weapon
 static constexpr size_t PIECE_SHAPES = 2;
-/// Live pieces at most: past it the oldest goes
+/// Target budget for live pieces. Past half of it, a destroyed structure throws fewer of its fragments,
+/// down to a quarter of them at the budget, and room for new pieces is made by crumbling away others early:
+/// those off screen first, then the oldest.
+/// Low Effects Quality has half of it, and throws half as many fragments.
+static constexpr size_t PIECE_BUDGET = 192;
+/// Live pieces at most, those crumbling away included: past it the one furthest into crumbling away goes at once,
+/// or failing that the oldest
 static constexpr size_t PIECE_LIMIT = 512;
-/// Seconds a piece takes to shrink away, once it has lain long enough
+/// Seconds a piece takes to shrink away, once it has lain long enough or to make room
 static constexpr float PIECE_RETIRE_TIME = 0.4f;
 /// Seconds a structure takes to sink into the ground
 static constexpr float COLLAPSE_TIME = 1.8f;
@@ -107,10 +114,15 @@ static constexpr size_t POSES_PER_ROW = 64;
 static constexpr size_t POSE_ROWS = 64;
 static constexpr size_t POSE_SLOTS = POSES_PER_ROW * POSE_ROWS;
 static constexpr size_t POSE_BYTES = 16;
-/// Chips of rubble from the parts of a structure's surface not thrown as pieces, at most
+/// Chips of rubble from the parts of a structure's surface not thrown as pieces, at most, and where it is crowded
 static constexpr size_t RUBBLE_LIMIT = 48;
+static constexpr size_t RUBBLE_CROWDED = 16;
 /// How much of the fragments' speed rubble is carried along with: it mostly crumbles where it was, as they fly off
 static constexpr float RUBBLE_BLAST = 0.35f;
+/// Objects are thrown apart on screen and this many tiles around it
+static constexpr int THROW_MARGIN = 8;
+/// Collapsing structures and pieces of droids and turrets are drawn on screen and this many tiles around it, for their shadows
+static constexpr int DRAW_MARGIN = 3;
 
 struct PieceModel
 {
@@ -148,8 +160,9 @@ struct Piece
 	PIELIGHT brightness;
 	ImpactContext material;     ///< The object it came from, for the rubble it crumbles into
 	unsigned startTime = 0;
-	bool retiring = false;      ///< Crumbling away: it has lain long enough
+	bool retiring = false;      ///< Crumbling away: it has lain long enough, or makes room for new pieces
 	unsigned retireTime = 0;
+	uint32_t thrownWith = 0;    ///< The throw it came from (see currentThrow)
 };
 
 /// How a piece is thrown
@@ -247,6 +260,13 @@ bool destructionRemastered()
 	return war_getDestructionStyle() == DESTRUCTION_STYLE::REMASTERED && !headlessGameMode();
 }
 
+/// Whether an object is near enough to the screen to be thrown apart. Its pieces last a few seconds, so those thrown
+/// farther away would hardly ever be seen, but take room from the ones that can be.
+static bool nearScreen(const SIMPLE_OBJECT *object)
+{
+	return clipXYNear(object->pos.x, object->pos.y, THROW_MARGIN);
+}
+
 /// A random horizontal unit vector
 static glm::vec3 randomFlat(std::mt19937& rng)
 {
@@ -282,6 +302,85 @@ static glm::quat restingPose(const glm::quat& stopped, const glm::vec3& extent, 
 		}
 	}
 	return glm::normalize(pose);
+}
+
+/// The share of pieces to throw at the current Effects Quality
+static float pieceShare()
+{
+	return (war_getEffectsQuality() == EFFECTS_QUALITY::LOW) ? 0.5f : 1.f;
+}
+
+static size_t pieceBudget()
+{
+	return static_cast<size_t>(static_cast<float>(PIECE_BUDGET) * pieceShare());
+}
+
+/// Counts the throws: each destroyed object, and each piece breaking, throws its pieces together
+static uint32_t currentThrow = 0;
+
+/// Pieces not crumbling away yet
+static size_t standingPieces()
+{
+	return static_cast<size_t>(std::count_if(pieces.begin(), pieces.end(), [](const Piece& piece) { return !piece.retiring; }));
+}
+
+/// Where a piece is (drawn coordinates)
+static glm::vec3 piecePosition(const Piece& piece, unsigned now)
+{
+	return chipMotion(piece.path, std::max(0.f, static_cast<float>(static_cast<int32_t>(now - piece.startTime)) / 1000.f)).position;
+}
+
+/// Starts a piece crumbling away, with rubble where it can be seen
+static void retirePiece(Piece& piece, bool onScreen, unsigned now)
+{
+	piece.retiring = true;
+	piece.retireTime = now;
+	if (onScreen)
+	{
+		ImpactContext rubble = piece.material;
+		rubble.seed = piece.startTime * 2654435761u ^ now;
+		const float left = 1.f - PIECE_CONTACT_SHED * static_cast<float>(piece.contactsShed);
+		rubble.shade = piece.brightness.byte.r / UNDAMAGED_BRIGHTNESS;
+		chipsSpawnCrumble(rubble, piecePosition(piece, now), left * piece.size, now);
+	}
+}
+
+/// Crumbles away pieces until `incoming` more fit in the budget: those off screen first, then the oldest.
+/// The pieces of the current throw are kept.
+static void makeRoom(size_t incoming, unsigned now)
+{
+	const size_t standing = standingPieces();
+	if (standing + incoming <= pieceBudget())
+	{
+		return;
+	}
+	struct Candidate
+	{
+		size_t index;
+		bool onScreen;
+		unsigned startTime;
+	};
+	std::vector<Candidate> candidates;
+	for (size_t i = 0; i < pieces.size(); ++i)
+	{
+		if (!pieces[i].retiring && pieces[i].thrownWith != currentThrow)
+		{
+			const glm::vec3 position = piecePosition(pieces[i], now);
+			candidates.push_back({i, clipXY(static_cast<int>(position.x), static_cast<int>(-position.z)), pieces[i].startTime});
+		}
+	}
+	const size_t going = std::min(standing + incoming - pieceBudget(), candidates.size());
+	std::partial_sort(candidates.begin(), candidates.begin() + static_cast<std::ptrdiff_t>(going), candidates.end(), [](const Candidate& a, const Candidate& b) {
+		if (a.onScreen != b.onScreen)
+		{
+			return !a.onScreen;
+		}
+		return static_cast<int32_t>(a.startTime - b.startTime) < 0;
+	});
+	for (size_t k = 0; k < going; ++k)
+	{
+		retirePiece(pieces[candidates[k].index], candidates[k].onScreen, now);
+	}
 }
 
 /// Seconds after launch that a piece landing on a structure's tile meets the structure
@@ -431,10 +530,21 @@ static void launchPiece(const PieceModel *models, size_t count, const PieceLaunc
 	piece.brightness = launch.brightness;
 	piece.material = launch.material;
 	piece.startTime = effectTime;
+	piece.thrownWith = currentThrow;
 
+	makeRoom(1, effectTime);
 	if (pieces.size() >= PIECE_LIMIT)
 	{
-		pieces.erase(pieces.begin());
+		// The one furthest into crumbling away goes, or failing that the oldest
+		auto going = pieces.begin();
+		for (auto it = pieces.begin(); it != pieces.end(); ++it)
+		{
+			if (it->retiring && (!going->retiring || static_cast<int32_t>(it->retireTime - going->retireTime) < 0))
+			{
+				going = it;
+			}
+		}
+		pieces.erase(going);
 	}
 	pieces.push_back(piece);
 }
@@ -469,7 +579,8 @@ static float randomSpin(float lo, float hi, std::mt19937& rng)
 
 void destructionThrowDroid(const DROID *psDroid, const ImpactContext *kill, unsigned effectTime)
 {
-	if (!destructionRemastered())
+	++currentThrow;
+	if (!destructionRemastered() || !nearScreen(psDroid))
 	{
 		return;
 	}
@@ -667,8 +778,9 @@ static int startWreck(const PieceBatch *batch, const glm::vec3& origin, int colo
 
 void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext *kill, unsigned effectTime)
 {
+	++currentThrow;
 	// One being built is drawn growing out of the ground
-	if (!destructionRemastered() || psStructure->status != SS_BUILT || psStructure->sDisplay.imd == nullptr)
+	if (!destructionRemastered() || psStructure->status != SS_BUILT || psStructure->sDisplay.imd == nullptr || !nearScreen(psStructure))
 	{
 		return;
 	}
@@ -722,6 +834,11 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 		}
 		collapses.push_back(collapse);
 	}
+	// Where it is crowded, it throws fewer: the first of its fragments, which are spread over it
+	const float crowding = std::clamp(2.f * static_cast<float>(standingPieces()) / static_cast<float>(pieceBudget()) - 1.f, 0.f, 1.f);
+	const size_t throwing = std::max(std::min<size_t>(cut.fragments.size(), 4),
+		static_cast<size_t>(std::lround(static_cast<float>(cut.fragments.size()) * pieceShare() * (1.f - 0.75f * crowding))));
+	makeRoom(throwing, effectTime);
 	// Out from the middle and along the hit: a heavy hit blows it apart, a light one lets it crumble
 	auto fragmentVelocity = [&](const glm::vec3& out) {
 		return glm::vec3(0.f, (60.f + 240.f * weight) * (0.5f + unit(rng)), 0.f)
@@ -738,8 +855,13 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 		}
 	};
 	leave(cut.rubble);
-	for (CutFragment& fragment : cut.fragments)
+	for (size_t index = throwing; index < cut.fragments.size(); ++index)
 	{
+		leave(cut.fragments[index].rubble);
+	}
+	for (size_t index = 0; index < throwing; ++index)
+	{
+		CutFragment& fragment = cut.fragments[index];
 		PieceModel piece = {nullptr, matrix, fragment.place};
 		if (batch == nullptr)
 		{
@@ -769,7 +891,8 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 	}
 	if (!collapsing)
 	{
-		const size_t count = std::min(rubblePoints.size(), RUBBLE_LIMIT);
+		const float limit = glm::mix(static_cast<float>(RUBBLE_LIMIT), static_cast<float>(RUBBLE_CROWDED), crowding);
+		const size_t count = std::min(rubblePoints.size(), static_cast<size_t>(limit));
 		std::vector<RubbleSource> sources;
 		for (size_t i = 0; i < count; ++i)
 		{
@@ -797,7 +920,7 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 	}
 }
 
-/// Queues the collapsing structures, and forgets those that have sunk away
+/// Queues the collapsing structures near the screen, and forgets those that have sunk away
 static void drawCollapses(const glm::mat4& viewMatrix, unsigned now)
 {
 	collapses.erase(std::remove_if(collapses.begin(), collapses.end(), [now](const Collapse& collapse) {
@@ -805,7 +928,7 @@ static void drawCollapses(const glm::mat4& viewMatrix, unsigned now)
 	}), collapses.end());
 	for (const Collapse& collapse : collapses)
 	{
-		if (!hasStarted(collapse.startTime, now))
+		if (!hasStarted(collapse.startTime, now) || !clipXYNear(static_cast<int>(collapse.middle.x), static_cast<int>(-collapse.middle.z), DRAW_MARGIN))
 		{
 			continue;
 		}
@@ -827,6 +950,7 @@ static void drawCollapses(const glm::mat4& viewMatrix, unsigned now)
 /// A turret's mount and weapon come apart, and anything else breaks into the pieces cut from its model.
 static void breakPiece(const Piece& piece, unsigned now)
 {
+	++currentThrow;
 	const ChipPose pose = chipMotion(piece.path, piece.path.t1);
 	const glm::mat4 frame = glm::translate(pose.position) * glm::mat4_cast(glm::angleAxis(pose.angle, piece.axis) * piece.start);
 	std::vector<PieceModel> models;
@@ -1098,7 +1222,7 @@ void destructionUpdate()
 		rubble.shade = piece.brightness.byte.r / UNDAMAGED_BRIGHTNESS;
 		chipsSpawnCrumble(rubble, position, size, when);
 	};
-	auto finished = [now, &breaking, &crumble](Piece& piece) {
+	auto finished = [now, &breaking, &crumble](Piece& piece, size_t standing) {
 		if (piece.retiring)
 		{
 			return static_cast<int32_t>(now - piece.retireTime) >= static_cast<int32_t>(1000.f * PIECE_RETIRE_TIME);
@@ -1110,6 +1234,13 @@ void destructionUpdate()
 		}
 		if (piece.breaks && age >= piece.path.t1)
 		{
+			// Where it is crowded, it crumbles where it lands instead
+			const size_t parts = (piece.shapeCount > 1) ? piece.shapeCount : (piece.shards != nullptr) ? piece.shards->places.size() : 0;
+			if (standing + parts > pieceBudget() + 1)
+			{
+				crumble(piece, chipMotion(piece.path, piece.path.t1).position, piece.size, piece.path.t1);
+				return true;
+			}
 			breaking.push_back(piece);
 			return true;
 		}
@@ -1143,10 +1274,11 @@ void destructionUpdate()
 	do
 	{
 		breaking.clear();
+		const size_t standing = standingPieces();
 		size_t kept = 0;
 		for (size_t i = 0; i < pieces.size(); ++i)
 		{
-			if (!finished(pieces[i]))
+			if (!finished(pieces[i], standing))
 			{
 				if (kept != i)
 				{
@@ -1328,6 +1460,10 @@ void destructionDrawPieces(const glm::mat4& viewMatrix)
 				shown.lo = glm::min(shown.lo, position - glm::vec3(reach));
 				shown.hi = glm::max(shown.hi, position + glm::vec3(reach));
 			}
+			continue;
+		}
+		if (!clipXYNear(static_cast<int>(position.x), static_cast<int>(-position.z), DRAW_MARGIN))
+		{
 			continue;
 		}
 		const glm::mat4 frame = glm::translate(position) * glm::mat4_cast(orientation) * glm::scale(glm::vec3(scale));
