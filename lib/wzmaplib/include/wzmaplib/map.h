@@ -138,7 +138,8 @@ public:
 	// - seed (a seed used for random script-based maps generation)
 	// - a logger
 	// - a WzMap::IOProvider
-	static std::shared_ptr<Map> loadFromPath(const std::string& mapFolderPath, MapType mapType, uint32_t mapMaxPlayers, uint32_t seed, std::shared_ptr<LoggingProtocol> logger = nullptr, std::shared_ptr<IOProvider> mapIO = std::make_shared<StdIOProvider>());
+	// - a StopCheck, to stop a map script early
+	static std::shared_ptr<Map> loadFromPath(const std::string& mapFolderPath, MapType mapType, uint32_t mapMaxPlayers, uint32_t seed, std::shared_ptr<LoggingProtocol> logger = nullptr, std::shared_ptr<IOProvider> mapIO = std::make_shared<StdIOProvider>(), const StopCheck& shouldStop = nullptr);
 
 	// Export a map to a specified folder path in a specified output format (version)
 	static bool exportMapToPath(Map& map, const std::string& mapFolderPath, MapType mapType, uint32_t mapMaxPlayers, OutputFormat format, std::shared_ptr<LoggingProtocol> logger = nullptr, std::shared_ptr<IOProvider> mapIO = std::make_shared<StdIOProvider>());
@@ -189,7 +190,7 @@ public:
 	// Returns a new Map instance, from an existing script-generated map instance, generated using a new seed
 	// Fails if:
 	//	- The current Map is not a script-generated map (wasScriptGenerated() == false)
-	std::shared_ptr<Map> generateFromExistingScriptMap(uint32_t seed, std::shared_ptr<LoggingProtocol> logger = nullptr);
+	std::shared_ptr<Map> generateFromExistingScriptMap(uint32_t seed, std::shared_ptr<LoggingProtocol> logger = nullptr, const StopCheck& shouldStop = nullptr);
 
 	// Other Map instance data
 	bool wasScriptGenerated() const { return m_wasScriptGenerated; }

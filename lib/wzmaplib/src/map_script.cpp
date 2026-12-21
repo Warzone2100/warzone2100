@@ -790,6 +790,8 @@ static JSValue runMap_generateFractalValueNoise(JSContext *ctx, JSValueConst thi
 
 struct MapScriptRuntimeInfo {
 	std::chrono::system_clock::time_point startTime;
+	const StopCheck* shouldStop = nullptr;
+	bool stopped = false;  ///< shouldStop returned true
 };
 
 #define MAX_MAPSCRIPT_RUNTIME_SECONDS 30
@@ -798,7 +800,12 @@ struct MapScriptRuntimeInfo {
 static int runMapScript_InterruptHandler(JSRuntime *rt, void *opaque)
 {
 	assert(opaque != nullptr); // "Null opaque pointer?"
-	const MapScriptRuntimeInfo* pInfo = static_cast<const MapScriptRuntimeInfo*>(opaque);
+	MapScriptRuntimeInfo* pInfo = static_cast<MapScriptRuntimeInfo*>(opaque);
+	if (pInfo->shouldStop && *pInfo->shouldStop && (*pInfo->shouldStop)())
+	{
+		pInfo->stopped = true;
+		return 1;
+	}
 	auto secondsElapsed = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now() - pInfo->startTime).count();
 	return (secondsElapsed >= MAX_MAPSCRIPT_RUNTIME_SECONDS);
 }
@@ -815,7 +822,7 @@ static void QJSRuntimeFree_LeakHandler_Warning(const char* msg)
   #define QUICKJS_HAS_FEATURE(x) 0
 #endif
 
-std::shared_ptr<Map> runMapScript(const std::vector<char>& fileBuffer, const std::string &path, uint32_t seed, bool preview, LoggingProtocol* pCustomLogger /*= nullptr*/)
+std::shared_ptr<Map> runMapScript(const std::vector<char>& fileBuffer, const std::string &path, uint32_t seed, bool preview, LoggingProtocol* pCustomLogger /*= nullptr*/, const StopCheck& shouldStop /*= nullptr*/)
 {
 	ScriptMapData data;
 	data.mt = std::mt19937(seed);
@@ -906,6 +913,7 @@ std::shared_ptr<Map> runMapScript(const std::vector<char>& fileBuffer, const std
 	// install interrupt handler to prevent endless script execution (due to bugs or otherwise)
 	MapScriptRuntimeInfo mapScriptRuntimeInfo;
 	mapScriptRuntimeInfo.startTime = std::chrono::system_clock::now();
+	mapScriptRuntimeInfo.shouldStop = &shouldStop;
 	JS_SetInterruptHandler(rt, runMapScript_InterruptHandler, &mapScriptRuntimeInfo);
 
 	// run the map script
@@ -913,6 +921,12 @@ std::shared_ptr<Map> runMapScript(const std::vector<char>& fileBuffer, const std
 	compiledScriptObj = JS_UNINITIALIZED;
 	JS_SetInterruptHandler(rt, nullptr, nullptr);
 
+	if (JS_IsException(result) && mapScriptRuntimeInfo.stopped)
+	{
+		debug(pCustomLogger, LOG_INFO, "Stopped running %s", path.c_str());
+		JS_FreeValue(ctx, result);
+		return nullptr;
+	}
 	if (JS_IsException(result))
 	{
 		// compilation error / syntax error / runtime error

@@ -1955,7 +1955,8 @@ constexpr uint32_t MaxGameJSFileSize = 1 * 1024 * 1024;
 // Load a map from a specified folder path + mapType + maxPlayers + random seed (only used for script-generated maps), optionally supplying:
 // - a logger
 // - a WzMap::IOProvider
-std::shared_ptr<Map> Map::loadFromPath(const std::string& mapFolderPath, MapType mapType, uint32_t mapMaxPlayers, uint32_t seed, std::shared_ptr<LoggingProtocol> logger, std::shared_ptr<IOProvider> mapIO)
+// - a StopCheck, to stop a map script early
+std::shared_ptr<Map> Map::loadFromPath(const std::string& mapFolderPath, MapType mapType, uint32_t mapMaxPlayers, uint32_t seed, std::shared_ptr<LoggingProtocol> logger, std::shared_ptr<IOProvider> mapIO, const StopCheck& shouldStop)
 {
 	if (!mapIO)
 	{
@@ -1979,7 +1980,7 @@ std::shared_ptr<Map> Map::loadFromPath(const std::string& mapFolderPath, MapType
 
 			debug(logger.get(), LOG_INFO, "Loading: %s", gameJSPath.c_str());
 			// Load script map, which actually loads everything
-			auto result = runMapScript(fileData, gameJSPath, seed, false, logger.get());
+			auto result = runMapScript(fileData, gameJSPath, seed, false, logger.get(), shouldStop);
 			if (result)
 			{
 				result->m_mapFolderPath = mapFolderPath;
@@ -2388,7 +2389,7 @@ optional<Map::LoadedFormat> Map::loadedMapFormat()
 	return nullopt; // silence warning
 }
 
-std::shared_ptr<Map> Map::generateFromExistingScriptMap(uint32_t seed, std::shared_ptr<LoggingProtocol> logger /*= nullptr*/)
+std::shared_ptr<Map> Map::generateFromExistingScriptMap(uint32_t seed, std::shared_ptr<LoggingProtocol> logger /*= nullptr*/, const StopCheck& shouldStop /*= nullptr*/)
 {
 	if (!m_wasScriptGenerated || m_mapScriptContents == nullptr)
 	{
@@ -2397,7 +2398,7 @@ std::shared_ptr<Map> Map::generateFromExistingScriptMap(uint32_t seed, std::shar
 
 	std::string gameJSPath = m_mapIO->pathJoin(m_mapFolderPath, "game.js");
 	// Load script map, which actually loads everything
-	auto result = runMapScript(*m_mapScriptContents.get(), gameJSPath, seed, false, logger.get());
+	auto result = runMapScript(*m_mapScriptContents.get(), gameJSPath, seed, false, logger.get(), shouldStop);
 	if (result)
 	{
 		result->m_mapFolderPath = m_mapFolderPath;

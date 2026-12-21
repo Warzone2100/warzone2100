@@ -24,11 +24,14 @@
 #include <string>
 #include <memory>
 
+#include "../include/wzmaplib/map_types.h"
+
 namespace WzMap {
 
 class Map;
 class LoggingProtocol;
 
-std::shared_ptr<Map> runMapScript(const std::vector<char>& fileBuffer, const std::string &path, uint32_t seed, bool preview, LoggingProtocol* pCustomLogger = nullptr);
+// Stops the script once shouldStop returns true (if given) or it runs too long, and returns nullptr
+std::shared_ptr<Map> runMapScript(const std::vector<char>& fileBuffer, const std::string &path, uint32_t seed, bool preview, LoggingProtocol* pCustomLogger = nullptr, const StopCheck& shouldStop = nullptr);
 
 } // namespace WzMap

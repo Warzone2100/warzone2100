@@ -20,6 +20,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 #include <memory>
@@ -50,6 +51,9 @@ enum class MapType
 	SAVEGAME,
 	SKIRMISH
 };
+
+// Asked while a map script runs: returning true stops the script, and the map load fails
+typedef std::function<bool ()> StopCheck;
 
 // MARK: - Handling game.map / MapData files
 
