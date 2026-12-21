@@ -189,6 +189,10 @@ Copyright: 2010 Google Inc
            2012 The WebM project authors
 License: BSD-3-clause-libwebm
 
+Files: 3rdparty/meshoptimizer/*
+Copyright: 2016-2026 Arseny Kapoulkine
+License: Expat
+
 Files: 3rdparty/optional-lite/*
 Copyright: 2014-2018 Martin Moene
 License: BSL-1.0

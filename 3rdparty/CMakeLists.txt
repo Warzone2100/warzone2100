@@ -64,6 +64,14 @@ set_property(TARGET re2 PROPERTY XCODE_ATTRIBUTE_GCC_WARN_ABOUT_MISSING_FIELD_IN
 set_property(TARGET re2 PROPERTY XCODE_ATTRIBUTE_GCC_WARN_SHADOW NO)	# -Wshadow
 set_property(TARGET re2 PROPERTY XCODE_ATTRIBUTE_WARNING_CFLAGS "-Wno-missing-field-initializers -Wno-shadow")
 
+# meshoptimizer
+SET(MESHOPT_INSTALL OFF CACHE BOOL "Install meshoptimizer" FORCE)
+add_subdirectory(meshoptimizer EXCLUDE_FROM_ALL)
+set_target_properties(meshoptimizer PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/meshoptimizer/src")
+set_property(TARGET meshoptimizer PROPERTY FOLDER "3rdparty")
+set_property(TARGET meshoptimizer PROPERTY XCODE_ATTRIBUTE_CLANG_WARN_COMMA NO)	# -Wcomma
+set_property(TARGET meshoptimizer PROPERTY XCODE_ATTRIBUTE_WARNING_CFLAGS "-Wno-cast-align")
+
 SET(EMBEDDEDJSONSIGNATURE_VERIFY_ONLY ON CACHE BOOL "Leave out signing (no ML-DSA key generation, signing or randomness)" FORCE)
 add_subdirectory(EmbeddedJSONSignature EXCLUDE_FROM_ALL)
 set_property(TARGET EmbeddedJSONSignature PROPERTY FOLDER "3rdparty")

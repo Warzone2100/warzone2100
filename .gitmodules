@@ -108,3 +108,6 @@
 [submodule "data/graphics_overrides/remastered"]
 	path = data/graphics_overrides/remastered
 	url = https://github.com/Warzone2100/data-graphics-remastered.git
+[submodule "3rdparty/meshoptimizer"]
+	path = 3rdparty/meshoptimizer
+	url = https://github.com/zeux/meshoptimizer.git
