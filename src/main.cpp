@@ -2085,6 +2085,10 @@ static char **utfargv = nullptr;
 
 void mainShutdown()
 {
+	// (audio shuts down only after the waits below)
+	cdAudio_Stop();
+	audio_StopAll();
+
 	ActivityManager::instance().preSystemShutdown();
 
 	switch (GetGameMode())
