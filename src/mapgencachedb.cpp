@@ -46,8 +46,10 @@
 
 #include <physfs.h>
 
+#include <algorithm>
 #include <ctime>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <vector>
 
@@ -71,8 +73,13 @@ struct WzMapGenCacheDB::Impl
 	std::unique_ptr<SQLite::Statement> query_storeOnlinePreview;
 
 	// The writer thread: storing previews (PNG encoding and insert) and async lookups
+	struct WriterTask
+	{
+		std::function<void()> run;
+		bool lookup = false;  ///< only reads (dropped when the database closes)
+	};
 	std::mutex writerMutex;
-	std::deque<std::function<void()>> writerQueue;
+	std::deque<WriterTask> writerQueue;
 	bool writerStopRequested = false;
 	WZ_SEMAPHORE *writerSemaphore = nullptr;
 	WZ_THREAD *writerThread = nullptr;
@@ -276,7 +283,7 @@ static int mapGenCacheWriterThreadFunc(void *data)
 				}
 				continue; // (a spurious wake)
 			}
-			task = std::move(impl->writerQueue.front());
+			task = std::move(impl->writerQueue.front().run);
 			impl->writerQueue.pop_front();
 		}
 		task();
@@ -284,11 +291,11 @@ static int mapGenCacheWriterThreadFunc(void *data)
 }
 
 // Queues a task on the writer thread
-static void enqueueCacheTask(WzMapGenCacheDB::Impl& impl, std::function<void()> task)
+static void enqueueCacheTask(WzMapGenCacheDB::Impl& impl, std::function<void()> task, bool lookup = false)
 {
 	{
 		std::lock_guard<std::mutex> lock(impl.writerMutex);
-		impl.writerQueue.push_back(std::move(task));
+		impl.writerQueue.push_back({std::move(task), lookup});
 	}
 	wzSemaphorePost(impl.writerSemaphore);
 }
@@ -329,9 +336,15 @@ WzMapGenCacheDB::~WzMapGenCacheDB()
 		return;
 	}
 	// Flush and stop the writer (the queued writes are still stored)
+	std::deque<Impl::WriterTask> dropped; // (destroyed after the lock is released)
 	{
 		std::lock_guard<std::mutex> lock(impl->writerMutex);
 		impl->writerStopRequested = true;
+		auto lookups = std::stable_partition(impl->writerQueue.begin(), impl->writerQueue.end(), [](const Impl::WriterTask& task) {
+			return !task.lookup;
+		});
+		std::move(lookups, impl->writerQueue.end(), std::back_inserter(dropped));
+		impl->writerQueue.erase(lookups, impl->writerQueue.end());
 	}
 	if (impl->writerThread != nullptr)
 	{
@@ -424,7 +437,7 @@ void WzMapGenCacheDB::findOnlinePreviewAsync(const std::string& hashHex, const s
 	ASSERT_OR_RETURN(, onResult != nullptr, "Missing onResult");
 	enqueueCacheTask(*impl, [this, hashHex, onResult]() {
 		onResult(findOnlinePreview(hashHex));
-	});
+	}, true);
 }
 
 void WzMapGenCacheDB::storeOnlinePreview(const std::string& hashHex, const void* pngData, size_t pngSize)

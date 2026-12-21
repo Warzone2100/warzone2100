@@ -90,6 +90,7 @@ public:
 	optional<std::vector<unsigned char>> findOnlinePreview(const std::string& hashHex);
 	// Runs the lookup on the writer thread and calls onResult there
 	// (decode in the callback, then pass the result to the main thread). Use this from the main thread.
+	// NOTE: A lookup still queued when the database closes is dropped, without calling onResult.
 	void findOnlinePreviewAsync(const std::string& hashHex, const std::function<void(optional<std::vector<unsigned char>>)>& onResult);
 	void storeOnlinePreview(const std::string& hashHex, const void* pngData, size_t pngSize);
 
