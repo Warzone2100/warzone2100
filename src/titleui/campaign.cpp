@@ -33,6 +33,7 @@
 #include "../modding.h"
 #include "../version.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <mutex>
 
@@ -46,6 +47,7 @@ struct LoadCampaingModsRequest
 	std::string versionedCampaignModsPath;
 	std::string versionedCampaignModsPath_platformDependent;
 	LoadCampaignModsCompletion completionHandler;
+	const std::atomic<bool>* stop = nullptr;  ///< set at shutdown, to stop listing
 };
 
 static bool validateCampaignMod(WzCampaignModInfo& modInfo, const std::string& baseDir, const std::string& realModFilePathAndName)
@@ -147,7 +149,13 @@ static int loadCampaignModsAsyncImpl(void* data)
 	std::vector<WzCampaignModInfo> availableMods;
 	std::string basePathFull = pRequestInfo->versionedCampaignModsPath;
 	std::string basePathFull_PlatformDependent = pRequestInfo->versionedCampaignModsPath_platformDependent;
-	auto enumSuccess = WZ_PHYSFS_enumerateFiles(basePathFull.c_str(), [&availableMods, basePathFull, basePathFull_PlatformDependent](const char* file) -> bool {
+	bool stopped = false;
+	auto enumSuccess = WZ_PHYSFS_enumerateFiles(basePathFull.c_str(), [&availableMods, &stopped, pRequestInfo, basePathFull, basePathFull_PlatformDependent](const char* file) -> bool {
+		if (pRequestInfo->stop != nullptr && pRequestInfo->stop->load())
+		{
+			stopped = true;
+			return false; // stop enumeration
+		}
 		if (file == nullptr) { return true; }
 		if (*file == '\0') { return true; }
 		std::string realFileName_platformIndependent = basePathFull + "/" + file;
@@ -216,6 +224,11 @@ static int loadCampaignModsAsyncImpl(void* data)
 
 		return true; // continue enumeration
 	});
+	if (stopped)
+	{
+		delete pRequestInfo;
+		return 0;
+	}
 	if (!enumSuccess)
 	{
 		debug(LOG_INFO, "Failed to enumerate available campaign mods?");
@@ -232,7 +245,7 @@ struct CampaignModListings
 	std::mutex mutex;
 	std::condition_variable idle;
 	size_t running = 0;              ///< started and not finished
-	bool shutDown = false;
+	std::atomic<bool> shutDown{false};
 };
 static CampaignModListings campaignModListings;
 
@@ -278,6 +291,7 @@ void loadCampaignModsAsync(LoadCampaignModsCompletion completionHandler)
 	pRequest->versionedCampaignModsPath = versionedModsPath(MODS_CAMPAIGN);
 	pRequest->versionedCampaignModsPath_platformDependent = convertToPlatformDependentPath(pRequest->versionedCampaignModsPath.c_str()).toUtf8();
 	pRequest->completionHandler = completionHandler;
+	pRequest->stop = &campaignModListings.shutDown;
 
 	WZ_THREAD * pLoadModsThread = wzThreadCreate(listCampaignModsThread, pRequest);
 	if (pLoadModsThread == nullptr)
