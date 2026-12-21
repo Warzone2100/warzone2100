@@ -992,6 +992,16 @@ uint64_t wzGetTicksNS()
 	return static_cast<uint64_t>(SDL_GetTicksNS());
 }
 
+// A dialog over a hidden window could be hidden with it
+static SDL_Window *dialogParentWindow()
+{
+	if (WZwindow == nullptr || (SDL_GetWindowFlags(WZwindow) & SDL_WINDOW_HIDDEN) != 0)
+	{
+		return nullptr;
+	}
+	return WZwindow;
+}
+
 void wzDisplayDialog(DialogType type, const char *title, const char *message)
 {
 	if (!WZbackend.has_value())
@@ -1023,7 +1033,7 @@ void wzDisplayDialog(DialogType type, const char *title, const char *message)
 			sdl_messagebox_flags = SDL_MESSAGEBOX_INFORMATION;
 			break;
 	}
-	SDL_ShowSimpleMessageBox(sdl_messagebox_flags, title, message, WZwindow);
+	SDL_ShowSimpleMessageBox(sdl_messagebox_flags, title, message, dialogParentWindow());
 }
 
 // Displays a message box with specified button(s)
@@ -1084,7 +1094,7 @@ size_t wzDisplayDialogAdvanced(DialogType type, const char *title, const char *m
 
 	const SDL_MessageBoxData messageboxdata = {
 		sdl_messagebox_flags, /* .flags */
-		WZwindow, /* .window */
+		dialogParentWindow(), /* .window */
 		title, /* .title */
 		message, /* .message */
 		static_cast<int>(buttons.size()), /* .numbuttons */
@@ -3308,7 +3318,7 @@ bool shouldResetGfxBackendPrompt_internal(video_backend currentBackend, video_ba
 	messageString += "Do you want to reset the graphics backend to: " + to_display_string(newBackend) + "?";
 	const SDL_MessageBoxData messageboxdata = {
 		SDL_MESSAGEBOX_ERROR, /* .flags */
-		WZwindow, /* .window */
+		dialogParentWindow(), /* .window */
 		titleString.c_str(), /* .title */
 		messageString.c_str(), /* .message */
 		SDL_arraysize(buttons), /* .numbuttons */
@@ -4121,7 +4131,7 @@ void failedToInitializeAnyGraphicsBackendMessage_internal(const std::vector<std:
 	messageString += _("Please update and/or reinstall your graphics drivers, and check your system settings.");
 	const SDL_MessageBoxData messageboxdata = {
 		SDL_MESSAGEBOX_ERROR, /* .flags */
-		WZwindow, /* .window */
+		dialogParentWindow(), /* .window */
 		titleString.c_str(), /* .title */
 		messageString.c_str(), /* .message */
 		SDL_arraysize(buttons), /* .numbuttons */
@@ -4728,6 +4738,16 @@ void wzPumpEventsWhileLoading()
 {
 	// SDL backend implementation of the platform hook documented in wzapp.h.
 	SDL_PumpEvents();
+}
+
+void wzHideWindow()
+{
+	if (WZwindow == nullptr)
+	{
+		return;
+	}
+	SDL_HideWindow(WZwindow);
+	SDL_PumpEvents(); // (nothing pumps events after this)
 }
 
 void wzShutdown()
