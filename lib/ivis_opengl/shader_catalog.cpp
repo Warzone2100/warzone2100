@@ -107,6 +107,10 @@ constexpr std::array<shader_program_desc, SHADER_MAX> make_catalog_table()
 	t[SHADER_CHIP] = make_program("Chip program", "chip.vert", "tcmask_instanced.frag", nullptr, nullptr, SPEC_SHADOW_AND_LIGHTS);
 	t[SHADER_CHIP_DEPTH_PREPASS] = make_program("Chip depth prepass program", "chip_depth_prepass.vert", "chip_depth_prepass.frag");
 	t[SHADER_CHIP_DEPTH_PREPASS_DEPTHONLY] = make_program("Chip depth-only prepass program", "chip_depth_prepass_depthonly.vert", "prepass_depth_only.frag");
+	t[SHADER_DESTRUCTION_PIECE] = make_program("Destruction piece program", "destruction_piece.vert", "tcmask_instanced.frag", nullptr, nullptr, SPEC_SHADOW_AND_LIGHTS);
+	t[SHADER_DESTRUCTION_PIECE_SHADOW] = make_program("Destruction piece shadow program", "destruction_piece_shadow.vert", "tcmask_depth_instanced.frag");
+	t[SHADER_DESTRUCTION_PIECE_DEPTH_PREPASS] = make_program("Destruction piece depth prepass program", "destruction_piece_depth_prepass.vert", "tcmask_depth_prepass_instanced.frag");
+	t[SHADER_DESTRUCTION_PIECE_DEPTH_PREPASS_DEPTHONLY] = make_program("Destruction piece depth-only prepass program", "destruction_piece_depth_prepass_depthonly.vert", "prepass_depth_only.frag");
 	t[SHADER_WEATHER] = make_program("Weather program", "weather.vert", "weather.frag");
 	t[SHADER_RANGE_RING_SDF] = make_program("Range ring SDF program", "range_ring_sdf.vert", "range_ring_sdf.frag");
 	t[SHADER_RANGE_RING_COMPOSITE] = make_program("Range ring composite program", "postprocess_fullscreen.vert", "range_ring_composite.frag");

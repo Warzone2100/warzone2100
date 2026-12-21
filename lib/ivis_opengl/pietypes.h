@@ -190,6 +190,11 @@ enum SHADER_MODE
 	SHADER_CHIP,
 	SHADER_CHIP_DEPTH_PREPASS,
 	SHADER_CHIP_DEPTH_PREPASS_DEPTHONLY,
+	// Destroyed structures' pieces: their mesh, each vertex placed by its piece's pose from a texture
+	SHADER_DESTRUCTION_PIECE,
+	SHADER_DESTRUCTION_PIECE_SHADOW,
+	SHADER_DESTRUCTION_PIECE_DEPTH_PREPASS,
+	SHADER_DESTRUCTION_PIECE_DEPTH_PREPASS_DEPTHONLY,
 	// Rain and snow (Enhanced weather): drops evaluated from their index and the frame's offsets
 	SHADER_WEATHER,
 	// Debugging

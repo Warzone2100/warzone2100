@@ -1730,6 +1730,53 @@ namespace gfx_api
 	using ChipDepthPrepassPSO = ChipPSOTemplate<std::tuple<ChipDepthGlobalUniforms>, notexture, SHADER_CHIP_DEPTH_PREPASS>;
 	using ChipDepthPrepassDepthOnlyPSO = ChipPSOTemplate<std::tuple<ChipDepthGlobalUniforms>, notexture, SHADER_CHIP_DEPTH_PREPASS_DEPTHONLY>;
 
+	// Destroyed structures' pieces: one mesh for all the pieces cut from a structure model, each vertex tagged with its piece
+	// (texcoord.z) and placed by that piece's pose, read in the vertex stage from a small texture (see effects_destruction.cpp).
+	// One instance per destroyed structure. The scene pipeline reuses the instanced mesh fragment shader and its uniform
+	// blocks and textures.
+	struct DestructionPieceInstance
+	{
+		glm::vec4 originAndSlot; // where its pieces' poses are measured from (drawn coordinates), and its first pose slot
+		uint32_t teamcolour;     // u8x4_norm
+		uint32_t _unused_padding[3] = {};
+	};
+	static_assert(sizeof(DestructionPieceInstance) == 32, "Piece instances are two float4s");
+
+	template<typename UniformBlocks, typename Textures, cull_mode Cull, SHADER_MODE shader>
+	using DestructionPiecePSOTemplate = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_LEQ_WRT_ON, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, Cull>, primitive_type::triangles, index_type::u32,
+	UniformBlocks,
+	std::tuple<
+		vertex_buffer_description<12, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<position, gfx_api::vertex_attribute_type::float3, 0>>,
+		vertex_buffer_description<12, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<normal, gfx_api::vertex_attribute_type::float3, 0>>,
+		vertex_buffer_description<16, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<texcoord, gfx_api::vertex_attribute_type::float4, 0>>,
+		vertex_buffer_description<16, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<tangent, gfx_api::vertex_attribute_type::float4, 0>>,
+		vertex_buffer_description<sizeof(DestructionPieceInstance), gfx_api::vertex_attribute_input_rate::instance,
+			vertex_attribute_description<piece_instance, gfx_api::vertex_attribute_type::float4, 0>,
+			vertex_attribute_description<instance_TeamColour, gfx_api::vertex_attribute_type::u8x4_norm, offsetof(DestructionPieceInstance, teamcolour)>
+		>
+	>,
+	Textures, shader>;
+
+	using DestructionPiecePosesTexture = std::tuple<vertex_texture_description<0, sampler_type::nearest_clamped, kSampler_piecePoses>>;
+	using DestructionPiecePSO = DestructionPiecePSOTemplate<
+		std::tuple<Draw3DShapeInstancedGlobalUniforms, Draw3DShapeInstancedPerMeshUniforms>,
+		std::tuple<
+			texture_description<0, sampler_type::anisotropic, kSampler_Texture>,
+			texture_description<1, sampler_type::bilinear, kSampler_TextureTcmask>,
+			texture_description<2, sampler_type::anisotropic, kSampler_TextureNormal>,
+			texture_description<3, sampler_type::anisotropic, kSampler_TextureSpecular>,
+			texture_description<4, sampler_type::bilinear_border, kSampler_shadowMap, pixel_format_target::depth_map, border_color::opaque_white>,
+			texture_description<5, sampler_type::bilinear, kSampler_lightmap_tex>,
+			texture_description<6, sampler_type::bilinear, kSampler_contactShadowTex>,
+			vertex_texture_description<7, sampler_type::nearest_clamped, kSampler_piecePoses>
+		>, cull_mode::back, SHADER_DESTRUCTION_PIECE>;
+	using DestructionPieceShadowPSO = DestructionPiecePSOTemplate<std::tuple<Draw3DShapeInstancedDepthOnlyGlobalUniforms>,
+		DestructionPiecePosesTexture, cull_mode::shadow_mapping, SHADER_DESTRUCTION_PIECE_SHADOW>;
+	using DestructionPieceDepthPrepassPSO = DestructionPiecePSOTemplate<std::tuple<Draw3DShapeInstancedDepthOnlyGlobalUniforms, Draw3DShapeDepthPrepassMeshUniforms>,
+		DestructionPiecePosesTexture, cull_mode::back, SHADER_DESTRUCTION_PIECE_DEPTH_PREPASS>;
+	using DestructionPieceDepthPrepassDepthOnlyPSO = DestructionPiecePSOTemplate<std::tuple<Draw3DShapeInstancedDepthOnlyGlobalUniforms>,
+		DestructionPiecePosesTexture, cull_mode::back, SHADER_DESTRUCTION_PIECE_DEPTH_PREPASS_DEPTHONLY>;
+
 	// Rain and snow: one instance per drop, placed by its index (no instance buffer)
 	template<>
 	struct constant_buffer_type<SHADER_WEATHER>

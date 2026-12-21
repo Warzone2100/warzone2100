@@ -30,6 +30,8 @@
  *
  * A thrown piece is one or more of the object's own models moving as one, or a fragment cut from a structure's model.
  * The CPU evaluates its motion each frame with the debris chips' closed form (chip_motion.h).
+ * Where meshes are drawn instanced, a destroyed structure's pieces are drawn together from one mesh, in one draw call
+ * each pass, their poses reaching the vertex shader in a small texture. Anything else is drawn with the other meshes.
  * A piece that lands hard breaks into smaller ones, and each crumbles into debris chips after lying a few seconds.
  */
 
@@ -37,10 +39,12 @@
 
 #include "lib/framework/vector.h"
 #include <glm/fwd.hpp>
+#include <vector>
 
 struct DROID;
 struct STRUCTURE;
 struct ImpactContext;
+enum class MeshDepthPassMode;
 
 /// True when Destruction Effects is Remastered and the game is drawn
 bool destructionRemastered();
@@ -58,11 +62,21 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 /// and throws up dust around collapsing structures. Before the chips' frame begins, since it throws chips.
 void destructionUpdate();
 
-/// Queues the thrown pieces and collapsing structures with the other meshes, and forgets collapses that are done
+/// Queues the thrown pieces and collapsing structures with the other meshes, or writes the poses of the pieces drawn
+/// together, and forgets collapses that are done
 void destructionDrawPieces(const glm::mat4& viewMatrix);
+
+/// The pipelines a mesh pass draws destroyed structures' pieces with, for the current options
+void destructionDeclarePipelines(MeshDepthPassMode depthPassMode, std::vector<void (*)()>& out);
+
+/// Whether destroyed structures' pieces are drawn together (needs instanced mesh rendering), which the pipelines go by
+bool destructionPiecesBatched();
 
 /// Starts cutting the models to throw when Remastered was just chosen during a match (see destruction_models.h)
 void destructionStyleChanged();
+
+/// Frees the GPU resources the pieces are drawn with (the game is shutting down)
+void destructionShutdown();
 
 /// Forgets every thrown piece and collapsing structure (destruction_models.h keeps the cut models until the match ends)
 void destructionReset();

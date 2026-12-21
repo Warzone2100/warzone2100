@@ -31,10 +31,13 @@
 #include "lib/framework/fixedpoint.h"
 #include "lib/framework/trig.h"
 #include "lib/gamelib/gtime.h"
+#include "lib/ivis_opengl/gfx_api.h"
+#include "lib/ivis_opengl/gfx_pipelines.h"
 #include "lib/ivis_opengl/ivisdef.h"
 #include "lib/ivis_opengl/piedef.h"
 #include "lib/ivis_opengl/piedraw.h"
 #include "lib/ivis_opengl/piepalette.h"
+#include "lib/ivis_opengl/tex.h"
 #include "chip_motion.h"
 #include "destruction_models.h"
 #include "effects_chips.h"
@@ -44,6 +47,7 @@
 #include "game_world.h"
 #include "main.h"
 #include "map.h"
+#include "pose_slots.h"
 #include "stats.h"
 #include "structure.h"
 #include "warzoneconfig.h"
@@ -57,6 +61,7 @@
 #include <functional>
 #include <memory>
 #include <random>
+#include <tuple>
 #include <utility>
 #include <vector>
 #ifndef GLM_ENABLE_EXPERIMENTAL
@@ -96,16 +101,25 @@ static constexpr float PIECE_CONTACT_SHED = 0.25f;
 static constexpr float PIECE_SHED_TIME = 0.12f;
 /// Seconds a piece that comes down too softly to bounce takes to turn onto its side
 static constexpr float PIECE_SOFT_SETTLE_TIME = 0.4f;
+/// The pose texture (destruction_piece.glsl): a row holds 64 poses of four RGBA8 texels. Only the pieces that show
+/// take room, and those between them in a batch, a few hundred in a big battle.
+static constexpr size_t POSES_PER_ROW = 64;
+static constexpr size_t POSE_ROWS = 64;
+static constexpr size_t POSE_SLOTS = POSES_PER_ROW * POSE_ROWS;
+static constexpr size_t POSE_BYTES = 16;
 
 struct PieceModel
 {
-	const iIMDShape *shape = nullptr;
+	const iIMDShape *shape = nullptr;  ///< Null for a piece drawn from its structure's PieceBatch
 	glm::mat4 matrix = glm::mat4(1.f); ///< Model to drawn coordinates at launch
+	CutPlace place;                    ///< Its bounds and number in the batch, without a shape
 };
 
 struct Piece
 {
-	std::array<const iIMDShape *, PIECE_SHAPES> shapes = {};
+	std::array<const iIMDShape *, PIECE_SHAPES> shapes = {}; ///< None for a piece drawn from a wreck's batch
+	int wreck = -1;             ///< The wreck it is drawn with, if any
+	uint16_t batchPiece = 0;    ///< Its number in the wreck's batch
 	std::array<glm::mat4, PIECE_SHAPES> local = {}; ///< Model to the piece's frame, centered on its bounds
 	size_t shapeCount = 0;
 	ChipPath path;
@@ -149,6 +163,58 @@ struct PieceLaunch
 	bool landOnStructures = false;
 	ImpactContext material;
 	int generation = 0;
+	int wreck = -1;             ///< The wreck it is drawn with, if any
+};
+
+/// Some of a wreck's pieces, numbered together in its batch, that show this frame
+struct PiecesShown
+{
+	PieceRange range;
+	glm::vec3 lo = glm::vec3(FLT_MAX);  ///< Their bounds (drawn coordinates)
+	glm::vec3 hi = glm::vec3(-FLT_MAX);
+	int firstSlot = 0;                  ///< Where the pose of the batch's first piece would be (see PoseSlots)
+	bool drawn = false;                 ///< Has slots
+};
+
+/// A destroyed structure whose pieces are drawn together from its structure model's PieceBatch, in at most two draw calls each pass
+struct Wreck
+{
+	const PieceBatch *batch = nullptr;
+	glm::vec3 origin = glm::vec3(0.f); ///< Where its pieces' poses are measured from
+	uint32_t teamcolour = 0;
+	bool active = false;
+	std::array<PiecesShown, 2> shown;  ///< Its fragments, and what they break into
+};
+
+/// A piece's pose this frame, until its wreck's slots are known
+struct WreckPose
+{
+	size_t wreck;
+	uint16_t batchPiece;
+	glm::vec3 position; ///< From the wreck's origin
+	glm::quat orientation;
+	float scale;
+	uint8_t brightness;
+};
+
+/// What the wrecks are drawn with: the poses and instances, a set for each frame the GPU may still be reading
+struct WreckDrawing
+{
+	/// An instance: some of a wreck's pieces
+	struct Instance
+	{
+		const PieceBatch *batch;
+		PiecesShown shown;
+	};
+	std::vector<std::unique_ptr<gfx_api::texture>> poseTextures;
+	std::vector<std::unique_ptr<gfx_api::buffer>> instanceBuffers;
+	size_t current = 0;
+	std::vector<WreckPose> poses;      ///< This frame's
+	std::vector<Instance> instances;   ///< This frame's, those of one batch together
+	PoseSlots slots{POSE_SLOTS};
+	bool ready = false;
+	bool failed = false;
+	bool registered = false;
 };
 
 /// A large structure sinking into the ground where it stood, tipping toward the killing hit
@@ -169,6 +235,8 @@ struct Collapse
 
 static std::vector<Piece> pieces;
 static std::vector<Collapse> collapses;
+static std::vector<Wreck> wrecks; // a piece holds its wreck's index, so those done stay until used again
+static WreckDrawing wreckDrawing;
 
 bool destructionRemastered()
 {
@@ -247,8 +315,8 @@ static void launchPiece(const PieceModel *models, size_t count, const PieceLaunc
 	for (size_t k = 0; k < count; ++k)
 	{
 		const glm::mat4 rel = toBase * models[k].matrix;
-		const glm::vec3 mn(models[k].shape->min);
-		const glm::vec3 mx(models[k].shape->max);
+		const glm::vec3 mn = models[k].shape ? glm::vec3(models[k].shape->min) : models[k].place.lo;
+		const glm::vec3 mx = models[k].shape ? glm::vec3(models[k].shape->max) : models[k].place.hi;
 		for (int c = 0; c < 8; ++c)
 		{
 			const glm::vec3 corner((c & 1) ? mx.x : mn.x, (c & 2) ? mx.y : mn.y, (c & 4) ? mx.z : mn.z);
@@ -271,6 +339,8 @@ static void launchPiece(const PieceModel *models, size_t count, const PieceLaunc
 		piece.local[k] = glm::translate(-centre) * toBase * models[k].matrix;
 	}
 	piece.shapeCount = count;
+	piece.wreck = launch.wreck;
+	piece.batchPiece = models[0].place.batchPiece;
 	piece.start = glm::normalize(glm::quat_cast(glm::mat3(base)));
 
 	// Off-center pieces, like each side of the propulsion, fly away from the middle
@@ -427,7 +497,7 @@ void destructionThrowDroid(const DROID *psDroid, const ImpactContext *kill, unsi
 		{
 			if (model.part == part && count < PIECE_SHAPES)
 			{
-				gathered[count++] = {model.shape, model.matrix};
+				gathered[count++] = {model.shape, model.matrix, CutPlace()};
 				propulsion = model.propulsion;
 			}
 		}
@@ -458,7 +528,7 @@ void destructionThrowDroid(const DROID *psDroid, const ImpactContext *kill, unsi
 		{
 			for (PropulsionSide& side : sides->sides)
 			{
-				const PieceModel sideModel = {destructionSideModel(side, *gathered[0].shape), gathered[0].matrix};
+				const PieceModel sideModel = {destructionSideModel(side, *gathered[0].shape), gathered[0].matrix, CutPlace()};
 				if (sideModel.shape != nullptr)
 				{
 					launch(&sideModel, 1, &side.shards);
@@ -507,14 +577,14 @@ static void throwStructureTurrets(const STRUCTURE *psStructure, const iIMDShape 
 		if (mount != nullptr)
 		{
 			const iIMDShape *mountShape = mount->displayModel();
-			models[count++] = {mountShape, turret};
+			models[count++] = {mountShape, turret, CutPlace()};
 			if (!mountShape->connectors.empty())
 			{
 				turret *= glm::translate(glm::vec3(mountShape->connectors[0].xzy()));
 			}
 		}
 		turret *= glm::rotate(UNDEG(rot.pitch), glm::vec3(1.f, 0.f, 0.f));
-		models[count++] = {weapon->displayModel(), turret};
+		models[count++] = {weapon->displayModel(), turret, CutPlace()};
 		PieceLaunch thrown;
 		thrown.velocity = turretVelocity(push, weight, rng);
 		thrown.spin = randomSpin(4.f, 9.f, rng);
@@ -534,6 +604,61 @@ static void throwStructureTurrets(const STRUCTURE *psStructure, const iIMDShape 
 static bool hasStarted(unsigned startTime, unsigned now)
 {
 	return static_cast<int32_t>(now - startTime) >= 0;
+}
+
+/// The textures and buffers the wrecks are drawn with, made the first time
+static bool ensureWreckDrawing()
+{
+	WreckDrawing& d = wreckDrawing;
+	if (d.ready || d.failed)
+	{
+		return d.ready;
+	}
+	const size_t sets = gfx_api::context::get().maxFramesInFlight() + 1;
+	for (size_t i = 0; i < sets; ++i)
+	{
+		d.poseTextures.emplace_back(gfx_api::context::get().create_texture(1, POSES_PER_ROW * POSE_BYTES / 4, POSE_ROWS,
+			gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8, "destruction piece poses"));
+		d.instanceBuffers.emplace_back(gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer,
+			gfx_api::context::buffer_storage_hint::stream_draw, "destruction piece instances"));
+		if (!d.poseTextures.back() || !d.instanceBuffers.back())
+		{
+			debug(LOG_ERROR, "Couldn't create what destroyed structures' pieces are drawn with: drawing them one by one");
+			d.poseTextures.clear();
+			d.instanceBuffers.clear();
+			d.failed = true;
+			return false;
+		}
+	}
+	d.ready = true;
+	return true;
+}
+
+bool destructionPiecesBatched()
+{
+	return destructionRemastered() && pie_InstancedMeshRendering();
+}
+
+/// Whether a destroyed structure's pieces are drawn together now
+static bool batching()
+{
+	return destructionPiecesBatched() && ensureWreckDrawing();
+}
+
+/// A wreck for a destroyed structure's pieces
+static int startWreck(const PieceBatch *batch, const glm::vec3& origin, int colour)
+{
+	auto wreck = std::find_if(wrecks.begin(), wrecks.end(), [](const Wreck& candidate) { return !candidate.active; });
+	if (wreck == wrecks.end())
+	{
+		wreck = wrecks.emplace(wrecks.end());
+	}
+	*wreck = Wreck();
+	wreck->batch = batch;
+	wreck->origin = origin;
+	wreck->teamcolour = pal_GetTeamColour(colour).rgba();
+	wreck->active = true;
+	return static_cast<int>(wreck - wrecks.begin());
 }
 
 void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext *kill, unsigned effectTime)
@@ -565,6 +690,9 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 	const StructureBounds bounds = getStructureBounds(psStructure);
 	const bool collapsing = bounds.size.x * bounds.size.y >= DESTRUCTION_COLLAPSE_TILES;
 	StructureCut& cut = destructionStructureCut(model, collapsing);
+	// Its pieces are drawn together where meshes are drawn instanced, otherwise one by one
+	const PieceBatch *batch = batching() ? destructionStructureBatch(cut) : nullptr;
+	const int wreck = (batch != nullptr) ? startWreck(batch, middle, colour) : -1;
 	if (collapsing)
 	{
 		Collapse collapse;
@@ -592,8 +720,12 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 	}
 	for (CutFragment& fragment : cut.fragments)
 	{
-		const PieceModel piece = {destructionFragmentModel(fragment), matrix};
-		if (piece.shape == nullptr)
+		PieceModel piece = {nullptr, matrix, fragment.place};
+		if (batch == nullptr)
+		{
+			piece.shape = destructionFragmentModel(fragment);
+		}
+		if (batch == nullptr && piece.shape == nullptr)
 		{
 			continue;
 		}
@@ -616,6 +748,7 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 		launch.landOnStructures = true;
 		launch.material = material;
 		launch.shards = &fragment.shards;
+		launch.wreck = wreck;
 		launchPiece(&piece, 1, launch, effectTime, rng);
 	}
 	for (const iIMDShape *level = model; level != nullptr; level = level->next.get())
@@ -664,14 +797,21 @@ static void breakPiece(const Piece& piece, unsigned now)
 	{
 		for (size_t k = 0; k < piece.shapeCount; ++k)
 		{
-			models.push_back({piece.shapes[k], frame * piece.local[k]});
+			models.push_back({piece.shapes[k], frame * piece.local[k], CutPlace()});
+		}
+	}
+	else if (piece.shards != nullptr && piece.wreck >= 0)
+	{
+		for (const CutPlace& place : piece.shards->places)
+		{
+			models.push_back({nullptr, frame * piece.local[0], place});
 		}
 	}
 	else if (piece.shards != nullptr)
 	{
 		for (const std::unique_ptr<iIMDShape>& shard : destructionShardModels(*piece.shards))
 		{
-			models.push_back({shard.get(), frame * piece.local[0]});
+			models.push_back({shard.get(), frame * piece.local[0], CutPlace()});
 		}
 	}
 	if (models.empty())
@@ -689,7 +829,7 @@ static void breakPiece(const Piece& piece, unsigned now)
 	const glm::vec3 bounce(0.45f * landing.x, 0.3f * std::abs(landing.y), 0.45f * landing.z);
 	for (const PieceModel& model : models)
 	{
-		const glm::vec3 middle = glm::vec3(model.shape->min + model.shape->max) * 0.5f;
+		const glm::vec3 middle = model.shape ? glm::vec3(model.shape->min + model.shape->max) * 0.5f : model.place.centre();
 		const glm::vec3 centre(model.matrix * glm::vec4(middle, 1.f));
 		glm::vec3 apart(centre.x - pose.position.x, 0.f, centre.z - pose.position.z);
 		apart = (glm::length(apart) > 1.f) ? glm::normalize(apart) : randomFlat(rng);
@@ -704,12 +844,163 @@ static void breakPiece(const Piece& piece, unsigned now)
 		thrown.landOnStructures = piece.landOnStructures;
 		thrown.material = piece.material;
 		thrown.generation = piece.generation + 1;
+		thrown.wreck = piece.wreck;
 		launchPiece(&model, 1, thrown, now, rng);
 	}
 	ImpactContext rubble = piece.material;
 	rubble.seed = piece.startTime * 2654435761u ^ now;
 	rubble.shade = piece.brightness.byte.r / UNDAMAGED_BRIGHTNESS;
 	chipsSpawnCrumble(rubble, pose.position, 0.7f * piece.size, now);
+}
+
+/// Draws the wrecks in a mesh pass (the extra opaque mesh draw): the range of its fragments each shows, and of what they
+/// break into, where the pass sees it. Instances next to each other that show the same pieces share a draw.
+static void drawWrecks(const MeshPassContext& pass)
+{
+	WreckDrawing& d = wreckDrawing;
+	if (d.instances.empty() || !d.ready)
+	{
+		return;
+	}
+	gfx_api::texture *poses = d.poseTextures[d.current].get();
+	gfx_api::buffer *instanceBuffer = d.instanceBuffers[d.current].get();
+	// A shadow map's depth reaches back to whatever casts into it, so only its sides cull
+	const glm::mat4 viewProjection = pass.globalUniforms.ProjectionMatrix * pass.globalUniforms.ViewMatrix;
+	const bool shadow = pass.depthPassMode == MeshDepthPassMode::ShadowMap;
+	auto seen = [&](const PiecesShown& shown) {
+		std::array<int, 6> outside = {};
+		for (int corner = 0; corner < 8; ++corner)
+		{
+			const glm::vec4 p = viewProjection * glm::vec4((corner & 1) ? shown.hi.x : shown.lo.x, (corner & 2) ? shown.hi.y : shown.lo.y, (corner & 4) ? shown.hi.z : shown.lo.z, 1.f);
+			outside[0] += p.x < -p.w;
+			outside[1] += p.x > p.w;
+			outside[2] += p.y < -p.w;
+			outside[3] += p.y > p.w;
+			outside[4] += p.z < -p.w;
+			outside[5] += p.z > p.w;
+		}
+		const size_t planes = shadow ? 4 : 6;
+		return std::none_of(outside.begin(), outside.begin() + planes, [](int count) { return count == 8; });
+	};
+	std::vector<uint8_t> inView;
+	inView.reserve(d.instances.size());
+	for (const WreckDrawing::Instance& instance : d.instances)
+	{
+		inView.push_back(seen(instance.shown));
+	}
+	auto drawAll = [&](auto& pso, auto&& perBatch) {
+		gfx_api::buffer *boundIndices = nullptr;
+		size_t run = 1;
+		for (size_t i = 0; i < d.instances.size(); i += run)
+		{
+			run = 1;
+			const WreckDrawing::Instance& first = d.instances[i];
+			if (!inView[i])
+			{
+				continue;
+			}
+			while (i + run < d.instances.size() && inView[i + run] && d.instances[i + run].batch == first.batch && d.instances[i + run].shown.range == first.shown.range)
+			{
+				++run;
+			}
+			const PieceBatch& batch = *first.batch;
+			if (boundIndices != batch.indices.get())
+			{
+				perBatch(batch);
+				gfx_api::context::get().bind_index_buffer(*batch.indices, gfx_api::index_type::u32);
+				boundIndices = batch.indices.get();
+			}
+			gfx_api::context::get().bind_vertex_buffers(0, {
+				std::make_tuple(batch.positions.get(), size_t(0)),
+				std::make_tuple(batch.normals.get(), size_t(0)),
+				std::make_tuple(batch.texcoords.get(), size_t(0)),
+				std::make_tuple(batch.tangents.get(), size_t(0)),
+				std::make_tuple(instanceBuffer, i * sizeof(gfx_api::DestructionPieceInstance)) });
+			const uint32_t firstIndex = batch.pieceIndices[first.shown.range.first];
+			pso.draw_elements_instanced(batch.pieceIndices[first.shown.range.end] - firstIndex, firstIndex * sizeof(uint32_t), run);
+		}
+		if (boundIndices != nullptr)
+		{
+			gfx_api::context::get().unbind_index_buffer(*boundIndices);
+		}
+	};
+	const gfx_api::Draw3DShapeInstancedDepthOnlyGlobalUniforms depthGlobals = {pass.globalUniforms.ProjectionMatrix, pass.globalUniforms.ViewMatrix};
+
+	switch (pass.depthPassMode)
+	{
+	case MeshDepthPassMode::None:
+	{
+		auto& pso = gfx_api::DestructionPiecePSO::get();
+		pso.bind();
+		pso.set_uniforms_at<0>(pass.globalUniforms);
+		drawAll(pso, [&](const PieceBatch& batch) {
+			const iIMDShapeTextures& textures = batch.textures->getTextures();
+			gfx_api::texture *tcmask = (textures.tcmaskpage != iV_TEX_INVALID) ? &pie_Texture(textures.tcmaskpage) : nullptr;
+			gfx_api::texture *normalMap = (textures.normalpage != iV_TEX_INVALID) ? &pie_Texture(textures.normalpage) : nullptr;
+			gfx_api::texture *specular = (textures.specularpage != iV_TEX_INVALID) ? &pie_Texture(textures.specularpage) : nullptr;
+			const gfx_api::Draw3DShapeInstancedPerMeshUniforms mesh {
+				tcmask ? 1 : 0, normalMap ? 1 : 0, specular ? 1 : 0, batch.tangentSpace ? 1 : 0, 0, static_cast<int>(gfx_api::ForwardFogOutput::Disabled),
+				gfx_api::context::get().linearLightingEnabled() ? 1 : 0
+			};
+			pso.set_uniforms_at<1>(mesh);
+			pso.bind_textures(&pie_Texture(textures.texpage), tcmask, normalMap, specular, pass.lighting.shadowMap, pass.lightmapTexture, pass.lighting.contactShadow, poses);
+		});
+		break;
+	}
+	case MeshDepthPassMode::ShadowMap:
+	{
+		auto& pso = gfx_api::DestructionPieceShadowPSO::get();
+		pso.bind();
+		pso.set_uniforms_at<0>(depthGlobals);
+		pso.bind_textures(poses);
+		drawAll(pso, [](const PieceBatch&) {});
+		break;
+	}
+	case MeshDepthPassMode::ScenePrepass:
+	{
+		auto& pso = gfx_api::DestructionPieceDepthPrepassPSO::get();
+		pso.bind();
+		pso.set_uniforms_at<0>(depthGlobals);
+		gfx_api::Draw3DShapeDepthPrepassMeshUniforms mesh;
+		mesh.hasTangents = 0;
+		pso.set_uniforms_at<1>(mesh);
+		pso.bind_textures(poses);
+		drawAll(pso, [](const PieceBatch&) {});
+		break;
+	}
+	case MeshDepthPassMode::ScenePrepassDepthOnly:
+	{
+		auto& pso = gfx_api::DestructionPieceDepthPrepassDepthOnlyPSO::get();
+		pso.bind();
+		pso.set_uniforms_at<0>(depthGlobals);
+		pso.bind_textures(poses);
+		drawAll(pso, [](const PieceBatch&) {});
+		break;
+	}
+	}
+}
+
+void destructionDeclarePipelines(MeshDepthPassMode depthPassMode, std::vector<void (*)()>& out)
+{
+	if (!destructionPiecesBatched())
+	{
+		return;
+	}
+	switch (depthPassMode)
+	{
+	case MeshDepthPassMode::None:
+		out.push_back(&gfx_api::DestructionPiecePSO::prewarm);
+		break;
+	case MeshDepthPassMode::ShadowMap:
+		out.push_back(&gfx_api::DestructionPieceShadowPSO::prewarm);
+		break;
+	case MeshDepthPassMode::ScenePrepass:
+		out.push_back(&gfx_api::DestructionPieceDepthPrepassPSO::prewarm);
+		break;
+	case MeshDepthPassMode::ScenePrepassDepthOnly:
+		out.push_back(&gfx_api::DestructionPieceDepthPrepassDepthOnlyPSO::prewarm);
+		break;
+	}
 }
 
 /// The time (as graphicsTime) `seconds` into something that started at `startTime`
@@ -722,6 +1013,13 @@ void destructionUpdate()
 {
 	const unsigned now = graphicsTime;
 	destructionModelsCollect();
+	// Wrecks are drawn in the mesh passes, shadows included
+	const bool batched = batching();
+	if (batched != wreckDrawing.registered)
+	{
+		pie_SetExtraOpaqueMeshDraw(ExtraMeshDraw::DestructionPieces, batched ? drawWrecks : nullptr, true);
+		wreckDrawing.registered = batched;
+	}
 
 	// A collapsing structure throws up dust around its footprint as it goes down
 	for (Collapse& collapse : collapses)
@@ -747,6 +1045,11 @@ void destructionUpdate()
 		}
 	}
 
+	if (pieces.empty())
+	{
+		wrecks.clear();
+		return;
+	}
 	// A piece that lands hard enough breaks there. A crumbling one sheds rubble at each contact and crumbles away at its last,
 	// and any other crumbles away when it has lain long enough. Rubble is thrown at the time each happened, so that
 	// what happened a while ago (ex. while fast-forwarding) leaves none.
@@ -822,12 +1125,119 @@ void destructionUpdate()
 		}
 		// What they broke into may already be done too, but doesn't break again
 	} while (!breaking.empty());
+
+	// A wreck is done once its last piece is
+	std::vector<uint8_t> inUse(wrecks.size(), 0);
+	for (const Piece& piece : pieces)
+	{
+		if (piece.wreck >= 0)
+		{
+			inUse[static_cast<size_t>(piece.wreck)] = 1;
+		}
+	}
+	for (size_t i = 0; i < wrecks.size(); ++i)
+	{
+		wrecks[i].active = inUse[i] != 0;
+	}
+}
+
+/// Writes a piece's pose into its slot's POSE_BYTES (see destruction_piece.glsl)
+static void writePose(uint8_t *out, const glm::vec3& position, const glm::quat& rotation, float scale, uint8_t brightness)
+{
+	auto u16 = [](float value) { return static_cast<uint16_t>(std::clamp(std::lround(value), 0L, 65535L)); };
+	const uint16_t values[7] = {
+		u16(position.x * 16.f + 32768.f), u16(position.y * 16.f + 32768.f), u16(position.z * 16.f + 32768.f),
+		u16((rotation.x + 1.f) * 32767.5f), u16((rotation.y + 1.f) * 32767.5f), u16((rotation.z + 1.f) * 32767.5f), u16((rotation.w + 1.f) * 32767.5f)
+	};
+	for (size_t i = 0; i < 7; ++i)
+	{
+		out[2 * i] = static_cast<uint8_t>(values[i] & 0xFF);
+		out[2 * i + 1] = static_cast<uint8_t>(values[i] >> 8);
+	}
+	out[14] = static_cast<uint8_t>(std::clamp(scale, 0.f, 1.f) * 255.f + 0.5f);
+	out[15] = brightness;
+}
+
+/// Gives the pieces that show slots in the pose texture, and uploads their poses and the instances that draw them
+static void finishWreckDrawing()
+{
+	WreckDrawing& d = wreckDrawing;
+	d.instances.clear();
+	d.slots.clear();
+	std::vector<std::pair<Wreck *, size_t>> parts; // each wreck's fragments and what they break into, where some show
+	for (Wreck& wreck : wrecks)
+	{
+		for (size_t part = 0; part < wreck.shown.size(); ++part)
+		{
+			if (wreck.shown[part].range.end > 0)
+			{
+				parts.emplace_back(&wreck, part);
+			}
+		}
+	}
+	if (parts.empty())
+	{
+		return;
+	}
+	// Those that can share a draw go next to each other
+	std::sort(parts.begin(), parts.end(), [](const auto& a, const auto& b) {
+		const PieceRange& ra = a.first->shown[a.second].range;
+		const PieceRange& rb = b.first->shown[b.second].range;
+		return std::make_tuple(a.first->batch, ra.first, ra.end, a.first) < std::make_tuple(b.first->batch, rb.first, rb.end, b.first);
+	});
+	std::vector<gfx_api::DestructionPieceInstance> instances;
+	for (const auto& entry : parts)
+	{
+		const Wreck& wreck = *entry.first;
+		PiecesShown& shown = entry.first->shown[entry.second];
+		shown.drawn = d.slots.take(shown.range, shown.firstSlot);
+		if (!shown.drawn)
+		{
+			continue;
+		}
+		gfx_api::DestructionPieceInstance instance;
+		instance.originAndSlot = glm::vec4(wreck.origin, static_cast<float>(shown.firstSlot));
+		instance.teamcolour = wreck.teamcolour;
+		instances.push_back(instance);
+		d.instances.push_back({wreck.batch, shown});
+	}
+
+	// The slots of pieces in a range that don't show stay zero, which draws them at no size
+	const size_t rows = (d.slots.used() + POSES_PER_ROW - 1) / POSES_PER_ROW;
+	iV_Image image;
+	if (instances.empty() || !image.allocate(POSES_PER_ROW * POSE_BYTES / 4, rows, 4, true))
+	{
+		d.instances.clear();
+		return;
+	}
+	for (const WreckPose& pose : d.poses)
+	{
+		const Wreck& wreck = wrecks[pose.wreck];
+		const PiecesShown& shown = wreck.shown[pose.batchPiece < wreck.batch->fragmentPieces ? 0 : 1];
+		if (shown.drawn)
+		{
+			const size_t slot = static_cast<size_t>(shown.firstSlot + static_cast<int>(pose.batchPiece));
+			writePose(image.bmp_w() + slot * POSE_BYTES, pose.position, pose.orientation, pose.scale, pose.brightness);
+		}
+	}
+	d.poseTextures[d.current]->upload_sub(0, 0, 0, image);
+	d.instanceBuffers[d.current]->upload(instances.size() * sizeof(gfx_api::DestructionPieceInstance), instances.data());
 }
 
 void destructionDrawPieces(const glm::mat4& viewMatrix)
 {
 	const unsigned now = graphicsTime;
 	drawCollapses(viewMatrix, now);
+	const bool batched = wreckDrawing.ready && wreckDrawing.registered;
+	if (batched)
+	{
+		wreckDrawing.current = (wreckDrawing.current + 1) % wreckDrawing.poseTextures.size();
+		wreckDrawing.poses.clear();
+		for (Wreck& wreck : wrecks)
+		{
+			wreck.shown = {};
+		}
+	}
 	for (const Piece& piece : pieces)
 	{
 		if (!hasStarted(piece.startTime, now))
@@ -869,11 +1279,29 @@ void destructionDrawPieces(const glm::mat4& viewMatrix)
 		}
 		position.y -= (1.f - scale) * (piece.path.radius + (piece.path.restRadius - piece.path.radius) * pose.settle);
 
+		if (piece.wreck >= 0)
+		{
+			if (batched)
+			{
+				Wreck& wreck = wrecks[static_cast<size_t>(piece.wreck)];
+				wreckDrawing.poses.push_back({static_cast<size_t>(piece.wreck), piece.batchPiece, position - wreck.origin, orientation, scale, piece.brightness.byte.r});
+				const float reach = 0.87f * piece.size * scale + 1.f; // half its bounds' diagonal, at most
+				PiecesShown& shown = wreck.shown[piece.batchPiece < wreck.batch->fragmentPieces ? 0 : 1];
+				shown.range.add(piece.batchPiece);
+				shown.lo = glm::min(shown.lo, position - glm::vec3(reach));
+				shown.hi = glm::max(shown.hi, position + glm::vec3(reach));
+			}
+			continue;
+		}
 		const glm::mat4 frame = glm::translate(position) * glm::mat4_cast(orientation) * glm::scale(glm::vec3(scale));
 		for (size_t k = 0; k < piece.shapeCount; ++k)
 		{
 			pie_Draw3DShape(piece.shapes[k], 0, piece.colour, piece.brightness, pie_SHADOW, 0, frame * piece.local[k], viewMatrix);
 		}
+	}
+	if (batched)
+	{
+		finishWreckDrawing();
 	}
 }
 
@@ -890,4 +1318,16 @@ void destructionReset()
 {
 	pieces.clear();
 	collapses.clear();
+	wrecks.clear();
+	wreckDrawing.instances.clear();
+}
+
+void destructionShutdown()
+{
+	destructionReset();
+	if (wreckDrawing.registered)
+	{
+		pie_SetExtraOpaqueMeshDraw(ExtraMeshDraw::DestructionPieces, nullptr);
+	}
+	wreckDrawing = WreckDrawing();
 }

@@ -757,6 +757,7 @@ Files: data/base/menuscene/*
        src/pathbench.*
        src/perfcounters.*
        src/playerstatsgraph.*
+       src/pose_slots.h
        src/profiles.*
        src/render_topology_game.*
        src/researchlogviewer.*
@@ -832,6 +833,7 @@ Files: data/base/menuscene/*
        tests/insignia_test.cpp
        tests/multilobbyrules_test.cpp
        tests/pointlights_test.cpp
+       tests/pose_slots_test.cpp
        tests/profiles_test.cpp
        tests/sessions_test.cpp
        tests/spawn_ring_test.cpp

@@ -31,6 +31,7 @@
 
 #include "display3d_render_graph.h"
 #include "effects_chips.h"
+#include "effects_destruction.h"
 #include "effects_weather.h"
 
 #include "display.h"
@@ -331,6 +332,7 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 				terrain_DeclareShadowPipelines(out);
 			}
 			pie_DeclareMeshPipelines(MeshDepthPassMode::ShadowMap, MeshDrawParts::All, out);
+			destructionDeclarePipelines(MeshDepthPassMode::ShadowMap, out);
 		});
 	}
 	table.set(gfx_api::PassId::ScenePrepass, [](const Context& ctx, Out& out) {
@@ -340,6 +342,7 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 		terrain_DeclarePrepassPipelines(normals, gfx_api::context::get().storedSceneEffectSurfaces().ssr, out);
 		pie_DeclareMeshPipelines(meshMode, MeshDrawParts::All, out);
 		chipsDeclarePipelines(meshMode, out);
+		destructionDeclarePipelines(meshMode, out);
 	});
 	table.set(gfx_api::PassId::ScenePass, [](const Context& ctx, Out& out) {
 		terrain_DeclareScenePipelines(out);
@@ -348,6 +351,7 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 		const bool fusedTransparents = !ctx.graphContains(gfx_api::PassId::SceneTransparent);
 		pie_DeclareMeshPipelines(MeshDepthPassMode::None, fusedTransparents ? MeshDrawParts::All : MeshDrawParts::Opaque, out);
 		chipsDeclarePipelines(MeshDepthPassMode::None, out);
+		destructionDeclarePipelines(MeshDepthPassMode::None, out);
 		if (fusedTransparents)
 		{
 			out.push_back(&gfx_api::TransColouredTrianglePSO::prewarm);

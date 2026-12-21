@@ -1212,7 +1212,7 @@ void systemShutdown()
 
 	shutdownEffectsSystem();
 	chipsShutdown();
-	destructionReset();
+	destructionShutdown();
 	destructionModelsRelease();
 	weatherShutdown();
 	wzSceneEnd(nullptr);  // Might want to end the "Main menu loop" or "Main game loop".
