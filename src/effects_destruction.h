@@ -49,11 +49,12 @@ enum class MeshDepthPassMode;
 /// True when Destruction Effects is Remastered and the game is drawn
 bool destructionRemastered();
 
-/// Throws a destroyed droid's turrets and propulsion from where they are drawn.
+/// Throws a destroyed droid's turrets and propulsion from where they are drawn, if that is near the screen.
 /// `kill`, when given, says which way and how hard the killing hit throws them.
 void destructionThrowDroid(const DROID *psDroid, const ImpactContext *kill, unsigned effectTime);
 
-/// Breaks a destroyed structure into solid fragments cut from its model (see destruction_models.h), and throws its turrets.
+/// Breaks a destroyed structure into solid fragments cut from its model (see destruction_models.h), and throws its turrets,
+/// if it is near the screen.
 /// A large one instead collapses into the ground, throwing fragments only from its top and edges.
 /// `kill`, when given, says which way and how hard the killing hit throws them.
 void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext *kill, unsigned effectTime);
