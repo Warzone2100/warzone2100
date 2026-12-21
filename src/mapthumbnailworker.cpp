@@ -51,6 +51,7 @@
 #include <ZipIOProvider.h>
 
 #include <algorithm>
+#include <atomic>
 #include <deque>
 #include <mutex>
 #include <unordered_set>
@@ -402,7 +403,8 @@ static bool applyCachedAnalysis(const WzMapGenCacheDB::AnalysisRow& row, const M
 	return true;
 }
 
-static std::shared_ptr<MapDetailsResult> processMapMetadataJob(const MapMetadataJob& job)
+// Returns nullptr if stop was set before the job finished
+static std::shared_ptr<MapDetailsResult> processMapMetadataJob(const MapMetadataJob& job, const std::atomic<bool>& stop)
 {
 	auto result = std::make_shared<MapDetailsResult>();
 	result->levelName = job.levelName;
@@ -431,6 +433,10 @@ static std::shared_ptr<MapDetailsResult> processMapMetadataJob(const MapMetadata
 			}
 		}
 	}
+	if (stop.load())
+	{
+		return nullptr;
+	}
 	// On a cache miss, find and index the package hash (it also serves the installed check)
 	if (cacheDB != nullptr && cacheIdentity.valid && packageHash.empty())
 	{
@@ -448,6 +454,11 @@ static std::shared_ptr<MapDetailsResult> processMapMetadataJob(const MapMetadata
 	// (a fixed seed, so a script-generated map always gets the same thumbnail)
 	const uint32_t mapSeed = 4321;
 	std::shared_ptr<WzMap::LoggingProtocol> logger = std::make_shared<WzMapDebugLogger>();
+	const WzMap::StopCheck shouldStop = [&stop]() { return stop.load(); };
+	if (stop.load())
+	{
+		return nullptr;
+	}
 
 	std::shared_ptr<WzMap::Map> map;
 	if (!job.realFileName.empty())
@@ -488,7 +499,7 @@ static std::shared_ptr<MapDetailsResult> processMapMetadataJob(const MapMetadata
 		result->author = author;
 		result->license = WzString::fromUtf8(details.license);
 		result->isScriptGenerated = package->isScriptGeneratedMap();
-		map = package->loadMap(mapSeed, logger);
+		map = package->loadMap(mapSeed, logger, shouldStop);
 	}
 	else
 	{
@@ -503,7 +514,11 @@ static std::shared_ptr<MapDetailsResult> processMapMetadataJob(const MapMetadata
 		{
 			folderPath.append("/");
 		}
-		map = WzMap::Map::loadFromPath(folderPath, WzMap::MapType::SKIRMISH, job.players, mapSeed, logger, std::make_shared<WzMapPhysFSIO>());
+		map = WzMap::Map::loadFromPath(folderPath, WzMap::MapType::SKIRMISH, job.players, mapSeed, logger, std::make_shared<WzMapPhysFSIO>(), shouldStop);
+	}
+	if (stop.load())
+	{
+		return nullptr; // (a stopped map script is no failure to cache)
 	}
 	if (map == nullptr)
 	{
@@ -547,6 +562,10 @@ static std::shared_ptr<MapDetailsResult> processMapMetadataJob(const MapMetadata
 		result->startCounts.valid = true;
 	}
 
+	if (stop.load())
+	{
+		return nullptr;
+	}
 	if (job.statsOnly)
 	{
 		result->loaded = true;
@@ -575,6 +594,10 @@ static std::shared_ptr<MapDetailsResult> processMapMetadataJob(const MapMetadata
 		break;
 	}
 
+	if (stop.load())
+	{
+		return nullptr;
+	}
 	auto preview = WzMap::generate2DMapPreview(*map, previewColorScheme, statsConfig, logger.get());
 	std::unique_ptr<iV_Image> nativePreviewForCache;
 	if (preview != nullptr && preview->width > 0 && preview->height > 0)
@@ -606,6 +629,7 @@ struct MapThumbnailWorker::Impl
 	std::deque<MapMetadataJob> queue;
 	std::unordered_set<std::string> queuedLevelNames;
 	bool stopRequested = false;
+	std::atomic<bool> stopping{false};  ///< set with stopRequested, for a running job to check
 
 	WZ_SEMAPHORE *queueSemaphore = nullptr;
 	WZ_THREAD *thread = nullptr;
@@ -632,7 +656,11 @@ struct MapThumbnailWorker::Impl
 				self->queue.pop_front();
 				// NOTE: job.levelName stays in queuedLevelNames while it runs, so a request meanwhile is ignored too
 			}
-			auto result = processMapMetadataJob(job);
+			auto result = processMapMetadataJob(job, self->stopping);
+			if (result == nullptr)
+			{
+				return 0;
+			}
 			{
 				std::lock_guard<std::mutex> lock(self->queueMutex);
 				self->queuedLevelNames.erase(job.levelName);
@@ -663,6 +691,7 @@ MapThumbnailWorker::~MapThumbnailWorker()
 	{
 		std::lock_guard<std::mutex> lock(impl->queueMutex);
 		impl->stopRequested = true;
+		impl->stopping = true;
 		impl->queue.clear();
 		impl->queuedLevelNames.clear();
 	}
