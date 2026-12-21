@@ -2102,8 +2102,11 @@ void mainShutdown()
 		default:
 			break;
 	}
+	// Saved before the waits for other threads below (the game may be killed during them)
 	saveConfig();
 	writeFavoriteStructsFile(FavoriteStructuresPath);
+	notificationsSavePreferences();
+	saveActiveProfile();
 #if defined(ENABLE_DISCORD)
 	discordRPCShutdown();
 #endif

@@ -261,6 +261,8 @@ bool cancelOrDismissNotificationIfTag(const std::function<bool (const std::strin
 // In-Game Notifications System
 bool notificationsInitialize();
 void notificationsShutDown();
+// Writes the notification preferences (notificationsShutDown() also does)
+void notificationsSavePreferences();
 void runNotifications();
 bool isDraggingInGameNotification();
 
