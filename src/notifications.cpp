@@ -1590,6 +1590,14 @@ bool notificationsInitialize()
 	return true;
 }
 
+void notificationsSavePreferences()
+{
+	if (notificationPrefs)
+	{
+		notificationPrefs->savePreferences();
+	}
+}
+
 void notificationsShutDown()
 {
 	if (notificationPrefs)
