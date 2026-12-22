@@ -393,7 +393,7 @@ private:
 };
 
 /// A row of choices where one is on: tabs (TabBar) or a segmented control (SegmentedControl). Left and Right move
-/// the choice when it has the focus
+/// the choice when it has the focus. Tabs that don't fit scroll (by swipe or mouse wheel)
 class MenuChoiceBar : public MenuControl
 {
 public:
@@ -425,6 +425,12 @@ public:
 
 	void clicked(W_CONTEXT *psContext, WIDGET_KEY key) override;
 	void released(W_CONTEXT *psContext, WIDGET_KEY key) override;
+	WzDragAxes touchDragAxes() override { return maxScroll() > 0 ? WzDragAxes::Horizontal : WzDragAxes::None; }
+	void mouseDragged(WIDGET_KEY key, W_CONTEXT *start, W_CONTEXT *current) override;
+	void pressCancelled(WIDGET_KEY key) override;
+	bool isTouchScrolling() const override { return dragging || flingVelocity != 0.f; }
+	bool canConsumeWheelScroll() override { return maxScroll() > 0; }
+	void geometryChanged() override { showSelected = ShowSelected::AtOnce; }
 	void run(W_CONTEXT *psContext) override;
 	void display(int xOffset, int yOffset) override;
 	int32_t idealWidth() override;
@@ -434,6 +440,12 @@ private:
 	int itemAt(int localX, int localY);
 	int countGap(const MenuSkin &skin) const;
 	int contentWidth(MenuSkin &skin, size_t index);
+	int itemGap(const MenuSkin &skin) const;
+	/// Each tab's width, without the gaps
+	std::vector<int> tabWidths(MenuSkin &skin);
+	/// How far the tabs can scroll (0 if they fit)
+	int maxScroll();
+	void runScroll();
 	bool itemDisabled(size_t index) const { return index < disabledWhy.size() && disabledWhy[index].has_value(); }
 	Look look = Look::Tabs;
 	std::vector<MenuText> items;
@@ -445,6 +457,27 @@ private:
 	int pressedIndex = -1;
 	bool evenWidths = false;
 	OnChange onChange;
+
+	// Scrolling, for tabs that don't fit
+	enum class ShowSelected : uint8_t
+	{
+		No,
+		Sliding,
+		AtOnce,
+	};
+	struct TouchSample
+	{
+		uint32_t time;
+		int x;
+	};
+	float scroll = 0.f;
+	ShowSelected showSelected = ShowSelected::AtOnce;
+	nonstd::optional<float> slideTo;
+	bool dragging = false;
+	float dragStartScroll = 0.f;
+	std::vector<TouchSample> touchSamples;
+	float flingVelocity = 0.f; ///< pixels per ms
+	uint32_t lastScrollRun = 0;
 };
 
 /// A section's label in a list or a form (the skin's eyebrow)
