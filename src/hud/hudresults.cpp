@@ -48,9 +48,12 @@
 
 using namespace intelkit;
 
+/// The Classic skin's results screens are laid out for 640 x 480
+constexpr unsigned int CLASSIC_RESULTS_MIN_HEIGHT = 480;
+
 bool hudResultsEnabled()
 {
-	return currentHudSkin().drawsResultsScreens();
+	return currentHudSkin().drawsResultsScreens() || screenHeight < CLASSIC_RESULTS_MIN_HEIGHT;
 }
 
 bool hudResultsCompact()
@@ -140,8 +143,12 @@ public:
 	/// `make` makes the sheet: again when the screen is resized across the compact layout's threshold
 	void initialize(std::function<std::shared_ptr<HudResultsSheet> ()> make, uint8_t dimAlpha)
 	{
+		if (!currentHudSkin().drawsResultsScreens())
+		{
+			skin = &modernHudSkin();
+		}
 		makeSheet = std::move(make);
-		sheet = makeSheet();
+		sheet = makeSheetInSkin();
 		dimAmount = dimAlpha;
 		attach(sheet);
 		setCalcLayout([](WIDGET *psWidget) {
@@ -149,12 +156,34 @@ public:
 		});
 	}
 
+	void runRecursive(W_CONTEXT *psContext) override
+	{
+		if (skin)
+		{
+			HudSkinScope scope(*skin);
+			W_FORM::runRecursive(psContext);
+			return;
+		}
+		W_FORM::runRecursive(psContext);
+	}
+
+	void displayRecursive(WidgetGraphicsContext const &context) override
+	{
+		if (skin)
+		{
+			HudSkinScope scope(*skin);
+			W_FORM::displayRecursive(context);
+			return;
+		}
+		W_FORM::displayRecursive(context);
+	}
+
 	void geometryChanged() override
 	{
 		if (sheet && sheet->isCompact() != hudResultsCompact())
 		{
 			detach(sheet);
-			sheet = makeSheet();
+			sheet = makeSheetInSkin();
 			attach(sheet);
 		}
 		if (sheet)
@@ -174,7 +203,19 @@ public:
 	}
 
 private:
+	std::shared_ptr<HudResultsSheet> makeSheetInSkin()
+	{
+		if (skin)
+		{
+			HudSkinScope scope(*skin);
+			return makeSheet();
+		}
+		return makeSheet();
+	}
+
 	std::function<std::shared_ptr<HudResultsSheet> ()> makeSheet;
+	/// The skin that draws the results, if not the current one
+	HudSkin *skin = nullptr;
 	std::shared_ptr<HudResultsSheet> sheet;
 	uint8_t dimAmount = 150;
 	int framesDrawn = 0;
