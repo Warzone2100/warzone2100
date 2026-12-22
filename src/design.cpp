@@ -139,8 +139,22 @@ static DES_PROPMODE desPropMode;
 #define STRING_BUFFER_SIZE (32 * MAX_STR_LENGTH)
 char StringBuffer[STRING_BUFFER_SIZE];
 
+/// On a short screen: how far the forms move up, and how much shorter the 3D view and the gap above the stats form are
+/// (set when the design screen opens)
+struct DesignFit
+{
+	int raise = 0;
+	int viewTrim = 0;
+	int gapTrim = 0;
+};
+static DesignFit designFit;
+
+/// (the part form beside the 3D view is as tall, and must still hold four part buttons)
+#define DES_3DVIEW_MAX_TRIM		6
+#define DES_STATSGAP_MAX_TRIM	2
+
 /* Design screen positions */
-#define DESIGN_Y				(59 + D_H - SAFE_BOTTOM)	// the forms' top, clear of the groups and power bars below
+#define DESIGN_Y				(59 + D_H - SAFE_BOTTOM - designFit.raise)	// the forms' top, clear of the groups and power bars below
 #define DES_RIGHTFORMY			(59 + D_H + SAFE_TOP)	// the right form's top, clear of the in-game options button
 
 #define DES_TABBUTGAP		2
@@ -155,17 +169,17 @@ char StringBuffer[STRING_BUFFER_SIZE];
 #define	DES_LEFTFORMBUTY	2
 
 #define DES_CENTERFORMWIDTH		315
-#define DES_CENTERFORMHEIGHT	262
+#define DES_CENTERFORMHEIGHT	(262 - designFit.viewTrim)
 #define DES_CENTERFORMX			POW_X
 #define DES_CENTERFORMY			DESIGN_Y
 
 #define DES_3DVIEWX				8
 #define DES_3DVIEWY				25
 #define DES_3DVIEWWIDTH			236
-#define DES_3DVIEWHEIGHT		192
+#define DES_3DVIEWHEIGHT		(192 - designFit.viewTrim)
 
 #define	DES_STATSFORMX			POW_X
-#define	DES_STATSFORMY			(DES_CENTERFORMY + DES_CENTERFORMHEIGHT + 3)
+#define	DES_STATSFORMY			(DES_CENTERFORMY + DES_CENTERFORMHEIGHT + 3 - designFit.gapTrim)
 #define	DES_STATSFORMWIDTH		DES_CENTERFORMWIDTH
 #define	DES_STATSFORMHEIGHT		100
 
@@ -660,6 +674,21 @@ static uint32_t getDesignMaxBuildPoints()
 	);
 }
 
+static void designFitScreen()
+{
+	designFit = DesignFit();
+	int over = DES_STATSFORMY + DES_STATSFORMHEIGHT - (static_cast<int>(pie_GetVideoBufferHeight()) - SAFE_BOTTOM);
+	if (over <= 0)
+	{
+		return;
+	}
+	designFit.raise = std::max(0, std::min(over, DESIGN_Y - (SAFE_TOP + 2)));
+	over -= designFit.raise;
+	designFit.viewTrim = std::max(0, std::min(over, DES_3DVIEW_MAX_TRIM));
+	over -= designFit.viewTrim;
+	designFit.gapTrim = std::max(0, std::min(over, DES_STATSGAP_MAX_TRIM));
+}
+
 /* Add the design widgets to the widget screen */
 bool intAddDesign(bool bShowCentreScreen)
 {
@@ -673,6 +702,7 @@ bool intAddDesign(bool bShowCentreScreen)
 	ASSERT_OR_RETURN(false, selectedPlayer < MAX_PLAYERS, "selectedPlayer: %" PRIu32 "", selectedPlayer);
 
 	desSetupDesignTemplates();
+	designFitScreen();
 
 	//set which states are to be paused while design screen is up
 	setDesignPauseState();
