@@ -315,6 +315,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "Emscripten")
 	# target_link_options(warzone2100 PRIVATE "SHELL:-s OFFSCREENCANVAS_SUPPORT=1")
 
 	target_link_options(warzone2100 PRIVATE "SHELL:-lidbfs.js") # Explicitly include IDBFS, see: https://github.com/emscripten-core/emscripten/issues/9406
+	target_link_options(warzone2100 PRIVATE "SHELL:--js-library ${PROJECT_SOURCE_DIR}/platforms/emscripten/library_fsync.js")
 
 	target_link_options(warzone2100 PRIVATE "SHELL:--shell-file ${PROJECT_SOURCE_DIR}/platforms/emscripten/shell.html")
 	# NOTE: --post-js code only runs after main(), too late for preRun / onExit
