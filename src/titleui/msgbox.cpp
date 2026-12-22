@@ -35,6 +35,7 @@
 #include "lib/widget/label.h"
 #include "lib/widget/paragraph.h"
 #include "../multiplay.h"
+#include "../display.h"
 #include "../intdisplay.h"
 #include "../hci.h"
 #include "../multiint.h"
@@ -48,7 +49,12 @@ WzMsgBoxTitleUI::WzMsgBoxTitleUI(WzString title, WzString text, std::shared_ptr<
 void WzMsgBoxTitleUI::start()
 {
 	addBackdrop();
-	addTopForm(false);
+	// On a screen shorter than the backdrop: only the message, centered
+	const bool shortScreen = pie_GetVideoBufferHeight() < HIDDEN_FRONTEND_HEIGHT;
+	if (!shortScreen)
+	{
+		addTopForm(false);
+	}
 	addBottomForm();
 
 	addMultiBut(psWScreen, FRONTEND_BOTFORM, WZ_MSGBOX_TUI_LEAVE, FRONTEND_BOTFORMW - (MULTIOP_OKW * 2), FRONTEND_BOTFORMH - (MULTIOP_OKH * 2), MULTIOP_OKW, MULTIOP_OKH, _("Continue"), IMAGE_OK, IMAGE_OK, true);
@@ -57,6 +63,13 @@ void WzMsgBoxTitleUI::start()
 
 	if (psBotForm)
 	{
+		if (shortScreen)
+		{
+			psBotForm->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
+				const int backdropY = psWidget->parent() ? psWidget->parent()->y() : 0;
+				psWidget->setGeometry(FRONTEND_BOTFORMX, (static_cast<int>(pie_GetVideoBufferHeight()) - FRONTEND_BOTFORMH) / 2 - backdropY, FRONTEND_BOTFORMW, FRONTEND_BOTFORMH);
+			}));
+		}
 		auto msgboxTitle = std::make_shared<W_LABEL>();
 		if (msgboxTitle) // silence a GCC warning ...
 		{
