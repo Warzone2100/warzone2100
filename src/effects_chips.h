@@ -64,6 +64,18 @@ void chipsSpawnDestruction(const ImpactContext& object, const Vector3i& position
 /// `object` is the destroyed droid or structure the piece came from, with the piece's shade.
 void chipsSpawnCrumble(const ImpactContext& object, const glm::vec3& position, float size, unsigned effectTime);
 
+/// Where a chip of rubble starts (drawn coordinates: x, height, -map y)
+struct RubbleSource
+{
+	glm::vec3 position;
+	glm::vec3 normal;   ///< Out of the surface it breaks from
+	glm::vec3 velocity; ///< What it is carried along with, before its profile's speed around the normal
+};
+
+/// Throws a chip from each of `sources`, where a destroyed structure's surface is not thrown as pieces. None glow hot.
+/// `object` is as for chipsSpawnCrumble().
+void chipsSpawnRubble(const ImpactContext& object, const std::vector<RubbleSource>& sources, unsigned effectTime);
+
 /// The ground's height at a drawn position (x, height, -map y), far below everything off the map
 float drawnGroundHeight(float x, float z);
 /// The ground's gradient at a drawn position, along x and z. At the edge of the map it is that of the ground on it.

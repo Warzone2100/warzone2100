@@ -107,6 +107,10 @@ static constexpr size_t POSES_PER_ROW = 64;
 static constexpr size_t POSE_ROWS = 64;
 static constexpr size_t POSE_SLOTS = POSES_PER_ROW * POSE_ROWS;
 static constexpr size_t POSE_BYTES = 16;
+/// Chips of rubble from the parts of a structure's surface not thrown as pieces, at most
+static constexpr size_t RUBBLE_LIMIT = 48;
+/// How much of the fragments' speed rubble is carried along with: it mostly crumbles where it was, as they fly off
+static constexpr float RUBBLE_BLAST = 0.35f;
 
 struct PieceModel
 {
@@ -623,7 +627,7 @@ static bool ensureWreckDrawing()
 			gfx_api::context::buffer_storage_hint::stream_draw, "destruction piece instances"));
 		if (!d.poseTextures.back() || !d.instanceBuffers.back())
 		{
-			debug(LOG_ERROR, "Couldn't create what destroyed structures' pieces are drawn with: drawing them one by one");
+			debug(LOG_ERROR, "Couldn't create what destroyed structures' pieces are drawn with: they crumble into rubble instead");
 			d.poseTextures.clear();
 			d.instanceBuffers.clear();
 			d.failed = true;
@@ -718,6 +722,22 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 		}
 		collapses.push_back(collapse);
 	}
+	// Out from the middle and along the hit: a heavy hit blows it apart, a light one lets it crumble
+	auto fragmentVelocity = [&](const glm::vec3& out) {
+		return glm::vec3(0.f, (60.f + 240.f * weight) * (0.5f + unit(rng)), 0.f)
+			+ push * (40.f + 320.f * weight) * (0.5f + unit(rng))
+			+ out * (40.f + 160.f * weight) * (0.5f + unit(rng))
+			+ randomFlat(rng) * 30.f * unit(rng);
+	};
+	// What isn't thrown of a structure that breaks apart crumbles into rubble
+	std::vector<const RubblePoint *> rubblePoints;
+	auto leave = [&rubblePoints](const std::vector<RubblePoint>& points) {
+		for (const RubblePoint& point : points)
+		{
+			rubblePoints.push_back(&point);
+		}
+	};
+	leave(cut.rubble);
 	for (CutFragment& fragment : cut.fragments)
 	{
 		PieceModel piece = {nullptr, matrix, fragment.place};
@@ -727,18 +747,14 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 		}
 		if (batch == nullptr && piece.shape == nullptr)
 		{
+			leave(fragment.rubble); // its mesh went into a batch that couldn't be drawn
 			continue;
 		}
-		// Out from the middle and along the hit: a heavy hit blows it apart, a light one lets it crumble
 		const glm::vec3 centre(matrix * glm::vec4(fragment.place.centre(), 1.f));
 		glm::vec3 out(centre.x - middle.x, 0.f, centre.z - middle.z);
 		out = (glm::length(out) > 1.f) ? glm::normalize(out) : randomFlat(rng);
-		const glm::vec3 velocity = glm::vec3(0.f, (60.f + 240.f * weight) * (0.5f + unit(rng)), 0.f)
-			+ push * (40.f + 320.f * weight) * (0.5f + unit(rng))
-			+ out * (40.f + 160.f * weight) * (0.5f + unit(rng))
-			+ randomFlat(rng) * 30.f * unit(rng);
 		PieceLaunch launch;
-		launch.velocity = velocity;
+		launch.velocity = fragmentVelocity(out);
 		launch.spin = randomSpin(1.f, 4.f, rng);
 		launch.hops = 2;
 		launch.groundTime = 2.f + 1.5f * unit(rng);
@@ -750,6 +766,27 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 		launch.shards = &fragment.shards;
 		launch.wreck = wreck;
 		launchPiece(&piece, 1, launch, effectTime, rng);
+	}
+	if (!collapsing)
+	{
+		const size_t count = std::min(rubblePoints.size(), RUBBLE_LIMIT);
+		std::vector<RubbleSource> sources;
+		for (size_t i = 0; i < count; ++i)
+		{
+			const RubblePoint& point = *rubblePoints[i * rubblePoints.size() / count];
+			RubbleSource source;
+			source.position = glm::vec3(matrix * glm::vec4(point.position, 1.f));
+			source.normal = glm::vec3(matrix * glm::vec4(point.normal, 0.f));
+			glm::vec3 out(source.position.x - middle.x, 0.f, source.position.z - middle.z);
+			out = (glm::length(out) > 1.f) ? glm::normalize(out) : randomFlat(rng);
+			source.velocity = RUBBLE_BLAST * fragmentVelocity(out);
+			sources.push_back(source);
+		}
+		ImpactContext rubble = material;
+		rubble.seed = psStructure->id * 2654435761u ^ (effectTime + 1);
+		rubble.paint = pal_GetTeamColour(colour);
+		rubble.shade = STRUCTURE_DESTROYED_BRIGHTNESS / UNDAMAGED_BRIGHTNESS;
+		chipsSpawnRubble(rubble, sources, effectTime);
 	}
 	for (const iIMDShape *level = model; level != nullptr; level = level->next.get())
 	{

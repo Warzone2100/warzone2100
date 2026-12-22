@@ -62,6 +62,9 @@
 		"featureDestroyed": {
 			"count": [8, 14], "size": [6, 26], "speed": [160, 320], "cone": 70, "life": [2.2, 3.5], "lift": 12, "spread": 32
 		},
+		"structureRubble": {
+			"size": [12, 32], "sizeExponent": 1, "speed": [20, 80], "cone": 60, "life": [1.6, 2.8]
+		},
 		"pieceCrumbled": {
 			"count": [4, 7], "size": [4, 14], "speed": [40, 120], "cone": 80, "life": [1.2, 2.0], "lift": 4, "spread": 10
 		}
@@ -79,6 +82,7 @@
 		"destroyed": {
 			"droid": "droidDestroyed",
 			"structure": "structureDestroyed",
+			"structureSurface": "structureRubble",
 			"feature": "featureDestroyed"
 		},
 		"crumbled": {

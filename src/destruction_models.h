@@ -75,6 +75,13 @@ struct Shards
 	bool made = false;
 };
 
+/// A point on a patch of a structure's surface, in the model's coordinates, for rubble where the patch is not thrown
+struct RubblePoint
+{
+	glm::vec3 position;
+	glm::vec3 normal; ///< Out of the model
+};
+
 /// A fragment a destroyed structure throws, with what it breaks into
 struct CutFragment
 {
@@ -83,6 +90,7 @@ struct CutFragment
 	FragmentMesh mesh;                 ///< Freed once it is made into a model or a PieceBatch
 	std::unique_ptr<iIMDShape> model;
 	Shards shards;
+	std::vector<RubblePoint> rubble;   ///< Used where the fragment is not thrown
 };
 
 /// Every piece cut from a structure model, fragments and what they break into, in one mesh for the GPU.
@@ -125,6 +133,7 @@ struct BatchMesh
 struct StructureCut
 {
 	std::vector<CutFragment> fragments;
+	std::vector<RubblePoint> rubble;   ///< Spread over the surface it never throws. None for a collapsing structure, drawn whole.
 	std::unique_ptr<BatchMesh> mesh;   ///< Made when it is cut, where pieces are drawn together, and freed once uploaded
 	std::unique_ptr<PieceBatch> batch;
 	bool batchTried = false;
