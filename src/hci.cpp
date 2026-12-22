@@ -417,7 +417,7 @@ void setReticuleButtonDimensions(W_BUTTON &button, const WzString &filename)
 		// set the button width/height based on the "normal" image dimensions (preserving the current x, y)
 		button.setGeometry(button.x(), button.y(), image->Width / 2, image->Height / 2);
 
-		// add a custom hit-testing function that uses a tighter bounding ellipse
+		// add a custom hit-testing function that uses a tighter bounding ellipse (or a hex, in the compact band)
 		button.setCustomHitTest([](const WIDGET *psWidget, int x, int y) -> bool {
 
 			// determine center of ellipse contained within the bounding rect
@@ -427,6 +427,14 @@ void setReticuleButtonDimensions(W_BUTTON &button, const WzString &filename)
 			// determine semi-major axis + semi-minor axis
 			float axisX = psWidget->width() / 2.f;
 			float axisY = psWidget->height() / 2.f;
+
+			if (hudCompactReticule())
+			{
+				// (the hexes have their points at the sides)
+				const float dx = std::abs((float)x - centerX) / axisX;
+				const float dy = std::abs((float)y - centerY) / axisY;
+				return dy <= 1.f && dx <= 1.f - dy / 2.f;
+			}
 
 			// Srivatsan (https://math.stackexchange.com/users/13425/srivatsan), Check if a point is within an ellipse, URL (version: 2011-10-27): https://math.stackexchange.com/q/76463
 			float partX = (((float)x - centerX) * ((float)x - centerX)) / (axisX * axisX); // ((x - centerX)^2) / ((axisX)^2)

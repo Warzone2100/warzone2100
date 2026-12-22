@@ -27,6 +27,7 @@
 
 #include "hudstatusline.h"
 #include "hudids.h"
+#include "hudlayout.h"
 #include "hudmodel.h"
 #include "hudtext.h"
 #include "hudunittypes.h"
@@ -74,7 +75,7 @@ WzRect hudStatusLineRect()
 	{
 		return WzRect();
 	}
-	const int x = std::max(zone.x(), RET_X + 134);
+	const int x = std::max(zone.x(), hudReticuleRect().right() + 2);
 	const int y = RET_Y + 76;
 	return WzRect(x, y, zone.right() - x, LINE_HEIGHT * 2);
 }

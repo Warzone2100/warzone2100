@@ -106,6 +106,8 @@
 #include "perfcounters.h"
 #include "cameratrace.h"
 #include "hud/hudconnection.h"
+#include "hud/hud.h"
+#include "hud/hudlayout.h"
 #include "hud/hudranks.h"
 #include "hud/hudsettings.h"
 #include "hud/hudskin.h"
@@ -5190,20 +5192,24 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 		char buildInfo[255];
 		bool showMs = (gameTimeGetMod() < Rational(1, 4));
 		getAsciiTime(buildInfo, showMs ? graphicsTime : gameTime, showMs);
+		// Right of the reticule, if its band leaves room
+		const WzRect reticule = hudReticuleRect();
+		const bool room = reticule.right() <= RET_X + RET_FORMWIDTH || hudStatusZone().width() > 0;
+		const int textX = reticule.right() + 2;
 		const bool statusLine = hudStatusLineShown();
-		if (!statusLine)
+		if (!statusLine && room)
 		{
-			currentHudSkin().drawOverlayText(txtLevelName, RET_X + 134, RET_Y + 86, WZCOL_TEXT_MEDIUM);
+			currentHudSkin().drawOverlayText(txtLevelName, textX, RET_Y + 86, WZCOL_TEXT_MEDIUM);
 		}
 		const DebugInputManager& dbgInputManager = gInputManager.debugManager();
 		if (dbgInputManager.debugMappingsAllowed())
 		{
-			txtDebugStatus.render(RET_X + 134, RET_Y + 112, WZCOL_TEXT_MEDIUM);
+			txtDebugStatus.render(textX, RET_Y + 112, WZCOL_TEXT_MEDIUM);
 		}
-		if (!statusLine)
+		if (!statusLine && room)
 		{
 			txtCurrentTime.setText(buildInfo, font_small);
-			currentHudSkin().drawOverlayText(txtCurrentTime, RET_X + 134, RET_Y + 98, WZCOL_TEXT_MEDIUM);
+			currentHudSkin().drawOverlayText(txtCurrentTime, textX, RET_Y + 98, WZCOL_TEXT_MEDIUM);
 		}
 	}
 }
