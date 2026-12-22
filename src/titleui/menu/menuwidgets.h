@@ -142,6 +142,7 @@ public:
 	void highlightLost() override;
 	void pressCancelled(WIDGET_KEY key) override;
 	bool isGamepadCursorMagnetTarget() const override { return !disabled; }
+	bool takesNearTouches() const override { return true; }
 	std::string getTip() override { return tip; }
 	void setTip(std::string string) override { tip = string; }
 

@@ -2116,6 +2116,7 @@ bool intAddReticule()
 	auto const &parent = psWScreen->psForm;
 	auto retForm = std::make_shared<IntFormAnimated>(false);
 	retForm->setHudSkinned(true);
+	retForm->setPassesNearTouches(true);
 	parent->attach(retForm);
 	retForm->id = IDRET_FORM;
 	retForm->setCalcLayout([](WIDGET *psWidget) {

@@ -286,6 +286,9 @@ public:
 	// while minimized or while their children are disabled, since clicks
 	// cannot reach them either
 	virtual bool allowChildGamepadCursorMagnetTargets() const { return true; }
+	// Whether a near touch (see setPassesNearTouches()) may go to this widget
+	// (buttons also take them while disabled, so their neighbors don't get them)
+	virtual bool takesNearTouches() const { return isGamepadCursorMagnetTarget(); }
 
 protected:
 	virtual void run(W_CONTEXT *) {}
@@ -448,6 +451,11 @@ public:
 	void setTransparentToMouse(bool hasMouseTransparency);
 	bool transparentToClicks() const;
 	bool transparentToMouse() const { return isTransparentToMouse; }
+	/// A touch press on this widget itself goes to the nearest child in range that takes near touches
+	/// (or to one inside a child that passes them too)
+	/// NOTE: Only for widgets that don't handle presses themselves
+	void setPassesNearTouches(bool value) { isPassingNearTouches = value; }
+	bool passesNearTouches() const { return isPassingNearTouches; }
 
 	virtual int32_t idealWidth();
 	virtual int32_t idealHeight();
@@ -500,12 +508,16 @@ public:
 	static void processMouseDragEvent(const W_CONTEXT &sContext, WIDGET_KEY wkey, WIDGET_KEYSTATE* pState, bool alsoTriggerReleased);
 
 private:
+	struct NearTouchTarget;
+	void findNearTouchTargetRecursive(const WzRect &clipRect, Vector2i touch, NearTouchTarget &best) const;
+
 	std::weak_ptr<WIDGET> parentWidget;
 	std::vector<std::shared_ptr<WIDGET>> childWidgets;
 
 	WzRect                  dim;
 	bool					isTransparentToClicks = false;
 	bool					isTransparentToMouse = false;
+	bool					isPassingNearTouches = false;
 
 	WIDGET(WIDGET const &) = delete;
 	WIDGET &operator =(WIDGET const &) = delete;
