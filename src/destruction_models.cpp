@@ -60,6 +60,8 @@ static constexpr size_t FRAGMENT_LEVEL_LIMIT = 200;
 static constexpr size_t FRAGMENTS_THROWN = 32;
 /// Fragments thrown from a collapsing structure
 static constexpr size_t FRAGMENTS_COLLAPSING = 16;
+/// Surface area for each point rubble is thrown from
+static constexpr float RUBBLE_AREA = 500.f;
 /// Surface area of a piece something breaks into
 static constexpr float SHARD_AREA = 900.f;
 /// Most vertices one structure's pieces may have. Past it, the smallest fragments lose the pieces they break into,
@@ -139,6 +141,31 @@ static CutMesh solidOf(const FragmentMesh& patch, float thinnest, float thickest
 	solid.mesh = fragmentThicken(fragmentSimplify(patch, 0, error), thickness);
 	solid.place = boundsOf(solid.mesh);
 	return solid;
+}
+
+/// Points spread over a patch, one for each RUBBLE_AREA of it
+static std::vector<RubblePoint> rubbleOf(const FragmentMesh& patch)
+{
+	std::vector<RubblePoint> points;
+	const size_t count = std::clamp<size_t>(static_cast<size_t>(std::lround(fragmentArea(patch) / RUBBLE_AREA)), 1, 6);
+	for (const std::vector<uint32_t>& group : fragmentClusters(patch, count))
+	{
+		glm::vec3 middle(0.f);
+		glm::vec3 facing(0.f);
+		for (uint32_t index : group)
+		{
+			const FragmentTriangle& t = patch.triangles[index];
+			const glm::vec3& a = patch.points[t.corner[0]];
+			const glm::vec3& b = patch.points[t.corner[1]];
+			const glm::vec3& c = patch.points[t.corner[2]];
+			middle += (a + b + c) / 3.f;
+			facing += glm::cross(c - a, b - a); // into the model
+		}
+		middle /= static_cast<float>(group.size());
+		const float length = glm::length(facing);
+		points.push_back({middle, (length > 0.f) ? -facing / length : glm::vec3(0.f, 1.f, 0.f)});
+	}
+	return points;
 }
 
 /// A surface broken into 2 to 4 solid pieces, or none if it is too simple to break
@@ -261,6 +288,10 @@ static bool fitBudget(StructureCut& cut, BatchMesh& mesh)
 			}
 			++kept;
 		}
+		else
+		{
+			cut.rubble.insert(cut.rubble.end(), cut.fragments[i].rubble.begin(), cut.fragments[i].rubble.end());
+		}
 	}
 	cut.fragments.resize(kept);
 
@@ -274,9 +305,10 @@ static bool fitBudget(StructureCut& cut, BatchMesh& mesh)
 }
 
 /// Cuts each level of a structure model into patches of about FRAGMENT_AREA of its surface, and keeps the ones it throws:
-/// from the top and edges for a collapsing structure, otherwise spread over it. Each is closed into a slab, and broken
-/// into the pieces it breaks into. Where pieces are drawn together, they are put in one mesh, within
-/// STRUCTURE_PIECE_VERTICES, and the pieces' own meshes freed. Reads the model only, so it can run on a worker.
+/// from the top and edges for a collapsing structure, otherwise spread over it, with points for rubble on the rest.
+/// Each is closed into a slab, and broken into the pieces it breaks into. Where pieces are drawn together, they are put
+/// in one mesh, within STRUCTURE_PIECE_VERTICES, and the pieces' own meshes freed.
+/// Reads the model only, so it can run on a worker.
 static StructureCut cutStructure(const iIMDShape *model, bool collapses, bool batched)
 {
 	struct Candidate
@@ -336,7 +368,27 @@ static StructureCut cutStructure(const iIMDShape *model, bool collapses, bool ba
 		fragment.shards.source = candidate.level;
 		fragment.shards.meshes = breakSurface(candidate.patch);
 		placeShards(fragment.shards);
+		if (!collapses)
+		{
+			fragment.rubble = rubbleOf(candidate.patch);
+		}
 		cut.fragments.push_back(std::move(fragment));
+	}
+	if (!collapses)
+	{
+		std::vector<uint8_t> thrown(candidates.size(), 0);
+		for (size_t i : chosen)
+		{
+			thrown[i] = 1;
+		}
+		for (size_t i = 0; i < candidates.size(); ++i)
+		{
+			if (!thrown[i])
+			{
+				const std::vector<RubblePoint> points = rubbleOf(candidates[i].patch);
+				cut.rubble.insert(cut.rubble.end(), points.begin(), points.end());
+			}
+		}
 	}
 
 	auto mesh = std::make_unique<BatchMesh>();
