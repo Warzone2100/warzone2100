@@ -24,6 +24,7 @@
  *
  */
 #include <string.h>
+#include <algorithm>
 
 #include "lib/framework/frame.h"
 #include "lib/framework/strres.h"
@@ -104,7 +105,7 @@
 
 //define the 3D View sizes and positions that are required - relative to INTMAP_FORM
 #define	INTMAP_RESEARCHX		(100 + D_W)
-#define INTMAP_RESEARCHY		(30	+ D_H)
+#define INTMAP_RESEARCHY		(std::max<int>(30 + D_H, SAFE_TOP))
 
 #define	INTMAP_RESEARCHWIDTH	440
 #define INTMAP_RESEARCHHEIGHT	288
