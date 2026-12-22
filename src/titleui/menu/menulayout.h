@@ -34,8 +34,8 @@
  * A screen asks for a panel width: Column (the main menu's and most screens' column at the left, the Design Bay showing
  * to its right), Wide (a centered panel for screens with two panes, the bay dimmed behind), Full (the whole screen
  * but the margins) or Dialog (a large dialog over another screen, inset from the screen's edges, less on screens a
- * little smaller than 1280 x 720, and Full on Small screens). Below 480 high the layout is Compact: smaller sizes, Wide
- * becomes Full when it doesn't fit, and Dialog is always Full.
+ * little smaller than 1280 x 720, and Full on Small screens). Below 480 high the layout is Compact: smaller sizes, less
+ * margin above and below the panels, Wide becomes Full when it doesn't fit, and Dialog is always Full.
  * Each frame the panel's screen tells the Design Bay where it is (menuScene_SetLayoutHints), and when a screen changes
  * width its panel's edge slides there (MenuPanelSlide).
  */
@@ -95,6 +95,7 @@ private:
 	WzScreenInsets insets;
 	MenuSize menuSize = MenuSize::Regular;
 	int screenMargin = 20;
+	int screenMarginY = 20; ///< above and below
 	int columnWidth = 400;
 	int wideWidth = 780;
 	int wideLeftWidth = 0; ///< a Wide panel's width at the left (it grows with the screen), 0 if the bay has no room

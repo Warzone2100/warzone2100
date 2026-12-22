@@ -93,6 +93,7 @@ MenuLayout MenuLayout::forScreen(int width, int height, const WzScreenInsets &sc
 		layout.columnWidth = scaled(400);
 		layout.wideWidth = scaled(780);
 	}
+	layout.screenMarginY = (safe.height() < 480) ? 4 : layout.screenMargin;
 	// A narrow screen: the column takes at most half of it (but not less than fits a row), and Wide what fits
 	const int inner = safe.width() - 2 * layout.screenMargin;
 	layout.columnWidth = std::max(std::min(layout.columnWidth, inner), std::min(layout.columnWidth, std::max(inner / 2, 240)));
@@ -138,7 +139,7 @@ WzRect MenuLayout::safeArea() const
 WzRect MenuLayout::area() const
 {
 	const WzRect safe = safeArea();
-	return WzRect(safe.x() + screenMargin, safe.y() + screenMargin, std::max(0, safe.width() - 2 * screenMargin), std::max(0, safe.height() - 2 * screenMargin));
+	return WzRect(safe.x() + screenMargin, safe.y() + screenMarginY, std::max(0, safe.width() - 2 * screenMargin), std::max(0, safe.height() - 2 * screenMarginY));
 }
 
 WzRect MenuLayout::panelRect(MenuPanelWidth panelWidth) const
