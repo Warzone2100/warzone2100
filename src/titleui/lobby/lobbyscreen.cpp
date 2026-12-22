@@ -818,8 +818,13 @@ bool LobbyScreen::chatShown() const
 
 void LobbyScreen::readRoom()
 {
+	const bool wasSetup = hasView && current.mode == LobbyMode::Setup;
 	current = lobbyCurrentView(actions.spectatorHost ? actions.spectatorHost() : false);
 	hasView = true;
+	if (wasSetup && current.mode == LobbyMode::Host)
+	{
+		shownPane = Pane::Players; // (hosting has started)
+	}
 	dirty = false;
 	lastRead = realTime;
 	syncOpenPicks();
@@ -927,6 +932,16 @@ void LobbyScreen::applyShape()
 		{
 			panes.push_back(Pane::Chat);
 			labels.push_back(WzString::fromUtf8(_("Chat")));
+		}
+	}
+	// The first time there are tabs, your own game (a skirmish, or hosting) starts on the map and rules
+	if (narrow && !chosePaneFirst)
+	{
+		chosePaneFirst = true;
+		const bool ownGame = current.mode == LobbyMode::Skirmish || current.mode == LobbyMode::Setup || current.mode == LobbyMode::Host;
+		if (ownGame && std::find(panes.begin(), panes.end(), Pane::MapAndRules) != panes.end())
+		{
+			shownPane = Pane::MapAndRules;
 		}
 	}
 	if (std::find(panes.begin(), panes.end(), shownPane) == panes.end())
@@ -1343,8 +1358,6 @@ void LobbyScreen::layOut()
 	const Shape currentShape = appliedShape;
 	const bool narrow = currentShape == Shape::Tabs;
 	const bool besideChat = currentShape == Shape::Columns && war_getLobbyChatLayout() == LOBBY_CHAT_LAYOUT::BESIDE_PLAYERS;
-	mapCard->setForm((currentShape != Shape::Columns || besideChat) && chatShown() ? LobbyMapCard::Form::Thumbnail : LobbyMapCard::Form::Large);
-
 	for (const auto &widget : std::initializer_list<std::shared_ptr<WIDGET>>{tabs, watchButton, askButton, addSeatButton, playerList, spectatorList, waitingRoom, mapCard, setupCard, optionsCard, rulesCard, chatBox})
 	{
 		widget->hide();
@@ -1380,6 +1393,13 @@ void LobbyScreen::layOut()
 	const int titleH = sectionText.lineSize(skin);
 	const int tabRowH = accessory ? std::max(tabH, m.minTouchHeight) : ((beforeHosting && !hasTabs) ? titleH : tabH);
 	const int tabRowGap = (beforeHosting && !hasTabs) ? lobbyScaled(skin, 6) : gap / 2;
+
+	// The shown tab's pane (when it's wide and short, ex. on a phone, the map goes beside the rules)
+	const int paneTop = (hasTabs ? tabRowH : 0) + gap / 2;
+	const WzRect pane(0, paneTop, W, std::max(0, H - paneTop));
+	const bool mapBesideRules = narrow && pane.width() >= 2 * pane.height();
+	const bool thumbnail = (currentShape != Shape::Columns || besideChat) && chatShown() && !mapBesideRules;
+	mapCard->setForm(thumbnail ? LobbyMapCard::Form::Thumbnail : LobbyMapCard::Form::Large);
 
 	auto placeTabRow = [&](int x, int w) {
 		int tabsW = 0;
@@ -1452,8 +1472,6 @@ void LobbyScreen::layOut()
 	if (narrow)
 	{
 		placeTabRow(0, W);
-		const int top = (hasTabs ? tabRowH : 0) + gap / 2;
-		const WzRect pane(0, top, W, std::max(0, H - top));
 		switch (shownPane)
 		{
 		case Pane::Players:
@@ -1462,6 +1480,15 @@ void LobbyScreen::layOut()
 			break;
 		case Pane::MapAndRules:
 		{
+			if (mapBesideRules)
+			{
+				const int mapW = std::min(pane.width() * 2 / 5, pane.height() * 4 / 3);
+				mapCard->setGeometry(pane.x(), pane.y(), mapW, pane.height());
+				mapCard->show();
+				rulesCard->setGeometry(pane.x() + mapW + gap, pane.y(), std::max(0, pane.width() - mapW - gap), pane.height());
+				rulesCard->show();
+				break;
+			}
 			const int mapH = std::min(mapCard->idealHeight(), pane.height() / 2);
 			mapCard->setGeometry(pane.x(), pane.y(), pane.width(), mapH);
 			mapCard->show();
