@@ -2598,7 +2598,7 @@ void WzGameGuideScreen_CLICKFORM::initialize()
 	});
 	attach(guideForm);
 	// initially position right-aligned in parent (which takes up the whole screen)
-	int guideFormHeight = guideForm->idealHeight();
+	int guideFormHeight = std::min<int>(guideForm->idealHeight(), screenHeight);
 	int guideFormWidth = guideForm->idealWidth();
 	int x0 = (screenWidth - guideFormWidth - edgeMargin);
 	int y0 = (screenHeight - guideFormHeight) / 2;
@@ -2611,11 +2611,11 @@ void WzGameGuideScreen_CLICKFORM::recalcLayout()
 	int h = height();
 
 	// ensure guideForm is within window bounds
-	int guideFormHeight = guideForm->idealHeight();
+	int guideFormHeight = std::min<int>(guideForm->idealHeight(), h);
 	int guideFormWidth = guideForm->idealWidth();
 
 	int x0 = clip<int>(guideForm->x(), edgeMargin, w - guideFormWidth - edgeMargin);
-	int y0 = std::min<int>(guideForm->y(), h - guideFormHeight);
+	int y0 = clip<int>(guideForm->y(), 0, h - guideFormHeight);
 
 	guideForm->setGeometry(x0, y0, guideFormWidth, guideFormHeight);
 }
