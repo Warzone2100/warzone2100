@@ -61,6 +61,8 @@ constexpr int STATS_MAX_ROWS = 6;
 constexpr int STATS_MAX_ROWS_RETICULE_BAND = 8;
 constexpr float BAND_PAD = 4.f;
 constexpr float BAND_GAP = 2.f;
+/// The widest the band grows with Larger Touch Targets (past this, it reaches the design screen's templates at 360 high)
+constexpr int BAND_GROWN_WIDTH = 176;
 /// The reticule's images' height for their width
 constexpr float HEX_ASPECT = 60.f / 76.f;
 constexpr int RETICULE_GAP = 2;
@@ -96,18 +98,30 @@ int compactTop()
 	return COMPACT_TOP + SAFE_TOP;
 }
 
+/// The band's width: with Larger Touch Targets, it grows into the room left of the objects panel
+int reticuleBandWidth()
+{
+	if (!hudLargerTouchTargets())
+	{
+		return RET_FORMWIDTH;
+	}
+	const int room = static_cast<int>(OBJ_BACKX) - BASE_GAP - RET_X;
+	return std::clamp(room, RET_FORMWIDTH, BAND_GROWN_WIDTH);
+}
+
 ReticuleBand reticuleBand()
 {
 	// Across a slanted edge the next hex is (0.75w, h/2) along, plus the gap in that direction
 	const float diagonal = std::hypot(0.75f, HEX_ASPECT / 2.f);
 	const float alongX = 0.75f / diagonal;
 	const float alongY = (HEX_ASPECT / 2.f) / diagonal;
+	const float width = static_cast<float>(reticuleBandWidth());
 	ReticuleBand band;
-	band.hexWidth = (static_cast<float>(RET_FORMWIDTH) - 2.f * BAND_PAD - 4.f * BAND_GAP * alongX) / 4.f;
+	band.hexWidth = (width - 2.f * BAND_PAD - 4.f * BAND_GAP * alongX) / 4.f;
 	band.hexHeight = band.hexWidth * HEX_ASPECT;
 	band.column = 0.75f * band.hexWidth + BAND_GAP * alongX;
 	band.half = band.hexHeight / 2.f + BAND_GAP * alongY;
-	band.left = (static_cast<float>(RET_FORMWIDTH) - band.hexWidth - 4.f * band.column) / 2.f;
+	band.left = (width - band.hexWidth - 4.f * band.column) / 2.f;
 	band.height = std::ceil(2.f * band.half + band.hexHeight + 2.f * BAND_PAD);
 	return band;
 }
@@ -155,7 +169,7 @@ WzRect hudReticuleRect()
 		return WzRect(RET_X, RET_Y, RET_FORMWIDTH, RET_FORMHEIGHT);
 	}
 	const int height = static_cast<int>(reticuleBand().height);
-	return WzRect(RET_X, RET_Y + RET_FORMHEIGHT - height, RET_FORMWIDTH, height);
+	return WzRect(RET_X, RET_Y + RET_FORMHEIGHT - height, reticuleBandWidth(), height);
 }
 
 WzRect hudReticuleBandButtonRect(int slot, int width, int height)

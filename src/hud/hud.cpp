@@ -231,7 +231,7 @@ void hudSkinChanged()
 
 WzRect hudStatusZone()
 {
-	const int x0 = RET_X + RET_FORMWIDTH + 4;
+	const int x0 = hudReticuleRect().right() + 4;
 	const int x1 = OBJ_BACKX - 4;
 	const int y0 = RET_Y + 4;
 	const int y1 = pie_GetVideoBufferHeight() - SAFE_BOTTOM - 2;
