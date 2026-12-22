@@ -1550,8 +1550,9 @@ static void update()
 	const uint32_t nowMs = realTime;
 	float dt = static_cast<float>(nowMs - s.lastRealTime) / 1000.f;
 	s.lastRealTime = nowMs;
+	// Real time, for the adaptive quality's timers (a stall counts as 1 s at most)
+	const float realDt = std::clamp(dt, 0.f, 1.f);
 	dt = std::clamp(dt, 0.f, 0.1f);
-	const float realDt = dt;
 	if (capture.enabled)
 	{
 		dt = static_cast<float>(std::min(capture.step, capture.stopAt - capture.clock));

@@ -35,6 +35,8 @@
  *   stays at 75% of native (ex. at 80%, down to 75/80 of the targets, and at 75% or below, not at all).
  * - With the quality on Auto, still over budget at the floor for a few seconds, the quality goes one level down
  *   (High, Medium, Low) once the unit isn't center stage. Not back up within the session, and not saved.
+ * - When even the floor would be over budget (estimated by scaling the GPU time by the pixels), the resolution goes
+ *   straight to the floor, and with the quality on Auto a level down is due at once.
  *
  * Every quality level adapts its resolution (the title screen's own, not the game's Render Resolution option).
  * A quality from the command line or a capture doesn't adapt, and nothing adapts without GPU timestamps.
@@ -268,7 +270,20 @@ bool adaptUpdate(double dt, bool centerStage)
 	{
 		state.framesSinceAdjust = 0;
 		float fraction = state.fraction;
-		if (over)
+		const double floorShare = static_cast<double>(lowest) / static_cast<double>(std::max(state.fraction, 0.01f));
+		const bool overAtFloor = state.smoothedNs * floorShare * floorShare > UPPER_BUDGET_SHARE * budget;
+		if (over && overAtFloor)
+		{
+			fraction = lowest;
+			if (mode == AdaptMode::Full && state.qualityDrops < 2 && state.dropPendingSeconds < 0.0)
+			{
+				debug(LOG_INFO, "Design Bay: over budget even at %d%% (GPU %.2f ms a frame at %d%%, budget %.2f ms)",
+					static_cast<int>(std::lround(lowest * 100.f)), state.smoothedNs / 1e6,
+					static_cast<int>(std::lround(state.fraction * 100.f)), budget / 1e6);
+				state.dropPendingSeconds = 0.0;
+			}
+		}
+		else if (over)
 		{
 			fraction -= FRACTION_STEP;
 		}
