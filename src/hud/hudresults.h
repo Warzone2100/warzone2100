@@ -43,7 +43,7 @@
 #include <string>
 #include <vector>
 
-/// Whether the skin draws the results
+/// Whether these results show: with the Modern skin, or on a screen too short for the Classic skin's
 bool hudResultsEnabled();
 /// Whether they take their compact layout (a small screen, down to 640×360)
 bool hudResultsCompact();
