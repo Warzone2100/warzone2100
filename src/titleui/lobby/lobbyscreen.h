@@ -182,6 +182,7 @@ private:
 	std::string laidOutFor;
 	Shape appliedShape = Shape::Columns; ///< the shape the tabs and cards were last filled for
 	Pane shownPane = Pane::Players;
+	bool chosePaneFirst = false; ///< whether the first pane to show in tabs was chosen
 	nonstd::optional<uint32_t> moving;           ///< the slot being moved (its number was clicked)
 	nonstd::optional<uint32_t> swappingSpectator;
 	nonstd::optional<bool> youWereWatching;      ///< whether you were in the spectators list at the last read
