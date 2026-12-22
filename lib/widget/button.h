@@ -69,6 +69,7 @@ public:
 	{
 		return (getState() & WBUT_DISABLE) == 0;
 	}
+	bool takesNearTouches() const override { return true; }
 	WzString getString() const override;
 	void setString(WzString string) override;
 	void setTip(std::string string) override;

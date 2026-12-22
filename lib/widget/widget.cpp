@@ -50,6 +50,7 @@
 #include "tip.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <unordered_set>
 #include <deque>
@@ -1394,6 +1395,78 @@ bool WIDGET::hitTest(int x, int y) const
 	return hitTestResult;
 }
 
+/* How far (logical pixels) from a widget a near touch may land */
+static const int NEAR_TOUCH_RANGE = 12;
+
+static W_CONTEXT contextForWidget(const W_CONTEXT &screenContext, const WIDGET &widget);
+
+struct WIDGET::NearTouchTarget
+{
+	std::shared_ptr<WIDGET> widget;
+	Vector2i point = Vector2i(0, 0); ///< where the press lands (screen coordinates)
+	int distanceSq = INT_MAX;
+};
+
+/* Finds the nearest widget that takes near touches among this widget's children, clipped to their ancestors */
+void WIDGET::findNearTouchTargetRecursive(const WzRect &clipRect, Vector2i touch, NearTouchTarget &best) const
+{
+	if (!allowChildGamepadCursorMagnetTargets())
+	{
+		return;  // (its children can't be clicked either)
+	}
+	const auto distanceSqTo = [touch](Vector2i point) {
+		const Vector2i delta = point - touch;
+		return delta.x * delta.x + delta.y * delta.y;
+	};
+	for (auto i = childWidgets.size(); i--;)
+	{
+		const auto &child = childWidgets[i];
+		if (!child->visible())
+		{
+			continue;
+		}
+		const WzRect geometry = child->screenGeometry();
+		const int left = std::max(clipRect.left(), geometry.left());
+		const int top = std::max(clipRect.top(), geometry.top());
+		const int right = std::min(clipRect.right(), geometry.right());
+		const int bottom = std::min(clipRect.bottom(), geometry.bottom());
+		if (right <= left || bottom <= top)
+		{
+			continue;
+		}
+		const Vector2i nearest(std::clamp(touch.x, left, right - 1), std::clamp(touch.y, top, bottom - 1));
+		const int rectDistanceSq = distanceSqTo(nearest);
+		if (rectDistanceSq > NEAR_TOUCH_RANGE * NEAR_TOUCH_RANGE || rectDistanceSq >= best.distanceSq)
+		{
+			continue;  // (out of range, or nothing in it can be nearer)
+		}
+		if (!child->transparentToMouse() && child->takesNearTouches())
+		{
+			// Step toward the center until the hit test passes (at once, unless it's custom)
+			const Vector2i toCenter((left + right) / 2 - nearest.x, (top + bottom) / 2 - nearest.y);
+			const int steps = std::max({std::abs(toCenter.x), std::abs(toCenter.y), 1});
+			for (int step = 0; step <= steps; ++step)
+			{
+				const Vector2i point(nearest.x + toCenter.x * step / steps, nearest.y + toCenter.y * step / steps);
+				const int distanceSq = distanceSqTo(point);
+				if (distanceSq >= best.distanceSq)
+				{
+					break;
+				}
+				if (child->hitTest(point.x - geometry.x() + child->x(), point.y - geometry.y() + child->y()))
+				{
+					best = NearTouchTarget{child, point, distanceSq};
+					break;
+				}
+			}
+		}
+		else if (child->passesNearTouches() || child->transparentToMouse())
+		{
+			child->findNearTouchTargetRecursive(WzRect(left, top, right - left, bottom - top), touch, best);
+		}
+	}
+}
+
 std::shared_ptr<WIDGET> WIDGET::findMouseTargetRecursive(W_CONTEXT *psContext, WIDGET_KEY key, bool wasPressed)
 {
 	std::shared_ptr<WIDGET> widgProcessedClick = nullptr;
@@ -1440,6 +1513,21 @@ std::shared_ptr<WIDGET> WIDGET::findMouseTargetRecursive(W_CONTEXT *psContext, W
 	if (isTransparentToMouse)
 	{
 		return nullptr;
+	}
+
+	if (isPassingNearTouches && inputLastPointerInputWasTouch())
+	{
+		const W_CONTEXT screenContext = psContext->convertToScreenContext();
+		NearTouchTarget nearest;
+		findNearTouchTargetRecursive(screenGeometry(), Vector2i(screenContext.mx, screenContext.my), nearest);
+		if (nearest.widget)
+		{
+			W_CONTEXT targetContext(screenContext);
+			targetContext.mx = nearest.point.x;
+			targetContext.my = nearest.point.y;
+			*psContext = contextForWidget(targetContext, *nearest.widget);
+			return nearest.widget;
+		}
 	}
 
 	return shared_from_this();

@@ -44,6 +44,7 @@ void MenuScreenFrame::initialize(const WzString &titleText, MenuPanelWidth width
 {
 	title.setText(titleText);
 	widthChoice = width;
+	setPassesNearTouches(true);
 	setGeometry(0, 0, static_cast<int>(pie_GetVideoBufferWidth()), static_cast<int>(pie_GetVideoBufferHeight()));
 	setCalcLayout([](WIDGET *psWidget) {
 		psWidget->setGeometry(0, 0, static_cast<int>(pie_GetVideoBufferWidth()), static_cast<int>(pie_GetVideoBufferHeight()));
