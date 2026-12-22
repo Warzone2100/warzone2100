@@ -33,6 +33,43 @@
 
 #include <algorithm>
 
+int32_t MenuHeaderBar::idealHeight()
+{
+	return currentMenuSkin().metrics().buttonHeight;
+}
+
+void MenuHeaderBar::layOut()
+{
+	const int gap = currentMenuSkin().metrics().gap;
+	auto place = [this](WIDGET &widget, int x, int w) {
+		const int h = std::min(widget.idealHeight(), height());
+		widget.setGeometry(x, (height() - h) / 2, w, h);
+	};
+	int rightEdge = width();
+	for (const auto &widget : right)
+	{
+		const int w = std::min(widget->idealWidth(), std::max(0, rightEdge));
+		place(*widget, rightEdge - w, w);
+		rightEdge -= w + gap;
+	}
+	int x = 0;
+	for (const auto &widget : left)
+	{
+		const int w = std::min(widget->idealWidth(), std::max(0, rightEdge - x));
+		place(*widget, x, w);
+		x += w + gap;
+	}
+	if (ifRoom)
+	{
+		const int w = ifRoom->idealWidth();
+		ifRoom->show(rightEdge - w >= x);
+		if (ifRoom->visible())
+		{
+			place(*ifRoom, rightEdge - w, w);
+		}
+	}
+}
+
 std::shared_ptr<MenuScreenFrame> MenuScreenFrame::make(const WzString &titleText, MenuPanelWidth width)
 {
 	auto frame = std::make_shared<MenuScreenFrame>();
@@ -148,6 +185,20 @@ void MenuScreenFrame::addAction(const std::shared_ptr<WIDGET> &widget, bool atLe
 	layOut();
 }
 
+void MenuScreenFrame::setActionBarFill(const std::shared_ptr<WIDGET> &widget)
+{
+	if (actionBarFill)
+	{
+		detach(actionBarFill);
+	}
+	actionBarFill = widget;
+	if (actionBarFill)
+	{
+		attach(actionBarFill);
+	}
+	layOut();
+}
+
 void MenuScreenFrame::clearActions()
 {
 	for (auto &widget : rightActions)
@@ -195,7 +246,7 @@ MenuHeaderLines MenuScreenFrame::headerLines() const
 
 int MenuScreenFrame::actionBarHeight() const
 {
-	if (rightActions.empty() && leftActions.empty())
+	if (rightActions.empty() && leftActions.empty() && !actionBarFill)
 	{
 		return 0;
 	}
@@ -204,6 +255,10 @@ int MenuScreenFrame::actionBarHeight() const
 	for (const auto &widget : rightActions)
 	{
 		height = std::max(height, widget->idealHeight());
+	}
+	if (actionBarFill && actionBarFill->visible())
+	{
+		height = std::max(height, actionBarFill->idealHeight());
 	}
 	return height;
 }
@@ -276,12 +331,17 @@ void MenuScreenFrame::layOut()
 		const int barTop = currentPanel.bottom() - m.panelPadBottom - bar;
 		int x = right;
 		int leftEdge = left;
+		int fillLeft = left;
 		for (const auto &widget : leftActions)
 		{
 			const int w = std::min(widget->idealWidth(), (right - left) / 2);
 			const int h = std::min(widget->idealHeight(), bar);
 			widget->setGeometry(leftEdge, barTop + (bar - h) / 2, w, h);
 			leftEdge += w + m.gap;
+			if (widget->visible())
+			{
+				fillLeft = leftEdge;
+			}
 		}
 		for (const auto &widget : rightActions)
 		{
@@ -292,6 +352,10 @@ void MenuScreenFrame::layOut()
 			const int h = std::min(widget->idealHeight(), bar);
 			widget->setGeometry(x - w, barTop + (bar - h) / 2, w, h);
 			x -= w + m.gap;
+		}
+		if (actionBarFill)
+		{
+			actionBarFill->setGeometry(fillLeft, barTop, std::max(0, x - fillLeft), bar);
 		}
 	}
 }

@@ -945,7 +945,6 @@ std::shared_ptr<MenuScreenFrame> LibraryBrowser::makeScreen(const LibraryBrowser
 	browser->build();
 	frame->setContent(browser);
 	frame->setListDetail(browser->listDetail);
-	frame->setHeaderAccessory(browser->searchField);
 	browser->buildActions();
 	return frame;
 }
@@ -1241,6 +1240,10 @@ void LibraryBrowser::updateTabLabels()
 	}
 	tabs->setLabels(labels);
 	tabs->setCounts(countLabels);
+	if (tabsInHeader == 1)
+	{
+		headerBar->layOut();
+	}
 }
 
 WzString LibraryBrowser::rowTitle(const LibraryItem &item) const
@@ -1585,8 +1588,15 @@ void LibraryBrowser::deleteItem(const std::shared_ptr<const LibraryItem> &item)
 void LibraryBrowser::layOut()
 {
 	const MenuMetrics &m = currentMenuSkin().metrics();
+	// Compact: the tabs go in the header, before the search
+	const bool tabsUp = tabs && MenuLayout::current().compact();
+	if ((tabsUp ? 1 : 0) != tabsInHeader)
+	{
+		tabsInHeader = tabsUp ? 1 : 0;
+		placeHeader(tabsUp);
+	}
 	int top = 0;
-	if (tabs)
+	if (tabs && !tabsUp)
 	{
 		const int h = tabs->idealHeight();
 		tabs->setGeometry(0, 0, std::min(width(), tabs->idealWidth()), h);
@@ -1599,6 +1609,41 @@ void LibraryBrowser::layOut()
 		top = h + m.gap;
 	}
 	listDetail->setGeometry(0, top, width(), std::max(0, height() - top));
+}
+
+void LibraryBrowser::placeHeader(bool tabsUp)
+{
+	auto screenFrame = frame.lock();
+	if (screenFrame == nullptr)
+	{
+		return;
+	}
+	if (headerBar == nullptr)
+	{
+		headerBar = std::make_shared<MenuHeaderBar>();
+	}
+	if (tabsUp)
+	{
+		headerBar->left = {tabs};
+		headerBar->right = {searchField};
+		screenFrame->setHeaderAccessoryInset(0);
+		screenFrame->setHeaderAccessory(headerBar);
+		detach(tabs);
+		headerBar->attach(tabs);
+		headerBar->attach(searchField);
+		return;
+	}
+	if (tabs && tabs->parent() == headerBar)
+	{
+		headerBar->detach(tabs);
+		attach(tabs);
+	}
+	if (searchField->parent() == headerBar)
+	{
+		headerBar->detach(searchField);
+	}
+	screenFrame->setHeaderAccessoryInset(-1);
+	screenFrame->setHeaderAccessory(searchField);
 }
 
 void LibraryBrowser::geometryChanged()

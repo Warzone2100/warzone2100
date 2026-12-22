@@ -66,6 +66,23 @@ enum class MenuFocusKey : uint8_t
 	Esc,
 };
 
+/// A row of widgets for the header, after the title (ex. a toolbar, or tabs)
+/// Use it as the frame's header accessory, with setHeaderAccessoryInset(0)
+class MenuHeaderBar : public WIDGET
+{
+public:
+	MenuHeaderBar() { setPassesNearTouches(true); }
+
+	std::vector<std::shared_ptr<WIDGET>> left;  ///< from the left edge, narrower if they don't fit
+	std::vector<std::shared_ptr<WIDGET>> right; ///< from the right edge
+	std::shared_ptr<WIDGET> ifRoom;             ///< between them, hidden if it doesn't fit
+
+	/// (call this after a widget's ideal width changes)
+	void layOut();
+	int32_t idealHeight() override;
+	void geometryChanged() override { layOut(); }
+};
+
 class MenuScreenFrame : public WIDGET
 {
 public:
@@ -104,6 +121,10 @@ public:
 	/// A button in the action bar: at the right (the main one first) or at the left
 	void addAction(const std::shared_ptr<WIDGET> &widget, bool atLeft = false);
 	void clearActions();
+	/// A widget that fills the room between the action bar's buttons (ex. a message)
+	void setActionBarFill(const std::shared_ptr<WIDGET> &widget);
+	/// (call this after the action bar fill's ideal height changes)
+	void updateLayout() { layOut(); }
 	/// Whether a divider shows over the action bar in Modern (on by default)
 	void setActionBarDivider(bool value) { actionBarDivider = value; }
 	/// Where Left, Right and Esc send the focus, before the frame's own handling (ex. between a page list and its page)
@@ -153,6 +174,7 @@ private:
 	std::shared_ptr<WIDGET> contentWidget;
 	std::vector<std::shared_ptr<WIDGET>> rightActions;
 	std::vector<std::shared_ptr<WIDGET>> leftActions;
+	std::shared_ptr<WIDGET> actionBarFill;
 	std::weak_ptr<MenuListDetail> listDetail;
 	std::weak_ptr<MenuControl> focus;
 	OnBack onBack;

@@ -772,7 +772,7 @@ public:
 		}
 		text = newText;
 		paragraph->setText(text);
-		list->setGeometry(list->x(), list->y(), list->width(), list->height());
+		geometryChanged();
 	}
 
 	const WzString &getText() const { return text; }
@@ -786,15 +786,23 @@ public:
 		paragraph->setGeometry(0, 0, textW, paragraph->height());
 		const int lineH = iV_GetTextLineSize(skin.font(MenuFont::Body));
 		const int lines = std::max(1, paragraph->idealHeight() / std::max(1, lineH));
-		const int shown = std::min(lines, skin.size() == MenuSize::Compact ? 1 : 3);
+		// (Compact: in the action bar)
+		const int shown = std::min(lines, skin.size() == MenuSize::Compact ? 2 : 3);
 		return shown * lineH + 2 * padY();
+	}
+
+	int32_t idealHeight() override
+	{
+		return heightFor(std::max(1, width()));
 	}
 
 	void geometryChanged() override
 	{
 		const MenuMetrics &m = currentMenuSkin().metrics();
 		const int x0 = m.rowPadX + m.iconSize + m.gap;
-		list->setGeometry(x0, padY(), std::max(0, width() - x0 - m.rowPadX), std::max(0, height() - 2 * padY()));
+		// (centered if there's height to spare)
+		textTop = padY() + std::max(0, height() - heightFor(width())) / 2;
+		list->setGeometry(x0, textTop, std::max(0, width() - x0 - m.rowPadX), std::max(0, height() - 2 * textTop));
 	}
 
 	void display(int xOffset, int yOffset) override
@@ -806,7 +814,7 @@ public:
 		const MenuColors &c = skin.colors();
 		skin.drawCard(rect, menuMixColors(pal_RGBA(8, 11, 16, 204), c.accent, 0.09f), menuMixColors(c.divider, c.accent, 0.35f));
 		const int icon = m.iconSize;
-		skin.drawIcon(MenuIcon::Speakerphone, WzRect(rect.x() + m.rowPadX, rect.y() + padY() + (iV_GetTextLineSize(skin.font(MenuFont::Body)) - icon) / 2, icon, icon), skin.colors().accentText);
+		skin.drawIcon(MenuIcon::Speakerphone, WzRect(rect.x() + m.rowPadX, rect.y() + textTop + (iV_GetTextLineSize(skin.font(MenuFont::Body)) - icon) / 2, icon, icon), skin.colors().accentText);
 	}
 
 private:
@@ -815,6 +823,7 @@ private:
 	std::shared_ptr<MenuFadeScrollList> list;
 	std::shared_ptr<HubNoticeText> paragraph;
 	WzString text;
+	int textTop = 0;
 };
 
 // MARK: - A game's row
@@ -1955,6 +1964,7 @@ public:
 private:
 	void initialize(const std::shared_ptr<MenuScreenFrame> &frame);
 	void layOut();
+	void placeBars(bool compact);
 	void applyResponse(const netlobby::ListResponse &response);
 	void processResults(netlobby::ListResult &&results);
 	void applyFilters();
@@ -1969,6 +1979,7 @@ private:
 
 	std::weak_ptr<MenuScreenFrame> frame;
 	std::shared_ptr<HubStatsLine> stats;
+	std::shared_ptr<MenuHeaderBar> headerBar; ///< Compact: holds the toolbar
 	std::shared_ptr<MenuKeyHints> keyHints;
 	std::shared_ptr<HubProfileChip> profile;
 	std::shared_ptr<MenuButton> editProfile;
@@ -2100,6 +2111,10 @@ void MultiplayerHubForm::initialize(const std::shared_ptr<MenuScreenFrame> &scre
 	});
 	attach(statusButton);
 	statusButton->hide();
+	headerBar = std::make_shared<MenuHeaderBar>();
+	headerBar->left = {filtersButton};
+	headerBar->right = {hostButton, addressButton, refreshButton};
+	headerBar->ifRoom = stats;
 
 	const char *const headers[] = {N_("Players"), N_("Game"), N_("Map"), N_("Limits and mods")};
 	for (size_t i = 0; i < 4; ++i)
@@ -2260,6 +2275,12 @@ void MultiplayerHubForm::applyResponse(const netlobby::ListResponse &response)
 	stats->setLobbyStats(response.stats);
 	applyFilters();
 	layOut();
+	auto screenFrame = frame.lock();
+	if (screenFrame && laidOutCompact == 1)
+	{
+		// (the notices are in the action bar)
+		screenFrame->updateLayout();
+	}
 }
 
 void MultiplayerHubForm::applyFilters()
@@ -2403,36 +2424,42 @@ void MultiplayerHubForm::layOut()
 		addressButton->setLabel(compact ? WzString() : WzString::fromUtf8(_("Join by address")));
 		addressButton->setTip(compact ? _("Join by address") : std::string());
 		keyHints->show(!compact);
+		placeBars(compact);
 	}
 
-	// The toolbar: search, filters and how many show at the left, and refresh, Join by address and Host at the right
-	const int barH = m.buttonHeight;
-	int right = w;
-	const int hostW = std::min(hostButton->idealWidth(), w / 3);
-	hostButton->setGeometry(right - hostW, 0, hostW, barH);
-	right -= hostW + m.gap;
-	const int addressW = addressButton->idealWidth();
-	addressButton->setGeometry(right - addressW, 0, addressW, barH);
-	right -= addressW + m.gap;
-	refreshButton->setGeometry(right - barH, 0, barH, barH);
-	right -= barH + m.gap;
-	int left = 0;
+	// The toolbar (Compact: in the header): search, filters and how many show at the left, and refresh, Join by
+	// address and Host at the right
 	search->show(!compact);
+	shownRect = WzRect();
+	const int barH = m.buttonHeight;
+	int y = 0;
 	if (!compact)
 	{
+		int right = w;
+		const int hostW = std::min(hostButton->idealWidth(), w / 3);
+		hostButton->setGeometry(right - hostW, 0, hostW, barH);
+		right -= hostW + m.gap;
+		const int addressW = addressButton->idealWidth();
+		addressButton->setGeometry(right - addressW, 0, addressW, barH);
+		right -= addressW + m.gap;
+		refreshButton->setGeometry(right - barH, 0, barH, barH);
+		right -= barH + m.gap;
 		const int filtersW = filtersButton->idealWidth();
 		const int searchW = std::max(0, std::min(scaled(240), right - filtersW - 2 * m.gap));
 		search->setGeometry(0, 0, searchW, barH);
-		left = searchW + m.gap;
+		int left = searchW + m.gap;
+		filtersButton->setGeometry(left, 0, std::min(filtersW, std::max(0, right - left)), barH);
+		left += filtersButton->width() + m.gap;
+		const int noteW = shownNote.naturalWidth(skin);
+		shownRect = (left + noteW <= right) ? WzRect(left, 0, noteW, barH) : WzRect();
+		y = barH + m.gap;
 	}
-	const int filtersW = std::min(filtersButton->idealWidth(), std::max(0, right - left));
-	filtersButton->setGeometry(left, 0, filtersW, barH);
-	left += filtersW + m.gap;
-	const int noteW = shownNote.naturalWidth(skin);
-	shownRect = (!compact && left + noteW <= right) ? WzRect(left, 0, noteW, barH) : WzRect();
+	else
+	{
+		headerBar->layOut();
+	}
 
-	// The table's header, the list, and the notices under them
-	int y = barH + (compact ? m.gap / 2 : m.gap);
+	// The table's header, the list, and the notices under them (Compact: in the action bar)
 	headerRect = WzRect();
 	if (!compact)
 	{
@@ -2442,7 +2469,7 @@ void MultiplayerHubForm::layOut()
 	}
 	int bottom = h;
 	notices->show(!notices->getText().isEmpty());
-	if (notices->visible())
+	if (notices->visible() && !compact)
 	{
 		const int noticesH = notices->heightFor(w);
 		notices->setGeometry(0, h - noticesH, w, noticesH);
@@ -2461,6 +2488,52 @@ void MultiplayerHubForm::layOut()
 void MultiplayerHubForm::geometryChanged()
 {
 	layOut();
+}
+
+void MultiplayerHubForm::placeBars(bool compact)
+{
+	auto screenFrame = frame.lock();
+	if (screenFrame == nullptr)
+	{
+		return;
+	}
+	auto moveTo = [](WIDGET &to, const std::shared_ptr<WIDGET> &widget) {
+		auto from = widget->parent();
+		if (from.get() == &to)
+		{
+			return;
+		}
+		if (from)
+		{
+			from->detach(widget);
+		}
+		to.attach(widget);
+	};
+	WIDGET &toolbar = compact ? static_cast<WIDGET &>(*headerBar) : *this;
+	for (const std::shared_ptr<WIDGET> &widget : std::initializer_list<std::shared_ptr<WIDGET>>{filtersButton, refreshButton, addressButton, hostButton})
+	{
+		moveTo(toolbar, widget);
+	}
+	if (compact)
+	{
+		screenFrame->setHeaderAccessoryInset(0);
+		screenFrame->setHeaderAccessory(headerBar);
+		moveTo(*headerBar, stats);
+		detach(notices);
+		screenFrame->setActionBarFill(notices);
+	}
+	else
+	{
+		if (stats->parent() == headerBar)
+		{
+			headerBar->detach(stats);
+		}
+		stats->show();
+		screenFrame->setHeaderAccessoryInset(-1);
+		screenFrame->setHeaderAccessory(stats);
+		screenFrame->setActionBarFill(nullptr);
+		moveTo(*this, notices);
+	}
 }
 
 void MultiplayerHubForm::choose(const std::string &gameId)

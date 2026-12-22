@@ -59,6 +59,7 @@ class LibrarySaveNote;
 class MenuButton;
 class MenuChoiceBar;
 class MenuFadeScrollList;
+class MenuHeaderBar;
 class MenuKeyHints;
 class MenuListDetail;
 class MenuScreenFrame;
@@ -127,6 +128,7 @@ private:
 	void build();
 	void buildActions();
 	void layOut();
+	void placeHeader(bool tabsInHeader);
 	void loadItems();
 	void rebuildList();
 	void updateTabLabels();
@@ -151,6 +153,8 @@ private:
 	std::shared_ptr<MenuChoiceBar> tabs;
 	std::shared_ptr<LibrarySaveNote> saveNote;
 	std::shared_ptr<MenuSearchField> searchField;
+	std::shared_ptr<MenuHeaderBar> headerBar; ///< Compact: holds the tabs and the search
+	int tabsInHeader = -1;
 	std::shared_ptr<MenuSearchField> nameField;
 	std::shared_ptr<MenuButton> saveButton;
 	std::shared_ptr<MenuFadeScrollList> list;

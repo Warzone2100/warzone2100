@@ -657,7 +657,6 @@ std::shared_ptr<MenuScreenFrame> ChallengeBrowser::makeScreen(const std::functio
 	browser->onStart = onStart;
 	browser->build();
 	frame->setContent(browser);
-	frame->setHeaderAccessory(browser->searchField);
 	browser->buildActions();
 	return frame;
 }
@@ -919,13 +918,53 @@ void ChallengeBrowser::layOut()
 {
 	MenuSkin &skin = currentMenuSkin();
 	const MenuMetrics &m = skin.metrics();
-	const int tabsH = tabs->idealHeight();
-	tabs->setGeometry(0, 0, std::min(width(), tabs->idealWidth()), tabsH);
-	const int top = tabsH + m.gap;
+	// Compact: the tabs go in the header, in place of the search
+	const bool tabsUp = MenuLayout::current().compact();
+	if ((tabsUp ? 1 : 0) != tabsInHeader)
+	{
+		tabsInHeader = tabsUp ? 1 : 0;
+		placeHeader(tabsUp);
+	}
+	int top = 0;
+	if (!tabsUp)
+	{
+		const int tabsH = tabs->idealHeight();
+		tabs->setGeometry(0, 0, std::min(width(), tabs->idealWidth()), tabsH);
+		top = tabsH + m.gap;
+	}
 	const int gap = m.gap + m.gap / 2;
 	const int listW = static_cast<int>(std::lround(static_cast<float>(width() - gap) * (skin.size() == MenuSize::Compact ? 0.62f : 0.58f)));
 	list->setGeometry(0, top, listW, std::max(0, height() - top));
 	detail->setGeometry(listW + gap, top, std::max(0, width() - listW - gap), std::max(0, height() - top));
+}
+
+void ChallengeBrowser::placeHeader(bool tabsUp)
+{
+	auto screenFrame = frame.lock();
+	if (screenFrame == nullptr)
+	{
+		return;
+	}
+	if (headerBar == nullptr)
+	{
+		headerBar = std::make_shared<MenuHeaderBar>();
+		headerBar->left = {tabs};
+	}
+	if (tabsUp)
+	{
+		screenFrame->setHeaderAccessoryInset(0);
+		screenFrame->setHeaderAccessory(headerBar);
+		detach(tabs);
+		headerBar->attach(tabs);
+		return;
+	}
+	if (tabs->parent() == headerBar)
+	{
+		headerBar->detach(tabs);
+		attach(tabs);
+	}
+	screenFrame->setHeaderAccessoryInset(-1);
+	screenFrame->setHeaderAccessory(searchField);
 }
 
 void ChallengeBrowser::geometryChanged()

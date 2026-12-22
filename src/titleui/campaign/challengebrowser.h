@@ -48,6 +48,7 @@ class ChallengeRow;
 class MenuButton;
 class MenuChoiceBar;
 class MenuFadeScrollList;
+class MenuHeaderBar;
 class MenuParagraph;
 class MenuScreenFrame;
 class MenuSearchField;
@@ -78,6 +79,7 @@ private:
 	void build();
 	void buildActions();
 	void layOut();
+	void placeHeader(bool tabsUp);
 	void rebuildList();
 	void updateTabLabels();
 	bool inTab(const ChallengeEntry &entry, size_t index) const;
@@ -95,6 +97,8 @@ private:
 	std::shared_ptr<MenuParagraph> emptyNote;
 	std::shared_ptr<MenuChoiceBar> tabs;
 	std::shared_ptr<MenuSearchField> searchField;
+	std::shared_ptr<MenuHeaderBar> headerBar; ///< Compact: holds the tabs
+	int tabsInHeader = -1;
 	std::shared_ptr<MenuFadeScrollList> list;
 	std::shared_ptr<ChallengeDetail> detail;
 	std::shared_ptr<MenuKeyHints> keyHints;
