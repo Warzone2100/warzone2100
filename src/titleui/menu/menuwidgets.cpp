@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace
 {
@@ -1120,6 +1121,9 @@ int32_t MenuSearchField::idealHeight()
 
 // MARK: - MenuChoiceBar
 
+/* How far (pixels) a notch of the mouse wheel scrolls the tabs */
+static const float TAB_WHEEL_NOTCH = 40.f;
+
 std::shared_ptr<MenuChoiceBar> MenuChoiceBar::makeTabs(const std::vector<WzString> &labels)
 {
 	auto bar = std::make_shared<MenuChoiceBar>();
@@ -1141,6 +1145,8 @@ std::shared_ptr<MenuChoiceBar> MenuChoiceBar::makeSegments(const std::vector<WzS
 
 void MenuChoiceBar::setLabels(const std::vector<WzString> &labels)
 {
+	// (new text alone, ex. the lobby's player counts, doesn't move the tabs)
+	const bool countChanged = labels.size() != items.size();
 	items.clear();
 	items.reserve(labels.size());
 	for (const auto &label : labels)
@@ -1150,6 +1156,10 @@ void MenuChoiceBar::setLabels(const std::vector<WzString> &labels)
 	}
 	selectedIndex = std::min(selectedIndex, items.empty() ? 0 : items.size() - 1);
 	disabledWhy.clear();
+	if (countChanged)
+	{
+		showSelected = ShowSelected::AtOnce;
+	}
 }
 
 void MenuChoiceBar::setCounts(const std::vector<WzString> &values)
@@ -1185,6 +1195,10 @@ void MenuChoiceBar::setSelectedIndex(size_t index, bool notify)
 	}
 	const bool changed = index != selectedIndex;
 	selectedIndex = index;
+	if (changed && showSelected == ShowSelected::No)
+	{
+		showSelected = ShowSelected::Sliding;
+	}
 	if (changed && notify)
 	{
 		playClickSound();
@@ -1239,6 +1253,167 @@ bool MenuChoiceBar::handleKey(MenuKey key)
 	return false;
 }
 
+int MenuChoiceBar::itemGap(const MenuSkin &skin) const
+{
+	return look == Look::Tabs ? skin.metrics().gap / 2 : 0;
+}
+
+std::vector<int> MenuChoiceBar::tabWidths(MenuSkin &skin)
+{
+	const int count = static_cast<int>(items.size());
+	std::vector<int> widths;
+	int content = 0;
+	for (size_t i = 0; i < items.size(); ++i)
+	{
+		widths.push_back(contentWidth(skin, i));
+		content += widths.back();
+	}
+	const int padX = skin.metrics().tabPadX;
+	const int gap = itemGap(skin);
+	// (display() keeps half the padding clear of the label)
+	const int leastPad = (padX + 1) / 2;
+	const int room = width() - gap * (count - 1) - content;
+	int pad = padX;
+	if (room >= 2 * leastPad * count)
+	{
+		pad = std::min(room / (2 * count), padX);
+	}
+	else
+	{
+		// They scroll. Adjust the padding so the bar's end cuts a label, to show there are more
+		const int seen = height() * 3 / 4; // (how much of the label must show)
+		auto cutsLabel = [&](int withPad) {
+			int labelX = withPad;
+			for (int w : widths)
+			{
+				if (labelX + w > width())
+				{
+					return labelX + seen <= width() && labelX + w >= width() + seen / 2;
+				}
+				labelX += w + 2 * withPad + gap;
+			}
+			return false;
+		};
+		for (int change = 0; change <= padX - leastPad; ++change)
+		{
+			if (cutsLabel(padX - change) || cutsLabel(padX + change))
+			{
+				pad = cutsLabel(padX - change) ? padX - change : padX + change;
+				break;
+			}
+		}
+	}
+	for (int &w : widths)
+	{
+		w += 2 * pad;
+	}
+	return widths;
+}
+
+int MenuChoiceBar::maxScroll()
+{
+	if (look != Look::Tabs || items.empty())
+	{
+		return 0;
+	}
+	MenuSkin &skin = currentMenuSkin();
+	const auto widths = tabWidths(skin);
+	const int total = std::accumulate(widths.begin(), widths.end(), itemGap(skin) * (static_cast<int>(items.size()) - 1));
+	return std::max(0, total - width());
+}
+
+void MenuChoiceBar::runScroll()
+{
+	const uint32_t now = wzGetTicks();
+	const float elapsed = static_cast<float>(std::min<uint32_t>(now - lastScrollRun, 100));
+	lastScrollRun = now;
+	const float most = static_cast<float>(maxScroll());
+	if (most <= 0.f)
+	{
+		scroll = 0.f;
+		flingVelocity = 0.f;
+		slideTo.reset();
+		showSelected = ShowSelected::No;
+		return;
+	}
+	if (showSelected != ShowSelected::No && !dragging)
+	{
+		scroll = std::clamp(scroll, 0.f, most);
+		// Clear of the fades at the edges
+		const auto rects = itemRects();
+		const WzRect &rect = rects[selectedIndex];
+		const float fade = static_cast<float>(height());
+		const float left = scroll + static_cast<float>(rect.left()) - fade;
+		const float right = scroll + static_cast<float>(rect.right() - width()) + fade;
+		const float to = std::clamp(std::min(std::max(scroll, right), left), 0.f, most);
+		flingVelocity = 0.f;
+		slideTo.reset();
+		if (showSelected == ShowSelected::AtOnce || menuReduceMotion())
+		{
+			scroll = to;
+		}
+		else
+		{
+			slideTo = to;
+		}
+		showSelected = ShowSelected::No;
+	}
+	if (hover)
+	{
+		const Vector2f wheel = mouseWheelIsPrecise() ? getMouseWheelSpeedPrecise() : Vector2f(getMouseWheelSpeed());
+		if (wheel.x != 0.f || wheel.y != 0.f)
+		{
+			slideTo.reset();
+			scroll += (wheel.x - wheel.y) * TAB_WHEEL_NOTCH;
+		}
+	}
+	if (flingVelocity != 0.f)
+	{
+		scroll += flingVelocity * elapsed;
+		flingVelocity *= std::exp(-elapsed / 325.f);
+		if (scroll <= 0.f || scroll >= most || std::abs(flingVelocity) < 0.02f)
+		{
+			flingVelocity = 0.f;
+		}
+	}
+	else if (slideTo.has_value())
+	{
+		scroll += (slideTo.value() - scroll) * (1.f - std::exp(-elapsed / 60.f));
+		if (std::abs(slideTo.value() - scroll) < 0.5f)
+		{
+			scroll = slideTo.value();
+			slideTo.reset();
+		}
+	}
+	scroll = std::clamp(scroll, 0.f, most);
+}
+
+void MenuChoiceBar::pressCancelled(WIDGET_KEY key)
+{
+	MenuControl::pressCancelled(key);
+	dragging = false;
+}
+
+void MenuChoiceBar::mouseDragged(WIDGET_KEY, W_CONTEXT *start, W_CONTEXT *current)
+{
+	if (!dragging)
+	{
+		dragging = true;
+		dragStartScroll = scroll;
+		flingVelocity = 0.f;
+		slideTo.reset();
+		touchSamples.clear();
+	}
+	scroll = std::clamp(dragStartScroll - static_cast<float>(current->mx - start->mx), 0.f, static_cast<float>(maxScroll()));
+	// The finger's last 100 ms, for the flick's speed
+	const uint32_t now = wzGetTicks();
+	touchSamples.push_back({now, current->mx});
+	while (touchSamples.size() > 2 && now - touchSamples.front().time > 100)
+	{
+		touchSamples.erase(touchSamples.begin());
+	}
+}
+
 std::vector<WzRect> MenuChoiceBar::itemRects()
 {
 	MenuSkin &skin = currentMenuSkin();
@@ -1248,8 +1423,18 @@ std::vector<WzRect> MenuChoiceBar::itemRects()
 	{
 		return rects;
 	}
-	const int inset = look == Look::Segments ? m.segmentInset : 0;
-	const int gap = look == Look::Tabs ? m.gap / 2 : 0;
+	const int gap = itemGap(skin);
+	if (look == Look::Tabs)
+	{
+		int x = -static_cast<int>(std::lround(scroll));
+		for (int w : tabWidths(skin))
+		{
+			rects.emplace_back(x, 0, w, height());
+			x += w + gap;
+		}
+		return rects;
+	}
+	const int inset = m.segmentInset;
 	const int innerW = width() - 2 * inset;
 	const int innerH = height() - 2 * inset;
 	const int count = static_cast<int>(items.size());
@@ -1265,7 +1450,7 @@ std::vector<WzRect> MenuChoiceBar::itemRects()
 		return rects;
 	}
 	// As wide as their labels, or shrunk in proportion if they don't fit
-	const int padX = look == Look::Tabs ? m.tabPadX : m.segmentPadX;
+	const int padX = m.segmentPadX;
 	std::vector<int> widths;
 	int total = gap * (count - 1);
 	for (size_t i = 0; i < items.size(); ++i)
@@ -1299,14 +1484,30 @@ int MenuChoiceBar::itemAt(int localX, int localY)
 
 void MenuChoiceBar::clicked(W_CONTEXT *psContext, WIDGET_KEY key)
 {
+	if (flingVelocity != 0.f)
+	{
+		flingVelocity = 0.f; // (the press only stops the flick)
+		return;
+	}
 	MenuControl::clicked(psContext, key);
 	pressedIndex = pressed ? itemAt(psContext->mx - x(), psContext->my - y()) : -1;
 }
 
 void MenuChoiceBar::released(W_CONTEXT *psContext, WIDGET_KEY)
 {
+	if (dragging)
+	{
+		dragging = false;
+		if (touchSamples.size() >= 2 && wzGetTicks() - touchSamples.back().time < 60 && touchSamples.back().time > touchSamples.front().time)
+		{
+			const float velocity = -static_cast<float>(touchSamples.back().x - touchSamples.front().x) / static_cast<float>(touchSamples.back().time - touchSamples.front().time);
+			flingVelocity = std::abs(velocity) > 0.15f ? std::clamp(velocity, -6.f, 6.f) : 0.f;
+			lastScrollRun = wzGetTicks();
+		}
+	}
 	if (pressed && pressedIndex >= 0 && itemAt(psContext->mx - x(), psContext->my - y()) == pressedIndex && !itemDisabled(static_cast<size_t>(pressedIndex)))
 	{
+		showSelected = ShowSelected::Sliding; // (even if it's already selected, as it may be cut)
 		setSelectedIndex(static_cast<size_t>(pressedIndex), true);
 	}
 	pressed = false;
@@ -1315,6 +1516,7 @@ void MenuChoiceBar::released(W_CONTEXT *psContext, WIDGET_KEY)
 
 void MenuChoiceBar::run(W_CONTEXT *psContext)
 {
+	runScroll();
 	hoverIndex = hover ? itemAt(psContext->mx - x(), psContext->my - y()) : -1;
 	// A dimmed choice's reason as the tooltip while it's under the pointer
 	const bool overDimmed = hoverIndex >= 0 && itemDisabled(static_cast<size_t>(hoverIndex)) && !disabledWhy[static_cast<size_t>(hoverIndex)]->isEmpty();
@@ -1340,6 +1542,22 @@ void MenuChoiceBar::display(int xOffset, int yOffset)
 	if (look == Look::Segments)
 	{
 		skin.drawSegmentTrack(rect);
+	}
+	if (showSelected == ShowSelected::AtOnce)
+	{
+		runScroll(); // (drawn before its first run)
+	}
+	const float most = static_cast<float>(maxScroll());
+	if (most > 0.f)
+	{
+		// Fade the edges that have more
+		UiClipFade fade;
+		if (skin.fadesListEdges())
+		{
+			fade.left = std::min(static_cast<float>(rect.height()), scroll);
+			fade.right = std::min(static_cast<float>(rect.height()), most - scroll);
+		}
+		pie_PushUIClip(rect, fade);
 	}
 	const auto rects = itemRects();
 	const int padX = look == Look::Tabs ? skin.metrics().tabPadX / 2 : skin.metrics().segmentPadX / 2;
@@ -1378,6 +1596,10 @@ void MenuChoiceBar::display(int xOffset, int yOffset)
 		const int countX = x0 + labelWidth + countGap(skin);
 		counts[i].drawLeft(skin, WzRect(countX, inner.y(), std::max(0, inner.right() - countX), inner.height()), skin.colors().label);
 	}
+	if (most > 0.f)
+	{
+		pie_PopUIClip();
+	}
 	drawFocus(rect);
 }
 
@@ -1386,7 +1608,7 @@ int32_t MenuChoiceBar::idealWidth()
 	MenuSkin &skin = currentMenuSkin();
 	const MenuMetrics &m = skin.metrics();
 	const int padX = look == Look::Tabs ? m.tabPadX : m.segmentPadX;
-	const int gap = look == Look::Tabs ? m.gap / 2 : 0;
+	const int gap = itemGap(skin);
 	int width = look == Look::Segments ? 2 * m.segmentInset : 0;
 	int widest = 0;
 	for (size_t i = 0; i < items.size(); ++i)

@@ -1405,7 +1405,8 @@ void LobbyScreen::layOut()
 		int tabsW = 0;
 		if (hasTabs)
 		{
-			tabsW = std::min(tabs->idealWidth(), w);
+			// (leave room for the button beside them, as they can scroll)
+			tabsW = std::min(tabs->idealWidth(), accessory ? std::max(w / 2, w - accessory->idealWidth() - m.gap - 1) : w);
 			tabs->setGeometry(x, (tabRowH - tabH) / 2, tabsW, tabH);
 			tabs->show();
 		}
