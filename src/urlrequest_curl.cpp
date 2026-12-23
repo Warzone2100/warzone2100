@@ -1579,16 +1579,15 @@ static int urlRequestThreadFunc(void *)
 		// Start handling new requests
 		processNewUrlRequests_WhileLockIsHeld(false);
 
-		// cancel any requests that have been signaled to cancel
+		// take out any requests that have been signaled to cancel
+		std::vector<URLTransferRequest*> canceledTransfers;
 		auto it = runningTransfers.begin();
 		while (it != runningTransfers.end())
 		{
 			URLTransferRequest* runningTransfer = *it;
 			if (runningTransfer->requestHandle->cancelFlag) // must be checked while holding the urlRequestMutex
 			{
-				curl_multi_remove_handle(multi_handle, runningTransfer->handle);
-				runningTransfer->requestFailedToFinish(URLRequestFailureType::CANCELLED);
-				delete runningTransfer;
+				canceledTransfers.push_back(runningTransfer);
 				it = runningTransfers.erase(it);
 			}
 			else
@@ -1597,7 +1596,14 @@ static int urlRequestThreadFunc(void *)
 			}
 		}
 
-		wzMutexUnlock(urlRequestMutex); // when performing / waiting on curl requests, unlock the mutex
+		wzMutexUnlock(urlRequestMutex); // when canceling / performing / waiting on curl requests, unlock the mutex
+
+		for (auto canceledTransfer : canceledTransfers)
+		{
+			curl_multi_remove_handle(multi_handle, canceledTransfer->handle); // (may wait for a host name lookup)
+			canceledTransfer->requestFailedToFinish(URLRequestFailureType::CANCELLED);
+			delete canceledTransfer;
+		}
 
 		performTransfers(false);
 
