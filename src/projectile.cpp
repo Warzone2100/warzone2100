@@ -1337,9 +1337,13 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 			addMultiEffect(&position, &scatter, EFFECT_EXPLOSION, facing, true, (imd) ? imd->displayModel() : nullptr, psStats->numExplosions, psStats->lightWorld, psStats->effectSize, psObj->time);
 		}
 
-		// Check for electronic warfare damage where we know the subclass and source
+		// Check for electronic warfare damage where we know the subclass and source. In multiplayer a transporter can't be
+		// taken over (electronicDamage() refuses it, with an assert): a shot that strikes one on its way to another target
+		// does nothing to it.
+		const DROID *psDestDroid = castDroid(psObj->psDest);
 		if (psStats->weaponSubClass == WSC_ELECTRONIC
-		    && psObj->psSource)
+		    && psObj->psSource
+		    && !(bMultiPlayer && psDestDroid != nullptr && psDestDroid->isTransporter()))
 		{
 			// If we did enough `damage' to capture the target
 			if (electronicDamage(psObj->psDest, psObj->psSource,

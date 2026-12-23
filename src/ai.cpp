@@ -1348,6 +1348,14 @@ bool validTarget(BASE_OBJECT const *psObject, BASE_OBJECT const *psTarget, int w
 		return false;
 	}
 
+	// In multiplayer, electronic weapons can't take over a transporter (electronicDamage() refuses, with an assert),
+	// so it's never their target (not every way a target is chosen goes through aiBestNearestTarget()).
+	if (bMultiPlayer && psObject->type == OBJ_DROID && psTarget->type == OBJ_DROID
+	    && static_cast<const DROID *>(psTarget)->isTransporter() && electronicDroid(static_cast<const DROID *>(psObject)))
+	{
+		return false;
+	}
+
 	// Need to check propulsion type of target
 	switch (psTarget->type)
 	{
