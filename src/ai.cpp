@@ -896,6 +896,19 @@ static bool aiObjIsWall(BASE_OBJECT *psObj)
 	return true;
 }
 
+// see if an object is in the air: a droid that flies (VTOL, helicopter or flying transporter) and isn't
+// sitting on the ground. Only weapons that can shoot in the air can hit it.
+static bool aiObjIsInAir(BASE_OBJECT const *psObj)
+{
+	if (psObj->type != OBJ_DROID)
+	{
+		return false;
+	}
+	DROID const *psDroid = (DROID const *)psObj;
+	return asPropulsionTypes[psDroid->getPropulsionStats()->propulsionType].travel == AIR
+	       && psDroid->sMove.Status != MOVEINACTIVE;
+}
+
 
 /* See if there is a target in range */
 bool aiChooseTarget(BASE_OBJECT *psObj, BASE_OBJECT **ppsTarget, int weapon_slot, bool bUpdateTarget, TARGET_ORIGIN *targetOrigin)
@@ -1109,8 +1122,14 @@ bool aiChooseSensorTarget(BASE_OBJECT *psObj, BASE_OBJECT **ppsTarget)
 	}
 	else	// structure
 	{
+		// A sensor tower has one target, which artillery (and VTOLs assigned to a VTOL Strike tower) fire at.
+		// Artillery can't hit anything in the air, nor can most VTOL weapons, so prefer the nearest target on the
+		// ground: picking an aircraft that flies nearer would make them all hold fire. Pick something in the air only
+		// when nothing on the ground is in view, for VTOLs that can shoot at it. Anti-air defences don't need the
+		// tower's target: they shoot at whatever their player can see in range.
 		BASE_OBJECT    *psTemp = nullptr;
 		unsigned tarDist = UINT32_MAX;
+		bool tempInAir = false;
 
 		for (BASE_OBJECT *psCurr : gridStartIterate(psObj->pos.x, psObj->pos.y, objSensorRange(psObj)))
 		{
@@ -1128,10 +1147,15 @@ bool aiChooseSensorTarget(BASE_OBJECT *psObj, BASE_OBJECT **ppsTarget)
 					const int ydiff = psCurr->pos.y - psObj->pos.y;
 					const unsigned int distSq = xdiff * xdiff + ydiff * ydiff;
 
-					if (distSq < radSquared && psCurr->visible[psObj->player] == UBYTE_MAX && distSq < tarDist)
+					if (distSq < radSquared && psCurr->visible[psObj->player] == UBYTE_MAX)
 					{
-						psTemp = psCurr;
-						tarDist = distSq;
+						const bool inAir = aiObjIsInAir(psCurr);
+						if (psTemp == nullptr || (tempInAir && !inAir) || (inAir == tempInAir && distSq < tarDist))
+						{
+							psTemp = psCurr;
+							tarDist = distSq;
+							tempInAir = inAir;
+						}
 					}
 				}
 			}
@@ -1340,7 +1364,7 @@ bool checkAnyWeaponsTarget(BASE_OBJECT const *psObject, BASE_OBJECT const *psTar
 /* Set of rules which determine whether the weapon associated with the object can fire on the propulsion type of the target. */
 bool validTarget(BASE_OBJECT const *psObject, BASE_OBJECT const *psTarget, int weapon_slot)
 {
-	bool	bTargetInAir = false, bValidTarget = false;
+	bool	bValidTarget = false;
 	UBYTE	surfaceToAir = 0;
 
 	if (!psTarget)
@@ -1348,32 +1372,7 @@ bool validTarget(BASE_OBJECT const *psObject, BASE_OBJECT const *psTarget, int w
 		return false;
 	}
 
-	// Need to check propulsion type of target
-	switch (psTarget->type)
-	{
-	case OBJ_DROID:
-		if (asPropulsionTypes[((const DROID*)psTarget)->getPropulsionStats()->propulsionType].travel == AIR)
-		{
-			if (((const DROID *)psTarget)->sMove.Status != MOVEINACTIVE)
-			{
-				bTargetInAir = true;
-			}
-			else
-			{
-				bTargetInAir = false;
-			}
-		}
-		else
-		{
-			bTargetInAir = false;
-		}
-		break;
-	case OBJ_STRUCTURE:
-	default:
-		//lets hope so!
-		bTargetInAir = false;
-		break;
-	}
+	const bool bTargetInAir = aiObjIsInAir(psTarget);
 
 	//need what can shoot at
 	switch (psObject->type)
