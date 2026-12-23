@@ -54,6 +54,7 @@ endfunction()
 #			   [RESIZE <512 | 1024 | 2048 ...>]
 #			   [UASTC_LEVEL <0 | 1 | 2 | 3 | 4> = 2]
 #			   [RDO]
+#			   [ETC1S_QUALITY <1 - 255>]
 #			   FILES [files...]
 #			   ENCODING_TARGET [target name]
 #			   [TARGET_FOLDER <folder>]
@@ -73,6 +74,10 @@ endfunction()
 # > Range is [0,4], default is 2, higher=slower but higher quality.
 # > 0=fastest/lowest quality, 3=slowest practical option, 4=impractically slow/highest achievable quality
 #
+# If ETC1S_QUALITY is specified, the textures will be encoded as ETC1S (instead of UASTC), with -q set to ETC1S_QUALITY.
+# > Range is [1,255], higher=larger and higher quality.
+# > Cannot be combined with UASTC_LEVEL or RDO.
+#
 function(WZ_BASIS_ENCODE_TEXTURES)
 
 	if(NOT DEFINED BASIS_UNIVERSAL_CLI)
@@ -80,7 +85,7 @@ function(WZ_BASIS_ENCODE_TEXTURES)
 	endif()
 
 	set(_options ALL RDO)
-	set(_oneValueArgs OUTPUT_DIR TYPE RESIZE ENCODING_TARGET TARGET_FOLDER UASTC_LEVEL)
+	set(_oneValueArgs OUTPUT_DIR TYPE RESIZE ENCODING_TARGET TARGET_FOLDER UASTC_LEVEL ETC1S_QUALITY)
 	set(_multiValueArgs FILES)
 
 	CMAKE_PARSE_ARGUMENTS(_parsedArguments "${_options}" "${_oneValueArgs}" "${_multiValueArgs}" ${ARGN})
@@ -107,6 +112,14 @@ function(WZ_BASIS_ENCODE_TEXTURES)
 		set(_uastc_level ${_parsedArguments_UASTC_LEVEL})
 	else()
 		set(_uastc_level 2)
+	endif()
+	if(DEFINED _parsedArguments_ETC1S_QUALITY)
+		if (NOT _parsedArguments_ETC1S_QUALITY MATCHES "^[0-9]+$" OR _parsedArguments_ETC1S_QUALITY LESS 1 OR _parsedArguments_ETC1S_QUALITY GREATER 255)
+			message( FATAL_ERROR "Invalid ETC1S_QUALITY value: ${_parsedArguments_ETC1S_QUALITY}" )
+		endif()
+		if (DEFINED _parsedArguments_UASTC_LEVEL OR _parsedArguments_RDO)
+			message( FATAL_ERROR "ETC1S_QUALITY cannot be combined with UASTC_LEVEL or RDO" )
+		endif()
 	endif()
 
 	# Construct variable encoding arguments
@@ -140,6 +153,12 @@ function(WZ_BASIS_ENCODE_TEXTURES)
 		set(_type_dependent_arguments -mipmap -linear -mip_linear -no_selector_rdo -no_endpoint_rdo -swizzle aaaa -no_alpha)
 	endif()
 
+	if(DEFINED _parsedArguments_ETC1S_QUALITY)
+		set(_codec_arguments -q ${_parsedArguments_ETC1S_QUALITY})
+	else()
+		set(_codec_arguments -uastc -uastc_level ${_uastc_level} ${_rdo_arguments} -uastc_rdo_m)
+	endif()
+
 	file(MAKE_DIRECTORY "${_parsedArguments_OUTPUT_DIR}")
 
 	foreach(TEXTURE ${_parsedArguments_FILES})
@@ -148,7 +167,7 @@ function(WZ_BASIS_ENCODE_TEXTURES)
 		set(_output_name "${TEXTURE_FILE_NAME_WE}.ktx2")
 		add_custom_command(OUTPUT "${_parsedArguments_OUTPUT_DIR}/${_output_name}"
 			COMMAND "${BASIS_UNIVERSAL_CLI}"
-			ARGS -ktx2 -uastc -uastc_level ${_uastc_level} ${_rdo_arguments} -uastc_rdo_m -no_multithreading ${_type_dependent_arguments} ${_resample_arguments} -output_file "${_parsedArguments_OUTPUT_DIR}/${_output_name}" -file "${TEXTURE}"
+			ARGS -ktx2 ${_codec_arguments} -no_multithreading ${_type_dependent_arguments} ${_resample_arguments} -output_file "${_parsedArguments_OUTPUT_DIR}/${_output_name}" -file "${TEXTURE}"
 			DEPENDS "${TEXTURE}"
 			VERBATIM
 		)
