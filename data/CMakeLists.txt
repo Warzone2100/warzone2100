@@ -6,6 +6,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "Darwin")
 	OPTION(WZ_INCLUDE_VIDEOS "Download & include videos in the application package" OFF)
 endif()
 OPTION(WZ_INCLUDE_TERRAIN_HIGH "Include high terrain texture pack" ON)
+OPTION(WZ_INCLUDE_GRAPHICS_HIGH "Include high quality graphics pack" OFF)
 OPTION(WZ_DOWNLOAD_PREBUILT_PACKAGES "Download prebuilt texture packages (if OFF, will generate from scratch - this can take a while to encode textures)" ON)
 
 if(CMAKE_SYSTEM_NAME MATCHES "Emscripten")
@@ -721,6 +722,133 @@ if (WZ_INCLUDE_TERRAIN_HIGH)
 else()
 	message(STATUS "WZ_INCLUDE_TERRAIN_HIGH is OFF. High terrain texture pack will not be part of build.")
 endif(WZ_INCLUDE_TERRAIN_HIGH)
+
+####################################################
+# Graphics override mod packing (and image encoding)
+
+if(NOT EXISTS "${CMAKE_CURRENT_BINARY_DIR}/graphics_overrides")
+	file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/graphics_overrides")
+endif()
+
+## High graphics overrides
+
+if (WZ_INCLUDE_GRAPHICS_HIGH)
+
+	set(_graphics_overrides_high_base_path "${CMAKE_CURRENT_SOURCE_DIR}/graphics_overrides/remastered")
+	set(_graphics_overrides_high_folders "components" "features" "structs" "texpages")
+
+	if (WZ_ENABLE_BASIS_UNIVERSAL AND NOT WZ_CI_DISABLE_BASIS_COMPRESS_TEXTURES)
+
+		set(_build_package "OFF")
+		if (WZ_DOWNLOAD_PREBUILT_PACKAGES AND DEFINED WZ_PREBUILT_GRAPHICS_HIGH_DL_URL)
+			# Try to download the prebuilt package
+			WZ_FETCH_PREBUILT_PACKAGE("${WZ_PREBUILT_GRAPHICS_HIGH_DL_URL}" "remastered.wz" "${WZ_PREBUILT_GRAPHICS_HIGH_DL_SHA512}" "${CMAKE_CURRENT_BINARY_DIR}/graphics_overrides/remastered.wz" _dl_graphics_high_result)
+			if (NOT _dl_graphics_high_result)
+				# Download failed - WZ_FETCH_PREBUILT_PACKAGE already handles logging a message
+				set(_build_package "ON")
+			endif()
+		else()
+			set(_build_package "ON")
+		endif()
+
+		if (_build_package)
+			# Generate the package
+
+			if(NOT DEFINED BASIS_UNIVERSAL_CLI)
+				message(FATAL_ERROR "No basisu tool has been provided - set BASIS_UNIVERSAL_CLI to the path to basisu or disable WZ_ENABLE_BASIS_UNIVERSAL!")
+			endif()
+
+			message(STATUS "Configuring to build remastered.wz graphics package")
+
+			file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/graphics_overrides/remastered.wz")
+			file(REMOVE_RECURSE "${CMAKE_CURRENT_BINARY_DIR}/graphics_overrides/remastered")
+			file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/graphics_overrides/remastered/texpages")
+
+			set(_base_output_dir "${CMAKE_CURRENT_BINARY_DIR}/graphics_overrides/remastered")
+
+			file(GLOB ALL_TEXPAGES LIST_DIRECTORIES false CONFIGURE_DEPENDS "${_graphics_overrides_high_base_path}/texpages/*.png")
+			file(GLOB TEXPAGES_NM LIST_DIRECTORIES false CONFIGURE_DEPENDS "${_graphics_overrides_high_base_path}/texpages/*_nm.png")
+			file(GLOB TEXPAGES_SM LIST_DIRECTORIES false CONFIGURE_DEPENDS "${_graphics_overrides_high_base_path}/texpages/*_sm.png")
+			file(GLOB TEXPAGES_TC LIST_DIRECTORIES false CONFIGURE_DEPENDS "${_graphics_overrides_high_base_path}/texpages/*_tc.png")
+			unset(TEXPAGES_TEX)
+			list(APPEND TEXPAGES_TEX ${ALL_TEXPAGES})
+			list(REMOVE_ITEM TEXPAGES_TEX ${TEXPAGES_NM} ${TEXPAGES_SM} ${TEXPAGES_TC})
+
+			set(_output_dir "${_base_output_dir}/texpages")
+
+			WZ_BASIS_ENCODE_TEXTURES(OUTPUT_DIR "${_output_dir}" TYPE "TEXTURE" UASTC_LEVEL 3 ENCODING_TARGET graphics_encoding_high TARGET_FOLDER data ALL FILES ${TEXPAGES_TEX})
+			list(APPEND PROCESSED_TEXTURE_FILES ${TEXPAGES_TEX})
+			WZ_BASIS_ENCODE_TEXTURES(OUTPUT_DIR "${_output_dir}" TYPE "NORMALMAP" UASTC_LEVEL 3 ENCODING_TARGET graphics_encoding_high TARGET_FOLDER data ALL FILES ${TEXPAGES_NM})
+			list(APPEND PROCESSED_TEXTURE_FILES ${TEXPAGES_NM})
+			WZ_BASIS_ENCODE_TEXTURES(OUTPUT_DIR "${_output_dir}" TYPE "SPECULARMAP" ETC1S_QUALITY 255 ENCODING_TARGET graphics_encoding_high TARGET_FOLDER data ALL FILES ${TEXPAGES_SM})
+			list(APPEND PROCESSED_TEXTURE_FILES ${TEXPAGES_SM})
+			WZ_BASIS_ENCODE_TEXTURES(OUTPUT_DIR "${_output_dir}" TYPE "ALPHAMASK" UASTC_LEVEL 3 ENCODING_TARGET graphics_encoding_high TARGET_FOLDER data ALL FILES ${TEXPAGES_TC})
+			list(APPEND PROCESSED_TEXTURE_FILES ${TEXPAGES_TC})
+
+			# Copy the models, and anything else that isn't encoded
+			unset(_graphics_overrides_high_globs)
+			foreach(_folder ${_graphics_overrides_high_folders})
+				list(APPEND _graphics_overrides_high_globs "${_graphics_overrides_high_base_path}/${_folder}/*.*")
+			endforeach()
+			file(GLOB_RECURSE ALL_GRAPHICS_FILES LIST_DIRECTORIES false CONFIGURE_DEPENDS ${_graphics_overrides_high_globs})
+			list(APPEND ALL_GRAPHICS_FILES_unprocessed ${ALL_GRAPHICS_FILES})
+			list(REMOVE_ITEM ALL_GRAPHICS_FILES_unprocessed ${PROCESSED_TEXTURE_FILES})
+			foreach(GRAPHICS_FILE ${ALL_GRAPHICS_FILES_unprocessed})
+				file(RELATIVE_PATH _output_name "${_graphics_overrides_high_base_path}" "${GRAPHICS_FILE}")
+				get_filename_component(_output_file_dir "${_base_output_dir}/${_output_name}" DIRECTORY)
+				file(MAKE_DIRECTORY "${_output_file_dir}")
+				add_custom_command(OUTPUT "${_base_output_dir}/${_output_name}"
+					COMMAND "${CMAKE_COMMAND}"
+					ARGS -E copy_if_different "${GRAPHICS_FILE}" "${_base_output_dir}/${_output_name}"
+					WORKING_DIRECTORY "${_graphics_overrides_high_base_path}"
+					DEPENDS "${GRAPHICS_FILE}"
+					VERBATIM
+				)
+				list(APPEND GRAPHICS_UNPROCESSED_LIST "${_base_output_dir}/${_output_name}")
+			endforeach()
+
+			add_custom_target(graphics_staging_high DEPENDS ${GRAPHICS_UNPROCESSED_LIST})
+			set_property(TARGET graphics_staging_high PROPERTY FOLDER "data")
+
+			unset(PROCESSED_TEXTURE_FILES)
+			unset(ALL_GRAPHICS_FILES)
+			unset(GRAPHICS_UNPROCESSED_LIST)
+			unset(ALL_GRAPHICS_FILES_unprocessed)
+
+			COMPRESS_ZIP(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/graphics_overrides/remastered.wz"
+				COMPRESSION_LEVEL 0
+				PATHS
+					${_graphics_overrides_high_folders}
+				WORKING_DIRECTORY "${_base_output_dir}"
+				BUILD_ALWAYS_TARGET data_graphics_overrides_high
+				IGNORE_GIT
+				QUIET
+			)
+			add_dependencies(data_graphics_overrides_high graphics_encoding_high graphics_staging_high)
+
+		endif(_build_package)
+	else()
+		if(WZ_ENABLE_BASIS_UNIVERSAL AND WZ_CI_DISABLE_BASIS_COMPRESS_TEXTURES)
+			message(STATUS "WZ_CI_DISABLE_BASIS_COMPRESS_TEXTURES is set, textures will not be compressed as part of build. This should only be used for selected CI runs.")
+		endif()
+
+		file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/graphics_overrides/remastered.wz")
+
+		COMPRESS_ZIP(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/graphics_overrides/remastered.wz"
+			COMPRESSION_LEVEL 0
+			PATHS
+				${_graphics_overrides_high_folders}
+			WORKING_DIRECTORY "${_graphics_overrides_high_base_path}"
+			BUILD_ALWAYS_TARGET data_graphics_overrides_high
+			IGNORE_GIT
+			QUIET
+		)
+		set_property(TARGET data_graphics_overrides_high PROPERTY FOLDER "data")
+	endif()
+
+else()
+	message(STATUS "WZ_INCLUDE_GRAPHICS_HIGH is OFF. High graphics pack will not be part of build.")
+endif(WZ_INCLUDE_GRAPHICS_HIGH)
 
 #########################
 # Compress data archives
