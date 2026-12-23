@@ -602,7 +602,8 @@ bool removeDroidBase(DROID *psDel, WorldObjectState& objState)
 		psDel->sMove.psFormation = nullptr;
 	}
 
-	if (psDel->action == DACTION_DROIDREPAIR)
+	// (its target may be gone already, ex. one that has just changed sides: droidCancelRepairers() stopped that repair)
+	if (psDel->action == DACTION_DROIDREPAIR && castDroid(psDel->psActionTarget[0]) != nullptr)
 	{
 		droidRepairStopped(castDroid(psDel->psActionTarget[0]), psDel);
 	}
