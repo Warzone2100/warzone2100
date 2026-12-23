@@ -2707,7 +2707,7 @@ void droidIncreaseExperience(DROID *psDroid, uint32_t experienceInc)
 		}
 	}
 
-	ASSERT_OR_RETURN(, experienceInc < (int)(2.1 * 65536), "Experience increase out of range");
+	ASSERT_OR_RETURN(, experienceInc < maxExperienceIncrease(psDroid->player), "Experience increase out of range");
 
 	int startingDroidRank = getDroidLevel(psDroid);
 
