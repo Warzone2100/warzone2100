@@ -105,3 +105,6 @@
 	path = 3rdparty/mldsa-native
 	url = https://github.com/pq-code-package/mldsa-native.git
 	shallow = true
+[submodule "data/graphics_overrides/remastered"]
+	path = data/graphics_overrides/remastered
+	url = https://github.com/Warzone2100/data-graphics-remastered.git
