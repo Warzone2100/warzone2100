@@ -436,9 +436,15 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Dat
 		return {};
 	}
 
-	if (!transcoder.is_uastc())
+	if (!transcoder.is_uastc() && !transcoder.is_etc1s())
 	{
-		debug(LOG_ERROR, "Unsupported: ktx2 file does not use UASTC supercompression format: %s", filename.c_str());
+		debug(LOG_ERROR, "Unsupported: ktx2 file uses neither UASTC nor ETC1S: %s", filename.c_str());
+		return {};
+	}
+
+	if (!placeholders && !transcoder.start_transcoding())
+	{
+		debug(LOG_ERROR, "Failed to start transcoding ktx2 file: %s", filename.c_str());
 		return {};
 	}
 
