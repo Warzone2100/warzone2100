@@ -370,6 +370,15 @@ static bool shouldGiveExpGain(DAMAGE *psDamage, DROID *psDroid)
 	return true;
 }
 
+// The most experience one hit can give, with a little margin: a whole body's worth of damage,
+// times the quality factor (at most 2),
+// times the player's experience modifier when a script has set it above 100% (setExperienceModifier)
+// (the modifier is at most INT_MAX / 65536, so this fits)
+uint32_t maxExperienceIncrease(int player)
+{
+	return (uint32_t)((uint64_t)(2.1 * 65536) * std::max(100, getExpGain(player)) / 100);
+}
+
 // update the source experience after a target is damaged/destroyed
 static void proj_UpdateExperience(PROJECTILE *psObj, DAMAGE *psDamage, uint32_t experienceInc)
 {
@@ -390,7 +399,7 @@ static void proj_UpdateExperience(PROJECTILE *psObj, DAMAGE *psDamage, uint32_t 
 			experienceInc = (uint64_t)experienceInc * qualityFactor(psDroid, (DROID *)psObj->psDest) / 65536;
 		}
 
-		ASSERT_OR_RETURN(, experienceInc < (int)(2.1 * 65536), "Experience increase out of range");
+		ASSERT_OR_RETURN(, experienceInc < maxExperienceIncrease(psObj->psSource->player), "Experience increase out of range");
 
 		if (shouldGiveExpGain(psDamage, psDroid))
 		{
@@ -413,7 +422,7 @@ static void proj_UpdateExperience(PROJECTILE *psObj, DAMAGE *psDamage, uint32_t 
 	}
 	else if (psObj->psSource->type == OBJ_STRUCTURE)
 	{
-		ASSERT_OR_RETURN(, experienceInc < (int)(2.1 * 65536), "Experience increase out of range");
+		ASSERT_OR_RETURN(, experienceInc < maxExperienceIncrease(psObj->psSource->player), "Experience increase out of range");
 
 		psDroid = getDesignatorAttackingObject(psObj->psSource->player, psObj->psDest);
 

@@ -72,6 +72,8 @@ void	proj_ReleaseExpectedDamage();
 
 void setExpGain(int player, int gain);
 int getExpGain(int player);
+/// The most experience one hit can give a droid of the player's (droidIncreaseExperience)
+uint32_t maxExperienceIncrease(int player);
 
 /// Calculate the initial velocities of an indirect projectile. Returns the flight time.
 int32_t projCalcIndirectVelocities(const int32_t dx, const int32_t dz, int32_t v, int32_t *vx, int32_t *vz, int min_angle);
