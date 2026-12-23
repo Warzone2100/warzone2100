@@ -104,6 +104,6 @@ if (_template_token_pos LESS 0)
 else()
 	# This is a template file - just use configure_file @ONLY
 	execute_process(COMMAND ${CMAKE_COMMAND} -E echo "++Template @MODINFO_LATEST_VERSION@ updated to \"${MODINFO_LATEST_VERSION}\": ${OUTPUT_FILE}")
-	configure_file("${TEMPLATE_FILE}" "${OUTPUT_FILE}" @ONLY)
+	configure_file("${TEMPLATE_FILE}" "${OUTPUT_FILE}" @ONLY NEWLINE_STYLE LF)
 endif()
 
