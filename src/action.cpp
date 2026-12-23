@@ -2719,7 +2719,9 @@ static void actionDroidBase(DROID *psDroid, DROID_ACTION_DATA *psAction)
 		ASSERT(!"unknown action", "actionUnitBase: unknown action");
 		break;
 	}
-	if (priorDroidAction == DACTION_DROIDREPAIR && psDroid->action != DACTION_DROIDREPAIR)
+	// (a repair whose target was taken from it, by droidCancelRepairers(), already stopped: the target is null until the
+	// next actionUpdateDroid, or potentially the next order)
+	if (priorDroidAction == DACTION_DROIDREPAIR && psDroid->action != DACTION_DROIDREPAIR && priorActionTarget0 != nullptr)
 	{
 		droidRepairStopped(castDroid(priorActionTarget0), psDroid);
 	}
