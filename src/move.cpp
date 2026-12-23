@@ -1083,7 +1083,7 @@ static void moveCalcSlideVector(DROID *psDroid, int32_t objX, int32_t objY, int3
 static void moveOpenGates(DROID *psDroid, Vector2i tile)
 {
 	// is the new tile a gate?
-	if (!worldOnMap(gameWorld.map, tile.x, tile.y))
+	if (!tileOnMap(gameWorld.map, tile.x, tile.y))
 	{
 		return;
 	}
