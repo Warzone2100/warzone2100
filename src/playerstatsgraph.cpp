@@ -40,7 +40,7 @@
 
 #include <algorithm>
 
-#include <fmt/core.h>
+#include <fmt/format.h>
 
 constexpr int STATSGRAPH_PADDING = 10;
 constexpr int STATSGRAPH_DROPDOWN_TOP = 8;

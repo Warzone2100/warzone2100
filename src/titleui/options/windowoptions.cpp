@@ -28,7 +28,7 @@
 #include "../../warzoneconfig.h"
 #include "lib/framework/wzapp.h"
 
-#include <fmt/core.h>
+#include <fmt/format.h>
 
 // MARK: -
 

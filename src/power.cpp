@@ -38,7 +38,7 @@
 #include "mission.h"
 #include "intdisplay.h"
 
-#include <fmt/core.h>
+#include <fmt/format.h>
 
 #define EXTRACT_POINTS      1
 #define MAX_POWER           1000000
