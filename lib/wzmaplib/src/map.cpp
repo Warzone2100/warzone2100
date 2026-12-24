@@ -676,8 +676,8 @@ static void jsonSetBaseMapObjectInfo(nlohmann::ordered_json& jsonObj, uint32_t j
 		// "rotation" must contain at least one components [x] - jsonFileVersion_v1 always expects 3 (and ignores all but the first)
 		rotation = nlohmann::ordered_json::array();
 		rotation.push_back(mapObj.direction);
-		position.push_back(0);
-		position.push_back(0);
+		rotation.push_back(0);
+		rotation.push_back(0);
 	}
 	else
 	{
