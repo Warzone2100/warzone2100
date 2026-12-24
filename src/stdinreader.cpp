@@ -274,7 +274,7 @@ optional<std::string> getNextLineFromBuffer()
 bool getInputLine(int fd, bool isSocketFd, optional<std::string> &nextLine)
 {
 	// read more data from STDIN
-	stdInReadBuffer.resize((((stdInReadBuffer.size() + readChunkSize - 1) / readChunkSize) + 1) * readChunkSize);
+	stdInReadBuffer.resize(actualAvailableBytes + readChunkSize);
 	ssize_t bytesRead = -1;
 	if (!isSocketFd)
 	{
