@@ -2050,7 +2050,7 @@ static bool swapPlayerIndexes(uint32_t playerIndexA, uint32_t playerIndexB)
 	{
 		if (!NetPlay.players[playerIndex].allocated
 			&& NetPlay.players[playerIndex].ai >= 0
-			&& (NetPlay.players[playerIndex].isSpectator || playerIndex > MAX_PLAYERS))
+			&& (NetPlay.players[playerIndex].isSpectator || playerIndex >= MAX_PLAYERS))
 		{
 			// remove the AI
 			ASSERT(playerIndex != PLAYER_FEATURE, "Not expecting to see PLAYER_FEATURE here!");
