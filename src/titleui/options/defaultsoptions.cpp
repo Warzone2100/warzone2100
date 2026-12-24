@@ -38,7 +38,7 @@
 #include "../campaign.h"
 #include "../lobby/lobbywidgets.h"
 
-#include <fmt/core.h>
+#include <fmt/format.h>
 
 // MARK: -
 
