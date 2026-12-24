@@ -1819,6 +1819,7 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 			}
 
 			s.altShadowPoints = std::move(tmpShadowShape.points);
+			s.altShadowPolys.clear(); // these index into altShadowPoints
 		}
 		else if (strcmp(buffer, "SHADOWPOLYGONS") == 0)
 		{
