@@ -898,8 +898,11 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					localModelMatrix *= glm::rotate(UNDEG(65536 / 2), glm::vec3(0.f, 0.f, 1.f));
 				}
 
-				localModelMatrix *= glm::translate(glm::vec3(psShapeBody->connectors[0].xzy()));
-				localHeightAboveTerrain += psShapeBody->connectors[0].z;
+				if (!psShapeBody->connectors.empty())
+				{
+					localModelMatrix *= glm::translate(glm::vec3(psShapeBody->connectors[0].xzy()));
+					localHeightAboveTerrain += psShapeBody->connectors[0].z;
+				}
 
 				localModelMatrix *= glm::rotate(UNDEG(-rot.direction), glm::vec3(0.f, 1.f, 0.f));
 				/* Draw it */
