@@ -124,6 +124,7 @@ set_property(TARGET qjs PROPERTY FOLDER "3rdparty")
 # image loader, which the core always uses), without threads, file access, logging, SIMD or partial rendering
 set(THORVG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/thorvg")
 set(THORVG_SOURCES
+	thorvg/src/common/tvgArray.cpp
 	thorvg/src/common/tvgCompressor.cpp
 	thorvg/src/common/tvgMath.cpp
 	thorvg/src/common/tvgStr.cpp
@@ -153,18 +154,18 @@ set(THORVG_SOURCES
 	thorvg/src/renderer/cpu_engine/tvgSwShape.cpp
 	thorvg/src/renderer/cpu_engine/tvgSwStroke.cpp
 	thorvg/src/renderer/cpu_engine/tvgSwUtil.cpp
-	thorvg/src/loaders/raw/tvgRawLoader.cpp
-	thorvg/src/loaders/svg/tvgSvgBuilder.cpp
-	thorvg/src/loaders/svg/tvgSvgCssStyle.cpp
-	thorvg/src/loaders/svg/tvgSvgLoader.cpp
-	thorvg/src/loaders/svg/tvgSvgPath.cpp
-	thorvg/src/loaders/svg/tvgSvgUtil.cpp
-	thorvg/src/loaders/svg/tvgXmlParser.cpp
+	thorvg/src/modules/raw/tvgRawLoader.cpp
+	thorvg/src/modules/svg/tvgSvgBuilder.cpp
+	thorvg/src/modules/svg/tvgSvgCssStyle.cpp
+	thorvg/src/modules/svg/tvgSvgLoader.cpp
+	thorvg/src/modules/svg/tvgSvgPath.cpp
+	thorvg/src/modules/svg/tvgSvgUtil.cpp
+	thorvg/src/modules/svg/tvgXmlParser.cpp
 )
 # (ThorVG's meson build generates config.h from its options)
 set(THORVG_CONFIG_DIR "${CMAKE_CURRENT_BINARY_DIR}/thorvg-config")
 file(WRITE "${THORVG_CONFIG_DIR}/config.h.in"
-	"#define THORVG_VERSION_STRING \"1.1.3\"\n"
+	"#define THORVG_VERSION_STRING \"1.1.4\"\n"
 	"#define THORVG_CPU_ENGINE_SUPPORT 1\n"
 	"#define THORVG_SVG_LOADER_SUPPORT 1\n"
 )
@@ -184,7 +185,7 @@ string(SUBSTRING "${_thorvg_initializer}" 0 ${_thorvg_operators_at} _thorvg_init
 # Only the four operators may follow, so that nothing else is left out
 string(REGEX REPLACE "[ \t\r\n]" "" _thorvg_operators "${_thorvg_operators}")
 if(NOT _thorvg_operators STREQUAL "void*operatornew(std::size_tsize){returntvg::malloc(size);}voidoperatordelete(void*ptr)noexcept{tvg::free(ptr);}void*operatornew[](std::size_tsize){returntvg::malloc(size);}voidoperatordelete[](void*ptr)noexcept{tvg::free(ptr);}")
-	message(FATAL_ERROR "${THORVG_INITIALIZER} doesn't end with the four global operators, as in ThorVG 1.1.3")
+	message(FATAL_ERROR "${THORVG_INITIALIZER} doesn't end with the four global operators, as in ThorVG 1.1.4")
 endif()
 set(THORVG_INITIALIZER_COPY "${THORVG_CONFIG_DIR}/tvgInitializer.cpp")
 set(_thorvg_initializer_copied "")
@@ -203,8 +204,8 @@ target_include_directories(thorvg BEFORE PRIVATE
 	"${THORVG_DIR}/src/common"
 	"${THORVG_DIR}/src/renderer"
 	"${THORVG_DIR}/src/renderer/cpu_engine"
-	"${THORVG_DIR}/src/loaders/raw"
-	"${THORVG_DIR}/src/loaders/svg"
+	"${THORVG_DIR}/src/modules/raw"
+	"${THORVG_DIR}/src/modules/svg"
 )
 target_include_directories(thorvg SYSTEM PUBLIC "${THORVG_DIR}/inc")
 target_compile_definitions(thorvg PUBLIC "TVG_STATIC")
