@@ -458,6 +458,8 @@ static const char* serializableBuiltinKindConstructorName(JSBuiltinObjectKind ki
 class quickjs_scripting_instance;
 static void QuickJS_FreeLiteralAtoms(JSContext *ctx);
 static void QuickJS_FreeObjectLayouts(JSContext *ctx);
+static void QuickJS_FreeUpgradesContext(JSContext *ctx);
+static bool QuickJS_IsPartOfUpgrades(JSContext *ctx, JSValueConst value);
 static std::map<JSContext*, quickjs_scripting_instance *> engineToInstanceMap;
 
 static void QJSRuntimeFree_LeakHandler_Error(const char* msg)
@@ -524,6 +526,7 @@ public:
 	virtual ~quickjs_scripting_instance()
 	{
 		engineToInstanceMap.erase(ctx);
+		QuickJS_FreeUpgradesContext(ctx);
 		QuickJS_FreeObjectLayouts(ctx);
 		QuickJS_FreeLiteralAtoms(ctx);
 
@@ -3829,6 +3832,12 @@ bool quickjs_scripting_instance::saveScriptGlobals(nlohmann::ordered_json &resul
 				&& !JS_IsConstructor(ctx, jsVal)
 				)//&& !it.value().equals(engine->globalObject()))
 			{
+				if (QuickJS_IsPartOfUpgrades(ctx, jsVal))
+				{
+					debug(LOG_SCRIPT, "[script: %s] Global \"%s\" is not saved: it refers to Upgrades. Use Upgrades[player][type][name] directly instead.", scriptName().c_str(), nameStr.c_str());
+					JS_FreeValue(ctx, jsVal);
+					return;
+				}
 				try {
 					globals.set(nameStr, wz_qjs_to_json(toJsonContext, jsVal));
 					ASSERT(toJsonContext.isReset(), "JSToJsonContext has non-empty stack!");
@@ -4393,138 +4402,281 @@ IMPL_JS_FUNC(getRevealStatus, wzapi::getRevealStatus)
 IMPL_JS_FUNC(setRevealStatus, wzapi::setRevealStatus)
 IMPL_JS_FUNC(setGameStoryLogPlayerDataValue, wzapi::setGameStoryLogPlayerDataValue)
 
-// The names of the Upgrades properties, interned: a getter or setter refers to its property's name by its index here
-static std::vector<std::string> &upgradePropertyNames()
-{
-	static std::vector<std::string> names;
-	return names;
-}
+// Upgrades[player][class][name] is an UpgradeRules object, whose exotic methods read and write the upgrade tables.
+// Scripts can read, list and assign its rules, but not add, remove or redefine them.
 
-static int32_t upgradePropertyNameId(const std::string &name)
+struct UpgradeRule
 {
-	static std::unordered_map<std::string, int32_t> ids;
-	auto it = ids.find(name);
-	if (it != ids.end())
+	std::string name;
+	int type;
+	wzapi::UpgradeNumberReader readNumber; ///< null if the value isn't a plain number
+};
+
+/// The rules of a class (ex. "Body"), which all of its stats share
+struct UpgradeClassRules
+{
+	std::vector<JSAtom> atoms; ///< the names of the rules, in order
+	std::vector<UpgradeRule> rules;
+};
+
+/// Stored as the opaque pointer of the JSContext
+struct UpgradesContext
+{
+	std::vector<UpgradeClassRules> classes;
+	const void *root = nullptr; ///< the Upgrades array
+};
+
+static JSClassID upgradeRulesClassId = 0;
+static JSClassID upgradesNodeClassId = 0;
+static constexpr int UPGRADE_RULE_FLAGS = JS_PROP_WRITABLE | JS_PROP_ENUMERABLE;
+
+/// What an UpgradeRules object refers to, packed into its opaque pointer
+struct UpgradeRulesRef
+{
+	unsigned player;
+	unsigned entityClass;
+	unsigned index;
+
+	static constexpr unsigned INDEX_BITS = 24, CLASS_BITS = 4;
+	static_assert(MAX_PLAYERS <= 16, "The player must fit in the remaining 4 bits (of a 32-bit pointer)");
+
+	void *pack() const
 	{
-		return it->second;
+		return reinterpret_cast<void *>(static_cast<uintptr_t>((player << (INDEX_BITS + CLASS_BITS)) | (entityClass << INDEX_BITS) | index));
 	}
-	const int32_t id = static_cast<int32_t>(upgradePropertyNames().size());
-	upgradePropertyNames().push_back(name);
-	ids.emplace(name, id);
-	return id;
+	static UpgradeRulesRef of(JSValueConst obj)
+	{
+		const auto bits = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(JS_GetOpaque(obj, upgradeRulesClassId)));
+		return {bits >> (INDEX_BITS + CLASS_BITS), (bits >> INDEX_BITS) & ((1u << CLASS_BITS) - 1), bits & ((1u << INDEX_BITS) - 1)};
+	}
+};
+
+static const UpgradeClassRules &upgradeRulesOf(JSContext *ctx, const UpgradeRulesRef &ref)
+{
+	return static_cast<const UpgradesContext *>(JS_GetContextOpaque(ctx))->classes[ref.entityClass];
 }
 
-// func_data: player, type, index, name id
-static JSValue js_stats_get_data(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int magic, JSValue *func_data)
+static const UpgradeRule *findUpgradeRule(JSContext *ctx, const UpgradeRulesRef &ref, JSAtom prop)
 {
-	const int player = JS_VALUE_GET_INT(func_data[0]);
-	const int type = JS_VALUE_GET_INT(func_data[1]);
-	const unsigned index = static_cast<unsigned>(JS_VALUE_GET_INT(func_data[2]));
-	const std::string &name = upgradePropertyNames()[JS_VALUE_GET_INT(func_data[3])];
-	quickjs_execution_context execution_context(ctx);
-	return mapJsonToQuickJSValue(ctx, wzapi::getUpgradeStats(execution_context, player, name, type, index), JS_PROP_C_W_E);
+	const auto &classRules = upgradeRulesOf(ctx, ref);
+	const auto it = std::find(classRules.atoms.begin(), classRules.atoms.end(), prop);
+	return (it != classRules.atoms.end()) ? &classRules.rules[it - classRules.atoms.begin()] : nullptr;
 }
 
-static JSValue js_stats_set_data(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int magic, JSValue *func_data)
+static int js_upgradeRules_get_own_property(JSContext *ctx, JSPropertyDescriptor *desc, JSValueConst obj, JSAtom prop)
 {
-	const int player = JS_VALUE_GET_INT(func_data[0]);
-	const int type = JS_VALUE_GET_INT(func_data[1]);
-	const unsigned index = static_cast<unsigned>(JS_VALUE_GET_INT(func_data[2]));
-	const std::string &name = upgradePropertyNames()[JS_VALUE_GET_INT(func_data[3])];
-	JSValueConst val = argc > 0 ? argv[0] : JS_UNDEFINED;
+	const auto ref = UpgradeRulesRef::of(obj);
+	const auto *rule = findUpgradeRule(ctx, ref, prop);
+	if (rule == nullptr)
+	{
+		return 0;
+	}
+	if (desc != nullptr)
+	{
+		int64_t number = 0;
+		JSValue value;
+		if (rule->readNumber != nullptr && rule->readNumber(ref.player, ref.index, number))
+		{
+			value = JS_NewInt64(ctx, number);
+		}
+		else
+		{
+			quickjs_execution_context execution_context(ctx);
+			value = mapJsonToQuickJSValue(ctx, wzapi::getUpgradeStats(execution_context, static_cast<int>(ref.player), rule->name, rule->type, ref.index), JS_PROP_C_W_E);
+			if (JS_IsException(value))
+			{
+				return -1;
+			}
+		}
+		desc->flags = UPGRADE_RULE_FLAGS;
+		desc->value = value;
+		desc->getter = JS_UNDEFINED;
+		desc->setter = JS_UNDEFINED;
+	}
+	return 1;
+}
+
+static int js_upgradeRules_get_own_property_names(JSContext *ctx, JSPropertyEnum **ptab, uint32_t *plen, JSValueConst obj)
+{
+	const auto &atoms = upgradeRulesOf(ctx, UpgradeRulesRef::of(obj)).atoms;
+	auto *tab = static_cast<JSPropertyEnum *>(js_malloc(ctx, sizeof(JSPropertyEnum) * std::max<size_t>(atoms.size(), 1)));
+	if (tab == nullptr)
+	{
+		return -1;
+	}
+	for (size_t i = 0; i < atoms.size(); ++i)
+	{
+		tab[i].is_enumerable = 1;
+		tab[i].atom = JS_DupAtom(ctx, atoms[i]);
+	}
+	*ptab = tab;
+	*plen = static_cast<uint32_t>(atoms.size());
+	return 0;
+}
+
+// Also called when a script assigns to a rule
+static int js_upgradeRules_define_own_property(JSContext *ctx, JSValueConst obj, JSAtom prop, JSValueConst value, JSValueConst, JSValueConst, int flags)
+{
+	const auto ref = UpgradeRulesRef::of(obj);
+	const auto *rule = findUpgradeRule(ctx, ref, prop);
+	if (rule == nullptr)
+	{
+		// Fails, as the object isn't extensible (and throws in strict mode)
+		return JS_DefineProperty(ctx, obj, prop, value, JS_UNDEFINED, JS_UNDEFINED, flags | JS_PROP_NO_EXOTIC);
+	}
+	const auto changes = [flags](int hasFlag, int flag) { return (flags & hasFlag) && (flags & flag) != (UPGRADE_RULE_FLAGS & flag); };
+	if ((flags & (JS_PROP_HAS_GET | JS_PROP_HAS_SET))
+		|| changes(JS_PROP_HAS_CONFIGURABLE, JS_PROP_CONFIGURABLE)
+		|| changes(JS_PROP_HAS_WRITABLE, JS_PROP_WRITABLE)
+		|| changes(JS_PROP_HAS_ENUMERABLE, JS_PROP_ENUMERABLE))
+	{
+		if (flags & JS_PROP_THROW)
+		{
+			JS_ThrowTypeError(ctx, "Upgrades: \"%s\" can only be assigned a value, not redefined", rule->name.c_str());
+			return -1;
+		}
+		return 0;
+	}
+	if (!(flags & JS_PROP_HAS_VALUE))
+	{
+		return 1;
+	}
 	quickjs_execution_context execution_context(ctx);
 	auto toJsonContext = JSToJsonContext(ctx, true);
 	try {
-		wzapi::setUpgradeStats(execution_context, player, name, type, index, wz_qjs_to_json(toJsonContext, val));
+		wzapi::setUpgradeStats(execution_context, static_cast<int>(ref.player), rule->name, rule->type, ref.index, wz_qjs_to_json(toJsonContext, value));
 	} catch (const std::runtime_error& e) {
 		debug(LOG_ERROR, "Failed to convert input value to json with error: %s", e.what());
-		return JS_ThrowTypeError(ctx, "Failed to convert input value to json with error: %s", e.what());
+		JS_ThrowTypeError(ctx, "Failed to convert input value to json with error: %s", e.what());
+		return -1;
 	}
-	// Now read value and return it
-	return mapJsonToQuickJSValue(ctx, wzapi::getUpgradeStats(execution_context, player, name, type, index), JS_PROP_C_W_E);
+	return 1;
 }
 
-static bool setStatsFunc(JSValue &base, JSContext *ctx, JSAtom atom, int32_t nameId, int player, int type, unsigned index)
+static int js_upgradeRules_delete_property(JSContext *ctx, JSValueConst obj, JSAtom prop)
 {
-	JSValue data[4] = {JS_NewInt32(ctx, player), JS_NewInt32(ctx, type), JS_NewInt32(ctx, static_cast<int32_t>(index)), JS_NewInt32(ctx, nameId)};
-	JSValue getter = JS_NewCFunctionData(ctx, js_stats_get_data, 0, 0, 4, data);
-	if (JS_IsException(getter))
+	return findUpgradeRule(ctx, UpgradeRulesRef::of(obj), prop) == nullptr;
+}
+
+static bool registerUpgradesClasses(JSContext *ctx)
+{
+	static JSClassExoticMethods rulesMethods = {};
+	rulesMethods.get_own_property = js_upgradeRules_get_own_property;
+	rulesMethods.get_own_property_names = js_upgradeRules_get_own_property_names;
+	rulesMethods.define_own_property = js_upgradeRules_define_own_property;
+	rulesMethods.delete_property = js_upgradeRules_delete_property;
+	static JSClassDef rulesClass = {};
+	rulesClass.class_name = "UpgradeRules";
+	rulesClass.exotic = &rulesMethods;
+	static JSClassDef nodeClass = {};
+	nodeClass.class_name = "UpgradesNode";
+
+	JS_NewClassID(&upgradeRulesClassId);
+	JS_NewClassID(&upgradesNodeClassId);
+	JSRuntime *rt = JS_GetRuntime(ctx);
+	return JS_NewClass(rt, upgradeRulesClassId, &rulesClass) == 0 && JS_NewClass(rt, upgradesNodeClassId, &nodeClass) == 0;
+}
+
+/// Whether a value is Upgrades or an object in it
+static bool QuickJS_IsPartOfUpgrades(JSContext *ctx, JSValueConst value)
+{
+	if (!JS_IsObject(value))
 	{
 		return false;
 	}
-	JSValue setter = JS_NewCFunctionData(ctx, js_stats_set_data, 1, 0, 4, data);
-	if (JS_IsException(setter))
+	const JSClassID classId = JS_GetClassID(value);
+	const auto *upgradesContext = static_cast<const UpgradesContext *>(JS_GetContextOpaque(ctx));
+	return (classId == upgradeRulesClassId || classId == upgradesNodeClassId)
+		|| (upgradesContext != nullptr && upgradesContext->root == JS_VALUE_GET_PTR(value));
+}
+
+/// Frees the UpgradesContext of a context, before the context goes.
+static void QuickJS_FreeUpgradesContext(JSContext *ctx)
+{
+	auto *upgradesContext = static_cast<UpgradesContext *>(JS_GetContextOpaque(ctx));
+	if (upgradesContext == nullptr)
 	{
-		JS_FreeValue(ctx, getter);
-		return false;
+		return;
 	}
-	JS_DefinePropertyGetSet(ctx, base, atom, getter, setter, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE | JS_PROP_ENUMERABLE);
-	return true;
+	for (const auto &classRules : upgradesContext->classes)
+	{
+		for (JSAtom atom : classRules.atoms)
+		{
+			JS_FreeAtom(ctx, atom);
+		}
+	}
+	JS_SetContextOpaque(ctx, nullptr);
+	delete upgradesContext;
 }
 
 JSValue constructUpgradesQuickJSValue(JSContext *ctx)
 {
-	const auto &upgradesObj = wzapi::getUpgradesObjectCached();
+	ASSERT_OR_RETURN(JS_EXCEPTION, JS_GetContextOpaque(ctx) == nullptr, "Upgrades already created");
+	if (!registerUpgradesClasses(ctx))
+	{
+		return JS_EXCEPTION;
+	}
+	auto *upgradesContext = new UpgradesContext();
+	JS_SetContextOpaque(ctx, upgradesContext);
+	auto &classes = upgradesContext->classes;
+	std::unordered_map<std::string, unsigned> classNumbers;
 
-	// No garbage collection while the properties (every player, stat and rule) are added,
-	// as each one would scan the growing object graph again.
-	// (The runtime is new, so the initial threshold is restored after.)
-	JSRuntime *rt = JS_GetRuntime(ctx);
-	JS_SetGCThreshold(rt, std::numeric_limits<size_t>::max());
-	// Each property name's atom and name id, made once per name
-	std::unordered_map<std::string, std::pair<JSAtom, int32_t>> names;
-	const auto cleanUp = [&]() {
-		for (auto &name : names)
-		{
-			JS_FreeAtom(ctx, name.second.first);
-		}
-		JS_SetGCThreshold(rt, 256 * 1024);
+	JSValue plainObject = JS_NewObject(ctx);
+	JSValue objectPrototype = JS_GetPrototype(ctx, plainObject);
+	JS_FreeValue(ctx, plainObject);
+	const auto addTo = [ctx](JSValue &parent, const std::string &name, JSValue child) {
+		JS_PreventExtensions(ctx, child);
+		QuickJS_DefinePropertyValueDyn(ctx, parent, name.c_str(), child, JS_PROP_ENUMERABLE);
 	};
 
 	JSValue upgrades = JS_NewArray(ctx);
-	for (auto& playerUpgrades : upgradesObj)
+	for (const auto &playerUpgrades : wzapi::getUpgradesObjectCached())
 	{
-		JSValue node = JS_NewObject(ctx);
-
-		for (const auto& gameEntityClass : playerUpgrades)
+		ASSERT(playerUpgrades.getPlayer() >= 0 && playerUpgrades.getPlayer() < MAX_PLAYERS, "Invalid player index");
+		JSValue node = JS_NewObjectProtoClass(ctx, objectPrototype, upgradesNodeClassId);
+		for (const auto &gameEntityClass : playerUpgrades)
 		{
-			const std::string& gameEntityClassName = gameEntityClass.first;
-			JSValue entityBase = JS_NewObject(ctx);
-			for (const auto& gameEntity : gameEntityClass.second)
+			const unsigned classNumber = classNumbers.emplace(gameEntityClass.first, static_cast<unsigned>(classes.size())).first->second;
+			ASSERT(classNumber < (1u << UpgradeRulesRef::CLASS_BITS), "Too many Upgrades classes");
+			if (classNumber == classes.size())
 			{
-				const std::string& gameEntityName = gameEntity.first;
-				const auto& gameEntityRules = gameEntity.second;
-				JSValue v = JS_NewObject(ctx);
-				for (const auto& property : gameEntityRules)
+				classes.emplace_back();
+			}
+			auto &classRules = classes[classNumber];
+
+			JSValue entityBase = JS_NewObjectProtoClass(ctx, objectPrototype, upgradesNodeClassId);
+			for (const auto &gameEntity : gameEntityClass.second)
+			{
+				const auto &gameEntityRules = gameEntity.second;
+				if (classRules.atoms.empty())
 				{
-					auto nameIt = names.find(property.first);
-					if (nameIt == names.end())
+					for (const auto &property : gameEntityRules)
 					{
-						nameIt = names.emplace(property.first, std::make_pair(JS_NewAtom(ctx, property.first.c_str()), upgradePropertyNameId(property.first))).first;
-					}
-					if (!setStatsFunc(v, ctx, nameIt->second.first, nameIt->second.second, gameEntityRules.getPlayer(), property.second, gameEntityRules.getIndex()))
-					{
-						// Presumably, OOM
-						JS_FreeValue(ctx, v);
-						JS_FreeValue(ctx, entityBase);
-						JS_FreeValue(ctx, node);
-						JS_FreeValue(ctx, upgrades);
-						cleanUp();
-						return JS_EXCEPTION;
+						classRules.atoms.push_back(JS_NewAtom(ctx, property.first.c_str()));
+						classRules.rules.push_back({property.first, property.second, wzapi::getUpgradeNumberReader(property.first, property.second)});
 					}
 				}
-				QuickJS_DefinePropertyValueDyn(ctx, entityBase, gameEntityName.c_str(), v, JS_PROP_ENUMERABLE);
+				JSValue v = JS_NewObjectProtoClass(ctx, objectPrototype, upgradeRulesClassId);
+				if (JS_IsException(v))
+				{
+					// Presumably, OOM
+					JS_FreeValue(ctx, entityBase);
+					JS_FreeValue(ctx, node);
+					JS_FreeValue(ctx, upgrades);
+					JS_FreeValue(ctx, objectPrototype);
+					return JS_EXCEPTION;
+				}
+				JS_SetOpaque(v, UpgradeRulesRef{static_cast<unsigned>(gameEntityRules.getPlayer()), classNumber, static_cast<unsigned>(gameEntityRules.getIndex())}.pack());
+				addTo(entityBase, gameEntity.first, v);
 			}
-			QuickJS_DefinePropertyValueDyn(ctx, node, gameEntityClassName.c_str(), entityBase, JS_PROP_ENUMERABLE);
+			addTo(node, gameEntityClass.first, entityBase);
 		}
-
-		// Finally
-		ASSERT(playerUpgrades.getPlayer() >= 0 && playerUpgrades.getPlayer() < MAX_PLAYERS, "Invalid player index");
-//		QuickJS_DefinePropertyValue(ctx, upgrades, std::to_string(playerUpgrades.getPlayer()).c_str(), node, 0);
+		JS_PreventExtensions(ctx, node);
 		JS_DefinePropertyValueUint32(ctx, upgrades, static_cast<uint32_t>(playerUpgrades.getPlayer()), node, JS_PROP_ENUMERABLE);
 	}
-
-	cleanUp();
+	JS_FreeValue(ctx, objectPrototype);
+	JS_PreventExtensions(ctx, upgrades);
+	upgradesContext->root = JS_VALUE_GET_PTR(upgrades);
 	return upgrades;
 }
 
@@ -4572,7 +4724,7 @@ bool quickjs_scripting_instance::registerFunctions(const std::string& scriptName
 	//== These values are defined:
 	JSValue upgrades = constructUpgradesQuickJSValue(ctx);
 	ASSERT_OR_RETURN(false, !JS_IsException(upgrades), "Failure to create upgrades object");
-	JS_DefinePropertyValueStr(ctx, global_obj, "Upgrades", upgrades, JS_PROP_WRITABLE | JS_PROP_ENUMERABLE);
+	JS_DefinePropertyValueStr(ctx, global_obj, "Upgrades", upgrades, JS_PROP_ENUMERABLE);
 
 	// Register functions to the script engine here
 	JS_REGISTER_FUNC_NAME(_, 1, JS_FUNC_IMPL_NAME(translate)); // WZAPI
@@ -4924,6 +5076,12 @@ nlohmann::ordered_json wz_qjs_to_json(JSToJsonContext &c, JSValue value)
 		// Map / Set / Date, by internal class (so including subclass instances)
 		const JSBuiltinObjectKind builtinKind = JS_GetBuiltinObjectKind(value);
 		const char* builtinKindTag = serializableBuiltinKindTag(builtinKind);
+
+		if (c.tag_class_instances && QuickJS_IsPartOfUpgrades(c.ctx, value))
+		{
+			debug(LOG_SCRIPT, "A script global contains a reference to Upgrades, which is saved as null. Use Upgrades[player][type][name] directly instead.");
+			return nlohmann::ordered_json();
+		}
 
 		if (c.tag_class_instances)
 		{
