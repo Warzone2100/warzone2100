@@ -346,12 +346,7 @@ static std::string& leftPadStrToMinimumLength(std::string& str, size_t minimumSt
 	}
 
 	size_t leftPaddingRequired = minimumStringLength - str.length();
-	std::string strPadding;
-	for (size_t i = 0; i < leftPaddingRequired; i++)
-	{
-		strPadding.resize(leftPaddingRequired, paddingChar);
-	}
-	str = str + strPadding;
+	str.insert(0, leftPaddingRequired, paddingChar);
 	return str;
 }
 
