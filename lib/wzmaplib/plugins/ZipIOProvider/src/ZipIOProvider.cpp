@@ -131,6 +131,7 @@ public:
 	virtual optional<size_t> readBytes(void *buffer, size_t len) override
 	{
 		if (!m_pReadHandle) { return nullopt; }
+		if (len == 0) { return 0; }
 		size_t extraByte = 0;
 		if (m_extraByteRead.has_value())
 		{
