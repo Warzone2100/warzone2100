@@ -1013,8 +1013,16 @@ bool orderUpdateDroid(DROID *psDroid)
 		// send them back to commander, no need to repair
 		if (!psDroid->isDamaged())
 		{
-			objTrace(psDroid->id, "was RTR, but we are full health");
-			droidWasFullyRepaired(psDroid, nullptr);
+			// A repair facility only sends a droid that still has the repair order to its delivery point
+			if (psDroid->underRepair == 0)
+			{
+				objTrace(psDroid->id, "was RTR, but we are full health");
+				droidWasFullyRepaired(psDroid, nullptr);
+				// (for a commander, secondarySetState() would also stop the repair orders of its group)
+				psDroid->secondaryOrder &= ~DSS_RTL_MASK;
+				psDroid->secondaryOrderPending &= ~DSS_RTL_MASK;
+			}
+			break;
 		}
 
 		if (psDroid->order.psObj == nullptr)
