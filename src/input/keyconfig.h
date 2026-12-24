@@ -199,6 +199,10 @@ struct KeyFunctionInfo
 
 	const bool bIsDebugOnly;
 
+	/* The key map format version (KEYMAP_FORMAT_VERSION) the action was added in. A key map saved before that has
+	   no keys for it, so it gets the default ones */
+	const int addedInKeyMapVersion;
+
 	KeyFunctionInfo(
 		const ContextId&       context,
 		const KeyMappingType   type,
@@ -213,7 +217,8 @@ struct KeyFunctionInfo
 		const std::string      name,
 		const std::string      displayName,
 		const std::vector<std::pair<KeyMappingSlot, KeyCombination>> defaultMappings,
-		const bool             bIsDebugOnly = false
+		const bool             bIsDebugOnly = false,
+		const int              addedInKeyMapVersion = 1
 	);
 
 	// Prevent copies. The entries are immutable and thus should never be copied around.

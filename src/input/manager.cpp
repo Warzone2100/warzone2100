@@ -110,12 +110,15 @@ void InputManager::resetMappings(bool bForceDefaults, const KeyFunctionConfigura
 		}
 	}
 
-	/* Files saved before the gamepad slot existed get the default gamepad mappings seeded in once */
-	const bool bSeedGamepadDefaults = !bForceDefaults && keyMappings.loadedFileVersion() < KEYMAP_FORMAT_VERSION;
+	/* Files saved before the gamepad slot existed (version 3) get the default gamepad mappings seeded in once, and
+	   files saved before an action was added get its default mappings */
+	const int loadedVersion = keyMappings.loadedFileVersion();
+	const bool bSeedGamepadDefaults = !bForceDefaults && loadedVersion < 3;
 
 	/* Add in the default mappings if we are forcing defaults (e.g. "reset to defaults" button was pressed from the UI) or loading key map failed. */
 	for (const KeyFunctionInfo& info : keyFuncConfig.allKeyFunctionEntries())
 	{
+		const bool bNewAction = !bForceDefaults && loadedVersion < info.addedInKeyMapVersion;
 		for (const auto& mapping : info.defaultMappings)
 		{
 			const auto slot = mapping.first;
@@ -123,6 +126,11 @@ void InputManager::resetMappings(bool bForceDefaults, const KeyFunctionConfigura
 			/* Always add non-assignable mappings as they are not saved. */
 			if (bForceDefaults || info.type != KeyMappingType::ASSIGNABLE || (bSeedGamepadDefaults && slot == KeyMappingSlot::GAMEPAD))
 			{
+				addDefaultMapping(keys, info, slot);
+			}
+			else if (bNewAction && !keyMappings.get(info, slot).has_value() && keyMappings.findConflicting(keys.meta, keys.input, info.context, contextManager).empty())
+			{
+				/* (the player's own choices are kept: keys they use for something else aren't taken for the new action) */
 				addDefaultMapping(keys, info, slot);
 			}
 		}
