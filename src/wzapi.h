@@ -1236,6 +1236,10 @@ namespace wzapi
 	no_return_value fireWeaponAtObj(WZAPI_PARAMS(std::string weaponName, BASE_OBJECT *psObj, optional<int> _player));
 	bool setUpgradeStats(WZAPI_BASE_PARAMS(int player, const std::string& name, int type, unsigned index, const nlohmann::json& newValue));
 	nlohmann::json getUpgradeStats(WZAPI_BASE_PARAMS(int player, const std::string& name, int type, unsigned index));
+	/// Reads a numeric upgrade value (false if the player or index is out of range)
+	using UpgradeNumberReader = bool (*)(unsigned player, unsigned index, int64_t &value);
+	/// The reader for an upgrade, or null if its value isn't a plain number
+	UpgradeNumberReader getUpgradeNumberReader(const std::string &name, int type);
 	/// setUpgradeStats and getUpgradeStats on tables instead of the game's own upgrade tables.
 	/// Only the tables change (not game objects, visibility ranges or the sync debug log).
 	bool setUpgradeValue(UpgradeTables &tables, WZAPI_BASE_PARAMS(int player, const std::string& name, int type, unsigned index, const nlohmann::json& newValue));

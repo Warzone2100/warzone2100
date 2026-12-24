@@ -4624,6 +4624,85 @@ nlohmann::json wzapi::getUpgradeStats(WZAPI_BASE_PARAMS(int player, const std::s
 	return getUpgradeStatsIn(nullptr, context, player, name, type, index);
 }
 
+wzapi::UpgradeNumberReader wzapi::getUpgradeNumberReader(const std::string &name, int type)
+{
+	// Must match getUpgradeStatsIn
+#define READER(stats, count, field) [](unsigned player, unsigned index, int64_t &value) { \
+		if (index >= (count) || player >= MAX_PLAYERS) { return false; } \
+		value = stats[index].upgrade[player].field; \
+		return true; \
+	}
+#define COMPONENT(type, stats, ...) {type, {{"HitPoints", READER(stats, stats.size(), hitpoints)}, {"HitPointPct", READER(stats, stats.size(), hitpointPct)}, __VA_ARGS__}}
+#define STRUCTURE(field) READER(asStructureStats, numStructureStats, field)
+	static const std::unordered_map<int, std::unordered_map<std::string, UpgradeNumberReader>> componentReaders = {
+		COMPONENT(COMP_BODY, asBodyStats,
+			{"Power", READER(asBodyStats, asBodyStats.size(), power)},
+			{"Armour", READER(asBodyStats, asBodyStats.size(), armour)},
+			{"Thermal", READER(asBodyStats, asBodyStats.size(), thermal)},
+			{"Resistance", READER(asBodyStats, asBodyStats.size(), resistance)}),
+		COMPONENT(COMP_BRAIN, asBrainStats,
+			{"BaseCommandLimit", READER(asBrainStats, asBrainStats.size(), maxDroids)},
+			{"CommandLimitByLevel", READER(asBrainStats, asBrainStats.size(), maxDroidsMult)}),
+		COMPONENT(COMP_SENSOR, asSensorStats,
+			{"Range", READER(asSensorStats, asSensorStats.size(), range)}),
+		COMPONENT(COMP_ECM, asECMStats,
+			{"Range", READER(asECMStats, asECMStats.size(), range)}),
+		COMPONENT(COMP_PROPULSION, asPropulsionStats,
+			{"HitPointPctOfBody", READER(asPropulsionStats, asPropulsionStats.size(), hitpointPctOfBody)}),
+		COMPONENT(COMP_CONSTRUCT, asConstructStats,
+			{"ConstructorPoints", READER(asConstructStats, asConstructStats.size(), constructPoints)}),
+		COMPONENT(COMP_REPAIRUNIT, asRepairStats,
+			{"RepairPoints", READER(asRepairStats, asRepairStats.size(), repairPoints)}),
+		COMPONENT(COMP_WEAPON, asWeaponStats,
+			{"MaxRange", READER(asWeaponStats, asWeaponStats.size(), maxRange)},
+			{"ShortRange", READER(asWeaponStats, asWeaponStats.size(), shortRange)},
+			{"MinRange", READER(asWeaponStats, asWeaponStats.size(), minRange)},
+			{"HitChance", READER(asWeaponStats, asWeaponStats.size(), hitChance)},
+			{"ShortHitChance", READER(asWeaponStats, asWeaponStats.size(), shortHitChance)},
+			{"FirePause", READER(asWeaponStats, asWeaponStats.size(), firePause)},
+			{"Rounds", READER(asWeaponStats, asWeaponStats.size(), numRounds)},
+			{"ReloadTime", READER(asWeaponStats, asWeaponStats.size(), reloadTime)},
+			{"Damage", READER(asWeaponStats, asWeaponStats.size(), damage)},
+			{"MinimumDamage", READER(asWeaponStats, asWeaponStats.size(), minimumDamage)},
+			{"EmpRadius", READER(asWeaponStats, asWeaponStats.size(), empRadius)},
+			{"Radius", READER(asWeaponStats, asWeaponStats.size(), radius)},
+			{"RadiusDamage", READER(asWeaponStats, asWeaponStats.size(), radiusDamage)},
+			{"RepeatDamage", READER(asWeaponStats, asWeaponStats.size(), periodicalDamage)},
+			{"RepeatTime", READER(asWeaponStats, asWeaponStats.size(), periodicalDamageTime)},
+			{"RepeatRadius", READER(asWeaponStats, asWeaponStats.size(), periodicalDamageRadius)}),
+	};
+	static const std::unordered_map<int, UpgradeNumberReader> structureReaders = {
+		{SCRCB_RES, STRUCTURE(research)},
+		{SCRCB_MODULE_RES, STRUCTURE(moduleResearch)},
+		{SCRCB_REP, STRUCTURE(repair)},
+		{SCRCB_POW, STRUCTURE(power)},
+		{SCRCB_MODULE_POW, STRUCTURE(modulePower)},
+		{SCRCB_CON, STRUCTURE(production)},
+		{SCRCB_MODULE_CON, STRUCTURE(moduleProduction)},
+		{SCRCB_REA, STRUCTURE(rearm)},
+		{SCRCB_ELW, STRUCTURE(resistance)},
+		{SCRCB_HEA, STRUCTURE(thermal)},
+		{SCRCB_ARM, STRUCTURE(armour)},
+		{SCRCB_HIT, STRUCTURE(hitpoints)},
+		{SCRCB_LIMIT, STRUCTURE(limit)},
+	};
+#undef STRUCTURE
+#undef COMPONENT
+#undef READER
+	const auto structureReader = structureReaders.find(type);
+	if (structureReader != structureReaders.end())
+	{
+		return structureReader->second;
+	}
+	const auto component = componentReaders.find(type);
+	if (component == componentReaders.end())
+	{
+		return nullptr;
+	}
+	const auto reader = component->second.find(name);
+	return (reader != component->second.end()) ? reader->second : nullptr;
+}
+
 nlohmann::json wzapi::getUpgradeValue(const UpgradeTables &tables, WZAPI_BASE_PARAMS(int player, const std::string& name, int type, unsigned index))
 {
 	return getUpgradeStatsIn(&tables, context, player, name, type, index);
