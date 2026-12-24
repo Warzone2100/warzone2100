@@ -4566,7 +4566,7 @@ WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::fr
 			{
 				// supplied NET_HOST_CONFIG is not valid
 				stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Disconnected from host:")), WzString(_("Host supplied invalid host config")), parent), ERROR_INVALID);
-				break;
+				return MultiMessagesResult::StoppedJoining;
 			}
 			updateGameOptions();
 			break;
