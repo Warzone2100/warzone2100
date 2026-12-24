@@ -8430,11 +8430,10 @@ bool writeStructLimitsFile(const char *pFileName)
 bool readFiresupportDesignators(const char *pFileName)
 {
 	WzConfig ini(pFileName, WzConfig::ReadOnly);
-	std::vector<WzString> list = ini.childGroups();
 
-	for (size_t i = 0; i < list.size(); ++i)
+	for (int player = 0; player < MAX_PLAYERS; ++player)
 	{
-		uint32_t id = ini.value("Player_" + WzString::number(i) + "/id", NULL_ID).toInt();
+		uint32_t id = ini.value("Player_" + WzString::number(player) + "/id", NULL_ID).toInt();
 		if (id != NULL_ID)
 		{
 			BASE_OBJECT *psObj = getBaseObjFromId(id);
