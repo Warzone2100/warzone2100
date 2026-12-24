@@ -1,7 +1,7 @@
 {
 	"name": "warzone2100",
 	"version-string": "master-branch",
-	"builtin-baseline": "ab9a05e70421507222d83861ac1a31be7e4272d4",
+	"builtin-baseline": "86ca3afa1af6ac43be1ecebd4245aa129a82b278",
 	"dependencies": [
 		"physfs",
 		{
@@ -29,7 +29,12 @@
 			"name": "freetype",
 			"platform": "!emscripten"
 		},
-		"libjpeg-turbo",
+		{
+			"name": "libjpeg-turbo",
+			"features": [
+				"turbojpeg"
+			]
+		},
 		"libogg",
 		"libtheora",
 		"libvorbis",
@@ -101,7 +106,7 @@
 		}
 	],
 	"overrides": [
-		{ "name": "sqlite3", "version": "3.49.2" },
+		{ "name": "sdl3", "version": "3.4.22" },
 		{ "name": "libiconv", "version": "1.18", "port-version": 3 }
 	],
 	"default-features": [
