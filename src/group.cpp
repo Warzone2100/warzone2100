@@ -102,9 +102,12 @@ void DROID_GROUP::add(DROID *psDroid)
 {
 	ASSERT(grpInitialized, "Group code not initialized yet");
 
-	refCount += 1;
 	// if psDroid == NULL just increase the refcount don't add anything to the list
-	if (psDroid != nullptr)
+	if (psDroid == nullptr)
+	{
+		refCount += 1;
+	}
+	else
 	{
 		if (!psList.empty() && psDroid->player != psList.front()->player)
 		{
@@ -122,6 +125,9 @@ void DROID_GROUP::add(DROID *psDroid)
 		{
 			ASSERT_OR_RETURN(, (type == GT_NORMAL) && (psCommander == nullptr), "grpJoin: Cannot have two command droids in a group");
 		}
+
+		// Must come before leaving the old group, which can be this one
+		refCount += 1;
 
 		if (psDroid->psGroup != nullptr)
 		{
