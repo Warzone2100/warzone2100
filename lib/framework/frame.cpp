@@ -184,21 +184,33 @@ static bool loadFile2(const char *pFileName, char **ppFileData, UDWORD *pFileSiz
 	PHYSFS_sint64 filesize = PHYSFS_fileLength(pfile);
 	if (filesize < 0)
 	{
+		PHYSFS_close(pfile);
 		return false;  // File size could not be determined. Is a directory?
 	}
-	ASSERT_OR_RETURN(false, filesize < static_cast<PHYSFS_sint64>(std::numeric_limits<PHYSFS_sint32>::max()), "\"%s\" filesize >= std::numeric_limits<PHYSFS_sint32>::max()", pFileName);
-	ASSERT_OR_RETURN(false, static_cast<PHYSFS_uint64>(filesize) < static_cast<PHYSFS_uint64>(std::numeric_limits<size_t>::max()), "\"%s\" filesize >= std::numeric_limits<size_t>::max()", pFileName);
+	if (filesize >= static_cast<PHYSFS_sint64>(std::numeric_limits<PHYSFS_sint32>::max()))
+	{
+		ASSERT(false, "\"%s\" filesize >= std::numeric_limits<PHYSFS_sint32>::max()", pFileName);
+		PHYSFS_close(pfile);
+		return false;
+	}
 
 	if (AllocateMem)
 	{
 		// Allocate a buffer to store the data and a terminating zero
 		*ppFileData = (char *)malloc(static_cast<size_t>(filesize + 1));
+		if (*ppFileData == nullptr)
+		{
+			debug(LOG_ERROR, "Out of memory loading %s (%ld bytes)", pFileName, (long)filesize + 1);
+			PHYSFS_close(pfile);
+			return false;
+		}
 	}
 	else
 	{
 		if (filesize >= *pFileSize)
 		{
 			debug(LOG_ERROR, "No room for file %s, buffer is too small! Got: %d Need: %ld", pFileName, *pFileSize, (long)filesize + 1);
+			PHYSFS_close(pfile);
 			assert(false);
 			return false;
 		}
@@ -216,6 +228,7 @@ static bool loadFile2(const char *pFileName, char **ppFileData, UDWORD *pFileSiz
 		}
 
 		debug(LOG_ERROR, "Reading %s short: %s", pFileName, WZ_PHYSFS_getLastError());
+		PHYSFS_close(pfile);
 		assert(false);
 		return false;
 	}
@@ -287,6 +300,7 @@ bool saveFile(const char *pFileName, const char *pFileData, UDWORD fileSize)
 	if (WZ_PHYSFS_writeBytes(pfile, pFileData, size) != size)
 	{
 		debug(LOG_ERROR, "%s could not write: %s", pFileName, WZ_PHYSFS_getLastError());
+		PHYSFS_close(pfile);
 		assert(false);
 		return false;
 	}
