@@ -2895,8 +2895,10 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 				NETbool(r, tmpDiscard); // to maintain message format, discard old "kick" variable // FUTURE TODO: Remove
 				oldName.clear();
 				oldName = NetPlay.players[index].name;
-				NETstring(r, NetPlay.players[index].name, sizeof(NetPlay.players[index].name));
-				NETuint8_t(r, NetPlay.players[index].nameTag);
+				char receivedName[sizeof(NetPlay.players[index].name)] = {};
+				uint8_t receivedNameTag = 0;
+				NETstring(r, receivedName, sizeof(receivedName));
+				NETuint8_t(r, receivedNameTag);
 				NETuint32_t(r, heartattacktime);
 				NETint32_t(r, colour);
 				NETint32_t(r, position);
@@ -2910,6 +2912,15 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 				NETuint8_t(r, presence);
 				NETuint32_t(r, presenceSeconds);
 
+				if (!r.valid())
+				{
+					if (recordInvalidMessage(playerQueue.index, NET_PLAYER_INFO))
+					{
+						debug(LOG_INFO, "MSG_PLAYER_INFO from %u: Truncated message - further ones will not be logged", playerQueue.index);
+					}
+					error = true;
+					break;
+				}
 				auto newFactionId = uintToFactionID(faction);
 				if (!newFactionId.has_value())
 				{
@@ -2938,6 +2949,9 @@ static bool NETprocessSystemMessage(NETQUEUE playerQueue, uint8_t *type)
 					error = true;
 					break;
 				}
+
+				sstrcpy(NetPlay.players[index].name, receivedName);
+				NetPlay.players[index].nameTag = receivedNameTag;
 
 				// Don't let anyone except the host change these, otherwise it will end up inconsistent at some point, and the game gets really messed up.
 				if (playerQueue.index == NetPlay.hostPlayer)
