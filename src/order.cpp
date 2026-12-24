@@ -3763,7 +3763,7 @@ bool secondarySetState(DROID *psDroid, WorldObjectState& objState, SECONDARY_ORD
 			}
 			break;
 		}
-		if ((CurrState & DSS_HALT_MASK) == DSS_HALT_HOLD)
+		if ((State & DSS_RTL_MASK) != 0 && (CurrState & DSS_HALT_MASK) == DSS_HALT_HOLD)
 		{
 			secondaryMask |= DSS_HALT_MASK;
 			secondarySet |= DSS_HALT_GUARD;
