@@ -347,13 +347,14 @@ int cmdOutputThreadFunc(void *)
 	int writeFlags = 0;
 #endif
 
-	// Returns true if it wrote, false if it didn't (and the caller should wait until writing is possible)
+	// Returns true if it wrote all of msg, false if it didn't (and the caller should wait until writing is possible)
+	// Advances msgOffset by the number of bytes written
 	// Returns nullopt if an unrecoverable error occurred
-	auto tryWrite = [](int writeFd, const CmdInterfaceMessageBuffer& msg, int writeFlags) -> optional<bool> {
+	auto tryWrite = [](int writeFd, const CmdInterfaceMessageBuffer& msg, size_t& msgOffset, int writeFlags) -> optional<bool> {
 		// Attempt to write
 		ssize_t outputBytes = -1;
 		do {
-			outputBytes = send(writeFd, msg.data(), msg.size(), writeFlags);
+			outputBytes = send(writeFd, msg.data() + msgOffset, msg.size() - msgOffset, writeFlags);
 		} while (outputBytes == -1 && errno == EINTR);
 
 		if (outputBytes == -1)
@@ -378,8 +379,9 @@ int cmdOutputThreadFunc(void *)
 		}
 		else
 		{
-			// wrote it
-			return true;
+			// wrote some or all of it
+			msgOffset += static_cast<size_t>(outputBytes);
+			return msgOffset >= msg.size();
 		}
 	};
 
@@ -408,11 +410,12 @@ int cmdOutputThreadFunc(void *)
 		}
 
 		// Have a message to write
+		size_t msgOffset = 0;
 
 		if (writeFdIsNonBlocking)
 		{
 			// Attempt to write
-			auto writeResult = tryWrite(writeFd, msg, writeFlags);
+			auto writeResult = tryWrite(writeFd, msg, msgOffset, writeFlags);
 			if (!writeResult.has_value())
 			{
 				// unrecoverable error
@@ -448,7 +451,7 @@ int cmdOutputThreadFunc(void *)
 			{
 				// Attempt to write
 				// Can still fail, so need to handle if it does
-				auto writeResult = tryWrite(writeFd, msg, writeFlags);
+				auto writeResult = tryWrite(writeFd, msg, msgOffset, writeFlags);
 				if (!writeResult.has_value())
 				{
 					// unrecoverable error
