@@ -32,8 +32,10 @@
 #include "keyconfig.h"
 #include "context.h"
 
-// keymap.json format version written on save. Version 3 added the gamepad slot
-static const int KEYMAP_FORMAT_VERSION = 3;
+// keymap.json format version written on save. Version 3 added the gamepad slot, and version 4 the research tree's and
+// the interface help's keys. When actions with default keys are added, raise it and name the new version in their
+// KeyFunctionInfo::addedInKeyMapVersion, so players with an older key map get those keys
+static const int KEYMAP_FORMAT_VERSION = 4;
 
 struct KeyMapping
 {
