@@ -287,12 +287,13 @@ bool NETreplaySaveStop(ReplayOptionsHandler const &optionsHandler)
 	WZ_PHYSFS_writeBytes(replaySaveHandle, data.data(), data.size());
 	PHYSFS_writeUBE32(replaySaveHandle, endOfGameInfoSize); // should also end with the json size for easy reading from end of file
 
-	if (!PHYSFS_close(replaySaveHandle))
+	const bool closed = PHYSFS_close(replaySaveHandle) != 0;
+	replaySaveHandle = nullptr;
+	if (!closed)
 	{
 		debug(LOG_ERROR, "Could not close replay file: %s", WZ_PHYSFS_getLastError());
 		return false;
 	}
-	replaySaveHandle = nullptr;
 
 	return true;
 }
@@ -586,12 +587,13 @@ bool NETreplayLoadStop()
 		return false;
 	}
 
-	if (!PHYSFS_close(replayLoadHandle))
+	const bool closed = PHYSFS_close(replayLoadHandle) != 0;
+	replayLoadHandle = nullptr;
+	if (!closed)
 	{
 		debug(LOG_ERROR, "Could not close replay file: %s", WZ_PHYSFS_getLastError());
 		return false;
 	}
-	replayLoadHandle = nullptr;
 
 	return true;
 }
