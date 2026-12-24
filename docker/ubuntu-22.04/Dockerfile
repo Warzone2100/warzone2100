@@ -1,4 +1,4 @@
-FROM public.ecr.aws/ubuntu/ubuntu:22.04
+FROM ubuntu:22.04
 
 RUN cat /etc/lsb-release
 

@@ -1,4 +1,4 @@
-FROM public.ecr.aws/ubuntu/ubuntu:24.04
+FROM ubuntu:24.04
 
 RUN cat /etc/lsb-release
 

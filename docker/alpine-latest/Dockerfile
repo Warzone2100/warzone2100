@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/alpine:latest
+FROM alpine:latest
 
 RUN cat /etc/alpine-release
 
