@@ -49,8 +49,8 @@ apps:
 
 parts:
   sdl:
-    source: https://github.com/libsdl-org/SDL/releases/download/release-3.4.16/SDL3-3.4.16.tar.gz
-    source-checksum: sha512/74a5ee1e5bba138a8daa710e200ac3585c60f696311c46252d86bc685c55e8271cd0d68439f8e13ca515b702d46ef58914d0f7b2352019870a5763ed79739e9a
+    source: https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
+    source-checksum: sha512/929dc9e8b8ef75eed1a54cb8d9cecdcf6b47e56851ae47323499361cef96d5f1469a4f7109d9fe37fa50c83737972957e974a3309764a07e78dfd973f89ee447
     plugin: cmake
     build-environment:
       - CMAKE_PREFIX_PATH: $CRAFT_STAGE/usr

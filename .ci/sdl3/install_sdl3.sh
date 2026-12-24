@@ -29,8 +29,8 @@ fi
 echo "Downloading SDL3 source"
 
 # Download, build, & install SDL3 from source
-SDL3_VERSION="3.4.16"
-SDL3_SHA256="7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68"
+SDL3_VERSION="3.4.22"
+SDL3_SHA256="60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"
 SDL3_DLURL="https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz"
 
 mkdir tmp_sdl3_build
