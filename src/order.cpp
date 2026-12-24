@@ -180,7 +180,7 @@ struct RSComparator
 {
 	RSComparator(const STRUCTURE *self) : selfPosX(self->pos.x), selfPosY(self->pos.y), selfPlayer(self->player) {}
 	RSComparator(const DROID *self) : selfPosX(self->pos.x), selfPosY(self->pos.y), selfPlayer(self->player) {}
-	// "less" comparator for our priority queue
+	// "less" comparator for our priority queue: true if l should be repaired after r
 	bool operator() (const DROID* l, const DROID* r) const
 	{
 		// Here, we know that both left and right Droids are:
@@ -192,8 +192,8 @@ struct RSComparator
 		// always prefer our own units
 		const bool lown = l->player == selfPlayer;
 		const bool rown = r->player == selfPlayer;
-		if (lown && !rown) return true;
-		if (!lown && rown) return false;
+		if (lown && !rown) return false;
+		if (!lown && rown) return true;
 
 		// Next highest priority:
 		// Take any droid with orders to Return to Repair (DORDER_RTR),
@@ -203,8 +203,8 @@ struct RSComparator
 		const bool lhighest = ((l->order.type == DORDER_RTR || l->order.type == DORDER_RTR_SPECIFIED));
 		const bool rhighest = ((r->order.type == DORDER_RTR || r->order.type == DORDER_RTR_SPECIFIED));
 
-		if (lhighest && !rhighest) return true;
-		if (!lhighest && rhighest) return false;
+		if (lhighest && !rhighest) return false;
+		if (!lhighest && rhighest) return true;
 
 		const auto distanceCheck = [this](const DROID* l, const DROID* r)
 		{
@@ -235,8 +235,8 @@ struct RSComparator
 		// Help out another nearby repair facility
 		const bool lsecond = l->action == DACTION_WAITFORREPAIR && lTarget && lTarget->type == OBJ_STRUCTURE && ((STRUCTURE *)lTarget)->pStructureType && ((STRUCTURE *)lTarget)->pStructureType->type == REF_REPAIR_FACILITY;
 		const bool rsecond = r->action == DACTION_WAITFORREPAIR && rTarget && rTarget->type == OBJ_STRUCTURE && ((STRUCTURE *)rTarget)->pStructureType && ((STRUCTURE *)rTarget)->pStructureType->type == REF_REPAIR_FACILITY;
-		if (lsecond && !rsecond) return true;
-		if (!lsecond && rsecond) return false;
+		if (lsecond && !rsecond) return false;
+		if (!lsecond && rsecond) return true;
 
 		// at this point we don't really have a preference
 		// just repair closest.
@@ -1013,8 +1013,16 @@ bool orderUpdateDroid(DROID *psDroid)
 		// send them back to commander, no need to repair
 		if (!psDroid->isDamaged())
 		{
-			objTrace(psDroid->id, "was RTR, but we are full health");
-			droidWasFullyRepaired(psDroid, nullptr);
+			// A repair facility only sends a droid that still has the repair order to its delivery point
+			if (psDroid->underRepair == 0)
+			{
+				objTrace(psDroid->id, "was RTR, but we are full health");
+				droidWasFullyRepaired(psDroid, nullptr);
+				// (for a commander, secondarySetState() would also stop the repair orders of its group)
+				psDroid->secondaryOrder &= ~DSS_RTL_MASK;
+				psDroid->secondaryOrderPending &= ~DSS_RTL_MASK;
+			}
+			break;
 		}
 
 		if (psDroid->order.psObj == nullptr)
@@ -1793,9 +1801,8 @@ void orderDroidBase(DROID *psDroid, DROID_ORDER_DATA *psOrder)
 				moveToRearm(psDroid);
 				break;
 			}
-			// if already has a target repair, don't override it: it might be different
-			// and we don't want come back and forth between 2 repair points
-			if (psDroid->order.type == DORDER_RTR_SPECIFIED && psOrder->psObj != nullptr && !psOrder->psObj->died)
+			// ignore the repair facility it's already going to
+			if (psDroid->order.type == DORDER_RTR_SPECIFIED && psOrder->psObj != nullptr && psDroid->order.psObj == psOrder->psObj)
 			{
 				objTrace(psDroid->id, "DONE FOR NOW");
 				break;
@@ -3463,7 +3470,7 @@ void secondaryCheckDamageLevel(DROID *psDroid)
 		}
 
 		/* set return to repair if not on hold */
-		if (psDroid->order.type != DORDER_RTR &&
+		if (!orderState(psDroid, DORDER_RTR) &&
 		    psDroid->order.type != DORDER_RTB &&
 		    !psDroid->isVtolRearming())
 		{
@@ -3756,7 +3763,7 @@ bool secondarySetState(DROID *psDroid, WorldObjectState& objState, SECONDARY_ORD
 			}
 			break;
 		}
-		if ((CurrState & DSS_HALT_MASK) == DSS_HALT_HOLD)
+		if ((State & DSS_RTL_MASK) != 0 && (CurrState & DSS_HALT_MASK) == DSS_HALT_HOLD)
 		{
 			secondaryMask |= DSS_HALT_MASK;
 			secondarySet |= DSS_HALT_GUARD;

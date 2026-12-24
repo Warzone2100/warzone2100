@@ -804,7 +804,7 @@ void actionUpdateDroid(DROID *psDroid)
 		// doing nothing
 		// see if there's anything to shoot.
 		if (psDroid->numWeaps > 0 && !psDroid->isVtol()
-		    && (order->type == DORDER_NONE || order->type == DORDER_HOLD || order->type == DORDER_RTR || order->type == DORDER_GUARD))
+		    && (order->type == DORDER_NONE || order->type == DORDER_HOLD || order->type == DORDER_GUARD || orderState(psDroid, DORDER_RTR)))
 		{
 			for (unsigned i = 0; i < psDroid->numWeaps; ++i)
 			{
@@ -841,7 +841,7 @@ void actionUpdateDroid(DROID *psDroid)
 			psDroid->action = DACTION_NONE;
 			break;
 		}
-		if (order->type == DORDER_RTR && order->rtrType == RTR_TYPE_REPAIR_FACILITY)
+		if (orderState(psDroid, DORDER_RTR) && order->rtrType == RTR_TYPE_REPAIR_FACILITY)
 		{
 			// move back to the repair facility if necessary
 			if (DROID_STOPPED(psDroid) &&
@@ -852,7 +852,7 @@ void actionUpdateDroid(DROID *psDroid)
 				moveDroidToNoFormation(psDroid, order->psObj->pos.x, order->psObj->pos.y);
 			}
 		}
-		else if (order->type == DORDER_RTR && order->rtrType == RTR_TYPE_DROID && DROID_STOPPED(psDroid)) {
+		else if (orderState(psDroid, DORDER_RTR) && order->rtrType == RTR_TYPE_DROID && DROID_STOPPED(psDroid)) {
 			if (!actionReachedDroid(psDroid, static_cast<DROID *> (order->psObj)))
 			{
 				moveDroidToNoFormation(psDroid, order->psObj->pos.x, order->psObj->pos.y);
@@ -1250,7 +1250,7 @@ void actionUpdateDroid(DROID *psDroid)
 			else if (secondaryGetState(psDroid, DSO_HALTTYPE) == DSS_HALT_PURSUE &&
 				!supportsSensorTower &&
 				!(order->type == DORDER_HOLD ||
-				order->type == DORDER_RTR))
+				orderState(psDroid, DORDER_RTR)))
 			{
 				//We need this so pursuing doesn't stop if a unit is ordered to move somewhere while
 				//it is still in weapon range of the target when reaching the end destination.
@@ -1260,7 +1260,7 @@ void actionUpdateDroid(DROID *psDroid)
 			else if (supportsSensorTower ||
 				order->type == DORDER_NONE ||
 				order->type == DORDER_HOLD ||
-				order->type == DORDER_RTR)
+				orderState(psDroid, DORDER_RTR))
 			{
 				// don't move if on hold or firesupport for a sensor tower
 				// also don't move if we're holding position or waiting for repair
@@ -2187,7 +2187,7 @@ void actionUpdateDroid(DROID *psDroid)
 			// Just self-repairing.
 			// See if there's anything to shoot.
 			else if (psDroid->numWeaps > 0 && !psDroid->isVtol()
-			         && (order->type == DORDER_NONE || order->type == DORDER_HOLD || order->type == DORDER_RTR))
+			         && (order->type == DORDER_NONE || order->type == DORDER_HOLD || orderState(psDroid, DORDER_RTR)))
 			{
 				for (unsigned i = 0; i < psDroid->numWeaps; ++i)
 				{
@@ -2695,10 +2695,6 @@ static void actionDroidBase(DROID *psDroid, DROID_ACTION_DATA *psAction)
 				psDroid->action = DACTION_MOVETODROIDREPAIR;
 				moveDroidTo(psDroid, psAction->x, psAction->y);
 			}
-			if (psDroid->action == DACTION_DROIDREPAIR && priorDroidAction != DACTION_DROIDREPAIR)
-			{
-				droidRepairStarted(castDroid(psDroid->psActionTarget[0]), psDroid);
-			}
 			break;
 		}
 	case DACTION_RESTORE:
@@ -2721,9 +2717,18 @@ static void actionDroidBase(DROID *psDroid, DROID_ACTION_DATA *psAction)
 	}
 	// (a repair whose target was taken from it, by droidCancelRepairers(), already stopped: the target is null until the
 	// next actionUpdateDroid, or potentially the next order)
-	if (priorDroidAction == DACTION_DROIDREPAIR && psDroid->action != DACTION_DROIDREPAIR && priorActionTarget0 != nullptr)
+	BASE_OBJECT *const psPriorRepair = priorDroidAction == DACTION_DROIDREPAIR ? priorActionTarget0 : nullptr;
+	BASE_OBJECT *const psRepair = psDroid->action == DACTION_DROIDREPAIR ? psDroid->psActionTarget[0] : nullptr;
+	if (psPriorRepair != psRepair)
 	{
-		droidRepairStopped(castDroid(priorActionTarget0), psDroid);
+		if (psPriorRepair != nullptr)
+		{
+			droidRepairStopped(castDroid(psPriorRepair), psDroid);
+		}
+		if (psRepair != nullptr)
+		{
+			droidRepairStarted(castDroid(psRepair), psDroid);
+		}
 	}
 	syncDebugDroid(psDroid, '+');
 	CHECK_DROID(psDroid);
