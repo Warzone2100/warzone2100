@@ -3470,7 +3470,7 @@ void secondaryCheckDamageLevel(DROID *psDroid)
 		}
 
 		/* set return to repair if not on hold */
-		if (psDroid->order.type != DORDER_RTR &&
+		if (!orderState(psDroid, DORDER_RTR) &&
 		    psDroid->order.type != DORDER_RTB &&
 		    !psDroid->isVtolRearming())
 		{
