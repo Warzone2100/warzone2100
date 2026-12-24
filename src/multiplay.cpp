@@ -171,7 +171,7 @@ void autoLagKickRoutine(std::chrono::steady_clock::time_point now)
 		{
 			continue;
 		}
-		if (i > MAX_PLAYERS && !gtimeShouldWaitForPlayer(i))
+		if (i >= MAX_PLAYERS && !gtimeShouldWaitForPlayer(i))
 		{
 			continue;
 		}
@@ -189,7 +189,7 @@ void autoLagKickRoutine(std::chrono::steady_clock::time_point now)
 		{
 			auto waitingForLoadTime = std::chrono::duration_cast<std::chrono::seconds>(now - ingame.startTime);
 			auto loadGracePeriod = std::chrono::seconds(LAG_INITIAL_LOAD_GRACEPERIOD);
-			if (i > MAX_PLAYERS)
+			if (i >= MAX_PLAYERS)
 			{
 				// special handling for spectator slots:
 				// if all actual players are loaded
@@ -292,7 +292,7 @@ void autoDesyncKickRoutine(std::chrono::steady_clock::time_point now)
 		{
 			continue;
 		}
-		if (i > MAX_PLAYERS && !gtimeShouldWaitForPlayer(i))
+		if (i >= MAX_PLAYERS && !gtimeShouldWaitForPlayer(i))
 		{
 			continue;
 		}
@@ -395,7 +395,7 @@ void autoLobbyNotReadyKickRoutine(std::chrono::steady_clock::time_point now)
 		{
 			continue;
 		}
-		if (i > MAX_PLAYERS && !gtimeShouldWaitForPlayer(i))
+		if (i >= MAX_PLAYERS && !gtimeShouldWaitForPlayer(i))
 		{
 			continue;
 		}
@@ -3075,7 +3075,7 @@ int32_t findPlayerIndexByPosition(uint32_t position)
 
 bool setGameStoryLogPlayerDataValue(uint32_t playerIndex, const std::string& key_str, const std::string& value_str)
 {
-	if (playerIndex > MAX_PLAYERS)
+	if (playerIndex >= NetPlay.scriptSetPlayerDataStrings.size())
 	{
 		return false;
 	}
