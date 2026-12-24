@@ -2695,10 +2695,6 @@ static void actionDroidBase(DROID *psDroid, DROID_ACTION_DATA *psAction)
 				psDroid->action = DACTION_MOVETODROIDREPAIR;
 				moveDroidTo(psDroid, psAction->x, psAction->y);
 			}
-			if (psDroid->action == DACTION_DROIDREPAIR && priorDroidAction != DACTION_DROIDREPAIR)
-			{
-				droidRepairStarted(castDroid(psDroid->psActionTarget[0]), psDroid);
-			}
 			break;
 		}
 	case DACTION_RESTORE:
@@ -2721,9 +2717,18 @@ static void actionDroidBase(DROID *psDroid, DROID_ACTION_DATA *psAction)
 	}
 	// (a repair whose target was taken from it, by droidCancelRepairers(), already stopped: the target is null until the
 	// next actionUpdateDroid, or potentially the next order)
-	if (priorDroidAction == DACTION_DROIDREPAIR && psDroid->action != DACTION_DROIDREPAIR && priorActionTarget0 != nullptr)
+	BASE_OBJECT *const psPriorRepair = priorDroidAction == DACTION_DROIDREPAIR ? priorActionTarget0 : nullptr;
+	BASE_OBJECT *const psRepair = psDroid->action == DACTION_DROIDREPAIR ? psDroid->psActionTarget[0] : nullptr;
+	if (psPriorRepair != psRepair)
 	{
-		droidRepairStopped(castDroid(priorActionTarget0), psDroid);
+		if (psPriorRepair != nullptr)
+		{
+			droidRepairStopped(castDroid(psPriorRepair), psDroid);
+		}
+		if (psRepair != nullptr)
+		{
+			droidRepairStarted(castDroid(psRepair), psDroid);
+		}
 	}
 	syncDebugDroid(psDroid, '+');
 	CHECK_DROID(psDroid);
