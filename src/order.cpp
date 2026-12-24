@@ -1801,9 +1801,8 @@ void orderDroidBase(DROID *psDroid, DROID_ORDER_DATA *psOrder)
 				moveToRearm(psDroid);
 				break;
 			}
-			// if already has a target repair, don't override it: it might be different
-			// and we don't want come back and forth between 2 repair points
-			if (psDroid->order.type == DORDER_RTR_SPECIFIED && psOrder->psObj != nullptr && !psOrder->psObj->died)
+			// ignore the repair facility it's already going to
+			if (psDroid->order.type == DORDER_RTR_SPECIFIED && psOrder->psObj != nullptr && psDroid->order.psObj == psOrder->psObj)
 			{
 				objTrace(psDroid->id, "DONE FOR NOW");
 				break;
