@@ -241,7 +241,12 @@ bool OggTheoraDecoder::open()
 			ogg_stream_state test;
 			ogg_stream_init(&test, ogg_page_serialno(&og));
 			ogg_stream_pagein(&test, &og);
-			ogg_stream_packetout(&test, &op);
+			if (ogg_stream_packetout(&test, &op) != 1)
+			{
+				/* no complete packet, so op isn't set */
+				ogg_stream_clear(&test);
+				continue;
+			}
 
 			/* identify the codec */
 			if (!m_hasTheora && theora_decode_header(&m_theoraInfo, &m_theoraComment, &op) >= 0)
