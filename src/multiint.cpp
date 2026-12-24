@@ -3144,7 +3144,7 @@ bool kickRedirectPlayer(uint32_t player_id, const KickRedirectInfo& redirectInfo
 		return false;
 	}
 
-	if (redirectStr.size() > MAX_KICK_REASON)
+	if (redirectStr.size() >= MAX_KICK_REASON)
 	{
 		debug(LOG_ERROR, "Encoded redirect string length (%zu) exceeds maximum supported - redirect failed", redirectStr.size());
 		return false;
