@@ -643,6 +643,7 @@ public:
 
 	bool jumpToSectionId(const WzString& sectionId);
 	bool jumpToOptionId(const WzString& optionId);
+	bool hasOption(const WzString& optionId) const { return optionDetailsMap.count(optionId) > 0; }
 	/// Scrolls an option's row into view, without flashing it, and gives it (ex. to focus it, for tests)
 	std::shared_ptr<MenuControl> revealOptionRow(const WzString& optionId);
 
