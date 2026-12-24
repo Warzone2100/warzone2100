@@ -1094,6 +1094,7 @@ void structureBuild(GameWorld& world, STRUCTURE *psStruct, DROID *psDroid, int b
 		if (prevStatus == SS_BUILT)
 		{
 			// Starting to demolish.
+			visTilesUpdate(psStruct, world.map);  // unfinished structures have no vision
 			triggerEventStructDemolish(psStruct, psDroid);
 			if (psStruct->player == selectedPlayer)
 			{

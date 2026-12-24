@@ -511,6 +511,7 @@ Files: data/base/menuscene/*
        data/mp/tests/movebench_counterflow_tracked.js
        data/mp/tests/movebench_crossing.js
        data/mp/tests/movebench_dead_grid.js
+       data/mp/tests/movebench_demolish_vision.js
        data/mp/tests/movebench_enemyblock.js
        data/mp/tests/movebench_enemyblock_press.js
        data/mp/tests/movebench_gamestate_rewind.js
