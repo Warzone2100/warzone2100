@@ -122,11 +122,16 @@ void NETbytes(MessageReader& r, VecT& vec, unsigned maxLen = 10000)
 	{
 		debug(LOG_ERROR, "NETbytes: Decoding packet, length %u truncated at %u", len, maxLen);
 	}
+	const uint32_t encodedLen = len;
 	len = std::min<unsigned>(len, maxLen);  // Truncate length if necessary.
 	vec.clear();
 	if (r.valid())
 	{
 		r.bytesVector(vec, len);
+		if (encodedLen > len)
+		{
+			r.skip(encodedLen - len);
+		}
 	}
 }
 void NETPosition(MessageReader& r, Position& pos);

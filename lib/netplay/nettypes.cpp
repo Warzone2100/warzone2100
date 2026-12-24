@@ -959,13 +959,14 @@ void NETwzstring(MessageReader &r, WzString &str)
  *                whatever number you passed to malloc().
  *  \note If while decoding \c maxlen is smaller than the actual length of the
  *        string being decoded, the resulting string (in \c str) will be
- *        truncated.
+ *        truncated, and the rest of the encoded string is skipped.
  */
 void NETstring(MessageReader &r, char *str, uint16_t maxlen)
 {
     uint16_t len;
     NETuint16_t(r, len);
 
+    const uint16_t encodedLen = len;
     uint16_t maxReadLen = (maxlen > 0) ? static_cast<uint16_t>(maxlen - 1) : 0;
     len = std::min(len, maxReadLen);
 
@@ -974,17 +975,26 @@ void NETstring(MessageReader &r, char *str, uint16_t maxlen)
     {
         str[len] = '\0';
     }
+    if (encodedLen > len && r.valid())
+    {
+        r.skip(encodedLen - len);
+    }
 }
 
 void NETstring(MessageReader& r, std::string& s, uint32_t maxLen /* = 65536 */)
 {
 	uint32_t len = 0;
 	NETuint32_t(r, len);
+	const uint32_t encodedLen = len;
 	len = std::min(len, maxLen);
 	s.resize(len);
 	if (r.valid())
 	{
 		NETbin(r, reinterpret_cast<uint8_t*>(&s[0]), len);
+		if (encodedLen > len && r.valid())
+		{
+			r.skip(encodedLen - len);
+		}
 	}
 }
 

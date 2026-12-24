@@ -266,6 +266,15 @@ public:
 		}
 		index += numCopyBytes;
 	}
+	void skip(size_t numBytes) const
+	{
+		if (numBytes > remaining())
+		{
+			markInvalid();
+			return;
+		}
+		index += numBytes;
+	}
 	bool valid() const
 	{
 		return index <= msgData->size();
