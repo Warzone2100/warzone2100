@@ -75,6 +75,8 @@ struct MapPreviewColorScheme
 		bool drawTerrain = true;
 		bool drawStructures = true;
 		bool drawOil = true;
+		// Hill shading strength, in percent (0 = off). Lightens slopes that face north-west and darkens those that face south-east.
+		uint8_t hillShading = 0;
 	public:
 		inline void set(bool val)
 		{

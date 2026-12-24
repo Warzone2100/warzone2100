@@ -270,6 +270,30 @@ bool plotStructurePreviewWzMap(Map &wzMap, const MapPreviewColorScheme& colorSch
 	return true;
 }
 
+// Hill shading for one tile, as a brightness in percent (100 = unchanged). See DrawOptions::hillShading.
+static int32_t hillShadePercent(const MapData& mapData, uint32_t x, uint32_t y, uint8_t strength)
+{
+	const uint32_t w = mapData.width;
+	const uint32_t h = mapData.height;
+	auto height = [&](uint32_t tx, uint32_t ty) -> int32_t {
+		return static_cast<int32_t>(mapData.mMapTiles[ty * w + tx].height);
+	};
+	const int32_t riseX = height((x + 1 < w) ? x + 1 : x, y) - height((x > 0) ? x - 1 : x, y);
+	const int32_t riseY = height(x, (y + 1 < h) ? y + 1 : y) - height(x, (y > 0) ? y - 1 : y);
+	// A slope rising to the south-east faces the light.
+	const int32_t change = (riseX + riseY) * static_cast<int32_t>(strength) / 100;
+	// Limited, so steep slopes keep some of their terrain color.
+	return 100 + clip<int32_t>(change, -45, 45);
+}
+
+static inline void shadePixel(uint8_t *p, int32_t percent)
+{
+	for (int i = 0; i < 3; ++i)
+	{
+		p[i] = static_cast<uint8_t>(clip<int32_t>(static_cast<int32_t>(p[i]) * percent / 100, 0, 255));
+	}
+}
+
 static inline TYPE_OF_TERRAIN terrainTypeWzMap(const MapData::MapTile& tile, const TerrainTypeData& data)
 {
 	auto tileType = TileNumber_tile(tile.texture);
@@ -324,7 +348,8 @@ std::unique_ptr<MapPreviewImage> generate2DMapPreview(Map& wzMap, const MapPrevi
 				uint8_t *const p = imageData.data() + (3 * (y * mapData->width + x));
 				uint32_t col = WTile->height / ELEVATION_SCALE;
 
-				switch (terrainTypeWzMap(*WTile, *mapTerrainTypes))
+				const TYPE_OF_TERRAIN terrainType = terrainTypeWzMap(*WTile, *mapTerrainTypes);
+				switch (terrainType)
 				{
 				case TER_CLIFFFACE:
 					p[0] = clrSch.plCliffL.r + (clrSch.plCliffH.r - clrSch.plCliffL.r) * col / 256;
@@ -346,6 +371,10 @@ std::unique_ptr<MapPreviewImage> generate2DMapPreview(Map& wzMap, const MapPrevi
 					p[1] = clrSch.plGroundL.g + (clrSch.plGroundH.g - clrSch.plGroundL.g) * col / 256;
 					p[2] = clrSch.plGroundL.b + (clrSch.plGroundH.b - clrSch.plGroundL.b) * col / 256;
 					break;
+				}
+				if (colorScheme.drawOptions.hillShading > 0 && terrainType != TER_WATER)
+				{
+					shadePixel(p, hillShadePercent(*mapData, x, y, colorScheme.drawOptions.hillShading));
 				}
 				WTile += 1;
 			}
