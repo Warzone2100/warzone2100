@@ -256,6 +256,7 @@ bool levRemoveDataSetByRealFileName(char const *realFileName, Sha256 const *hash
 				if (psCurrLevel == *it)
 				{
 					ASSERT(false, "Trying to remove what is still the current level");
+					++it;
 					continue;
 				}
 
