@@ -2248,7 +2248,7 @@ void WzJoiningGameScreen_HandlerRoot::processJoining()
 
 			if (hostPlayer >= MAX_CONNECTED_PLAYERS)
 			{
-				debug(LOG_ERROR, "Bad host player number (%" PRIu32 ") received from host!", NetPlay.hostPlayer);
+				debug(LOG_ERROR, "Bad host player number (%" PRIu32 ") received from host!", hostPlayer);
 				closeConnectionAttempt();
 				handleFailure(FailureDetails::makeFromInternalError(_("Invalid host response")));
 				return;
