@@ -5989,6 +5989,20 @@ static bool loadSaveDroid(const char *pFileName, GameWorld& world, PerPlayerDroi
 			pos.y = clip(pos.y, world_coord(1), world_coord(world.map.height - 1));
 		}
 
+		const int savedMoveStatus = ini.value("moveStatus", 0).toInt();
+		const int savedPathIndex = ini.value("pathIndex", 0).toInt();
+		const int numPoints = ini.value("pathLength", 0).toInt();
+		if (savedMoveStatus < MOVEINACTIVE || savedMoveStatus > MOVESHUFFLE)
+		{
+			debug(LOG_ERROR, "%s: droid %s has invalid moveStatus %d", pFileName, sortedList[i].second.toUtf8().c_str(), savedMoveStatus);
+			return false;
+		}
+		if (numPoints < 0 || numPoints > MAP_MAXAREA || savedPathIndex < 0 || savedPathIndex > numPoints)
+		{
+			debug(LOG_ERROR, "%s: droid %s has invalid path (pathLength %d, pathIndex %d)", pFileName, sortedList[i].second.toUtf8().c_str(), numPoints, savedPathIndex);
+			return false;
+		}
+
 		/* Create the Droid */
 		turnOffMultiMsg(true);
 		if (id > 0)
@@ -5999,8 +6013,8 @@ static bool loadSaveDroid(const char *pFileName, GameWorld& world, PerPlayerDroi
 			// will generate a new id
 			psDroid = reallyBuildDroid(world, psTemplate, pos, player, onMission, rot);
 		}
-		ASSERT_OR_RETURN(false, psDroid != nullptr, "Failed to build unit %s", sortedList[i].second.toUtf8().c_str());
 		turnOffMultiMsg(false);
+		ASSERT_OR_RETURN(false, psDroid != nullptr, "Failed to build unit %s", sortedList[i].second.toUtf8().c_str());
 		ASSERT(id != 0, "Droid ID should never be zero here");
 		// conditional check so that existing saved games don't break
 		if (ini.contains("originalBody"))
@@ -6105,19 +6119,6 @@ static bool loadSaveDroid(const char *pFileName, GameWorld& world, PerPlayerDroi
 			}
 		}
 
-		const int savedMoveStatus = ini.value("moveStatus", 0).toInt();
-		const int savedPathIndex = ini.value("pathIndex", 0).toInt();
-		const int numPoints = ini.value("pathLength", 0).toInt();
-		if (savedMoveStatus < MOVEINACTIVE || savedMoveStatus > MOVESHUFFLE)
-		{
-			debug(LOG_ERROR, "%s: droid %s has invalid moveStatus %d", pFileName, sortedList[i].second.toUtf8().c_str(), savedMoveStatus);
-			return false;
-		}
-		if (numPoints < 0 || numPoints > MAP_MAXAREA || savedPathIndex < 0 || savedPathIndex > numPoints)
-		{
-			debug(LOG_ERROR, "%s: droid %s has invalid path (pathLength %d, pathIndex %d)", pFileName, sortedList[i].second.toUtf8().c_str(), numPoints, savedPathIndex);
-			return false;
-		}
 		psDroid->sMove.Status = (MOVE_STATUS)savedMoveStatus;
 		std::vector<Vector2i> route(numPoints);
 		for (int j = 0; j < numPoints; j++)
