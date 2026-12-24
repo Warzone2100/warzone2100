@@ -338,7 +338,11 @@ bool recvOptions(NETQUEUE queue)
 	}
 	NETuint8_t(r, ingame.flags);
 
-	NETend(r);
+	if (!NETend(r))
+	{
+		debug(LOG_ERROR, "Invalid (truncated) NET_OPTIONS message from host");
+		return false;
+	}
 
 	// Do not print limits information if we don't have them loaded
 	if (bLimiterLoaded)
@@ -974,6 +978,7 @@ bool recvHostConfig(NETQUEUE queue)
 	ASSERT_OR_RETURN(true /* silently ignore */, queue.index == NetPlay.hostPlayer, "NET_HOST_CONFIG received from unexpected player: %" PRIu8 " - ignoring", queue.index);
 
 	std::array<bool, MAX_CONNECTED_PLAYERS> priorHostChatPermissions = ingame.hostChatPermissions;
+	std::array<bool, MAX_CONNECTED_PLAYERS> newHostChatPermissions = priorHostChatPermissions;
 
 	debug(LOG_NET, "Receiving host_config from host");
 	auto r = NETbeginDecode(queue, NET_HOST_CONFIG);
@@ -981,15 +986,21 @@ bool recvHostConfig(NETQUEUE queue)
 	// Host-set player chat permissions
 	for (unsigned int i = 0; i < MAX_CONNECTED_PLAYERS; i++)
 	{
-		NETbool(r, ingame.hostChatPermissions[i]);
+		NETbool(r, newHostChatPermissions[i]);
 	}
 
 	// "Locked" options configuration
 	MultiplayOptionsLocked newLockedOpts;
 	NETlockedOptions(r, newLockedOpts);
-	updateLockedOptionsFromHost(newLockedOpts);
 
-	NETend(r);
+	if (!NETend(r))
+	{
+		debug(LOG_ERROR, "Invalid (truncated) NET_HOST_CONFIG message from host");
+		return false;
+	}
+
+	ingame.hostChatPermissions = newHostChatPermissions;
+	updateLockedOptionsFromHost(newLockedOpts);
 
 	informOnHostChatPermissionChanges(priorHostChatPermissions);
 	multiLobbyHandleHostOptionsChanges(priorHostChatPermissions);
