@@ -918,7 +918,8 @@ bool recvDroidInfo(NETQUEUE queue)
 					if (!info.add)
 					{
 						orderDroidListEraseRange(psDroid, 0, psDroid->listSize + 1);  // Clear all non-pending orders, plus the first pending order (which is probably the order we just received).
-						orderDroidBase(psDroid, &sOrder);  // Execute the order immediately (even if in the middle of another order.
+						DROID_ORDER_DATA droidOrder = sOrder;  // orderDroidBase() may modify the order.
+						orderDroidBase(psDroid, &droidOrder);  // Execute the order immediately (even if in the middle of another order.
 					}
 					else if (psDroid->listSize < MaxQueuedDroidOrders)
 					{
