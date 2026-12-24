@@ -7458,7 +7458,8 @@ static bool loadWzMapFeature(WzMap::Map &wzMap, std::unordered_map<UDWORD, UDWOR
 		}
 
 		pFeature->rot.direction = feature.direction;
-		pFeature->player = (feature.player.has_value()) ? feature.player.value() : PLAYER_FEATURE;
+		const bool hasValidPlayer = feature.player.has_value() && feature.player.value() >= 0 && feature.player.value() < MAX_PLAYERS;
+		pFeature->player = (hasValidPlayer) ? feature.player.value() : PLAYER_FEATURE;
 	}
 
 	return true;
