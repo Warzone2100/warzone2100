@@ -2468,13 +2468,22 @@ void OptionsForm::setRefreshOptionsOnScreenSizeChange(bool enabled)
 
 bool OptionsForm::jumpToItemIdx(size_t idx, bool flash)
 {
-	optionsList->scrollEnsureItemVisible(idx);
 	if (flash)
 	{
+		// A jump puts the row a third of the way down the list, clear of its faded edges
+		optionsList->scrollToItem(idx);
+		const uint32_t position = optionsList->getScrollPosition();
+		const uint32_t third = static_cast<uint32_t>(std::max(0, optionsList->height() / 3));
+		optionsList->setScrollPosition(position > third ? position - third : 0);
+
 		if (auto row = std::dynamic_pointer_cast<OptionRow>(optionsList->getItemAtIdx(idx)))
 		{
 			row->flashHighlight();
 		}
+	}
+	else
+	{
+		optionsList->scrollEnsureItemVisible(idx);
 	}
 	return true;
 }

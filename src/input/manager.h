@@ -43,7 +43,8 @@ public:
 
 	void processMappings(const bool bAllowMouseWheelEvents);
 
-	nonstd::optional<std::reference_wrapper<const KeyMapping>> findCurrentMapping(const bool bAllowMouseWheelEvents, bool filterHidden);
+	/* Every mapping whose keys are pressed, in any context, in priority order */
+	std::vector<std::reference_wrapper<const KeyMapping>> findCurrentMappings(const bool bAllowMouseWheelEvents, bool filterHidden);
 
 	// Subsystems/General
 public:

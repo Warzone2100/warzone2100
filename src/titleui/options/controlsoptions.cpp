@@ -40,6 +40,8 @@
 #include "lib/sound/audio.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 
+#include <algorithm>
+
 static inline WzString keyFunctionInfoToOptionId(const KeyFunctionInfo& info)
 {
 	return WzString::fromUtf8("keybinding.") + WzString::fromUtf8(info.name);
@@ -66,6 +68,13 @@ public:
 	// re-evaluates row availability whenever a controller connects or disconnects
 	void setRefreshOnGamepadConnectionChanges(bool enabled);
 private:
+	/// When keys are pressed, jumps to the row of the action they're bound to. If they're bound to several (in different
+	/// contexts), pressing them again jumps to the next
+	void jumpToPressedKeys();
+
+	std::vector<WzString> jumpRows; ///< The rows the last keys pressed are bound to, in priority order
+	size_t jumpIndex = 0;
+	bool keysHeld = false;
 	bool didEditKeybinding = false;
 	bool refreshOnGamepadConnectionChanges = false;
 	bool lastGamepadConnected = false;
@@ -111,15 +120,38 @@ void KeyOptionsForm::run(W_CONTEXT *psContext)
 		}
 	}
 
-	auto currMapping = gInputManager.findCurrentMapping(false, true);
-	if (currMapping)
-	{
-		const auto& info = currMapping->get().info;
-		auto keyOptionId = keyFunctionInfoToOptionId(info);
-		jumpToOptionId(keyOptionId);
-	}
+	jumpToPressedKeys();
 
 	OptionsForm::run(psContext);
+}
+
+void KeyOptionsForm::jumpToPressedKeys()
+{
+	const auto mappings = gInputManager.findCurrentMappings(false, true);
+	const bool wereHeld = keysHeld;
+	keysHeld = !mappings.empty();
+	if (mappings.empty() || wereHeld)
+	{
+		return; // (keys held down jump once)
+	}
+
+	std::vector<WzString> rows;
+	for (const KeyMapping& mapping : mappings)
+	{
+		const WzString optionId = keyFunctionInfoToOptionId(mapping.info);
+		if (hasOption(optionId) && std::find(rows.begin(), rows.end(), optionId) == rows.end())
+		{
+			rows.push_back(optionId);
+		}
+	}
+	if (rows.empty())
+	{
+		return;
+	}
+
+	jumpIndex = (rows == jumpRows) ? (jumpIndex + 1) % rows.size() : 0;
+	jumpRows = rows;
+	jumpToOptionId(jumpRows[jumpIndex]);
 }
 
 void KeyOptionsForm::informDidEditKeybinding()
