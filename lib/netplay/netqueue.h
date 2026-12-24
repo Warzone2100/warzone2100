@@ -242,6 +242,8 @@ public:
 		if (numCopyBytes < numBytes)
 		{
 			memset(pOut + numCopyBytes, 0, numBytes - numCopyBytes);
+			markInvalid();
+			return;
 		}
 		index += numCopyBytes;
 	}
@@ -256,6 +258,11 @@ public:
 			size_t startIdx = vOut.size();
 			vOut.resize(vOut.size() + numCopyBytes);
 			memcpy(&(vOut[startIdx]), &((*msgData)[index]), numCopyBytes);
+		}
+		if (numCopyBytes < desiredBytes)
+		{
+			markInvalid();
+			return;
 		}
 		index += numCopyBytes;
 	}
