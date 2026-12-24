@@ -133,8 +133,8 @@ public:
 
 	void append(const uint8_t* src, size_t len)
 	{
-		auto resultLen = data_.size() + len;
-		ASSERT_OR_RETURN(, resultLen <= UINT16_MAX, "Resulting message length exceeds uint16_t max: %zu", resultLen);
+		auto resultLen = payloadSize() + len;
+		ASSERT_OR_RETURN(, resultLen <= UINT16_MAX, "Resulting message payload length exceeds uint16_t max: %zu", resultLen);
 		data_.insert(data_.end(), src, src + len);
 	}
 
