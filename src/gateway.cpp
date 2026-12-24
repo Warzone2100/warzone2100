@@ -58,6 +58,10 @@ static void gwSetGatewayFlag(WorldMapState& mapState, SDWORD x, SDWORD y)
 // clear the gateway flag on a tile
 static void gwClearGatewayFlag(WorldMapState& mapState, SDWORD x, SDWORD y)
 {
+	if (x < 0 || x >= gwMapWidth(mapState) || y < 0 || y >= gwMapHeight(mapState))
+	{
+		return;
+	}
 	mapTile(mapState, (UDWORD)x, (UDWORD)y)->tileInfoBits &= ~BITS_GATEWAY;
 }
 
@@ -92,6 +96,7 @@ bool gwNewGateway(WorldMapState& mapState, SDWORD x1, SDWORD y1, SDWORD x2, SDWO
 	                 && x2 >= 0 && x2 < gwMapWidth(mapState) && y2 >= 0 && y2 < gwMapHeight(mapState)
 	                 && (x1 == x2 || y1 == y2), "Invalid gateway coordinates (%d, %d, %d, %d)",
 	                 x1, y1, x2, y2);
+	ASSERT_OR_RETURN(false, gwMapWidth(mapState) >= 4 && gwMapHeight(mapState) >= 4, "Map is too small for gateways: %d x %d", gwMapWidth(mapState), gwMapHeight(mapState));
 	psNew = (GATEWAY *)malloc(sizeof(GATEWAY));
 
 	// make sure the first coordinate is always the smallest
