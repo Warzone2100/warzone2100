@@ -48,7 +48,7 @@ float getShadowVisibility(vec3 fragPosModelSpace, vec3 fragPosViewSpace, float N
 	{
 		// Shadow Mapping
 
-		float depthValue = abs(fragPosViewSpace.z/gl_FragCoord.w);
+		float depthValue = abs(fragPosViewSpace.z); // linear, like the splits
 
 		int cascadeIndex = 0;
 	//	for (int i = 0; i < WZ_SHADOW_CASCADES_COUNT - 1; ++i)
