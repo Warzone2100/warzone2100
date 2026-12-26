@@ -84,8 +84,8 @@ class ILightingManager
 public:
 	struct PointLightBuckets
 	{
-		std::vector<glm::vec4> positions;
-		std::vector<glm::vec4> colorAndEnergy;
+		std::vector<glm::vec4> positionAndRange;
+		std::vector<glm::vec4> colorAndIntensity;
 		// xyz is the cone direction, w the cosine of its outer half angle, or -1 for no cone
 		std::vector<glm::vec4> directionAndCos;
 
@@ -106,8 +106,8 @@ public:
 		void reset()
 		{
 			const auto& capacity = gfx_api::activeLightCapacity();
-			positions.resize(capacity.maxLights);
-			colorAndEnergy.resize(capacity.maxLights);
+			positionAndRange.resize(capacity.maxLights);
+			colorAndIntensity.resize(capacity.maxLights);
 			directionAndCos.resize(capacity.maxLights);
 			light_index.resize(capacity.maxIndexedLights);
 			bucketOffsetAndSize = {};
@@ -118,7 +118,7 @@ public:
 	};
 
 	//! The same light data laid out for a buffer transport:
-	//! - three vec4 per light: position, color + energy, direction + cone
+	//! - three vec4 per light: position + range, color + intensity, direction + cone
 	//! - the index list (without the ivec4 packing)
 	struct FlatPointLightData
 	{

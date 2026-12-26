@@ -455,15 +455,8 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 	for (size_t lightIndex = 0, end = culledLights.size(); lightIndex < end; lightIndex++)
 	{
 		const auto& light = culledLights[lightIndex].light;
-		result.positions[lightIndex].x = light.position.x;
-		result.positions[lightIndex].y = light.position.y;
-		result.positions[lightIndex].z = light.position.z;
-		const glm::vec3 shaderColour = pointLightShaderColour(light.colour);
-		result.colorAndEnergy[lightIndex].x = shaderColour.x;
-		result.colorAndEnergy[lightIndex].y = shaderColour.y;
-		result.colorAndEnergy[lightIndex].z = shaderColour.z;
-		result.colorAndEnergy[lightIndex].w = light.range;
-		result.positions[lightIndex].w = light.intensity * pointLightShaderIntensityGain();
+		result.positionAndRange[lightIndex] = glm::vec4(light.position, light.range);
+		result.colorAndIntensity[lightIndex] = glm::vec4(pointLightShaderColour(light.colour), light.intensity * pointLightShaderIntensityGain());
 		result.directionAndCos[lightIndex] = glm::vec4(light.direction, light.cosOuter);
 	}
 
@@ -515,8 +508,8 @@ const ILightingManager::FlatPointLightData& ILightingManager::getFlatPointLightD
 	const size_t lightsUsed = std::min(buckets.lightsUsed, capacity.maxLights);
 	for (size_t i = 0; i < lightsUsed; ++i)
 	{
-		currentFlatPointLightData.lights[i * 3] = buckets.positions[i];
-		currentFlatPointLightData.lights[i * 3 + 1] = buckets.colorAndEnergy[i];
+		currentFlatPointLightData.lights[i * 3] = buckets.positionAndRange[i];
+		currentFlatPointLightData.lights[i * 3 + 1] = buckets.colorAndIntensity[i];
 		currentFlatPointLightData.lights[i * 3 + 2] = buckets.directionAndCos[i];
 	}
 	const size_t packedUsed = std::min((buckets.indexEntriesUsed + 3) / 4, capacity.maxIndexedLights);
