@@ -108,7 +108,7 @@ vec4 doBumpMapping(BumpData b, vec3 groundLightDir, vec3 groundHalfVec) {
 		res = (b.color*light) + light_spec;
 	}
 
-	if (WZ_POINT_LIGHT_ENABLED == 1)
+	if (WZ_POINT_LIGHT_ENABLED != 0)
 	{
 		// point lights
 		vec2 clipSpaceCoord = gl_FragCoord.xy / vec2(viewportWidth, viewportHeight);

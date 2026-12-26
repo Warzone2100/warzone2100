@@ -98,3 +98,5 @@ Each row is one light count:
 | `frameMs` | Median time from one frame to the next. Without `gpuMs`, use this, as long as the GPU is what limits the frame rate |
 
 The first and last rows both have no lights. Subtract them from the others to get the cost of the lights. If the two differ much, something else was using the GPU, so run it again.
+
+Set the environment variable `WZ_DEBUG_LIGHT_HEATMAP=1` to see where the loops are long. The game then adds a color to each fragment for the number of lights it loops over, from blue (one) through green (8) and yellow (16) to red (32 or more).

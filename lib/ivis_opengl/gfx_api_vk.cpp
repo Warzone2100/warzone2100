@@ -2061,7 +2061,7 @@ VkPSO::VkPSO(vk::Device _dev,
 	}
 	if (shaderInfo.spec_constants & gfx_api::spec_point_light_enabled)
 	{
-		appendSpecializationConstant_uint32(4, static_cast<uint32_t>(root->shadowConstants.isPointLightPerPixelEnabled));
+		appendSpecializationConstant_uint32(4, root->shadowConstants.pointLightMode());
 		hasSpecializationConstant_PointLightConstants = true;
 	}
 	if (shaderInfo.spec_constants & gfx_api::spec_contact_shadows)
@@ -3386,7 +3386,7 @@ VkComputePSO::VkComputePSO(vk::Device _dev,
 	}
 	if (shaderInfo.spec_constants & gfx_api::spec_point_light_enabled)
 	{
-		appendUint32(4, static_cast<uint32_t>(root->shadowConstants.isPointLightPerPixelEnabled));
+		appendUint32(4, root->shadowConstants.pointLightMode());
 	}
 	vk::SpecializationInfo specInfo;
 	vk::PipelineShaderStageCreateInfo stage = vk::PipelineShaderStageCreateInfo()

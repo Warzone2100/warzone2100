@@ -159,6 +159,8 @@ bool pie_LoadShaders(uint32_t shadowFilterSize, bool pointLightEnabled)
 	auto shadowConstants = gfx_api::context::get().getShadowConstants();
 	shadowConstants.shadowFilterSize = shadowFilterSize;
 	shadowConstants.isPointLightPerPixelEnabled = pointLightEnabled;
+	const char* heatMap = getenv("WZ_DEBUG_LIGHT_HEATMAP");
+	shadowConstants.pointLightHeatMap = heatMap != nullptr && strcmp(heatMap, "1") == 0;
 	if (!gfx_api::context::get().setShadowConstants(shadowConstants))
 	{
 		// Per pixel point lighting needs far more fragment uniforms than the lightmap

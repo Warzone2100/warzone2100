@@ -125,7 +125,7 @@ vec4 main_bumpMapping()
 	}
 	vec4 finalColor = vec4(color, alpha);
 
-#if WZ_POINT_LIGHT_ENABLED == 1
+#if WZ_POINT_LIGHT_ENABLED != 0
 	// Water needs no tangent frame: its normal is already in model space and the surface it sits on is flat,
 	// so the geometric normal is just up.
 	vec2 clipSpaceCoord = gl_FragCoord.xy / vec2(float(viewportWidth), float(viewportHeight));
