@@ -1473,8 +1473,9 @@ private:
 		int previousButtonRight = (previousButton) ? previousButton->x() + previousButton->width() : 0;
 
 		std::vector<std::tuple<WzString, uint32_t>> dropDownChoices = {
+			{WzString::fromUtf8("Normal (1)"), 1},
 			{WzString::fromUtf8("Medium (2)"), 2},
-			{WzString::fromUtf8("Highest (3)"), 3}
+			{WzString::fromUtf8("High (3)"), 3}
 		};
 
 		// If current value is not one of the presets in dropDownChoices, add a "Custom" entry
@@ -1531,7 +1532,7 @@ private:
 				debug(LOG_ERROR, "Failed to set shadow cascades: %" PRIu32, newCascadesCount);
 				return false;
 			}
-			// Possible Future TODO: could persist to config (if this proves useful beyond debugging and testing)
+			war_setShadowCascades(newCascadesCount);
 			return true;
 		});
 

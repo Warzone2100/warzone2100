@@ -68,6 +68,7 @@
 #include "lib/gamelib/gtime.h"
 #include "lib/gamelib/framepacer.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
+#include "lib/ivis_opengl/piedef.h"
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/piemode.h"
@@ -2422,6 +2423,8 @@ int realmain(int argc, char *argv[])
 			}
 		}
 	}
+
+	pie_setShadowCascades(war_getShadowCascades()); // before the shaders are first compiled
 
 	optional<video_backend> gfxbackend;
 	if (!headlessGameMode())

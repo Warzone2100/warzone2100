@@ -263,6 +263,41 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true, 1);
 	}
 	{
+		auto optionInfo = OptionInfo("gfx.shadowDetail", N_("Shadow Detail"), N_("The level of detail of shadows close to the camera. Higher settings draw sharper shadows, at the expense of performance and memory usage."));
+		optionInfo.addAvailabilityCondition(ShadowsEnabled);
+		optionInfo.addAvailabilityCondition(SupportsShadowMapping);
+		auto valueChanger = OptionsPicker<uint32_t>::make(OptionsPickerWidget::Style::Segments,
+			[]() {
+				OptionChoices<uint32_t> result;
+				result.choices = {
+					{ _("Normal"), "", 1 },
+					{ _("High"), "", 3 },
+				};
+				uint32_t currValue = pie_getShadowCascades();
+				if (!result.setCurrentIdxForValue(currValue))
+				{
+					result.choices.push_back({WzString::format("(Custom: %" PRIu32 ")", currValue), "", currValue});
+					result.currentIdx = result.choices.size() - 1;
+				}
+				return result;
+			},
+			[](const auto& newCascades) -> bool {
+				if (!pie_supportsShadowMapping().value_or(false))
+				{
+					return false;
+				}
+				if (!pie_setShadowCascades(newCascades))
+				{
+					debug(LOG_ERROR, "Failed to set shadow cascades: %" PRIu32, newCascades);
+					return false;
+				}
+				war_setShadowCascades(newCascades);
+				return true;
+			}, false
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
 		auto optionInfo = OptionInfo("gfx.shadowResolution", N_("Shadow Resolution"), N_("The internal resolution used to render shadow maps. Higher values improve shadow appearance at the expense of performance and memory usage."));
 		optionInfo.addAvailabilityCondition(ShadowsEnabled);
 		optionInfo.addAvailabilityCondition(SupportsShadowMapping);

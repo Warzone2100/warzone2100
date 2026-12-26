@@ -158,6 +158,7 @@ bool pie_LoadShaders(uint32_t shadowFilterSize, bool pointLightEnabled)
 	ASSERT(gfx_api::context::isInitialized(), "gfx context isn't initialized?");
 	auto shadowConstants = gfx_api::context::get().getShadowConstants();
 	shadowConstants.shadowFilterSize = shadowFilterSize;
+	shadowConstants.shadowCascadesCount = pie_getShadowCascades();
 	shadowConstants.isPointLightPerPixelEnabled = pointLightEnabled;
 	const char* heatMap = getenv("WZ_DEBUG_LIGHT_HEATMAP");
 	shadowConstants.pointLightHeatMap = heatMap != nullptr && strcmp(heatMap, "1") == 0;

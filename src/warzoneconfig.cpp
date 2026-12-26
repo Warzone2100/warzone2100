@@ -26,6 +26,7 @@
 #include "lib/framework/frame.h"
 #include "warzoneconfig.h"
 #include "lib/ivis_opengl/piestate.h"
+#include "lib/ivis_opengl/shadows.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/sound/sounddefs.h"
 #include "lib/netplay/connection_provider_registry.h"
@@ -121,6 +122,7 @@ struct WARZONE_GLOBALS
 	// shadow mapping settings
 	uint32_t shadowFilteringMode = 1;
 	uint32_t shadowFilterSize = 5;
+	uint32_t shadowCascades = 1;
 	uint32_t shadowMapResolution = 0; // this defaults to 0, which causes the gfx backend to figure out a recommended default based on the system properties
 	bool pointLightLighting = false;
 	bool muzzleFlashLighting = true;
@@ -948,6 +950,21 @@ void war_setShadowFilterSize(uint32_t filterSize)
 		debug(LOG_INFO, "Shadow filter size %" PRIu32 " may not have the desired effect", filterSize);
 	}
 	warGlobs.shadowFilterSize = filterSize;
+}
+
+uint32_t war_getShadowCascades()
+{
+	return warGlobs.shadowCascades;
+}
+
+void war_setShadowCascades(uint32_t cascades)
+{
+	if (cascades == 0 || cascades > WZ_MAX_SHADOW_CASCADES)
+	{
+		debug(LOG_ERROR, "Shadow cascades %" PRIu32 " is unsupported: must be from 1 to %d", cascades, WZ_MAX_SHADOW_CASCADES);
+		return;
+	}
+	warGlobs.shadowCascades = cascades;
 }
 
 uint32_t war_getShadowMapResolution()

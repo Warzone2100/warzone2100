@@ -250,6 +250,8 @@ unsigned int war_getCursorScale();
 
 uint32_t war_getShadowFilterSize();
 void war_setShadowFilterSize(uint32_t filterSize);
+uint32_t war_getShadowCascades();
+void war_setShadowCascades(uint32_t cascades);
 uint32_t war_getShadowMapResolution();
 void war_setShadowMapResolution(uint32_t resolution);
 

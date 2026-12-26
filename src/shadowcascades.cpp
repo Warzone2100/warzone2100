@@ -68,6 +68,9 @@ constexpr float MAX_FIRST_CASCADE_START = 0.3f;
 // Fraction of the split depth. Must match WZ_SHADOW_CASCADE_BLEND in shadow_mapping.glsl.
 constexpr float CASCADE_BLEND = 0.1f;
 
+// Split position to start a single cascade at (its bounds usually contain everything closer to the camera)
+constexpr float SINGLE_CASCADE_START = 2.f / 3.f;
+
 // Calculate split depths based on view camera frustum
 // Based on method presented in https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch10.html
 static float calculateSplitDepth(float minZ, float maxZ, float p)
@@ -133,7 +136,7 @@ void calculateShadowCascades(const iView *player, float terrainDistance, const g
 		float radius = 0.f;
 	};
 	std::vector<CascadeBounds> cascadeBounds(SHADOW_MAP_CASCADE_COUNT);
-	float cascadeStartDepth = shadowsNear;
+	float cascadeStartDepth = (SHADOW_MAP_CASCADE_COUNT > 1) ? shadowsNear : calculateSplitDepth(nearClip, farClip, SINGLE_CASCADE_START);
 	for (size_t iSplit = 0; iSplit < SHADOW_MAP_CASCADE_COUNT; ++iSplit)
 	{
 		const float splitDepth = calculateSplitDepth(shadowsNear, farClip, static_cast<float>(iSplit + 1) / static_cast<float>(SHADOW_MAP_CASCADE_COUNT));
