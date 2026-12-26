@@ -212,7 +212,7 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 
 		if (light.range >= minLightRange)
 		{
-			std::pair<int32_t, int32_t> lightTileCoords(pielight_maptile_coord(light.position.x), pielight_maptile_coord(light.position.y));
+			std::pair<int32_t, int32_t> lightTileCoords(pielight_maptile_coord(light.position.x), pielight_maptile_coord(light.position.z));
 			auto it = tileRangeLights.find(lightTileCoords);
 			if (it != tileRangeLights.end())
 			{
