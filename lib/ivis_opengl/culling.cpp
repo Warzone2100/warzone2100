@@ -70,6 +70,17 @@ BoundingBox boundingBoxOfCone(const Cone& cone)
 	};
 }
 
+bool sphereOutsideCone(const Cone& cone, const glm::vec3& center, float radius)
+{
+	const glm::vec3 offset = center - cone.apex;
+	const float along = glm::dot(offset, cone.direction);
+	const float aside = std::sqrt(std::max(glm::dot(offset, offset) - along * along, 0.f));
+	const float sinHalfAngle = std::sqrt(std::max(1.f - cone.cosHalfAngle * cone.cosHalfAngle, 0.f));
+	return along < -radius
+		|| along > cone.range + radius
+		|| aside * cone.cosHalfAngle - along * sinHalfAngle > radius;
+}
+
 ViewPlanes viewPlanesOfMatrix(const glm::mat4& worldViewProjectionMatrix)
 {
 	// The planes of -w <= x <= w, -w <= y <= w and w >= 0

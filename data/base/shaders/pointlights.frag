@@ -153,6 +153,7 @@ int wzLightIndex(int entryInLightList)
 // - a uniform named bucketOffsetAndSize of ivec4[]
 // - a uniform named bucketDimensionUsed of int
 // - the light accessors declared above
+// This function expects that we have the light accessors declared above.
 // Everything here is in world space.
 vec4 iterateOverAllPointLights(
 	vec2 clipSpaceCoord,

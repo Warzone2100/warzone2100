@@ -25,7 +25,7 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Unit tests for culling, ranking and bucketing point lights (lib/ivis_opengl/pielighting_pointlights.cpp and culling.cpp).
+// Unit tests for culling, ranking and listing point lights (lib/ivis_opengl/pielighting_pointlights.cpp, light_grid.cpp and culling.cpp).
 // Build with -DWZ_BUILD_POINT_LIGHTS_TEST=ON (target: pointlights_test). Exits nonzero on failure.
 
 #include "lib/framework/wzapp.h"
@@ -37,11 +37,13 @@
 #if defined(WZ_VULKAN_ENABLED)
 #include "lib/ivis_opengl/gfx_api_vk.h"
 #endif
+#include "lib/ivis_opengl/light_grid.h"
 #include "lib/ivis_opengl/pielighting_pointlights.h"
 #include "lib/ivis_opengl/render_graph/topology.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -351,6 +353,187 @@ static void testConeBounds()
 	check(boxIsTight, "boundingBoxOfCone: every side of the box is close to a point of the cone");
 }
 
+static void testOutsideCone()
+{
+	std::mt19937 rng(4);
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+	int outside = 0;
+	int beside = 0;
+	bool conservative = true;
+	for (int i = 0; i < 20000; ++i)
+	{
+		Cone cone;
+		cone.direction = randomUnit(rng);
+		cone.range = 500.f;
+		cone.cosHalfAngle = std::cos(glm::radians(5.f + 80.f * unit(rng)));
+		const glm::vec3 center = randomUnit(rng) * (900.f * unit(rng));
+		const float radius = 10.f + 150.f * unit(rng);
+		const bool isOutside = sphereOutsideCone(cone, center, radius);
+		outside += isOutside ? 1 : 0;
+		bool touches = false;
+		for (int j = 0; j < 30; ++j)
+		{
+			touches = touches || coneContains(cone, center + randomUnit(rng) * (radius * std::cbrt(unit(rng))));
+		}
+		beside += touches ? 0 : 1;
+		conservative = conservative && !(isOutside && touches);
+	}
+	check(conservative, "sphereOutsideCone: a sphere that is outside has no point in the cone");
+	check(outside > beside * 3 / 4, "sphereOutsideCone: most of the spheres that miss the cone are outside");
+}
+
+/// Uneven ground, with a cliff
+static int32_t testGroundHeight(int32_t tileX, int32_t tileY)
+{
+	return ((tileX * 37 + tileY * 91) & 63) + (tileX > 5 ? 400 : 0);
+}
+
+static int32_t testLowestGround(int32_t tileX, int32_t tileY, int32_t tiles)
+{
+	int32_t lowest = testGroundHeight(tileX, tileY);
+	for (int32_t y = tileY; y <= tileY + tiles; ++y)
+	{
+		for (int32_t x = tileX; x <= tileX + tiles; ++x)
+		{
+			lowest = std::min(lowest, testGroundHeight(x, y));
+		}
+	}
+	return lowest;
+}
+
+/// The lights that the shaders loop over at a point, as wzLightList() and wzLightIndex() find them
+static std::vector<int> lightsAt(const glm::ivec4& area, int32_t cellSize, const std::vector<int32_t>& data, const glm::vec3& point)
+{
+	const int column = static_cast<int>(std::floor(point.x / static_cast<float>(cellSize))) - area.x;
+	const int row = static_cast<int>(std::floor(-point.z / static_cast<float>(cellSize))) - area.y;
+	std::vector<int> lights;
+	if (column < 0 || row < 0 || column >= area.z || row >= area.w)
+	{
+		return lights;
+	}
+	const size_t header = static_cast<size_t>((row * area.z + column) * 2);
+	const int32_t lengthsAndSplit = data[header + 1];
+	const int groundLength = lengthsAndSplit & 0xFF;
+	const bool inAir = point.y >= static_cast<float>(lengthsAndSplit >> 16);
+	const int first = data[header] + (inAir ? groundLength : 0);
+	const int length = inAir ? (lengthsAndSplit >> 8) & 0xFF : groundLength;
+	for (int entry = first; entry < first + length; ++entry)
+	{
+		lights.push_back((data[entry / 2] >> ((entry % 2) * 16)) & 0xFFFF);
+	}
+	return lights;
+}
+
+static std::vector<LightGrid::Light> randomGridLights(std::mt19937& rng, int count, float spread, float maxHeight, float maxRange)
+{
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+	std::vector<LightGrid::Light> lights;
+	for (int i = 0; i < count; ++i)
+	{
+		LightGrid::Light light;
+		light.reach.apex = glm::vec3((unit(rng) - 0.5f) * spread, unit(rng) * maxHeight, (unit(rng) - 0.5f) * spread);
+		light.reach.direction = randomUnit(rng);
+		light.reach.range = maxRange * (0.2f + 0.8f * unit(rng));
+		light.reach.cosHalfAngle = (i % 2) ? -1.f : std::cos(glm::radians(10.f + 110.f * unit(rng)));
+		light.brightness = 0.1f + unit(rng);
+		lights.push_back(light);
+	}
+	return lights;
+}
+
+static void testLightGrid()
+{
+	std::mt19937 rng(5);
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+	LightGrid grid;
+	grid.build({}, testLowestGround);
+	check(grid.area().z == 0 && grid.area().w == 0 && grid.data().empty(), "light grid: it is empty without lights");
+
+	// The wider spread has more tiles than cells, so its cells are larger
+	for (const float spread : {3000.f, 40000.f})
+	{
+		const auto lights = randomGridLights(rng, spread > 10000.f ? 300 : 60, spread, 900.f, 500.f);
+		grid.build(lights, testLowestGround);
+		check((grid.cellSize() == 128) == (spread < 10000.f), "light grid: the cells are one tile wide, unless there would be too many");
+		int reached = 0;
+		int missed = 0;
+		int listed = 0;
+		int listedInReach = 0;
+		for (size_t i = 0; i < lights.size(); ++i)
+		{
+			for (int j = 0; j < 300; ++j)
+			{
+				const Cone& cone = lights[i].reach;
+				const glm::vec3 point = cone.apex + randomUnit(rng) * (cone.range * 0.99f * std::cbrt(unit(rng)));
+				const int column = static_cast<int>(std::floor(point.x / 128.f));
+				const int row = static_cast<int>(std::floor(-point.z / 128.f));
+				if (!coneContains(cone, point) || point.y < static_cast<float>(testLowestGround(column, row, 1)))
+				{
+					continue;
+				}
+				++reached;
+				const auto found = lightsAt(grid.area(), grid.cellSize(), grid.data(), point);
+				missed += std::count(found.begin(), found.end(), static_cast<int>(i)) == 1 ? 0 : 1;
+				for (const int light : found)
+				{
+					++listed;
+					listedInReach += coneContains(lights[light].reach, point) ? 1 : 0;
+				}
+			}
+		}
+		check(reached > 3000, "light grid: enough points are lit for the next checks to mean something");
+		check(missed == 0, "light grid: every light that reaches a point is in that point's list, once");
+		check(listedInReach * 3 > listed, "light grid: a good share of the lights in a list reach the point");
+	}
+}
+
+static void testGroundAndAirLists()
+{
+	LightGrid::Light lamp;
+	lamp.reach.apex = glm::vec3(64.f, 50.f, -64.f);
+	lamp.reach.range = 300.f;
+	LightGrid::Light shell = lamp;
+	shell.reach.apex.y = 900.f;
+	LightGrid grid;
+	grid.build({lamp, shell}, [](int32_t, int32_t, int32_t) { return 0; });
+	const auto at = [&](float height) { return lightsAt(grid.area(), grid.cellSize(), grid.data(), glm::vec3(64.f, height, -64.f)); };
+	check(at(0.f) == std::vector<int>{0}, "light grid: a light high in the air is not in the ground list");
+	check(at(static_cast<float>(LightGrid::groundListHeight)) == std::vector<int>({0, 1}), "light grid: the air list has every light that reaches above the split");
+	check(at(-50.f) == std::vector<int>{0}, "light grid: the ground list has no bottom");
+}
+
+static void testLightGridUnderLoad()
+{
+	std::mt19937 rng(6);
+	auto lights = randomGridLights(rng, 2048, 20000.f, 300.f, 1500.f);
+	// Dim enough to rank below every other light that reaches the same cells, except for one
+	for (int i = 0; i < 40; ++i)
+	{
+		lights[i].reach.apex = glm::vec3(1000.f, 100.f, -1000.f);
+		lights[i].reach.cosHalfAngle = -1.f;
+		lights[i].reach.range = 200.f;
+		lights[i].brightness = (i == 17) ? 50.f : 0.001f;
+	}
+	LightGrid grid;
+	grid.build(lights, testLowestGround);
+	check(grid.data().size() <= LightGrid::maxDataInts, "light grid under load: the data fits in the smallest buffer texture");
+	const auto found = lightsAt(grid.area(), grid.cellSize(), grid.data(), glm::vec3(1000.f, 100.f, -1000.f));
+	check(!found.empty() && found.size() <= LightGrid::maxLightsPerList, "light grid under load: a list has a limit");
+	check(std::count(found.begin(), found.end(), 17) == 1, "light grid under load: a full list keeps its brightest light");
+
+	size_t emptyLists = 0;
+	size_t entries = 0;
+	for (int i = 0; i < 2000; ++i)
+	{
+		std::uniform_real_distribution<float> spread(-9000.f, 9000.f);
+		const size_t length = lightsAt(grid.area(), grid.cellSize(), grid.data(), glm::vec3(spread(rng), 100.f, spread(rng))).size();
+		emptyLists += length == 0 ? 1 : 0;
+		entries += length;
+	}
+	check(emptyLists == 0, "light grid under load: no part of the map goes dark");
+	check(entries > 2000, "light grid under load: the space is used");
+}
+
 static void testOutsideView()
 {
 	const Camera camera = makeCamera();
@@ -543,6 +726,10 @@ int main()
 	gfx_api::setActiveLightCapacity(capacity);
 
 	testConeBounds();
+	testOutsideCone();
+	testLightGrid();
+	testGroundAndAirLists();
+	testLightGridUnderLoad();
 	testOutsideView();
 	testLightsBehindTheCamera();
 	testLightCloseToTheCamera();
