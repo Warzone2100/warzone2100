@@ -174,7 +174,7 @@ static WzText droidText;
 
 static gfx_api::buffer* pScreenTriangleVBO = nullptr;
 /// Lighting managers, owned here and kept across frames (see the selection in drawTiles' caller)
-static std::unique_ptr<renderingNew::LightingManager> perPixelLightingManager;
+static std::unique_ptr<renderingRemastered::LightingManager> perPixelLightingManager;
 static std::unique_ptr<rendering1999::LightingManager> lightmapLightingManager;
 
 
@@ -1198,7 +1198,7 @@ void draw3DScene()
 		{
 			if (!perPixelLightingManager)
 			{
-				perPixelLightingManager = std::make_unique<renderingNew::LightingManager>();
+				perPixelLightingManager = std::make_unique<renderingRemastered::LightingManager>();
 			}
 			setLightingManager(perPixelLightingManager.get());
 		}
