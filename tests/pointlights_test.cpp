@@ -300,7 +300,7 @@ static std::array<glm::vec4, 3> uploadedLight(const LightManager& manager, size_
 		return {lights[index * 3], lights[index * 3 + 1], lights[index * 3 + 2]};
 	}
 	const auto& buckets = manager.getPointLightBuckets();
-	return {buckets.positionAndRange[index], buckets.colorAndIntensity[index], buckets.directionAndCos[index]};
+	return {buckets.positionAndInverseRangeSq[index], buckets.colorAndIntensity[index], buckets.coneAxisAndOffset[index]};
 }
 
 /// The light's index in the uploaded list, or -1
@@ -757,9 +757,18 @@ static void testUploadLayout()
 	LightManager manager;
 	run(manager, {cone}, camera);
 	const auto uploaded = uploadedLight(manager, 0);
-	check(uploaded[0] == glm::vec4(100.f, 40.f, -600.f, 350.f), "upload: the first vec4 is the position and the range");
+	check(glm::vec3(uploaded[0]) == glm::vec3(100.f, 40.f, -600.f), "upload: the first vec4 starts with the position");
+	check(std::abs(uploaded[0].w * 350.f * 350.f - 1.f) < 1e-5f, "upload: the first vec4 ends with the inverse of the squared range");
 	check(uploaded[1].w == cone.intensity, "upload: the second vec4 ends with the intensity");
-	check(uploaded[2].w == cone.cosOuter, "upload: the third vec4 ends with the cosine of the cone");
+	const auto insideCone = [&uploaded](float degrees) {
+		const glm::vec3 direction(std::cos(glm::radians(degrees)), std::sin(glm::radians(degrees)), 0.f);
+		return glm::dot(direction, glm::vec3(uploaded[2])) + uploaded[2].w;
+	};
+	check(std::abs(insideCone(60.f)) < 1e-5f, "upload: a cone is dark from its rim");
+	check(std::abs(insideCone(glm::degrees(std::acos(0.75f))) - 1.f) < 1e-5f, "upload: a cone is fully lit from halfway between the cosines of its rim and its axis");
+
+	run(manager, {makeLight(100, 40, -600, 350)}, camera);
+	check(uploadedLight(manager, 0)[2] == glm::vec4(0.f, 0.f, 0.f, 1.f), "upload: a light without a cone is lit the same in every direction");
 }
 
 int main()
