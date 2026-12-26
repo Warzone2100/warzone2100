@@ -65,6 +65,9 @@ float cascadeSplitLambda = 0.3f;
 // Fraction of the shadow range. Any further, and the first cascade may not contain everything closer to the camera.
 constexpr float MAX_FIRST_CASCADE_START = 0.3f;
 
+// Fraction of the split depth. Must match WZ_SHADOW_CASCADE_BLEND in shadow_mapping.glsl.
+constexpr float CASCADE_BLEND = 0.1f;
+
 // Calculate split depths based on view camera frustum
 // Based on method presented in https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch10.html
 static float calculateSplitDepth(float minZ, float maxZ, float p)
@@ -157,7 +160,7 @@ void calculateShadowCascades(const iView *player, float terrainDistance, const g
 		bounds.radius = std::ceil(bounds.radius * 16.0f) / 16.0f;
 
 		output[iSplit].splitDepth = splitDepth;
-		cascadeStartDepth = splitDepth;
+		cascadeStartDepth = splitDepth * (1.f - CASCADE_BLEND);
 	}
 
 	// Extend every cascade as far toward the sun as the largest one, to include tall terrain and aircraft
