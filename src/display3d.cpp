@@ -106,6 +106,7 @@
 #include "corridor_map.h"
 #include "perfcounters.h"
 #include "cameratrace.h"
+#include "lightbench.h"
 #include "hud/hudconnection.h"
 #include "hud/hud.h"
 #include "hud/hudlayout.h"
@@ -1215,6 +1216,7 @@ void draw3DScene()
 
 	/* Finish moving the camera for this frame, then draw from where it is */
 	updateCameraForFrame();
+	lightbench::beginFrame();
 
 	/* Now, draw the terrain */
 	drawTiles(&playerPos, getCurrentLightingData(), getCurrentLightmapData(), getCurrentLightingManager());
@@ -1490,7 +1492,9 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 		lightScene.groundHeightAt = [](int32_t worldX, int32_t worldY) {
 			return map_Height(gameWorld.map, worldX, worldY);
 		};
+		lightbench::replaceLights(lightData);
 		lightManager.ComputeFrameData(lightData, lightmap, perspectiveViewMatrix, lightScene);
+		lightbench::recordLists(lightManager);
 
 		// Cleared here rather than at the top of the frame, so we can handle lights emitted while
 		// drawing (currently: muzzle flashes) which arrive after this point and would otherwise

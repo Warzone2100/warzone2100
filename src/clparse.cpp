@@ -62,6 +62,7 @@
 #include "seqdisp.h"
 #include "perfcounters.h"
 #include "cameratrace.h"
+#include "lightbench.h"
 
 #include <cwchar>
 
@@ -404,6 +405,7 @@ typedef enum
 	CLI_GAMESTATE_SAVEBEFOREMESSAGES,
 	CLI_GAMESTATE_SAVEWHENCOVERAGEPENDING,
 	CLI_PERFCOUNTERS,
+	CLI_LIGHTBENCH,
 	CLI_CAMERATRACE,
 	CLI_CAMERAAUTOPAN,
 	CLI_CAMERAHEIGHTSPRING,
@@ -545,6 +547,7 @@ static const struct poptOption *getOptionsTable()
 		{ "gamestate-check-coverage", POPT_ARG_STRING, CLI_GAMESTATE_CHECKCOVERAGE, "Test only: every given number of ticks, and before a harness save or rewind snapshot, check that every object's tile coverage matches a recompute from its current state", "ticks", true },
 		{ "gamestate-test-seed", POPT_ARG_STRING, CLI_GAMESTATE_TESTSEED, "Test only: seed the new game's random seed and the scripts' Math.random() from this number instead of the clock, so a run can be repeated", "seed", true },
 		{ "perfcounters", POPT_ARG_STRING, CLI_PERFCOUNTERS, N_("Write per-tick performance counters to the given CSV file"), N_("file") },
+		{ "lightbench", POPT_ARG_STRING, CLI_LIGHTBENCH, N_("Time a fixed set of point lights on the current map, write the results to the given CSV file, and quit"), N_("file") },
 		{ "cameratrace", POPT_ARG_STRING, CLI_CAMERATRACE, N_("Write a per-frame camera timing trace to the given CSV file"), N_("file") },
 		{ "cameraautopan", POPT_ARG_STRING, CLI_CAMERAAUTOPAN, N_("Drive the camera scroll input with a repeating move / coast / reverse pattern"), N_("lr,ud[,legSeconds[,idleSeconds]]") },
 		{ "cameraheightspring", POPT_ARG_STRING, CLI_CAMERAHEIGHTSPRING, N_("Override the camera height follower's spring constants"), N_("stiffness,damping") },
@@ -1185,6 +1188,14 @@ bool ParseCommandLine(int argc, const char * const *argv)
 				qFatal("Missing file path for --perfcounters");
 			}
 			perf::open(token);
+			break;
+		case CLI_LIGHTBENCH:
+			token = poptGetOptArg(poptCon);
+			if (token == nullptr)
+			{
+				qFatal("Missing file path for --lightbench");
+			}
+			lightbench::open(token);
 			break;
 		case CLI_CAMERATRACE:
 			token = poptGetOptArg(poptCon);
