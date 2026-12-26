@@ -82,8 +82,9 @@ struct LightingSceneInfo
 	std::function<int32_t(int32_t, int32_t)> groundHeightAt;
 };
 
-struct ILightingManager
+class ILightingManager
 {
+public:
 	struct PointLightBuckets
 	{
 		std::vector<glm::vec4> positions;
@@ -145,9 +146,9 @@ struct ILightingManager
 	//! Rebuilt from the buckets on demand (so zero cost while the uniform block transport is in use).
 	const FlatPointLightData& getFlatPointLightData();
 
-	protected:
-		PointLightBuckets currentPointLightBuckets;
-		FlatPointLightData currentFlatPointLightData;
+protected:
+	PointLightBuckets currentPointLightBuckets;
+	FlatPointLightData currentFlatPointLightData;
 };
 
 
@@ -162,8 +163,9 @@ namespace renderingRemastered
 	};
 
 	//! This lighting manager generate a proper PointLightBuckets for per pixel point lights
-	struct LightingManager final : ILightingManager
+	class LightingManager final : public ILightingManager
 	{
+	public:
 		void ComputeFrameData(const LightingData& data, LightMap& lightmap, const glm::mat4& worldViewProjectionMatrix, const LightingSceneInfo& scene) override;
 
 		struct CalculatedPointLight
