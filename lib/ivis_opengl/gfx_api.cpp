@@ -124,7 +124,7 @@ bool gfx_api::context::initialize(const gfx_api::backend_Impl_Factory& impl, int
 		gfx_api::light_capacity capacity;
 		if (current_backend_context->lightDataTransport() != gfx_api::data_buffer_transport::uniform_block)
 		{
-			capacity.maxLights = 512;
+			capacity.maxLights = 2048;
 			capacity.usesLightGrid = true;
 		}
 		gfx_api::setActiveLightCapacity(capacity);
