@@ -95,8 +95,8 @@ static std::vector<double> cpuMs;
 static std::vector<double> frameMs;
 static Clock::time_point lastFrameTime;
 static size_t lightsKept = 0;
-static size_t indexEntries = 0;
-static size_t bucketDimension = 0;
+static glm::ivec2 gridSize(0);
+static double lightsPerFragment = 0;
 static Clock::time_point listsStart;
 static std::vector<LIGHT> inViewLights;
 static std::vector<LIGHT> behindLights;
@@ -232,7 +232,7 @@ static void start()
 	fprintf(outFile, "# scene %" PRIu32 "x%" PRIu32 ", map %dx%d, light data in a %s, at most %zu lights\n",
 	        sceneSize.first, sceneSize.second, gameWorld.map.width, gameWorld.map.height,
 	        gfx_api::to_string(ctx.lightDataTransport()), capacity.maxLights);
-	fprintf(outFile, "lightsInView,lightsBehind,lightsKept,bucketGrid,lightsPerBucket,listsCpuMs,gpuMs,gpuMsP95,frameMs\n");
+	fprintf(outFile, "lightsInView,lightsBehind,lightsKept,grid,lightsPerFragment,listsCpuMs,gpuMs,gpuMsP95,frameMs\n");
 	started = true;
 }
 
@@ -250,10 +250,8 @@ static double percentile(std::vector<double> &samples, double fraction)
 static void writeRow()
 {
 	const Step &step = steps[currentStep];
-	const double buckets = static_cast<double>(std::max<size_t>(bucketDimension * bucketDimension, 1));
-	fprintf(outFile, "%zu,%zu,%zu,%zux%zu,%.1f,%.3f,%.3f,%.3f,%.3f\n",
-	        step.inView, step.behind, lightsKept, bucketDimension, bucketDimension,
-	        static_cast<double>(indexEntries) / buckets,
+	fprintf(outFile, "%zu,%zu,%zu,%dx%d,%.1f,%.3f,%.3f,%.3f,%.3f\n",
+	        step.inView, step.behind, lightsKept, gridSize.x, gridSize.y, lightsPerFragment,
 	        percentile(cpuMs, 0.5), percentile(gpuMs, 0.5), percentile(gpuMs, 0.95), percentile(frameMs, 0.5));
 	fflush(outFile);
 }
@@ -334,7 +332,36 @@ void replaceLights(LightingData &lightData)
 	listsStart = Clock::now();
 }
 
-void recordLists(const ILightingManager &lightManager)
+/// How many lights a fragment on the ground loops over, on average
+static double averageGroundListLength(const LightGrid &grid, const glm::mat4 &viewProjection, const glm::vec3 &cameraPosition)
+{
+	const glm::ivec4 &area = grid.area();
+	double lights = 0;
+	double screenArea = 0;
+	for (int y = 0; y < gameWorld.map.height; ++y)
+	{
+		for (int x = 0; x < gameWorld.map.width; ++x)
+		{
+			const glm::vec3 center(world_coord(x) + TILE_UNITS / 2, map_TileHeight(gameWorld.map, x, y), -(world_coord(y) + TILE_UNITS / 2));
+			const glm::vec4 clip = viewProjection * glm::vec4(center, 1.f);
+			if (clip.w <= 0.f || std::abs(clip.x) > clip.w || std::abs(clip.y) > clip.w)
+			{
+				continue;
+			}
+			const double tileScreenArea = std::max(cameraPosition.y - center.y, 0.f) / (clip.w * clip.w * clip.w);
+			screenArea += tileScreenArea;
+			const int column = (world_coord(x) / grid.cellSize()) - area.x;
+			const int row = (world_coord(y) / grid.cellSize()) - area.y;
+			if (column >= 0 && row >= 0 && column < area.z && row < area.w)
+			{
+				lights += tileScreenArea * (grid.data()[(row * area.z + column) * 2 + 1] & 0xFF);
+			}
+		}
+	}
+	return screenArea > 0 ? lights / screenArea : 0;
+}
+
+void recordLists(const ILightingManager &lightManager, const glm::mat4 &viewProjection, const LightingSceneInfo &scene)
 {
 	if (!started || !g_enabled)
 	{
@@ -345,10 +372,24 @@ void recordLists(const ILightingManager &lightManager)
 	{
 		cpuMs.push_back(std::chrono::duration<double, std::milli>(elapsed).count());
 	}
-	const auto &buckets = lightManager.getPointLightBuckets();
-	lightsKept = buckets.lightsUsed;
-	indexEntries = buckets.indexEntriesUsed;
-	bucketDimension = buckets.bucketDimensionUsed;
+	if (stepFrames < warmupFrames + measuredFrames)
+	{
+		return;
+	}
+	if (gfx_api::activeLightCapacity().usesLightGrid)
+	{
+		const auto &lights = lightManager.getPointLightGrid();
+		lightsKept = lights.lights.size() / 3;
+		gridSize = glm::ivec2(lights.grid.area().z, lights.grid.area().w);
+		lightsPerFragment = averageGroundListLength(lights.grid, viewProjection, scene.cameraPosition);
+	}
+	else
+	{
+		const auto &buckets = lightManager.getPointLightBuckets();
+		lightsKept = buckets.lightsUsed;
+		gridSize = glm::ivec2(static_cast<int>(buckets.bucketDimensionUsed));
+		lightsPerFragment = static_cast<double>(buckets.indexEntriesUsed) / (gridSize.x * gridSize.y);
+	}
 }
 
 } // namespace lightbench

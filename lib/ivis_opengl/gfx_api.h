@@ -1753,34 +1753,35 @@ namespace gfx_api
 	constexpr size_t max_lights = 128;
 	constexpr size_t max_indexed_lights = 512;
 	constexpr size_t bucket_dimension = 8;
-	// The largest grid any transport uses, and thus the length the C++ side reserves.
-	// The shader declares only the active dimension, and the upload is trimmed to match.
-	constexpr size_t max_bucket_dimension = 16;
 
 	/// How many lights the active transport can carry.
 	/// On the uniform block transport, this is equal to the constants above.
-	/// On buffer transports these are larger.
+	/// On buffer transports it is larger.
 	struct light_capacity
 	{
 		size_t maxLights = max_lights;
-		size_t maxIndexedLights = max_indexed_lights;
-		size_t bucketDimension = bucket_dimension;
+		bool usesLightGrid = false; ///< the shaders look lights up by map tile (buffer transports), not by screen bucket
 	};
 	const light_capacity& activeLightCapacity();
 	void setActiveLightCapacity(const light_capacity& capacity);
 
+	/// What the shaders need to find a fragment's list of lights:
+	/// - by its place on the screen: the start and the length of each bucket's list
+	/// - by its place on the map: LightGrid::area(), then LightGrid::cellSize()
+	using light_lookup_table = std::array<glm::ivec4, bucket_dimension * bucket_dimension>;
+
 	/// Bytes of a globals block that are actually in use.
-	/// Only the active part of the trailing bucket table counts, which is what lets the reservation be the largest grid.
+	/// Only the active part of the trailing light lookup counts.
 	template<typename T>
 	size_t globals_block_active_size()
 	{
-		const size_t dimension = activeLightCapacity().bucketDimension;
-		return offsetof(T, bucketOffsetAndSize) + dimension * dimension * sizeof(glm::ivec4);
+		const size_t entries = activeLightCapacity().usesLightGrid ? 2 : std::tuple_size<light_lookup_table>::value;
+		return offsetof(T, lightLookup) + entries * sizeof(glm::ivec4);
 	}
 
 	// Only change once per frame
 	// Declared and bound only on the uniform block transport - the other transports fetch these from a buffer.
-	// The bucket table they share lives in the per-pipeline globals.
+	// The light lookup lives in the per-pipeline globals.
 	struct PointLightsUniforms
 	{
 		std::array<glm::vec4, max_lights> PointLightsPositionAndRange;
@@ -1829,12 +1830,12 @@ namespace gfx_api
 		float additiveCoreBoost = 0.f;
 		float pad2 = 0.f;
 		glm::vec4 contactShadowUvScaleClamp{1.f, 1.f, 1.f, 1.f};
-		// The bucket table is last because its length follows the grid dimension, which may become variable.
+		// The light lookup is last because its length depends on the transport.
 		// (Anything placed after it would shift whenever that changed.)
-		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;
+		light_lookup_table lightLookup;
 	};
 	static_assert(offsetof(Draw3DShapeInstancedGlobalUniforms, contactShadowUvScaleClamp) % 16 == 0, "Instanced contact-shadow UV clamp must sit where std140 puts a vec4");
-	static_assert(offsetof(Draw3DShapeInstancedGlobalUniforms, bucketOffsetAndSize) % 16 == 0, "Instanced bucket table must sit where std140 puts it");
+	static_assert(offsetof(Draw3DShapeInstancedGlobalUniforms, lightLookup) % 16 == 0, "Instanced light lookup must sit where std140 puts it");
 
 	// Only change per mesh
 	struct Draw3DShapeInstancedPerMeshUniforms
@@ -1957,12 +1958,12 @@ namespace gfx_api
 		// bucketDimensionUsed begins 8 bytes into a 16-byte slot, so this int
 		// finishes that slot and the vec4 below starts where std140 puts it.
 		glm::vec4 contactShadowUvScaleClamp{1.f, 1.f, 1.f, 1.f};
-		// The bucket table is last because its length follows the grid dimension, which may become variable.
+		// The light lookup is last because its length depends on the transport.
 		// (Anything placed after it would shift whenever that changed.)
-		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;
+		light_lookup_table lightLookup;
 	};
 	static_assert(offsetof(TerrainCombinedUniforms, contactShadowUvScaleClamp) % 16 == 0, "Terrain contact-shadow UV clamp must sit where std140 puts a vec4");
-	static_assert(offsetof(TerrainCombinedUniforms, bucketOffsetAndSize) % 16 == 0, "Terrain bucket table must sit where std140 puts it");
+	static_assert(offsetof(TerrainCombinedUniforms, lightLookup) % 16 == 0, "Terrain light lookup must sit where std140 puts it");
 	static_assert(WZ_MAX_SHADOW_CASCADES <= 4, "Packing the ShadowMapCascadeSplits into a vec4 won't work...");
 
 	// position-only view of the TerrainDecalVertex buffer, for the tessellated shadow/depth map pass

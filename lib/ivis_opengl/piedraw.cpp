@@ -1806,7 +1806,7 @@ bool InstancedMeshRenderer::DrawAll(uint64_t currentGameFrame, const glm::mat4& 
 			pie_GetShaderTime(), static_cast<int>(dimension.first), static_cast<int>(dimension.second), gfx_api::context::get().getSceneMipLodBias(),
 			static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed), additiveCoreBoost, 0.f,
 			lighting.contactUvScaleClamp,
-			getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
+			getCurrentLightingManager().getLightLookup()
 		};
 		Draw3DShapes_Instanced(currentGameFrame, perFrameUniformsShaderOnce, globalUniforms, pointLights, lighting, drawParts, depthPassMode);
 	}

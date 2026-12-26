@@ -1492,9 +1492,20 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 		lightScene.groundHeightAt = [](int32_t worldX, int32_t worldY) {
 			return map_Height(gameWorld.map, worldX, worldY);
 		};
+		lightScene.lowestGround = [](int32_t tileX, int32_t tileY, int32_t tiles) {
+			int32_t lowest = map_TileHeight(gameWorld.map, tileX, tileY);
+			for (int32_t y = tileY; y <= tileY + tiles; ++y)
+			{
+				for (int32_t x = tileX; x <= tileX + tiles; ++x)
+				{
+					lowest = std::min(lowest, map_TileHeight(gameWorld.map, x, y));
+				}
+			}
+			return lowest;
+		};
 		lightbench::replaceLights(lightData);
 		lightManager.ComputeFrameData(lightData, lightmap, perspectiveViewMatrix, lightScene);
-		lightbench::recordLists(lightManager);
+		lightbench::recordLists(lightManager, perspectiveViewMatrix, lightScene);
 
 		// Cleared here rather than at the top of the frame, so we can handle lights emitted while
 		// drawing (currently: muzzle flashes) which arrive after this point and would otherwise
@@ -1525,13 +1536,14 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	}
 	else
 	{
-		// The arrays travel separately and the bucket table rides in each pipeline's globals,
+		// The lights and the grid travel separately and the grid's area rides in each pipeline's globals,
 		// so the pointLightsRef block has nothing left in it and is not declared at all.
 
-		const auto& flatLights = lightManager.getFlatPointLightData();
+		const auto& lightGrid = lightManager.getPointLightGrid();
+		const auto& gridData = lightGrid.grid.data();
 		gfx_api::context::get().upload_light_data(
-			flatLights.lights.data(), flatLights.lights.size() * sizeof(glm::vec4),
-			flatLights.indices.data(), flatLights.indices.size() * sizeof(int32_t));
+			lightGrid.lights.data(), lightGrid.lights.size() * sizeof(glm::vec4),
+			gridData.data(), gridData.size() * sizeof(int32_t));
 	}
 
 	// prepare terrain for drawing

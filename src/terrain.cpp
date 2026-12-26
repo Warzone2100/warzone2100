@@ -2058,7 +2058,7 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0,
 		lighting.contactUvScaleClamp,
-		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
+		getCurrentLightingManager().getLightLookup()
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::TerrainCombinedUniforms>());
 	PSO::get().template set_uniforms_at<1>(pointLights);
@@ -2111,7 +2111,7 @@ static void drawTerrainCombinedTessImpl(const glm::mat4 &ModelViewProjection, co
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0,
 		lighting.contactUvScaleClamp,
-		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
+		getCurrentLightingManager().getLightLookup()
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::TerrainCombinedUniforms>());
 	PSO::get().template set_uniforms_at<1>(pointLights);
@@ -2504,7 +2504,7 @@ void drawWaterHighImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& vi
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0, 0.f,
 		lighting.contactUvScaleClamp,
-		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
+		getCurrentLightingManager().getLightLookup()
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::constant_buffer_type<SHADER_WATER_HIGH>>());
 	PSO::get().template set_uniforms_at<1>(pointLights);
