@@ -31,9 +31,13 @@ ClipSpaceBounds clipSpaceBoundsOfBoundingBox(const glm::mat4& worldViewProjectio
 	bounds.minimum = glm::vec3(inf);
 	bounds.maximum = glm::vec3(-inf);
 
-	for (size_t i = 0, end = worldSpaceBoundingBox.size(); i < end; i++)
+	for (int corner = 0; corner < 8; ++corner)
 	{
-		const glm::vec4 clipPos = worldViewProjectionMatrix * glm::vec4(worldSpaceBoundingBox[i], 1.f);
+		const glm::vec3 position(
+			(corner & 1) ? worldSpaceBoundingBox.maximum.x : worldSpaceBoundingBox.minimum.x,
+			(corner & 2) ? worldSpaceBoundingBox.maximum.y : worldSpaceBoundingBox.minimum.y,
+			(corner & 4) ? worldSpaceBoundingBox.maximum.z : worldSpaceBoundingBox.minimum.z);
+		const glm::vec4 clipPos = worldViewProjectionMatrix * glm::vec4(position, 1.f);
 		if (!(clipPos.w > 0.f))
 		{
 			// the box reaches the eye plane, so treat it as covering the whole region

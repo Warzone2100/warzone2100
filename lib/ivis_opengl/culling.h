@@ -24,7 +24,12 @@
 #include <glm/glm.hpp>
 #include <algorithm>
 
-using BoundingBox = std::array<glm::vec3, 8>;
+/// Axis aligned, in world space
+struct BoundingBox
+{
+	glm::vec3 minimum = glm::vec3(0.f);
+	glm::vec3 maximum = glm::vec3(0.f);
+};
 
 /// Axis aligned extent of a clip space bounding box
 struct ClipSpaceBounds

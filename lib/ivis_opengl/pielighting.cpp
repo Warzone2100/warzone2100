@@ -83,37 +83,12 @@ LightMap& getCurrentLightmapData()
 	return lightmap;
 }
 
-namespace {
-	BoundingBox getLightBoundingBox(const LIGHT& light)
-	{
-		glm::vec3 center = light.position;
-		center.z *= -1.f;
-		float range = light.range;
-		glm::vec3 horizontal(1.0f, 0.f, 0.f);
-		glm::vec3 vertical(0.f, 1.0f, 0.f);
-		glm::vec3 forward(0.f, 0.f, 1.0f);
-
-		auto horizRange = horizontal * range;
-		auto verticalRange = vertical * range;
-		auto forwardRange = forward * range;
-
-		auto centerMinusHorizRange = center - horizRange;
-		auto centerPlusHorizRange = center + horizRange;
-		auto verticalRangeMinusForwardRange = verticalRange - forwardRange;
-		auto verticalRangePlusForwardRange = verticalRange + forwardRange;
-
-		return BoundingBox{
-			centerMinusHorizRange - verticalRangeMinusForwardRange,
-			centerMinusHorizRange - verticalRangePlusForwardRange,
-			centerMinusHorizRange + verticalRangeMinusForwardRange,
-			centerMinusHorizRange + verticalRangePlusForwardRange,
-			centerPlusHorizRange - verticalRangeMinusForwardRange,
-			centerPlusHorizRange - verticalRangePlusForwardRange,
-			centerPlusHorizRange + verticalRangeMinusForwardRange,
-			centerPlusHorizRange + verticalRangePlusForwardRange
-		};
-	}
-
+//! In world space (z negated)
+static BoundingBox getLightBoundingBox(const LIGHT& light)
+{
+	const glm::vec3 center(light.position.x, light.position.y, -light.position.z);
+	const glm::vec3 reach(static_cast<float>(light.range));
+	return {center - reach, center + reach};
 }
 
 /* The shift on a world coordinate to get the tile coordinate */
