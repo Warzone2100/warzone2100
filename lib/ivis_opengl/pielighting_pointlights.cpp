@@ -160,10 +160,14 @@ static float pointLightLocalImportance(const renderingRemastered::LightingManage
 	{
 		return 0.f;
 	}
+	if (std::isinf(radiusX) || std::isinf(radiusY))
+	{
+		// The light reaches the eye plane, so it has no center on screen to measure from
+		return light.importance;
+	}
 	const float offsetX = (regionCentreX - (lo.x + hi.x) * 0.5f) / radiusX;
 	const float offsetY = (regionCentreY - (lo.y + hi.y) * 0.5f) / radiusY;
 	const float normalisedDistance = std::sqrt(offsetX * offsetX + offsetY * offsetY);
-	// infinite radius lands at 1, so such a light keeps its full score everywhere
 	return light.importance * std::max(0.f, 1.f - normalisedDistance);
 }
 
