@@ -148,8 +148,9 @@ static inline bool isShadowMappingEnabled()
 	return (shadows && shadowMode == ShadowMode::Shadow_Mapping);
 }
 
-static void refreshShadowShaders()
+static bool refreshShadowShaders()
 {
+	bool success = true;
 	if (gfx_api::context::isInitialized())
 	{
 		auto shadowConstants = gfx_api::context::get().getShadowConstants();
@@ -167,11 +168,12 @@ static void refreshShadowShaders()
 
 		// Preserve existing shadowFilterSize
 
-		gfx_api::context::get().setShadowConstants(shadowConstants);
+		success = gfx_api::context::get().setShadowConstants(shadowConstants);
 
 		// Trigger depth pass buffer free / rebuild if needed
-		gfx_api::context::get().setDepthPassProperties(actualNumCascadesAndPasses, gfx_api::context::get().getDepthPassDimensions(0));
+		success = gfx_api::context::get().setDepthPassProperties(actualNumCascadesAndPasses, gfx_api::context::get().getDepthPassDimensions(0)) && success;
 	}
+	return success;
 }
 
 void pie_setShadows(bool drawShadows)
@@ -250,8 +252,14 @@ bool pie_setShadowCascades(uint32_t newValue)
 	{
 		return true;
 	}
+	const uint32_t previousValue = numShadowCascades;
 	numShadowCascades = newValue;
-	refreshShadowShaders();
+	if (!refreshShadowShaders())
+	{
+		numShadowCascades = previousValue;
+		refreshShadowShaders();
+		return false;
+	}
 	return true;
 }
 
