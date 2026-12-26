@@ -25,19 +25,8 @@ float pointLightConeFactor(vec3 toFragment, vec4 directionAndCos)
 	return smoothstep(cosOuter, cosInner, alignment);
 }
 
-vec4 processPointLight(vec3 WorldFragPos, vec3 fragNormal, vec3 surfaceNormal, vec3 viewVector, vec4 albedo, float gloss, vec3 pointLightWorldPosition, float pointLightEnergy, vec3 pointLightColor, float pointLightIntensity, vec4 pointLightDirectionAndCos)
+vec4 processPointLight(vec3 pointLightVector, float distanceSq, float rangeSq, vec3 fragNormal, vec3 surfaceNormal, vec3 viewVector, vec4 albedo, float gloss, vec3 pointLightColor, float pointLightIntensity, vec4 pointLightDirectionAndCos)
 {
-	vec3 pointLightVector = pointLightWorldPosition - WorldFragPos;
-
-	// Past the light's reach the attenuation below is zero, so return early before paying the cost for the calculations.
-	// Every caller takes only the color from this, so leaving with a zero alpha costs nothing.
-	float distanceSq = dot(pointLightVector, pointLightVector);
-	float rangeSq = pointLightEnergy * pointLightEnergy;
-	if (distanceSq >= rangeSq)
-	{
-		return vec4(0.f);
-	}
-
 	float inverseDistance = inversesqrt(max(distanceSq, 1e-8f));
 	vec3 lightToFragment = -pointLightVector * inverseDistance;
 	vec3 pointLightDir = pointLightVector * inverseDistance;
@@ -92,12 +81,12 @@ vec4 processPointLight(vec3 WorldFragPos, vec3 fragNormal, vec3 surfaceNormal, v
 uniform samplerBuffer lightDataBuffer;
 uniform isamplerBuffer lightIndexBuffer;
 
-vec4 wzLightPosition(int lightIndex)
+vec4 wzLightPositionAndRange(int lightIndex)
 {
 	return texelFetch(lightDataBuffer, lightIndex * 3);
 }
 
-vec4 wzLightColorAndEnergy(int lightIndex)
+vec4 wzLightColorAndIntensity(int lightIndex)
 {
 	return texelFetch(lightDataBuffer, lightIndex * 3 + 1);
 }
@@ -117,12 +106,12 @@ int wzLightIndex(int entryInLightList)
 layout(std430, set = WZ_LIGHT_DATA_SET, binding = 14) readonly buffer lightData { vec4 lights[]; };
 layout(std430, set = WZ_LIGHT_DATA_SET, binding = 15) readonly buffer lightIndexData { int lightIndices[]; };
 
-vec4 wzLightPosition(int lightIndex)
+vec4 wzLightPositionAndRange(int lightIndex)
 {
 	return lights[lightIndex * 3];
 }
 
-vec4 wzLightColorAndEnergy(int lightIndex)
+vec4 wzLightColorAndIntensity(int lightIndex)
 {
 	return lights[lightIndex * 3 + 1];
 }
@@ -137,14 +126,14 @@ int wzLightIndex(int entryInLightList)
 	return lightIndices[entryInLightList];
 }
 #else
-vec4 wzLightPosition(int lightIndex)
+vec4 wzLightPositionAndRange(int lightIndex)
 {
-	return PointLightsPosition[lightIndex];
+	return PointLightsPositionAndRange[lightIndex];
 }
 
-vec4 wzLightColorAndEnergy(int lightIndex)
+vec4 wzLightColorAndIntensity(int lightIndex)
 {
-	return PointLightsColorAndEnergy[lightIndex];
+	return PointLightsColorAndIntensity[lightIndex];
 }
 
 vec4 wzLightDirectionAndCos(int lightIndex)
@@ -180,13 +169,20 @@ vec4 iterateOverAllPointLights(
 	{
 		int entryInLightList = bucketOffsetAndSize[bucketId].x + i;
 		int lightIndex = wzLightIndex(entryInLightList);
-		vec4 position = wzLightPosition(lightIndex);
-		vec4 colorAndEnergy = wzLightColorAndEnergy(lightIndex);
+		vec4 positionAndRange = wzLightPositionAndRange(lightIndex);
+		vec3 pointLightVector = positionAndRange.xyz * vec3(1., 1., -1.) - WorldFragPos;
+		// Past the light's reach the attenuation is zero, so skip it before paying for the other fetches and calculations.
+		float distanceSq = dot(pointLightVector, pointLightVector);
+		float rangeSq = positionAndRange.w * positionAndRange.w;
+		if (distanceSq >= rangeSq)
+		{
+			continue;
+		}
+		vec4 colorAndIntensity = wzLightColorAndIntensity(lightIndex);
 		vec4 directionAndCos = wzLightDirectionAndCos(lightIndex);
 		// The cone direction arrives in the same space as the position, so it gets the same flip
 		directionAndCos.xyz *= vec3(1.f, 1.f, -1.f);
-		vec3 tmp = position.xyz * vec3(1., 1., -1.);
-		light += processPointLight(WorldFragPos, fragNormal, surfaceNormal, viewVector, albedo, gloss, tmp, colorAndEnergy.w, colorAndEnergy.xyz, position.w, directionAndCos);
+		light += processPointLight(pointLightVector, distanceSq, rangeSq, fragNormal, surfaceNormal, viewVector, albedo, gloss, colorAndIntensity.rgb, colorAndIntensity.w, directionAndCos);
 	}
 	// Instead of clipping, scale the whole sum back by its strongest channel - which caps the brightness and leaves the color in a more reasonable place.
 	float peak = max(max(light.r, light.g), light.b);

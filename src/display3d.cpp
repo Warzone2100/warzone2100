@@ -1509,12 +1509,12 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	{
 		gfx_api::PointLightsUniforms pointLightUniforms = {};
 		// Since capacity is sized to match the uniform block max in this case, we copy the whole thing.
-		ASSERT(bucketLight.positions.size() == gfx_api::max_lights
+		ASSERT(bucketLight.positionAndRange.size() == gfx_api::max_lights
 			&& bucketLight.light_index.size() == gfx_api::max_indexed_lights,
 			"Light capacity (%zu, %zu) does not match the block on the uniform block transport",
-			bucketLight.positions.size(), bucketLight.light_index.size());
-		std::copy_n(bucketLight.positions.begin(), gfx_api::max_lights, pointLightUniforms.PointLightsPosition.begin());
-		std::copy_n(bucketLight.colorAndEnergy.begin(), gfx_api::max_lights, pointLightUniforms.PointLightsColorAndEnergy.begin());
+			bucketLight.positionAndRange.size(), bucketLight.light_index.size());
+		std::copy_n(bucketLight.positionAndRange.begin(), gfx_api::max_lights, pointLightUniforms.PointLightsPositionAndRange.begin());
+		std::copy_n(bucketLight.colorAndIntensity.begin(), gfx_api::max_lights, pointLightUniforms.PointLightsColorAndIntensity.begin());
 		std::copy_n(bucketLight.directionAndCos.begin(), gfx_api::max_lights, pointLightUniforms.PointLightsDirectionAndCos.begin());
 		std::copy_n(bucketLight.light_index.begin(), gfx_api::max_indexed_lights, pointLightUniforms.indexed_lights.begin());
 		pointLightsRef = gfx_api::context::get().upload_frame_uniform(pointLightUniforms);

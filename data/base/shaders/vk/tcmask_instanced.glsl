@@ -50,8 +50,8 @@ layout(std140, set = 1, binding = 0) uniform meshuniforms
 // An empty block is not legal, so the whole declaration goes rather than its contents.
 #if WZ_LIGHT_TRANSPORT == 0
 layout(std140, set = 2, binding = 0) uniform pointlights {
-	vec4 PointLightsPosition[WZ_MAX_POINT_LIGHTS];
-	vec4 PointLightsColorAndEnergy[WZ_MAX_POINT_LIGHTS];
+	vec4 PointLightsPositionAndRange[WZ_MAX_POINT_LIGHTS];
+	vec4 PointLightsColorAndIntensity[WZ_MAX_POINT_LIGHTS];
 	vec4 PointLightsDirectionAndCos[WZ_MAX_POINT_LIGHTS];
 	ivec4 PointLightsIndex[WZ_MAX_INDEXED_POINT_LIGHTS];
 };
