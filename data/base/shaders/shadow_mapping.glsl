@@ -19,48 +19,14 @@ float wzApplyContactVisibility(float sunVisibility)
 #endif
 }
 
-float getShadowVisibility(vec3 fragPosModelSpace, vec3 fragPosViewSpace, float NdotL, float offset)
+// Must match CASCADE_BLEND in shadowcascades.cpp
+#define WZ_SHADOW_CASCADE_BLEND 0.1
+
+#if WZ_SHADOW_MODE != 0 && WZ_SHADOW_FILTER_SIZE != 0
+float getShadowCascadeVisibility(int cascadeIndex, vec3 fragPosModelSpace, float bias)
 {
-#if WZ_SHADOW_MODE == 0 || WZ_SHADOW_FILTER_SIZE == 0
-	// no shadow-mapping
-	return wzApplyContactVisibility(1.0);
-#else
-	// Shadow Mapping
-
-	float depthValue = abs(fragPosViewSpace.z); // linear, like the splits
-
-	int cascadeIndex = 0;
-//	for (int i = 0; i < WZ_SHADOW_CASCADES_COUNT - 1; ++i)
-//	{
-//		if (depthValue >= ShadowMapCascadeSplits[i])
-//		{
-//			cascadeIndex = i + 1;
-//		}
-//	}
-	// unrolled loop, using vec4 swizzles
-#if WZ_SHADOW_CASCADES_COUNT > 1
-	if (depthValue >= ShadowMapCascadeSplits.x)
-	{
-		cascadeIndex = 1;
-	}
-#endif
-#if WZ_SHADOW_CASCADES_COUNT > 2
-	if (depthValue >= ShadowMapCascadeSplits.y)
-	{
-		cascadeIndex = 2;
-	}
-#endif
-#if WZ_SHADOW_CASCADES_COUNT > 3
-	if (depthValue >= ShadowMapCascadeSplits.z)
-	{
-		cascadeIndex = 3;
-	}
-#endif
-
 	vec4 shadowPos = ShadowMapMVPMatrix[cascadeIndex] * vec4(fragPosModelSpace, 1.0);
 	vec3 pos = shadowPos.xyz / shadowPos.w;
-
-	float bias = (sqrt(1.0 - NdotL*NdotL) / NdotL) * offset; // should be faster than tan(acos(NdotL))
 
 #if WZ_SHADOW_MODE == 1
 
@@ -224,7 +190,65 @@ float getShadowVisibility(vec3 fragPosModelSpace, vec3 fragPosViewSpace, float N
 #endif
 // end WZ_SHADOW_MODE == 2
 
-	visibility = clamp(visibility, 0.5, 1.0); //to-do: min value must be the value of final ambient component
+	return clamp(visibility, 0.5, 1.0); //to-do: min value must be the value of final ambient component
+}
+#endif
+
+float getShadowVisibility(vec3 fragPosModelSpace, vec3 fragPosViewSpace, float NdotL, float offset)
+{
+#if WZ_SHADOW_MODE == 0 || WZ_SHADOW_FILTER_SIZE == 0
+	// no shadow-mapping
+	return wzApplyContactVisibility(1.0);
+#else
+	// Shadow Mapping
+
+	float depthValue = abs(fragPosViewSpace.z); // linear, like the splits
+
+	int cascadeIndex = 0;
+	float splitDepth = ShadowMapCascadeSplits.x;
+//	for (int i = 0; i < WZ_SHADOW_CASCADES_COUNT - 1; ++i)
+//	{
+//		if (depthValue >= ShadowMapCascadeSplits[i])
+//		{
+//			cascadeIndex = i + 1;
+//		}
+//	}
+	// unrolled loop, using vec4 swizzles
+#if WZ_SHADOW_CASCADES_COUNT > 1
+	if (depthValue >= ShadowMapCascadeSplits.x)
+	{
+		cascadeIndex = 1;
+		splitDepth = ShadowMapCascadeSplits.y;
+	}
+#endif
+#if WZ_SHADOW_CASCADES_COUNT > 2
+	if (depthValue >= ShadowMapCascadeSplits.y)
+	{
+		cascadeIndex = 2;
+		splitDepth = ShadowMapCascadeSplits.z;
+	}
+#endif
+#if WZ_SHADOW_CASCADES_COUNT > 3
+	if (depthValue >= ShadowMapCascadeSplits.z)
+	{
+		cascadeIndex = 3;
+	}
+#endif
+
+	float bias = (sqrt(1.0 - NdotL*NdotL) / NdotL) * offset; // should be faster than tan(acos(NdotL))
+
+	float visibility = getShadowCascadeVisibility(cascadeIndex, fragPosModelSpace, bias);
+
+#if WZ_SHADOW_CASCADES_COUNT > 1
+	int nextCascadeIndex = min(cascadeIndex + 1, WZ_SHADOW_CASCADES_COUNT - 1);
+	float blendStart = splitDepth * (1.0 - WZ_SHADOW_CASCADE_BLEND);
+	float nextCascadeWeight = (nextCascadeIndex > cascadeIndex) ? clamp((depthValue - blendStart) / (splitDepth - blendStart), 0.0, 1.0) : 0.0;
+	if (nextCascadeWeight > 0.0)
+	{
+		visibility = mix(visibility, getShadowCascadeVisibility(nextCascadeIndex, fragPosModelSpace, bias), nextCascadeWeight);
+	}
+#endif
+
 	return wzApplyContactVisibility(visibility);
 #endif
 }
