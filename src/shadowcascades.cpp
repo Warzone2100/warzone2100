@@ -45,6 +45,7 @@
 */
 
 #include "shadowcascades.h"
+#include "display.h"
 #include "display3d.h"
 #include "lib/framework/profiling.h"
 #include "lib/framework/fixedpoint.h"
@@ -56,7 +57,22 @@
 #include <glm/gtx/transform.hpp>
 #include <glm/gtx/matrix_interpolation.hpp>
 
+#include <algorithm>
+#include <cmath>
+
 float cascadeSplitLambda = 0.3f;
+
+// Fraction of the shadow range. Any further, and the first cascade may not contain everything closer to the camera.
+constexpr float MAX_FIRST_CASCADE_START = 0.3f;
+
+// Calculate split depths based on view camera frustum
+// Based on method presented in https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch10.html
+static float calculateSplitDepth(float minZ, float maxZ, float p)
+{
+	const float logDepth = minZ * std::pow(maxZ / minZ, p);
+	const float uniformDepth = minZ + (maxZ - minZ) * p;
+	return cascadeSplitLambda * (logDepth - uniformDepth) + uniformDepth;
+}
 
 void calculateShadowCascades(const iView *player, float terrainDistance, const glm::mat4& baseViewMatrix, const glm::vec3& lightInvDir, size_t SHADOW_MAP_CASCADE_COUNT, std::vector<Cascade>& output)
 {
@@ -64,89 +80,95 @@ void calculateShadowCascades(const iView *player, float terrainDistance, const g
 	output.clear();
 	output.resize(SHADOW_MAP_CASCADE_COUNT);
 
-	float pitch = UNDEG(-player->r.x);
-
-	float adjustedZFar = static_cast<float>((pow((1.57f - pitch) / 1.57f, 0.9f) * 4000.f) + 2000.f + terrainDistance);
-
-	std::vector<float> cascadeSplits(SHADOW_MAP_CASCADE_COUNT, 0.f);
-
-	float nearClip = 330.f;
-
-	float farClip = adjustedZFar; //pie_GetPerspectiveZFar();
-	float clipRange = farClip - nearClip;
-
-	float minZ = nearClip;
-	float maxZ = nearClip + clipRange;
-
-	float range = maxZ - minZ;
-	float ratio = maxZ / minZ;
-
-	// Calculate split depths based on view camera frustum
-	// Based on method presented in https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch10.html
-	for (uint32_t i = 0; i < SHADOW_MAP_CASCADE_COUNT; i++) {
-		float p = (i + 1) / static_cast<float>(SHADOW_MAP_CASCADE_COUNT);
-		float log = minZ * std::pow(ratio, p);
-		float uniform = minZ + range * p;
-		float d = cascadeSplitLambda * (log - uniform) + uniform;
-		cascadeSplits[i] = (d - nearClip) / clipRange;
+	if (SHADOW_MAP_CASCADE_COUNT == 0)
+	{
+		return;
 	}
 
-	// Calculate orthographic projection matrix for each cascade
-	float lastSplitDist = 0.0;
-	for (uint32_t iSplit = 0; iSplit < SHADOW_MAP_CASCADE_COUNT; iSplit++)
+	const float pitch = UNDEG(-player->r.x);
+
+	const float nearClip = pie_getPerspectiveZClose();
+	const float farClip = static_cast<float>((pow((1.57f - pitch) / 1.57f, 0.9f) * 4000.f) + 2000.f + terrainDistance);
+	const float clipRange = farClip - nearClip;
+
+	glm::vec3 frustumCorners[8] = {
+		glm::vec3(-1.0f,  1.0f, -1.0f), // opengl
+		glm::vec3( 1.0f,  1.0f, -1.0f),
+		glm::vec3( 1.0f, -1.0f, -1.0f),
+		glm::vec3(-1.0f, -1.0f, -1.0f),
+		glm::vec3(-1.0f,  1.0f,  1.0f),
+		glm::vec3( 1.0f,  1.0f,  1.0f),
+		glm::vec3( 1.0f, -1.0f,  1.0f),
+		glm::vec3(-1.0f, -1.0f,  1.0f),
+	};
+
+	// Project frustum corners into world space
+	const glm::mat4 invCam = glm::inverse(pie_PerspectiveGetConstrained(nearClip, farClip) * (/*glm::translate(glm::vec3(0.f, 0.f, -distance)) * */ baseViewMatrix * glm::translate(glm::vec3(-player->p.x, 0, player->p.z))));
+	for (auto& corner : frustumCorners)
 	{
-		float splitDist = cascadeSplits[iSplit];
+		const glm::vec4 invCorner = invCam * glm::vec4(corner, 1.0f);
+		corner = invCorner / invCorner.w;
+	}
 
-		glm::vec3 frustumCorners[8] = {
-			glm::vec3(-1.0f,  1.0f, -1.0f), // opengl
-			glm::vec3( 1.0f,  1.0f, -1.0f),
-			glm::vec3( 1.0f, -1.0f, -1.0f),
-			glm::vec3(-1.0f, -1.0f, -1.0f),
-			glm::vec3(-1.0f,  1.0f,  1.0f),
-			glm::vec3( 1.0f,  1.0f,  1.0f),
-			glm::vec3( 1.0f, -1.0f,  1.0f),
-			glm::vec3(-1.0f, -1.0f,  1.0f),
-		};
+	// Closest visible ground, leaving room for structures and hills
+	// (relative to the camera, so that cascades keep their size when moving over uneven terrain)
+	const float closestGroundHeight = static_cast<float>(player->p.y) - (CAMERA_PIVOT_HEIGHT / 2);
+	float firstCascadeStart = MAX_FIRST_CASCADE_START;
+	for (size_t i = 0; i < 4; ++i)
+	{
+		const float drop = frustumCorners[i].y - frustumCorners[i + 4].y;
+		if (drop > 0.f)
+		{
+			firstCascadeStart = std::min(firstCascadeStart, (frustumCorners[i].y - closestGroundHeight) / drop);
+		}
+	}
+	const float shadowsNear = nearClip + std::max(firstCascadeStart, 0.f) * clipRange;
 
-		// Project frustum corners into world space
-		glm::mat4 invCam = glm::inverse(pie_PerspectiveGetConstrained(nearClip, adjustedZFar) * (/*glm::translate(glm::vec3(0.f, 0.f, -distance)) * */ baseViewMatrix * glm::translate(glm::vec3(-player->p.x, 0, player->p.z))));
-		for (uint32_t i = 0; i < 8; i++) {
-			glm::vec4 invCorner = invCam * glm::vec4(frustumCorners[i], 1.0f);
-			frustumCorners[i] = invCorner / invCorner.w;
+	struct CascadeBounds
+	{
+		glm::vec3 center = glm::vec3(0.f);
+		float radius = 0.f;
+	};
+	std::vector<CascadeBounds> cascadeBounds(SHADOW_MAP_CASCADE_COUNT);
+	float cascadeStartDepth = shadowsNear;
+	for (size_t iSplit = 0; iSplit < SHADOW_MAP_CASCADE_COUNT; ++iSplit)
+	{
+		const float splitDepth = calculateSplitDepth(shadowsNear, farClip, static_cast<float>(iSplit + 1) / static_cast<float>(SHADOW_MAP_CASCADE_COUNT));
+
+		glm::vec3 cascadeCorners[8];
+		for (size_t i = 0; i < 4; ++i)
+		{
+			const glm::vec3 dist = frustumCorners[i + 4] - frustumCorners[i];
+			cascadeCorners[i] = frustumCorners[i] + dist * ((cascadeStartDepth - nearClip) / clipRange);
+			cascadeCorners[i + 4] = frustumCorners[i] + dist * ((splitDepth - nearClip) / clipRange);
 		}
 
-		for (uint32_t i = 0; i < 4; i++) {
-			glm::vec3 dist = frustumCorners[i + 4] - frustumCorners[i];
-			frustumCorners[i + 4] = frustumCorners[i] + (dist * splitDist);
-			frustumCorners[i] = frustumCorners[i] + (dist * lastSplitDist);
+		auto& bounds = cascadeBounds[iSplit];
+		for (const auto& corner : cascadeCorners)
+		{
+			bounds.center += corner;
 		}
+		bounds.center /= 8.0f;
 
-		// Get frustum center
-		glm::vec3 frustumCenter = glm::vec3(0.0f);
-		for (uint32_t i = 0; i < 8; i++) {
-			frustumCenter += frustumCorners[i];
+		for (const auto& corner : cascadeCorners)
+		{
+			bounds.radius = glm::max(bounds.radius, glm::length(corner - bounds.center));
 		}
-		frustumCenter /= 8.0f;
+		bounds.radius = std::ceil(bounds.radius * 16.0f) / 16.0f;
 
-		float radius = 0.0f;
-		for (uint32_t i = 0; i < 8; i++) {
-			float distance2 = glm::length(frustumCorners[i] - frustumCenter);
-			radius = glm::max(radius, distance2);
-		}
-		radius = std::ceil(radius * 16.0f) / 16.0f;
+		output[iSplit].splitDepth = splitDepth;
+		cascadeStartDepth = splitDepth;
+	}
 
-		glm::vec3 maxExtents = glm::vec3(radius);
-		glm::vec3 minExtents = -maxExtents;
+	// Extend every cascade as far toward the sun as the largest one, to include tall terrain and aircraft
+	const float sunwardExtent = cascadeBounds.back().radius;
 
-		glm::vec3 lightDir = normalize(lightInvDir); //normalize(-lightPos);
-		glm::mat4 lightViewMatrix = glm::lookAt(frustumCenter + lightDir, frustumCenter, glm::vec3(0.0f, 1.0f, 0.0f));
-		glm::mat4 lightProjectionMatrix = glm::ortho(minExtents.x, maxExtents.x, minExtents.y, maxExtents.y, minExtents.z, maxExtents.z) * glm::scale(glm::vec3(1.f, 1.f, -1.f));
-
-		// Store split distance and matrix in cascade
-		output[iSplit].splitDepth = nearClip + splitDist * clipRange;
-		output[iSplit].viewMatrix = lightViewMatrix;
-		output[iSplit].projectionMatrix = lightProjectionMatrix;
-
-		lastSplitDist = cascadeSplits[iSplit];
+	// Calculate orthographic projection matrix for each cascade
+	const glm::vec3 lightDir = normalize(lightInvDir); //normalize(-lightPos);
+	for (size_t iSplit = 0; iSplit < SHADOW_MAP_CASCADE_COUNT; ++iSplit)
+	{
+		const auto& bounds = cascadeBounds[iSplit];
+		output[iSplit].viewMatrix = glm::lookAt(bounds.center + lightDir, bounds.center, glm::vec3(0.0f, 1.0f, 0.0f));
+		output[iSplit].projectionMatrix = glm::ortho(-bounds.radius, bounds.radius, -bounds.radius, bounds.radius, -sunwardExtent, bounds.radius) * glm::scale(glm::vec3(1.f, 1.f, -1.f));
 	}
 }
