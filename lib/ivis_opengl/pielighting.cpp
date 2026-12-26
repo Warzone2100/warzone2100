@@ -216,9 +216,6 @@ void renderingNew::LightingManager::ComputeFrameData(const LightingData& data, L
 	const auto& lightCapacity = gfx_api::activeLightCapacity();
 	const bool yAxisInverted = gfx_api::context::get().isYAxisInverted();
 
-	// Pick the first lights inside the view frustum
-	// the frustum is [-1, 1] on x and y, which mirrors onto itself when y is inverted
-
 	constexpr size_t maxRangedLightsPerTile = 16;
 	constexpr size_t minLightRange = 5;
 	constexpr float distanceCalcCombineThreshold = 32.f;
@@ -226,12 +223,15 @@ void renderingNew::LightingManager::ComputeFrameData(const LightingData& data, L
 	size_t lightsSkipped = 0;
 	size_t tinyLightsSkipped = 0;
 
+	const auto& rawLights = data.lights;
+
 	culledLights.clear();
 	tileRangeLights.clear();
-	for (const auto& light : data.lights)
+	for (const auto& light : rawLights)
 	{
 		const ClipSpaceBounds clipSpaceBounds =
 			clipSpaceBoundsOfBoundingBox(worldViewProjectionMatrix, getLightBoundingBox(light));
+		// The view is [-1, 1] on x and y, which mirrors onto itself when y is inverted
 		if (!boundsOverlapClipRegion(clipSpaceBounds, -1.f, 1.f, -1.f, 1.f))
 		{
 			continue;
@@ -362,7 +362,8 @@ void renderingNew::LightingManager::ComputeFrameData(const LightingData& data, L
 				const float centreX = (x0 + x1) * 0.5f;
 				const float centreY = (y0 + y1) * 0.5f;
 				scoredCandidates.clear();
-				for (size_t lightIndex = 0; lightIndex < culledLights.size(); lightIndex++)
+				const size_t culledLightsSize = culledLights.size();
+				for (size_t lightIndex = 0; lightIndex < culledLightsSize; lightIndex++)
 				{
 					if (boundsOverlapClipRegion(culledLights[lightIndex].clipSpaceBounds, x0, x1, y0, y1))
 					{
@@ -485,69 +486,39 @@ void renderingNew::LightingManager::ComputeFrameData(const LightingData& data, L
 		result.directionAndCos[lightIndex] = glm::vec4(light.direction, light.cosOuter);
 	}
 
-	// Iterate over all buckets
-	size_t overallId = 0;
-	size_t bucketId = 0;
-
-
-
-	// GLSL std layout 140 force us to store array of int with the same stride as
-	// an array of ivec4, wasting 3/4 of the storage.
-	// To circumvent this, we pack 4 consecutives index in a ivec4 here, and unpack the value in the shader.
-	std::vector<size_t> lightList(lightCapacity.maxIndexedLights * 4);
-	// Give every bucket an equal share of the index list, which cannot overflow. Filling
-	// greedily and halving the grid on overflow cost repeated binning passes and zeroed
-	// the remaining buckets once the grid hit its floor, leaving parts of the screen
-	// unlit. Lights are in significance order, so an overflowing bucket keeps the best.
+	// Every list starts where the one before it ends, with its lights in significance order
+	const auto bucketEdge = [bucketDimension](size_t index) {
+		return -1.f + 2 * static_cast<float>(index) / static_cast<float>(bucketDimension);
+	};
+	const size_t entryLimit = result.light_index.size() * 4;
+	size_t entryCount = 0;
+	for (size_t bucket = 0; bucket < bucketDimension * bucketDimension; ++bucket)
 	{
-		overallId = 0;
-		bucketId = 0;
-		for (size_t i = 0; i < bucketDimension; i++)
+		const size_t column = bucket / bucketDimension;
+		const size_t row = bucket % bucketDimension;
+		const float x0 = bucketEdge(column);
+		const float x1 = bucketEdge(column + 1);
+		// mirror the bucket's y span so it matches the stored bounds
+		const float y0 = yAxisInverted ? -bucketEdge(row + 1) : bucketEdge(row);
+		const float y1 = yAxisInverted ? -bucketEdge(row) : bucketEdge(row + 1);
+
+		const size_t firstEntry = entryCount;
+		// The entry limit is a guard only, the admission above already guarantees the fit
+		for (size_t i = 0; i < culledLights.size() && entryCount < entryLimit; ++i)
 		{
-			auto bucketFrustumX0 = -1.f + 2 * static_cast<float>(i) / bucketDimension;
-			auto bucketFrustumX1 = -1.f + 2 * static_cast<float>(i + 1) / bucketDimension;
-
-			for (size_t j = 0; j < bucketDimension; j++)
+			if (boundsOverlapClipRegion(culledLights[i].clipSpaceBounds, x0, x1, y0, y1))
 			{
-				auto bucketFrustumY0 = -1.f + 2 * static_cast<float>(j) / bucketDimension;
-				auto bucketFrustumY1 = -1.f + 2 * static_cast<float>(j + 1) / bucketDimension;
-
-				// mirror the bucket's y span so it matches the stored bounds
-				const float regionY0 = yAxisInverted ? -bucketFrustumY1 : bucketFrustumY0;
-				const float regionY1 = yAxisInverted ? -bucketFrustumY0 : bucketFrustumY1;
-
-				size_t bucketSize = 0;
-				for (size_t lightIndex = 0; lightIndex < culledLights.size(); lightIndex++)
-				{
-					if (overallId + bucketSize >= lightList.size())
-					{
-						break; // guard only, the admission above already guarantees the fit
-					}
-					if (boundsOverlapClipRegion(culledLights[lightIndex].clipSpaceBounds,
-							bucketFrustumX0, bucketFrustumX1, regionY0, regionY1))
-					{
-						lightList[overallId + bucketSize] = lightIndex;
-
-						bucketSize++;
-					}
-				}
-
-				result.bucketOffsetAndSize[bucketId] = glm::ivec4(overallId, bucketSize, 0, 0);
-				overallId += bucketSize;
-				bucketId++;
+				// std140 would pad each int of an array to 16 bytes, so an ivec4 holds four
+				result.light_index[entryCount / 4][entryCount % 4] = static_cast<int>(i);
+				++entryCount;
 			}
 		}
-	}
-
-	// pack the index (only as far as the buckets filled)
-	for (size_t i = 0; i < overallId; i++)
-	{
-		result.light_index[i / 4][i % 4] = static_cast<int>(lightList[i]);
+		result.bucketOffsetAndSize[bucket] = glm::ivec4(firstEntry, entryCount - firstEntry, 0, 0);
 	}
 
 	result.bucketDimensionUsed = bucketDimension;
 	result.lightsUsed = culledLights.size();
-	result.indexEntriesUsed = overallId;
+	result.indexEntriesUsed = entryCount;
 
 	currentPointLightBuckets = std::move(result);
 }
