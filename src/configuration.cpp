@@ -814,6 +814,10 @@ bool loadConfig()
 	}
 	setDrawTerrainShadows(iniGetBool("terrainShadows", true).value());
 	war_setShadowFilterSize(iniGetInteger("shadowFilterSize", (int)war_getShadowFilterSize()).value());
+	if (auto value = iniGetIntegerOpt("shadowCascades"))
+	{
+		war_setShadowCascades(value.value());
+	}
 	if (auto value = iniGetIntegerOpt("shadowMapResolution"))
 	{
 		war_setShadowMapResolution(value.value());
@@ -1266,6 +1270,7 @@ bool saveConfig()
 	}
 	iniSetInteger("terrainShadows", (int)(getDrawTerrainShadows()));
 	iniSetInteger("shadowFilterSize", (int)war_getShadowFilterSize());
+	iniSetInteger("shadowCascades", (int)war_getShadowCascades());
 	iniSetInteger("shadowMapResolution", (int)war_getShadowMapResolution());
 	iniSetInteger("renderResolution", (int)war_getRenderResolutionPercent());
 	iniSetString("upscaling", (war_getSceneUpscalingMode() == SCENE_UPSCALING_MODE::FSR1) ? "fsr1" : "bilinear");

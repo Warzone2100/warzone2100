@@ -158,6 +158,7 @@ bool pie_LoadShaders(uint32_t shadowFilterSize, bool pointLightEnabled)
 	ASSERT(gfx_api::context::isInitialized(), "gfx context isn't initialized?");
 	auto shadowConstants = gfx_api::context::get().getShadowConstants();
 	shadowConstants.shadowFilterSize = shadowFilterSize;
+	shadowConstants.shadowCascadesCount = pie_getShadowCascades();
 	shadowConstants.isPointLightPerPixelEnabled = pointLightEnabled;
 	if (!gfx_api::context::get().setShadowConstants(shadowConstants))
 	{
