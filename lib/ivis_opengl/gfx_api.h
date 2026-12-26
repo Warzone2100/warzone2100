@@ -1792,17 +1792,17 @@ namespace gfx_api
 	// The light lookup lives in the per-pipeline globals.
 	struct PointLightsUniforms
 	{
-		std::array<glm::vec4, max_lights> PointLightsPositionAndRange;
+		std::array<glm::vec4, max_lights> PointLightsPositionAndInverseRangeSq;
 		std::array<glm::vec4, max_lights> PointLightsColorAndIntensity;
-		std::array<glm::vec4, max_lights> PointLightsDirectionAndCos;
+		std::array<glm::vec4, max_lights> PointLightsConeAxisAndOffset;
 		std::array<glm::ivec4, max_indexed_lights> indexed_lights;
 	};
 
 	// std140 puts every one of these arrays on a 16 byte boundary and rounds the block up to
 	// a multiple of 16, neither of which C++ does on its own here.
-	static_assert(offsetof(PointLightsUniforms, PointLightsPositionAndRange) % 16 == 0, "std140 requires 16 byte alignment");
+	static_assert(offsetof(PointLightsUniforms, PointLightsPositionAndInverseRangeSq) % 16 == 0, "std140 requires 16 byte alignment");
 	static_assert(offsetof(PointLightsUniforms, PointLightsColorAndIntensity) % 16 == 0, "std140 requires 16 byte alignment");
-	static_assert(offsetof(PointLightsUniforms, PointLightsDirectionAndCos) % 16 == 0, "std140 requires 16 byte alignment");
+	static_assert(offsetof(PointLightsUniforms, PointLightsConeAxisAndOffset) % 16 == 0, "std140 requires 16 byte alignment");
 	static_assert(offsetof(PointLightsUniforms, indexed_lights) % 16 == 0, "std140 requires 16 byte alignment");
 	static_assert(sizeof(PointLightsUniforms) % 16 == 0, "std140 rounds the block up to a multiple of 16");
 

@@ -3,39 +3,29 @@
 
 // See https://lisyarus.github.io/blog/graphics/2022/07/30/point-light-attenuation.html for explanation
 // we want something that looks somewhat physically correct, but must absolutely be 0 past range
-float pointLightEnergyAtPosition(float distanceSq, float rangeSq)
+float pointLightEnergyAtPosition(float distanceSq, float inverseRangeSq)
 {
-	float sqNormDist = distanceSq / rangeSq;
+	float sqNormDist = distanceSq * inverseRangeSq;
 	float numerator = max(1.f - sqNormDist, 0.f);
 	return numerator * numerator / ( 1.f + 2.f * sqNormDist);
 }
 
 // How much of the cone a fragment sits in.
-// A cosOuter of -1 means the light has no cone (which is what every light without a direction carries), so this returns 1 and nothing changes.
-// The inner edge is derived from the outer rather than stored, which keeps the transport to one vec4 per light and costs a constant.
-float pointLightConeFactor(vec3 toFragment, vec4 directionAndCos)
+// A light without a cone has no axis and an offset of 1, so this returns 1.
+float pointLightConeFactor(vec3 toFragment, vec4 coneAxisAndOffset)
 {
-	if (directionAndCos.w <= -1.f)
-	{
-		return 1.f;
-	}
-	// A wide falloff, because a hard rim on the ground makes a cone read as a hard beam rather than as something glowing.
-	// (At 0.5 a 60 degree cone fades from about 40 degrees.)
-	const float coneSoftness = 0.5f;
-	float cosOuter = directionAndCos.w;
-	float cosInner = mix(cosOuter, 1.f, coneSoftness);
-	float alignment = dot(toFragment, directionAndCos.xyz);
-	return smoothstep(cosOuter, cosInner, alignment);
+	float inside = clamp(dot(toFragment, coneAxisAndOffset.xyz) + coneAxisAndOffset.w, 0.f, 1.f);
+	return inside * inside * (3.f - 2.f * inside);
 }
 
-vec4 processPointLight(vec3 pointLightVector, float distanceSq, float rangeSq, vec3 fragNormal, vec3 surfaceNormal, vec3 viewVector, vec4 albedo, float gloss, vec3 pointLightColor, float pointLightIntensity, vec4 pointLightDirectionAndCos)
+vec4 processPointLight(vec3 pointLightVector, float distanceSq, float inverseRangeSq, vec3 fragNormal, vec3 surfaceNormal, vec3 viewVector, vec4 albedo, float gloss, vec3 pointLightColor, float pointLightIntensity, vec4 pointLightConeAxisAndOffset)
 {
 	float inverseDistance = inversesqrt(max(distanceSq, 1e-8f));
 	vec3 lightToFragment = -pointLightVector * inverseDistance;
 	vec3 pointLightDir = pointLightVector * inverseDistance;
 
-	float distanceFalloff = pointLightEnergyAtPosition(distanceSq, rangeSq);
-	float coneFalloff = pointLightConeFactor(lightToFragment, pointLightDirectionAndCos);
+	float distanceFalloff = pointLightEnergyAtPosition(distanceSq, inverseRangeSq);
+	float coneFalloff = pointLightConeFactor(lightToFragment, pointLightConeAxisAndOffset);
 	// A cone reaches as far as its range in every direction but lights only the part of that it points at,
 	// so a fragment inside the range is often outside the cone. The falloff is exactly zero there.
 	if (coneFalloff <= 0.f)
@@ -46,7 +36,7 @@ vec4 processPointLight(vec3 pointLightVector, float distanceSq, float rangeSq, v
 
 	// For cone lights, have the spread lose its blue and then its green toward the rim and toward the edge of the cone.
 	const vec3 coolestTint = vec3(1.f, 0.78f, 0.5f);
-	float hasCone = (pointLightDirectionAndCos.w > -1.f) ? 1.f : 0.f;
+	float hasCone = (pointLightConeAxisAndOffset.w != 1.f) ? 1.f : 0.f;
 	float coolness = hasCone * (1.f - distanceFalloff * coneFalloff);
 	vec4 lightColor = vec4(pointLightColor * mix(vec3(1.f), coolestTint, coolness) * energy, 1.f); //to-do: pick average color from effect's texture
 	//lightColor.rgb = mix(lightColor.rgb, (lightColor.rgb + 1.5)*energy*2, energy);
@@ -84,7 +74,7 @@ vec4 processPointLight(vec3 pointLightVector, float distanceSq, float rangeSq, v
 uniform samplerBuffer lightDataBuffer;
 uniform isamplerBuffer lightIndexBuffer;
 
-vec4 wzLightPositionAndRange(int lightIndex)
+vec4 wzLightPositionAndInverseRangeSq(int lightIndex)
 {
 	return texelFetch(lightDataBuffer, lightIndex * 3);
 }
@@ -94,7 +84,7 @@ vec4 wzLightColorAndIntensity(int lightIndex)
 	return texelFetch(lightDataBuffer, lightIndex * 3 + 1);
 }
 
-vec4 wzLightDirectionAndCos(int lightIndex)
+vec4 wzLightConeAxisAndOffset(int lightIndex)
 {
 	return texelFetch(lightDataBuffer, lightIndex * 3 + 2);
 }
@@ -108,7 +98,7 @@ int wzLightGridData(int position)
 layout(std430) readonly buffer lightData { vec4 lights[]; };
 layout(std430) readonly buffer lightIndexData { int lightGridData[]; };
 
-vec4 wzLightPositionAndRange(int lightIndex)
+vec4 wzLightPositionAndInverseRangeSq(int lightIndex)
 {
 	return lights[lightIndex * 3];
 }
@@ -118,7 +108,7 @@ vec4 wzLightColorAndIntensity(int lightIndex)
 	return lights[lightIndex * 3 + 1];
 }
 
-vec4 wzLightDirectionAndCos(int lightIndex)
+vec4 wzLightConeAxisAndOffset(int lightIndex)
 {
 	return lights[lightIndex * 3 + 2];
 }
@@ -128,9 +118,9 @@ int wzLightGridData(int position)
 	return lightGridData[position];
 }
 #else
-vec4 wzLightPositionAndRange(int lightIndex)
+vec4 wzLightPositionAndInverseRangeSq(int lightIndex)
 {
-	return PointLightsPositionAndRange[lightIndex];
+	return PointLightsPositionAndInverseRangeSq[lightIndex];
 }
 
 vec4 wzLightColorAndIntensity(int lightIndex)
@@ -138,9 +128,9 @@ vec4 wzLightColorAndIntensity(int lightIndex)
 	return PointLightsColorAndIntensity[lightIndex];
 }
 
-vec4 wzLightDirectionAndCos(int lightIndex)
+vec4 wzLightConeAxisAndOffset(int lightIndex)
 {
-	return PointLightsDirectionAndCos[lightIndex];
+	return PointLightsConeAxisAndOffset[lightIndex];
 }
 
 int wzLightIndex(int entryInLightList)
@@ -216,20 +206,20 @@ vec4 iterateOverAllPointLights(
 	for (int i = 0; i < lightList.y; i++)
 	{
 		int lightIndex = wzLightIndex(lightList.x + i);
-		vec4 positionAndRange = wzLightPositionAndRange(lightIndex);
-		vec3 pointLightVector = positionAndRange.xyz * vec3(1.f, 1.f, -1.f) - WorldFragPos;
+		vec4 positionAndInverseRangeSq = wzLightPositionAndInverseRangeSq(lightIndex);
+		vec3 pointLightVector = positionAndInverseRangeSq.xyz * vec3(1.f, 1.f, -1.f) - WorldFragPos;
 		// Past the light's reach the attenuation is zero, so skip it before paying for the other fetches and calculations.
 		float distanceSq = dot(pointLightVector, pointLightVector);
-		float rangeSq = positionAndRange.w * positionAndRange.w;
-		if (distanceSq >= rangeSq)
+		float inverseRangeSq = positionAndInverseRangeSq.w;
+		if (distanceSq * inverseRangeSq >= 1.f)
 		{
 			continue;
 		}
 		vec4 colorAndIntensity = wzLightColorAndIntensity(lightIndex);
-		vec4 directionAndCos = wzLightDirectionAndCos(lightIndex);
+		vec4 coneAxisAndOffset = wzLightConeAxisAndOffset(lightIndex);
 		// The cone direction arrives in the same space as the position, so it gets the same flip
-		directionAndCos.xyz *= vec3(1.f, 1.f, -1.f);
-		light += processPointLight(pointLightVector, distanceSq, rangeSq, fragNormal, surfaceNormal, viewVector, albedo, gloss, colorAndIntensity.rgb, colorAndIntensity.w, directionAndCos);
+		coneAxisAndOffset.xyz *= vec3(1.f, 1.f, -1.f);
+		light += processPointLight(pointLightVector, distanceSq, inverseRangeSq, fragNormal, surfaceNormal, viewVector, albedo, gloss, colorAndIntensity.rgb, colorAndIntensity.w, coneAxisAndOffset);
 	}
 	// Instead of clipping, scale the whole sum back by its strongest channel - which caps the brightness and leaves the color in a more reasonable place.
 	float peak = max(max(light.r, light.g), light.b);

@@ -87,10 +87,10 @@ public:
 	//! The lights on the uniform block transport, with a list for each part of the screen
 	struct PointLightBuckets
 	{
-		std::vector<glm::vec4> positionAndRange;
+		std::vector<glm::vec4> positionAndInverseRangeSq;
 		std::vector<glm::vec4> colorAndIntensity;
-		// xyz is the cone direction, w the cosine of its outer half angle, or -1 for no cone
-		std::vector<glm::vec4> directionAndCos;
+		// xyz is the scaled cone axis, w the offset, or 0 and 1 for no cone
+		std::vector<glm::vec4> coneAxisAndOffset;
 
 		// z and y components are used for padding, keep ivec4 !
 		gfx_api::light_lookup_table bucketOffsetAndSize = {};
@@ -109,9 +109,9 @@ public:
 		void reset()
 		{
 			const auto& capacity = gfx_api::activeLightCapacity();
-			positionAndRange.resize(capacity.maxLights);
+			positionAndInverseRangeSq.resize(capacity.maxLights);
 			colorAndIntensity.resize(capacity.maxLights);
-			directionAndCos.resize(capacity.maxLights);
+			coneAxisAndOffset.resize(capacity.maxLights);
 			light_index.resize(gfx_api::max_indexed_lights);
 			bucketOffsetAndSize = {};
 			bucketDimensionUsed = gfx_api::bucket_dimension;

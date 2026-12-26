@@ -76,12 +76,27 @@ static glm::vec3 pointLightShaderColour(const glm::vec3& colour)
 	return glm::vec3(srgbChannelToLinear(colour.r), srgbChannelToLinear(colour.g), srgbChannelToLinear(colour.b));
 }
 
+//! The cone as a scaled axis and an offset.
+//! The dot product of a direction with the axis, plus the offset, runs from 0 at the rim to 1 where the cone is fully lit.
+static glm::vec4 coneForShader(const glm::vec3& direction, float cosOuter)
+{
+	if (cosOuter <= LIGHT_OMNIDIRECTIONAL)
+	{
+		return glm::vec4(0.f, 0.f, 0.f, 1.f);
+	}
+	// A wide falloff, because a hard rim on the ground makes a cone read as a hard beam rather than as something glowing.
+	// (At 0.5 a 60 degree cone fades from about 40 degrees.)
+	constexpr float coneSoftness = 0.5f;
+	const float scale = 1.f / std::max((1.f - cosOuter) * coneSoftness, 1e-4f);
+	return glm::vec4(direction * scale, -cosOuter * scale);
+}
+
 static std::array<glm::vec4, 3> pointLightForShader(const renderingRemastered::LightingManager::CalculatedPointLight& light)
 {
 	return {
-		glm::vec4(light.position, light.range),
+		glm::vec4(light.position, 1.f / (light.range * light.range)),
 		glm::vec4(pointLightShaderColour(light.colour), light.intensity * pointLightShaderIntensityGain()),
-		glm::vec4(light.direction, light.cosOuter)
+		coneForShader(light.direction, light.cosOuter)
 	};
 }
 
@@ -477,9 +492,9 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 	for (size_t lightIndex = 0, end = culledLights.size(); lightIndex < end; lightIndex++)
 	{
 		const auto light = pointLightForShader(culledLights[lightIndex].light);
-		result.positionAndRange[lightIndex] = light[0];
+		result.positionAndInverseRangeSq[lightIndex] = light[0];
 		result.colorAndIntensity[lightIndex] = light[1];
-		result.directionAndCos[lightIndex] = light[2];
+		result.coneAxisAndOffset[lightIndex] = light[2];
 	}
 
 	// Every list starts where the one before it ends, with its lights in significance order

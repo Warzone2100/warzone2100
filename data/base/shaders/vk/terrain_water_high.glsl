@@ -41,9 +41,9 @@ layout(std140, set = 0, binding = 0) uniform cbuffer {
 // An empty block is not legal, so the whole declaration goes rather than its contents.
 #if WZ_LIGHT_TRANSPORT == 0
 layout(std140, set = 1, binding = 0) uniform pointlights {
-	vec4 PointLightsPositionAndRange[WZ_MAX_POINT_LIGHTS];
+	vec4 PointLightsPositionAndInverseRangeSq[WZ_MAX_POINT_LIGHTS];
 	vec4 PointLightsColorAndIntensity[WZ_MAX_POINT_LIGHTS];
-	vec4 PointLightsDirectionAndCos[WZ_MAX_POINT_LIGHTS];
+	vec4 PointLightsConeAxisAndOffset[WZ_MAX_POINT_LIGHTS];
 	ivec4 PointLightsIndex[WZ_MAX_INDEXED_POINT_LIGHTS];
 };
 #endif
