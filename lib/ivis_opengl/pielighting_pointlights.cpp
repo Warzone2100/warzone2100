@@ -107,8 +107,8 @@ static float pointLightBrightness(const renderingRemastered::LightingManager::Ca
 	return std::max({light.colour.x, light.colour.y, light.colour.z}) * std::max(light.intensity, 0.f);
 }
 
-// Rough measure of how much a light matters this frame: reach against distance, then
-// discounted for lights hanging further above the terrain than their own range.
+// Rough measure of how much a light matters this frame: reach against distance, then (for the
+// screen buckets) discounted for lights hanging further above the terrain than their own range.
 // Screen coverage is deliberately not used, as it just rewards proximity to the camera.
 static float pointLightImportance(const renderingRemastered::LightingManager::CalculatedPointLight& light,
 	const LightingSceneInfo& scene)
@@ -123,7 +123,7 @@ static float pointLightImportance(const renderingRemastered::LightingManager::Ca
 
 	float importance = (range * range) * intensity / distanceSq;
 
-	if (scene.groundHeightAt)
+	if (scene.groundHeightAt && !gfx_api::activeLightCapacity().usesLightGrid)
 	{
 		const float groundHeight = static_cast<float>(
 			scene.groundHeightAt(static_cast<int32_t>(light.position.x), static_cast<int32_t>(light.position.z)));

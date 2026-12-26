@@ -734,6 +734,12 @@ static void testRankingUnderLoad()
 	check(lightCount(manager) == limit, "ranking: the limit is used in full");
 	check(findLight(manager, bright) >= 0, "ranking: a bright light is kept ahead of dim ones");
 
+	// Low enough to be discounted, but not to nothing
+	const LIGHT inTheAir = makeLight(240, 400, -760, 260, 3.f);
+	lights.back() = inTheAir;
+	run(manager, lights, camera);
+	check((findLight(manager, inTheAir) >= 0) == useLightGrid, "ranking: a light high in the air only gives way to the ground where they share a list");
+
 	// Close to the ground, as when tracking a unit
 	const Camera low = makeCamera(-3.f, 600.f, 60.f);
 	const LIGHT atTheCamera = makeLight(static_cast<int>(low.position.x) + 40, static_cast<int>(low.position.y), static_cast<int>(-low.position.z) - 60, 400);
