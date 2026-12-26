@@ -45,6 +45,24 @@ struct ClipSpaceBounds
 	glm::vec3 maximum = glm::vec3(0.f);
 };
 
+struct BoundingSphere
+{
+	glm::vec3 center = glm::vec3(0.f);
+	float radius = 0.f;
+};
+
+/// The space within range of the apex and within the half angle of the direction.
+struct Cone
+{
+	glm::vec3 apex = glm::vec3(0.f);
+	glm::vec3 direction = glm::vec3(0.f, 0.f, 1.f); ///< unit length
+	float range = 0.f;
+	float cosHalfAngle = -1.f; ///< -1 for a whole sphere
+};
+
+BoundingSphere boundingSphereOfCone(const Cone& cone);
+BoundingBox boundingBoxOfCone(const Cone& cone);
+
 /// The four side planes of a view and the plane through the eye, with unit normals that point into the view.
 using ViewPlanes = std::array<glm::vec4, 5>;
 

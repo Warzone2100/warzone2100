@@ -38,11 +38,14 @@
 #include "lib/framework/profiling.h"
 
 //! In world space (z negated)
-static BoundingBox getLightBoundingBox(const LIGHT& light)
+static Cone getLightCone(const LIGHT& light)
 {
-	const glm::vec3 center(light.position.x, light.position.y, -light.position.z);
-	const glm::vec3 reach(static_cast<float>(light.range));
-	return {center - reach, center + reach};
+	Cone cone;
+	cone.apex = glm::vec3(light.position.x, light.position.y, -light.position.z);
+	cone.direction = glm::vec3(light.direction.x, light.direction.y, -light.direction.z);
+	cone.range = static_cast<float>(light.range);
+	cone.cosHalfAngle = light.cosOuter;
+	return cone;
 }
 
 /* The shift on a world coordinate to get the tile coordinate */
@@ -200,14 +203,15 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 	tileRangeLights.clear();
 	for (const auto& light : rawLights)
 	{
-		const glm::vec3 worldCenter(light.position.x, light.position.y, -light.position.z);
-		if (sphereOutsideView(viewPlanes, worldCenter, static_cast<float>(light.range)))
+		const Cone reach = getLightCone(light);
+		const BoundingSphere reachSphere = boundingSphereOfCone(reach);
+		if (sphereOutsideView(viewPlanes, reachSphere.center, reachSphere.radius))
 		{
 			continue;
 		}
 
 		const ClipSpaceBounds clipSpaceBounds =
-			clipSpaceBoundsOfBoundingBox(worldViewProjectionMatrix, getLightBoundingBox(light));
+			clipSpaceBoundsOfBoundingBox(worldViewProjectionMatrix, boundingBoxOfCone(reach));
 		// The view is [-1, 1] on x and y, which mirrors onto itself when y is inverted
 		if (!boundsOverlapClipRegion(clipSpaceBounds, -1.f, 1.f, -1.f, 1.f))
 		{

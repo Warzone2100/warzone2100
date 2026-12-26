@@ -72,7 +72,7 @@ LightMap& getCurrentLightmapData();
 /// Scene facts the lighting managers need beyond the lights themselves.
 struct LightingSceneInfo
 {
-	//! camera position in world space (z negated, matching getLightBoundingBox)
+	//! camera position in world space (z negated, matching getLightCone)
 	glm::vec3 cameraPosition = glm::vec3(0.f);
 	//! terrain height under a world XY, in raw light coordinates. Consulted once per
 	//! candidate light, so the indirection here costs nothing measurable.

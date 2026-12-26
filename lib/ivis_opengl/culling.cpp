@@ -29,7 +29,46 @@
 #include <array>
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <cmath>
 #include <limits>
+
+BoundingSphere boundingSphereOfCone(const Cone& cone)
+{
+	constexpr float cos45 = 0.70710678f;
+	if (cone.cosHalfAngle <= 0.f)
+	{
+		return {cone.apex, cone.range};
+	}
+	if (cone.cosHalfAngle < cos45)
+	{
+		// Centered on the rim's circle
+		const float sinHalfAngle = std::sqrt(1.f - cone.cosHalfAngle * cone.cosHalfAngle);
+		return {cone.apex + cone.direction * (cone.range * cone.cosHalfAngle), cone.range * sinHalfAngle};
+	}
+	// Through the apex and the rim
+	const float radius = cone.range / (2.f * cone.cosHalfAngle);
+	return {cone.apex + cone.direction * radius, radius};
+}
+
+BoundingBox boundingBoxOfCone(const Cone& cone)
+{
+	const float cosHalfAngle = std::min(std::max(cone.cosHalfAngle, -1.f), 1.f);
+	const float sinHalfAngle = std::sqrt(1.f - cosHalfAngle * cosHalfAngle);
+	// How far the cone reaches along an axis, from the cosine of the angle between them
+	const auto reachAlong = [&](float cosToAxis) {
+		if (cosToAxis >= cosHalfAngle)
+		{
+			return cone.range;
+		}
+		// To the nearest point of the rim, or the apex
+		const float sinToAxis = std::sqrt(std::max(1.f - cosToAxis * cosToAxis, 0.f));
+		return cone.range * std::max(cosToAxis * cosHalfAngle + sinToAxis * sinHalfAngle, 0.f);
+	};
+	return {
+		cone.apex - glm::vec3(reachAlong(-cone.direction.x), reachAlong(-cone.direction.y), reachAlong(-cone.direction.z)),
+		cone.apex + glm::vec3(reachAlong(cone.direction.x), reachAlong(cone.direction.y), reachAlong(cone.direction.z))
+	};
+}
 
 ViewPlanes viewPlanesOfMatrix(const glm::mat4& worldViewProjectionMatrix)
 {
