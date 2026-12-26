@@ -121,7 +121,7 @@ static glm::vec3 pointLightShaderColour(const glm::vec3& colour)
 // Folding one light into another has to keep two things apart: the hue, and how much light there is.
 // The energy goes into the intensity (which is what the shader multiplies by) and the color becomes
 // the energy-weighted average of the two, so the hue survives in a reasonable manner.
-static void foldLightInto(renderingNew::LightingManager::CalculatedPointLight& base,
+static void foldLightInto(renderingRemastered::LightingManager::CalculatedPointLight& base,
 	const glm::vec3& color, float intensity, float weight)
 {
 	const float addedEnergy = intensity * weight;
@@ -136,7 +136,7 @@ static void foldLightInto(renderingNew::LightingManager::CalculatedPointLight& b
 // Rough measure of how much a light matters this frame: reach against distance, then
 // discounted for lights hanging further above the terrain than their own range.
 // Screen coverage is deliberately not used, as it just rewards proximity to the camera.
-static float pointLightImportance(const renderingNew::LightingManager::CalculatedPointLight& light,
+static float pointLightImportance(const renderingRemastered::LightingManager::CalculatedPointLight& light,
 	const LightingSceneInfo& scene)
 {
 	// strongest channel rather than luminance, which would score red lights far too low, multiplied by
@@ -183,7 +183,7 @@ static size_t pointLightBucketFootprint(const ClipSpaceBounds& bounds, size_t bu
 // How much a light matters at one part of the screen rather than overall, weighting its
 // global score by how central the region is within the light's extent. A wide light
 // crossing a region delivers little there, so it should not outrank one sitting on it.
-static float pointLightLocalImportance(const renderingNew::LightingManager::CulledLightInfo& light,
+static float pointLightLocalImportance(const renderingRemastered::LightingManager::CulledLightInfo& light,
 	float regionCentreX, float regionCentreY)
 {
 	const glm::vec3& lo = light.clipSpaceBounds.minimum;
@@ -201,14 +201,14 @@ static float pointLightLocalImportance(const renderingNew::LightingManager::Cull
 	return light.importance * std::max(0.f, 1.f - normalisedDistance);
 }
 
-static float pointLightDistanceCalc(const renderingNew::LightingManager::CalculatedPointLight& a, const LIGHT& b)
+static float pointLightDistanceCalc(const renderingRemastered::LightingManager::CalculatedPointLight& a, const LIGHT& b)
 {
 	glm::vec3 pointLightVector = a.position - glm::vec3(b.position);
 	auto length = glm::length(pointLightVector);
 	return length;
 }
 
-void renderingNew::LightingManager::ComputeFrameData(const LightingData& data, LightMap&, const glm::mat4& worldViewProjectionMatrix, const LightingSceneInfo& scene)
+void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& data, LightMap&, const glm::mat4& worldViewProjectionMatrix, const LightingSceneInfo& scene)
 {
 	// Reuse last frame's storage rather than allocating a fresh set every frame
 	PointLightBuckets result = std::move(currentPointLightBuckets);

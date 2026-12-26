@@ -151,7 +151,7 @@ struct ILightingManager
 };
 
 
-namespace renderingNew
+namespace renderingRemastered
 {
 	struct TileCoordsHasher
 	{
