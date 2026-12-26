@@ -22,15 +22,12 @@
 
 #include "lib/ivis_opengl/pietypes.h"
 #include "gfx_api.h"
-#include "culling.h"
 #include <glm/glm.hpp>
 #include <memory>
 #include <array>
 #include <vector>
 #include <functional>
 #include <utility>
-#include <climits>
-#include <unordered_map>
 
 //! A light with no direction (encoded as cosOuter of -1)
 constexpr float LIGHT_OMNIDIRECTIONAL = -1.f;
@@ -150,55 +147,6 @@ protected:
 	PointLightBuckets currentPointLightBuckets;
 	FlatPointLightData currentFlatPointLightData;
 };
-
-
-namespace renderingRemastered
-{
-	struct TileCoordsHasher
-	{
-		std::size_t operator()(const std::pair<int32_t, int32_t>& p) const
-		{
-			return std::hash<long long>()(static_cast<long long>(p.first) * (static_cast<long long>(INT_MAX) + 1) + p.second);
-		}
-	};
-
-	//! This lighting manager generate a proper PointLightBuckets for per pixel point lights
-	class LightingManager final : public ILightingManager
-	{
-	public:
-		void ComputeFrameData(const LightingData& data, LightMap& lightmap, const glm::mat4& worldViewProjectionMatrix, const LightingSceneInfo& scene) override;
-
-		struct CalculatedPointLight
-		{
-			glm::vec3 position = glm::vec3(0, 0, 0);
-			glm::vec3 colour;
-			float range;
-			float intensity = 1.f;
-			glm::vec3 direction = glm::vec3(0, 0, 0);
-			float cosOuter = LIGHT_OMNIDIRECTIONAL;
-			bool omnidirectional() const { return cosOuter <= LIGHT_OMNIDIRECTIONAL; }
-		};
-
-		struct CulledLightInfo
-		{
-			CalculatedPointLight light;
-			ClipSpaceBounds clipSpaceBounds;
-			float importance = 0.f;
-		};
-	private:
-		// cached containers to avoid frequent reallocations
-		std::vector<CulledLightInfo> culledLights;
-		//! tile coordinates to indices into culledLights, rebuilt per frame
-		std::unordered_map<std::pair<int32_t, int32_t>, std::vector<size_t>, TileCoordsHasher> tileRangeLights;
-		//! per screen bucket candidate lists, reused across frames
-		std::vector<std::vector<size_t>> bucketCandidates;
-		//! scratch for ordering one bucket's candidates, reused across frames
-		std::vector<std::pair<float, size_t>> scoredCandidates;
-		//! selection bookkeeping, reused across frames
-		std::vector<bool> selectedLights;
-		std::vector<size_t> nextCandidate;
-	};
-}
 
 /// Set the active lighting manager. Ownership stays with the caller, so the manager
 /// (and its cached containers) can persist across frames.
