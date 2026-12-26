@@ -134,6 +134,18 @@ static size_t pointLightBucketFootprint(const ClipSpaceBounds& bounds, size_t bu
 	return spanX * spanY;
 }
 
+// The first and last bucket that a light's bounds may touch along one axis.
+// Padded by one bucket at each end, so the caller still has to test the overlap.
+static std::pair<size_t, size_t> pointLightBucketSpan(float minimum, float maximum, size_t bucketDimension)
+{
+	const auto cell = [bucketDimension](float coord) -> float {
+		return std::floor((std::min(std::max(coord, -1.f), 1.f) + 1.f) * 0.5f * static_cast<float>(bucketDimension));
+	};
+	const float last = static_cast<float>(bucketDimension - 1);
+	return {static_cast<size_t>(std::min(std::max(cell(minimum) - 1.f, 0.f), last)),
+		static_cast<size_t>(std::min(cell(maximum) + 1.f, last))};
+}
+
 // How much a light matters at one part of the screen rather than overall, weighting its
 // global score by how central the region is within the light's extent. A wide light
 // crossing a region delivers little there, so it should not outrank one sitting on it.
@@ -308,40 +320,40 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 		{
 			candidates.clear();
 		}
-		for (size_t i = 0; i < selectionDimension; i++)
+		const size_t culledLightsSize = culledLights.size();
+		for (size_t lightIndex = 0; lightIndex < culledLightsSize; lightIndex++)
 		{
-			const float x0 = -1.f + 2 * static_cast<float>(i) / selectionDimension;
-			const float x1 = -1.f + 2 * static_cast<float>(i + 1) / selectionDimension;
-			for (size_t j = 0; j < selectionDimension; j++)
+			const auto& light = culledLights[lightIndex];
+			const auto& bounds = light.clipSpaceBounds;
+			const auto columns = pointLightBucketSpan(bounds.minimum.x, bounds.maximum.x, selectionDimension);
+			const auto rows = yAxisInverted ? pointLightBucketSpan(-bounds.maximum.y, -bounds.minimum.y, selectionDimension)
+				: pointLightBucketSpan(bounds.minimum.y, bounds.maximum.y, selectionDimension);
+			for (size_t i = columns.first; i <= columns.second; i++)
 			{
-				const float rawY0 = -1.f + 2 * static_cast<float>(j) / selectionDimension;
-				const float rawY1 = -1.f + 2 * static_cast<float>(j + 1) / selectionDimension;
-				const float y0 = yAxisInverted ? -rawY1 : rawY0;
-				const float y1 = yAxisInverted ? -rawY0 : rawY1;
-				const size_t bucket = i * selectionDimension + j;
-				// score once and order by it, so dealing is a cursor walk
-				const float centreX = (x0 + x1) * 0.5f;
-				const float centreY = (y0 + y1) * 0.5f;
-				scoredCandidates.clear();
-				const size_t culledLightsSize = culledLights.size();
-				for (size_t lightIndex = 0; lightIndex < culledLightsSize; lightIndex++)
+				const float x0 = -1.f + 2 * static_cast<float>(i) / selectionDimension;
+				const float x1 = -1.f + 2 * static_cast<float>(i + 1) / selectionDimension;
+				for (size_t j = rows.first; j <= rows.second; j++)
 				{
-					if (boundsOverlapClipRegion(culledLights[lightIndex].clipSpaceBounds, x0, x1, y0, y1))
+					const float rawY0 = -1.f + 2 * static_cast<float>(j) / selectionDimension;
+					const float rawY1 = -1.f + 2 * static_cast<float>(j + 1) / selectionDimension;
+					const float y0 = yAxisInverted ? -rawY1 : rawY0;
+					const float y1 = yAxisInverted ? -rawY0 : rawY1;
+					if (boundsOverlapClipRegion(bounds, x0, x1, y0, y1))
 					{
-						scoredCandidates.emplace_back(
-							pointLightLocalImportance(culledLights[lightIndex], centreX, centreY), lightIndex);
+						// score once and order by it, so dealing is a cursor walk
+						bucketCandidates[i * selectionDimension + j].emplace_back(
+							pointLightLocalImportance(light, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f), lightIndex);
 					}
 				}
-				// dealing takes only the leading few, so a full sort would be wasted
-				const size_t keepPerBucket = std::min<size_t>(scoredCandidates.size(), maxDealtPerBucket);
-				std::partial_sort(scoredCandidates.begin(), scoredCandidates.begin() + keepPerBucket,
-					scoredCandidates.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-				auto& candidates = bucketCandidates[bucket];
-				for (size_t k = 0; k < keepPerBucket; k++)
-				{
-					candidates.push_back(scoredCandidates[k].second);
-				}
 			}
+		}
+		for (auto& candidates : bucketCandidates)
+		{
+			// dealing takes only the leading few, so a full sort would be wasted
+			const size_t keepPerBucket = std::min<size_t>(candidates.size(), maxDealtPerBucket);
+			std::partial_sort(candidates.begin(), candidates.begin() + keepPerBucket,
+				candidates.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+			candidates.resize(keepPerBucket);
 		}
 
 		selectedLights.assign(culledLights.size(), false);
@@ -360,13 +372,13 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 				}
 				const auto& candidates = bucketCandidates[bucket];
 				size_t& cursor = nextCandidate[bucket];
-				while (cursor < candidates.size() && selected[candidates[cursor]])
+				while (cursor < candidates.size() && selected[candidates[cursor].second])
 				{
 					++cursor;
 				}
 				if (cursor < candidates.size())
 				{
-					selected[candidates[cursor]] = true;
+					selected[candidates[cursor].second] = true;
 					++cursor;
 					++selectedCount;
 					dealtThisRound = true;
