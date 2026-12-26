@@ -554,6 +554,7 @@ Files: data/base/menuscene/*
        lib/framework/stringsearch.*
        lib/gamelib/framepacer.*
        lib/insignia/insignia.*
+       lib/ivis_opengl/culling.*
        lib/ivis_opengl/gfx_api_frame_resource_cache.h
        lib/ivis_opengl/gfx_api_mipmap_priv.h
        lib/ivis_opengl/glrenderername.*
