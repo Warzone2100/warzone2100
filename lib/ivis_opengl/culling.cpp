@@ -95,7 +95,7 @@ bool boundsOverlapClipRegion(const ClipSpaceBounds& bounds, float x0, float x1, 
 	{
 		return false;
 	}
-	if (bounds.maximum.z < 0.f || bounds.minimum.z > 1.f)
+	if (bounds.maximum.z < -1.f || bounds.minimum.z > 1.f)
 	{
 		return false;
 	}
