@@ -120,7 +120,7 @@ static float pointLightImportance(const renderingRemastered::LightingManager::Ca
 // plane clamp to the whole grid, which is what they do in fact cover.
 static size_t pointLightBucketFootprint(const ClipSpaceBounds& bounds, size_t bucketDimension)
 {
-	if (bounds.maximum.z < 0.f || bounds.minimum.z > 1.f)
+	if (bounds.maximum.z < -1.f || bounds.minimum.z > 1.f)
 	{
 		return 0;
 	}
