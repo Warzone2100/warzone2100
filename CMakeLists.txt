@@ -1002,6 +1002,14 @@ if(WZ_BUILD_RENDER_GRAPH_TEST)
 	target_link_libraries(render_graph_pass_sequence_test PRIVATE ivis-opengl framework)
 endif()
 
+# Point light culling, ranking and bucketing (lib/ivis_opengl/pielighting_pointlights.cpp), on the null graphics backend
+option(WZ_BUILD_POINT_LIGHTS_TEST "Build the point lights unit test (tests/pointlights_test.cpp)" OFF)
+if(WZ_BUILD_POINT_LIGHTS_TEST)
+	add_executable(pointlights_test "${PROJECT_SOURCE_DIR}/tests/pointlights_test.cpp")
+	target_include_directories(pointlights_test PRIVATE "${PROJECT_SOURCE_DIR}")
+	target_link_libraries(pointlights_test PRIVATE ivis-opengl framework)
+endif()
+
 # On-screen keyboard layouts and typing logic (lib/widget/kblayout.cpp), against the shipped data files
 option(WZ_BUILD_VIRTUAL_KEYBOARD_TEST "Build the on-screen keyboard unit test (tests/virtual_keyboard_test.cpp)" OFF)
 if(WZ_BUILD_VIRTUAL_KEYBOARD_TEST)

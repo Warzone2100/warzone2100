@@ -810,6 +810,7 @@ Files: data/base/menuscene/*
        tests/identity_test.cpp
        tests/insignia_test.cpp
        tests/multilobbyrules_test.cpp
+       tests/pointlights_test.cpp
        tests/profiles_test.cpp
        tests/sessions_test.cpp
        tools/menuscene/*
