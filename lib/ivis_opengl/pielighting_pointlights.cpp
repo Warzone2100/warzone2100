@@ -177,12 +177,19 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 	size_t lightsSkipped = 0;
 	size_t tinyLightsSkipped = 0;
 
+	const ViewPlanes viewPlanes = viewPlanesOfMatrix(worldViewProjectionMatrix);
 	const auto& rawLights = data.lights;
 
 	culledLights.clear();
 	tileRangeLights.clear();
 	for (const auto& light : rawLights)
 	{
+		const glm::vec3 worldCenter(light.position.x, light.position.y, -light.position.z);
+		if (sphereOutsideView(viewPlanes, worldCenter, static_cast<float>(light.range)))
+		{
+			continue;
+		}
+
 		const ClipSpaceBounds clipSpaceBounds =
 			clipSpaceBoundsOfBoundingBox(worldViewProjectionMatrix, getLightBoundingBox(light));
 		// The view is [-1, 1] on x and y, which mirrors onto itself when y is inverted

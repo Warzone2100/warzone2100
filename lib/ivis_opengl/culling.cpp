@@ -31,6 +31,31 @@
 #include <algorithm>
 #include <limits>
 
+ViewPlanes viewPlanesOfMatrix(const glm::mat4& worldViewProjectionMatrix)
+{
+	// The planes of -w <= x <= w, -w <= y <= w and w >= 0
+	const glm::mat4 rows = glm::transpose(worldViewProjectionMatrix);
+	ViewPlanes planes = {
+		rows[3] + rows[0],
+		rows[3] - rows[0],
+		rows[3] + rows[1],
+		rows[3] - rows[1],
+		rows[3]
+	};
+	for (auto& plane : planes)
+	{
+		plane /= glm::length(glm::vec3(plane));
+	}
+	return planes;
+}
+
+bool sphereOutsideView(const ViewPlanes& planes, const glm::vec3& center, float radius)
+{
+	return std::any_of(planes.begin(), planes.end(), [&](const glm::vec4& plane) {
+		return glm::dot(plane, glm::vec4(center, 1.f)) < -radius;
+	});
+}
+
 ClipSpaceBounds clipSpaceBoundsOfBoundingBox(const glm::mat4& worldViewProjectionMatrix,
 	const BoundingBox& worldSpaceBoundingBox)
 {

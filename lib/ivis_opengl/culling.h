@@ -45,9 +45,18 @@ struct ClipSpaceBounds
 	glm::vec3 maximum = glm::vec3(0.f);
 };
 
+/// The four side planes of a view and the plane through the eye, with unit normals that point into the view.
+using ViewPlanes = std::array<glm::vec4, 5>;
+
+ViewPlanes viewPlanesOfMatrix(const glm::mat4& worldViewProjectionMatrix);
+
+/// True if the sphere is wholly outside one of the planes.
+bool sphereOutsideView(const ViewPlanes& planes, const glm::vec3& center, float radius);
+
 /// Project a world space bounding box and return its axis aligned clip space extent.
 /// A corner at or behind the eye plane has no meaningful projection, so such a box is
 /// reported as covering everything, which is conservative and true of a box around the eye.
+/// NOTE: That includes a box wholly behind the eye, so cull those first with sphereOutsideView().
 ClipSpaceBounds clipSpaceBoundsOfBoundingBox(const glm::mat4& worldViewProjectionMatrix,
 	const BoundingBox& worldSpaceBoundingBox);
 
