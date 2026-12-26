@@ -69,6 +69,8 @@ namespace renderingRemastered
 			float importance = 0.f;
 		};
 	private:
+		void fillPointLightGrid(const LightingSceneInfo& scene);
+
 		// cached containers to avoid frequent reallocations
 		std::vector<CulledLightInfo> culledLights;
 		//! tile coordinates to indices into culledLights, rebuilt per frame
@@ -78,5 +80,6 @@ namespace renderingRemastered
 		//! selection bookkeeping, reused across frames
 		std::vector<bool> selectedLights;
 		std::vector<size_t> nextCandidate;
+		std::vector<LightGrid::Light> gridLights;
 	};
 }

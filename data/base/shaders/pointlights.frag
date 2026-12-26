@@ -1,4 +1,4 @@
-// The light arrays, the bucket grid and the viewport dimensions all arrive in the
+// The light arrays, the light lookup and the viewport dimensions all arrive in the
 // including stage's uniform block, which must be declared before this file.
 
 // See https://lisyarus.github.io/blog/graphics/2022/07/30/point-light-attenuation.html for explanation
@@ -79,8 +79,8 @@ vec4 processPointLight(vec3 pointLightVector, float distanceSq, float rangeSq, v
 
 // Accessors for the light arrays. The loop below reads light data only through these.
 #if WZ_LIGHT_TRANSPORT == 1
-// A buffer texture carries one format, so the two light vec4s share a float buffer at a
-// stride of two texels and the index list gets an integer buffer of its own.
+// A buffer texture carries one format, so the light vec4s share a float buffer at a
+// stride of three texels and the light grid gets an integer buffer of its own.
 uniform samplerBuffer lightDataBuffer;
 uniform isamplerBuffer lightIndexBuffer;
 
@@ -99,14 +99,14 @@ vec4 wzLightDirectionAndCos(int lightIndex)
 	return texelFetch(lightDataBuffer, lightIndex * 3 + 2);
 }
 
-int wzLightIndex(int entryInLightList)
+int wzLightGridData(int position)
 {
-	return texelFetch(lightIndexBuffer, entryInLightList).r;
+	return texelFetch(lightIndexBuffer, position).r;
 }
 #elif WZ_LIGHT_TRANSPORT == 2
 // std430 packs both of these exactly as the buffer texture path lays them out
 layout(std430) readonly buffer lightData { vec4 lights[]; };
-layout(std430) readonly buffer lightIndexData { int lightIndices[]; };
+layout(std430) readonly buffer lightIndexData { int lightGridData[]; };
 
 vec4 wzLightPositionAndRange(int lightIndex)
 {
@@ -123,9 +123,9 @@ vec4 wzLightDirectionAndCos(int lightIndex)
 	return lights[lightIndex * 3 + 2];
 }
 
-int wzLightIndex(int entryInLightList)
+int wzLightGridData(int position)
 {
-	return lightIndices[entryInLightList];
+	return lightGridData[position];
 }
 #else
 vec4 wzLightPositionAndRange(int lightIndex)
@@ -149,10 +149,45 @@ int wzLightIndex(int entryInLightList)
 }
 #endif
 
-// This function expects that we have :
-// - a uniform named bucketOffsetAndSize of ivec4[]
-// - a uniform named bucketDimensionUsed of int
-// - the light accessors declared above
+// The first entry and the length of the list of lights that may reach a fragment
+// This expects that we have :
+// - on the uniform block transport: bucketOffsetAndSize of ivec4[] and bucketDimensionUsed of int
+// - on the others: lightGridArea and lightGridCellSize of ivec4
+#if WZ_LIGHT_TRANSPORT == 0
+ivec2 wzLightList(vec2 clipSpaceCoord, vec3 WorldFragPos)
+{
+	ivec2 bucket = ivec2(float(bucketDimensionUsed) * clipSpaceCoord);
+	int bucketId = min(bucket.y + bucket.x * bucketDimensionUsed, bucketDimensionUsed * bucketDimensionUsed - 1);
+	return bucketOffsetAndSize[bucketId].xy;
+}
+#else
+// See light_grid.h for the layout
+ivec2 wzLightList(vec2 clipSpaceCoord, vec3 WorldFragPos)
+{
+	vec2 mapPos = WorldFragPos.xz * vec2(1.f, -1.f);
+	ivec2 cell = ivec2(floor(mapPos / float(lightGridCellSize.x))) - lightGridArea.xy;
+	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, lightGridArea.zw)))
+	{
+		return ivec2(0);
+	}
+	int header = (cell.y * lightGridArea.z + cell.x) * 2;
+	int first = wzLightGridData(header);
+	int lengthsAndSplit = wzLightGridData(header + 1);
+	int groundLength = lengthsAndSplit & 0xFF;
+	if (WorldFragPos.y < float(lengthsAndSplit >> 16))
+	{
+		return ivec2(first, groundLength);
+	}
+	return ivec2(first + groundLength, (lengthsAndSplit >> 8) & 0xFF);
+}
+
+int wzLightIndex(int entryInLightList)
+{
+	int pair = wzLightGridData(entryInLightList / 2);
+	return ((entryInLightList & 1) == 0 ? pair : pair >> 16) & 0xFFFF;
+}
+#endif
+
 // This function expects that we have the light accessors declared above.
 // Everything here is in world space.
 vec4 iterateOverAllPointLights(
@@ -165,13 +200,11 @@ vec4 iterateOverAllPointLights(
 	float gloss
 ) {
 	vec4 light = vec4(0.f);
-	ivec2 bucket = ivec2(float(bucketDimensionUsed) * clipSpaceCoord);
-	int bucketId = min(bucket.y + bucket.x * bucketDimensionUsed, bucketDimensionUsed * bucketDimensionUsed - 1);
+	ivec2 lightList = wzLightList(clipSpaceCoord, WorldFragPos);
 
-	for (int i = 0; i < bucketOffsetAndSize[bucketId].y; i++)
+	for (int i = 0; i < lightList.y; i++)
 	{
-		int entryInLightList = bucketOffsetAndSize[bucketId].x + i;
-		int lightIndex = wzLightIndex(entryInLightList);
+		int lightIndex = wzLightIndex(lightList.x + i);
 		vec4 positionAndRange = wzLightPositionAndRange(lightIndex);
 		vec3 pointLightVector = positionAndRange.xyz * vec3(1.f, 1.f, -1.f) - WorldFragPos;
 		// Past the light's reach the attenuation is zero, so skip it before paying for the other fetches and calculations.

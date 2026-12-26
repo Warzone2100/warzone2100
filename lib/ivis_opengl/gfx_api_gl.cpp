@@ -22,6 +22,7 @@
 #include "screen.h"
 #include "gfx_api_gl.h"
 #include "glrenderername.h"
+#include "light_grid.h"
 #include "shader_catalog.h"
 #include "render_graph/pass_resolve.h"
 #include "render_graph/scene_post_effects.h"
@@ -2019,7 +2020,7 @@ static bool patchShaderPointLightsDefines(std::string& shaderStr, const gfx_api:
 	const auto defines = {
 		std::make_pair("WZ_MAX_POINT_LIGHTS", gfx_api::max_lights),
 		std::make_pair("WZ_MAX_INDEXED_POINT_LIGHTS", gfx_api::max_indexed_lights),
-		std::make_pair("WZ_BUCKET_DIMENSION", gfx_api::activeLightCapacity().bucketDimension),
+		std::make_pair("WZ_BUCKET_DIMENSION", gfx_api::bucket_dimension),
 		std::make_pair("WZ_POINT_LIGHT_ENABLED", static_cast<size_t>(lightingConstants.isPointLightPerPixelEnabled)),
 		std::make_pair("WZ_LIGHT_TRANSPORT", static_cast<size_t>(lightTransport)),
 	};
@@ -6262,10 +6263,12 @@ void gl_context::upload_light_data(const void* lights, size_t lightBytes, const 
 		// Size the stores once.
 		// Reallocating a store that a buffer texture is already attached to leaves what the texture reads undefined, so every
 		// later frame writes into the existing store.
+		lightDataBufferSize = gfx_api::activeLightCapacity().maxLights * 3 * sizeof(glm::vec4);
+		lightIndexBufferSize = LightGrid::maxDataInts * sizeof(int32_t);
 		glBindBuffer(target, lightDataBuffer);
-		glBufferData(target, static_cast<GLsizeiptr>(lightBytes), nullptr, GL_STREAM_DRAW);
+		glBufferData(target, static_cast<GLsizeiptr>(lightDataBufferSize), nullptr, GL_STREAM_DRAW);
 		glBindBuffer(target, lightIndexBuffer);
-		glBufferData(target, static_cast<GLsizeiptr>(indexBytes), nullptr, GL_STREAM_DRAW);
+		glBufferData(target, static_cast<GLsizeiptr>(lightIndexBufferSize), nullptr, GL_STREAM_DRAW);
 		glBindBuffer(target, 0);
 
 		if (useTexelBuffer)
@@ -6285,13 +6288,10 @@ void gl_context::upload_light_data(const void* lights, size_t lightBytes, const 
 			glBindBufferBase(GL_SHADER_STORAGE_BUFFER, lightDataStorageBinding, lightDataBuffer);
 			glBindBufferBase(GL_SHADER_STORAGE_BUFFER, lightIndexStorageBinding, lightIndexBuffer);
 		}
-
-		lightDataBufferSize = lightBytes;
-		lightIndexBufferSize = indexBytes;
 	}
 
-	ASSERT(lightBytes <= lightDataBufferSize && indexBytes <= lightIndexBufferSize,
-		"Light data grew after the buffers were sized");
+	ASSERT_OR_RETURN(, lightBytes <= lightDataBufferSize && indexBytes <= lightIndexBufferSize,
+		"Too much light data for the buffers (%zu and %zu bytes)", lightBytes, indexBytes);
 
 	glBindBuffer(target, lightDataBuffer);
 	glBufferSubData(target, 0, static_cast<GLsizeiptr>(lightBytes), lights);

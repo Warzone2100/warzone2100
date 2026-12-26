@@ -38,7 +38,8 @@
 #include "lib/framework/profiling.h"
 
 //! In world space (z negated)
-static Cone getLightCone(const LIGHT& light)
+template <typename Light>
+static Cone getLightCone(const Light& light)
 {
 	Cone cone;
 	cone.apex = glm::vec3(light.position.x, light.position.y, -light.position.z);
@@ -75,6 +76,15 @@ static glm::vec3 pointLightShaderColour(const glm::vec3& colour)
 	return glm::vec3(srgbChannelToLinear(colour.r), srgbChannelToLinear(colour.g), srgbChannelToLinear(colour.b));
 }
 
+static std::array<glm::vec4, 3> pointLightForShader(const renderingRemastered::LightingManager::CalculatedPointLight& light)
+{
+	return {
+		glm::vec4(light.position, light.range),
+		glm::vec4(pointLightShaderColour(light.colour), light.intensity * pointLightShaderIntensityGain()),
+		glm::vec4(light.direction, light.cosOuter)
+	};
+}
+
 // Folding one light into another has to keep two things apart: the hue, and how much light there is.
 // The energy goes into the intensity (which is what the shader multiplies by) and the color becomes
 // the energy-weighted average of the two, so the hue survives in a reasonable manner.
@@ -90,15 +100,20 @@ static void foldLightInto(renderingRemastered::LightingManager::CalculatedPointL
 	base.intensity = totalEnergy;
 }
 
+// strongest channel rather than luminance, which would score red lights far too low, multiplied by
+// the intensity (which is where a light's brightness actually lives)
+static float pointLightBrightness(const renderingRemastered::LightingManager::CalculatedPointLight& light)
+{
+	return std::max({light.colour.x, light.colour.y, light.colour.z}) * std::max(light.intensity, 0.f);
+}
+
 // Rough measure of how much a light matters this frame: reach against distance, then
 // discounted for lights hanging further above the terrain than their own range.
 // Screen coverage is deliberately not used, as it just rewards proximity to the camera.
 static float pointLightImportance(const renderingRemastered::LightingManager::CalculatedPointLight& light,
 	const LightingSceneInfo& scene)
 {
-	// strongest channel rather than luminance, which would score red lights far too low, multiplied by
-	// the intensity (which is where a light's brightness actually lives)
-	const float intensity = std::max({light.colour.x, light.colour.y, light.colour.z}) * std::max(light.intensity, 0.f);
+	const float intensity = pointLightBrightness(light);
 	const float range = std::max(light.range, 1.f);
 
 	// light positions keep the raw coordinates, world space negates z
@@ -183,9 +198,6 @@ static float pointLightDistanceCalc(const renderingRemastered::LightingManager::
 
 void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& data, LightMap&, const glm::mat4& worldViewProjectionMatrix, const LightingSceneInfo& scene)
 {
-	// Reuse last frame's storage rather than allocating a fresh set every frame
-	PointLightBuckets result = std::move(currentPointLightBuckets);
-	result.reset();
 	const auto& lightCapacity = gfx_api::activeLightCapacity();
 	const bool yAxisInverted = gfx_api::context::get().isYAxisInverted();
 
@@ -320,7 +332,7 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 		// so instead deal each region its best remaining light in turn, ranked by what
 		// each contributes there. Lights stay whole, so no edge appears at a bucket
 		// boundary.
-		const size_t selectionDimension = lightCapacity.bucketDimension;
+		const size_t selectionDimension = lightCapacity.usesLightGrid ? 16 : gfx_api::bucket_dimension;
 		constexpr size_t maxDealtPerBucket = 16;
 		// clear rather than reassign, to keep the per bucket capacity
 		bucketCandidates.resize(selectionDimension * selectionDimension);
@@ -415,15 +427,25 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 		culledLights.resize(writeIndex);
 	}
 
+	if (lightCapacity.usesLightGrid)
+	{
+		fillPointLightGrid(scene);
+		return;
+	}
+
+	// Reuse last frame's storage rather than allocating a fresh set every frame
+	PointLightBuckets result = std::move(currentPointLightBuckets);
+	result.reset();
+
 	// Pick the finest grid whose index demand fits, then admit whole lights. A light's
 	// index count follows from its bounds, so the grid can be chosen up front rather than
 	// by binning and starting over. Coarsening drops no light, it just spends fewer
 	// entries on each. Lights are admitted whole, since dropping one from a single bucket
 	// would leave an edge along that boundary.
-	size_t bucketDimension = lightCapacity.bucketDimension;
+	size_t bucketDimension = gfx_api::bucket_dimension;
 	{
 		constexpr size_t minBucketDimension = 4;
-		const size_t indexBudget = lightCapacity.maxIndexedLights * 4;
+		const size_t indexBudget = gfx_api::max_indexed_lights * 4;
 		const auto totalFootprint = [this](size_t dimension) {
 			size_t total = 0;
 			for (const auto& culled : culledLights)
@@ -454,10 +476,10 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 
 	for (size_t lightIndex = 0, end = culledLights.size(); lightIndex < end; lightIndex++)
 	{
-		const auto& light = culledLights[lightIndex].light;
-		result.positionAndRange[lightIndex] = glm::vec4(light.position, light.range);
-		result.colorAndIntensity[lightIndex] = glm::vec4(pointLightShaderColour(light.colour), light.intensity * pointLightShaderIntensityGain());
-		result.directionAndCos[lightIndex] = glm::vec4(light.direction, light.cosOuter);
+		const auto light = pointLightForShader(culledLights[lightIndex].light);
+		result.positionAndRange[lightIndex] = light[0];
+		result.colorAndIntensity[lightIndex] = light[1];
+		result.directionAndCos[lightIndex] = light[2];
 	}
 
 	// Every list starts where the one before it ends, with its lights in significance order
@@ -497,29 +519,28 @@ void renderingRemastered::LightingManager::ComputeFrameData(const LightingData& 
 	currentPointLightBuckets = std::move(result);
 }
 
-const ILightingManager::FlatPointLightData& ILightingManager::getFlatPointLightData()
+void renderingRemastered::LightingManager::fillPointLightGrid(const LightingSceneInfo& scene)
 {
-	const auto& buckets = currentPointLightBuckets;
-	const auto& capacity = gfx_api::activeLightCapacity();
-	// Held at capacity so the buffers behind them are sized once - but only the live part is rewritten.
-	// What lies past it is from a prior frame, which nothing indexes.
-	currentFlatPointLightData.lights.resize(capacity.maxLights * 3);
-	currentFlatPointLightData.indices.resize(capacity.maxIndexedLights * 4);
-	const size_t lightsUsed = std::min(buckets.lightsUsed, capacity.maxLights);
-	for (size_t i = 0; i < lightsUsed; ++i)
+	auto& lights = currentPointLightGrid.lights;
+	lights.clear();
+	gridLights.clear();
+	for (const auto& culled : culledLights)
 	{
-		currentFlatPointLightData.lights[i * 3] = buckets.positionAndRange[i];
-		currentFlatPointLightData.lights[i * 3 + 1] = buckets.colorAndIntensity[i];
-		currentFlatPointLightData.lights[i * 3 + 2] = buckets.directionAndCos[i];
+		const auto light = pointLightForShader(culled.light);
+		lights.insert(lights.end(), light.begin(), light.end());
+		gridLights.push_back({getLightCone(culled.light), pointLightBrightness(culled.light)});
 	}
-	const size_t packedUsed = std::min((buckets.indexEntriesUsed + 3) / 4, capacity.maxIndexedLights);
-	for (size_t i = 0; i < packedUsed; ++i)
+	currentPointLightGrid.grid.build(gridLights, scene.lowestGround);
+}
+
+gfx_api::light_lookup_table ILightingManager::getLightLookup() const
+{
+	if (!gfx_api::activeLightCapacity().usesLightGrid)
 	{
-		const glm::ivec4& packed = buckets.light_index[i];
-		currentFlatPointLightData.indices[i * 4] = packed.x;
-		currentFlatPointLightData.indices[i * 4 + 1] = packed.y;
-		currentFlatPointLightData.indices[i * 4 + 2] = packed.z;
-		currentFlatPointLightData.indices[i * 4 + 3] = packed.w;
+		return currentPointLightBuckets.bucketOffsetAndSize;
 	}
-	return currentFlatPointLightData;
+	gfx_api::light_lookup_table lookup = {};
+	lookup[0] = currentPointLightGrid.grid.area();
+	lookup[1].x = currentPointLightGrid.grid.cellSize();
+	return lookup;
 }

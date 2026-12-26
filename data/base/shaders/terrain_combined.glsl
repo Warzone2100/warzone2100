@@ -3,6 +3,10 @@
 
 #include "wz_shader_constants.glsl"
 
+// Which transport carries the light arrays: 0 uniform block, 1 buffer texture, 2 storage buffer.
+// Patched at load on OpenGL, fixed at build time on Vulkan.
+#define WZ_LIGHT_TRANSPORT 0
+
 layout(std140) uniform cbuffer {
 	mat4 ModelViewProjectionMatrix;
 	mat4 ViewMatrix;
@@ -25,13 +29,14 @@ layout(std140) uniform cbuffer {
 	int bucketDimensionUsed;
 	int linearLighting;
 	vec4 contactShadowUvScaleClamp;
-	// Last because its length follows the grid dimension
+	// Last because it depends on the transport
+#if WZ_LIGHT_TRANSPORT == 0
 	ivec4 bucketOffsetAndSize[WZ_BUCKET_DIMENSION * WZ_BUCKET_DIMENSION];
+#else
+	ivec4 lightGridArea; // first column, first row, columns, rows
+	ivec4 lightGridCellSize; // x, in world units
+#endif
 };
-
-// Which transport carries the light arrays: 0 uniform block, 1 buffer texture, 2 storage buffer.
-// Patched at load on OpenGL, fixed at build time on Vulkan.
-#define WZ_LIGHT_TRANSPORT 0
 
 // Only the uniform block transport keeps the light arrays here.
 // An empty block is not legal, so the whole declaration goes rather than its contents.

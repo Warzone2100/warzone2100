@@ -22,6 +22,7 @@
 
 #include "lib/ivis_opengl/pietypes.h"
 #include "gfx_api.h"
+#include "light_grid.h"
 #include <glm/glm.hpp>
 #include <memory>
 #include <array>
@@ -77,11 +78,13 @@ struct LightingSceneInfo
 	//! terrain height under a world XY, in raw light coordinates. Consulted once per
 	//! candidate light, so the indirection here costs nothing measurable.
 	std::function<int32_t(int32_t, int32_t)> groundHeightAt;
+	LightGrid::LowestGround lowestGround;
 };
 
 class ILightingManager
 {
 public:
+	//! The lights on the uniform block transport, with a list for each part of the screen
 	struct PointLightBuckets
 	{
 		std::vector<glm::vec4> positionAndRange;
@@ -90,7 +93,7 @@ public:
 		std::vector<glm::vec4> directionAndCos;
 
 		// z and y components are used for padding, keep ivec4 !
-		std::array<glm::ivec4, gfx_api::max_bucket_dimension * gfx_api::max_bucket_dimension> bucketOffsetAndSize = {};
+		gfx_api::light_lookup_table bucketOffsetAndSize = {};
 		// Unfortunately due to std140 constraint, we pack indexes in glm::ivec4 and unpack them in shader later
 		std::vector<glm::ivec4> light_index;
 
@@ -109,21 +112,20 @@ public:
 			positionAndRange.resize(capacity.maxLights);
 			colorAndIntensity.resize(capacity.maxLights);
 			directionAndCos.resize(capacity.maxLights);
-			light_index.resize(capacity.maxIndexedLights);
+			light_index.resize(gfx_api::max_indexed_lights);
 			bucketOffsetAndSize = {};
-			bucketDimensionUsed = capacity.bucketDimension;
+			bucketDimensionUsed = gfx_api::bucket_dimension;
 			lightsUsed = 0;
 			indexEntriesUsed = 0;
 		}
 	};
 
-	//! The same light data laid out for a buffer transport:
-	//! - three vec4 per light: position + range, color + intensity, direction + cone
-	//! - the index list (without the ivec4 packing)
-	struct FlatPointLightData
+	//! The lights on the buffer transports, with lists for each part of the map
+	struct PointLightGrid
 	{
+		//! three vec4 per light, like those of PointLightBuckets
 		std::vector<glm::vec4> lights;
-		std::vector<int32_t> indices;
+		LightGrid grid;
 	};
 
 	virtual ~ILightingManager() = default;
@@ -131,6 +133,8 @@ public:
 	void SetFrameStart()
 	{
 		currentPointLightBuckets.reset();
+		currentPointLightGrid.lights.clear();
+		currentPointLightGrid.grid.clear();
 	}
 
 	virtual void ComputeFrameData(const LightingData& data, LightMap& lightmap, const glm::mat4& worldViewProjectionMatrix, const LightingSceneInfo& scene) = 0;
@@ -140,12 +144,17 @@ public:
 		return currentPointLightBuckets;
 	}
 
-	//! Rebuilt from the buckets on demand (so zero cost while the uniform block transport is in use).
-	const FlatPointLightData& getFlatPointLightData();
+	const PointLightGrid& getPointLightGrid() const
+	{
+		return currentPointLightGrid;
+	}
+
+	//! What the shaders need to find a fragment's list in either of these
+	gfx_api::light_lookup_table getLightLookup() const;
 
 protected:
 	PointLightBuckets currentPointLightBuckets;
-	FlatPointLightData currentFlatPointLightData;
+	PointLightGrid currentPointLightGrid;
 };
 
 /// Set the active lighting manager. Ownership stays with the caller, so the manager

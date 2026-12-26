@@ -34,9 +34,13 @@
 #pragma once
 
 #include "lib/framework/wzglobal.h" // required for config.h
+#include "lib/framework/vector.h"
+
+#include <glm/mat4x4.hpp>
 
 struct LightingData;
 class ILightingManager;
+struct LightingSceneInfo;
 
 #if defined(WZ_PERF_COUNTERS)
 
@@ -48,7 +52,8 @@ bool open(const char *path);
 
 void beginFrame();                                          ///< before the camera is read
 void replaceLights(LightingData &lightData);                ///< right before the light manager runs
-void recordLists(const ILightingManager &lightManager);     ///< right after the light manager runs
+/// right after the light manager runs
+void recordLists(const ILightingManager &lightManager, const glm::mat4 &viewProjection, const LightingSceneInfo &scene);
 }
 
 #else // !defined(WZ_PERF_COUNTERS)
@@ -60,7 +65,7 @@ constexpr bool g_enabled = false;
 bool open(const char *path);  ///< logs an error and fails
 inline void beginFrame() {}
 inline void replaceLights(LightingData &) {}
-inline void recordLists(const ILightingManager &) {}
+inline void recordLists(const ILightingManager &, const glm::mat4 &, const LightingSceneInfo &) {}
 }
 
 #endif // defined(WZ_PERF_COUNTERS)

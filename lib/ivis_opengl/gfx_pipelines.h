@@ -476,13 +476,13 @@ namespace gfx_api
 		// bucketDimensionUsed begins 4 bytes into a 16-byte slot. linearLighting
 		// and pad2 finish it, so the vec4 starts where std140 puts it.
 		glm::vec4 contactShadowUvScaleClamp{1.f, 1.f, 1.f, 1.f};
-		// The bucket table is last because its length follows the grid dimension, which may become variable.
+		// The light lookup is last because its length depends on the transport.
 		// (Anything placed after it would shift whenever that changed.)
-		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;
+		light_lookup_table lightLookup;
 	};
 	// std140 starts an ivec4 array on a 16-byte boundary, while glm::ivec4 only needs 4, so the C++ side must pad by hand.
 	static_assert(offsetof(constant_buffer_type<SHADER_WATER_HIGH>, contactShadowUvScaleClamp) % 16 == 0, "Water contact-shadow UV clamp must sit where std140 puts a vec4");
-	static_assert(offsetof(constant_buffer_type<SHADER_WATER_HIGH>, bucketOffsetAndSize) % 16 == 0, "Water bucket table must sit where std140 puts it");
+	static_assert(offsetof(constant_buffer_type<SHADER_WATER_HIGH>, lightLookup) % 16 == 0, "Water light lookup must sit where std140 puts it");
 
 	using WaterHighPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_ALPHA, DEPTH_CMP_LEQ_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::back>, primitive_type::triangles, index_type::u32,
 	std::tuple<constant_buffer_type<SHADER_WATER_HIGH>, PointLightsUniforms>,

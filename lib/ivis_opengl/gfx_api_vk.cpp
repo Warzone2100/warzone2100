@@ -6957,14 +6957,18 @@ void VkRoot::upload_light_data(const void* lights, size_t lightBytes, const void
 	auto& lightAllocator = buffering_mechanism::get_current_resources().lightDataBufferAllocator;
 	const auto alignment = physDeviceProps.limits.minStorageBufferOffsetAlignment;
 
-	const auto lightsMemory = lightAllocator.alloc(static_cast<uint32_t>(lightBytes), alignment);
+	// A descriptor's range can't be empty
+	const auto lightsRange = std::max<uint32_t>(static_cast<uint32_t>(lightBytes), sizeof(glm::vec4));
+	const auto indicesRange = std::max<uint32_t>(static_cast<uint32_t>(indexBytes), sizeof(glm::vec4));
+
+	const auto lightsMemory = lightAllocator.alloc(lightsRange, alignment);
 	memcpy(lightAllocator.mapMemory(lightsMemory), lights, lightBytes);
-	const auto indicesMemory = lightAllocator.alloc(static_cast<uint32_t>(indexBytes), alignment);
+	const auto indicesMemory = lightAllocator.alloc(indicesRange, alignment);
 	memcpy(lightAllocator.mapMemory(indicesMemory), indices, indexBytes);
 
 	lightDataBuffers = LightDataBuffers{
-		lightsMemory.buffer, lightsMemory.offset, static_cast<uint32_t>(lightBytes),
-		indicesMemory.buffer, indicesMemory.offset, static_cast<uint32_t>(indexBytes)
+		lightsMemory.buffer, lightsMemory.offset, lightsRange,
+		indicesMemory.buffer, indicesMemory.offset, indicesRange
 	};
 }
 

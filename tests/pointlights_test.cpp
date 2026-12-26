@@ -44,6 +44,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -256,7 +257,18 @@ static glm::vec3 worldPosition(const LIGHT& light)
 	return glm::vec3(light.position.x, light.position.y, -light.position.z);
 }
 
-static const LightManager::PointLightBuckets& run(LightManager& manager, const std::vector<LIGHT>& lights, const Camera& camera)
+/// Both ways to find a fragment's lights: by map tile (buffer transports) and by screen bucket (uniform block transport)
+static bool useLightGrid = true;
+
+static void setLimit(size_t maxLights)
+{
+	gfx_api::light_capacity capacity;
+	capacity.maxLights = maxLights;
+	capacity.usesLightGrid = useLightGrid;
+	gfx_api::setActiveLightCapacity(capacity);
+}
+
+static void run(LightManager& manager, const std::vector<LIGHT>& lights, const Camera& camera)
 {
 	LightingData data;
 	data.lights = lights;
@@ -264,24 +276,88 @@ static const LightManager::PointLightBuckets& run(LightManager& manager, const s
 	LightingSceneInfo scene;
 	scene.cameraPosition = camera.position;
 	scene.groundHeightAt = [](int32_t, int32_t) { return 0; };
+	scene.lowestGround = [](int32_t, int32_t, int32_t) { return 0; };
 	manager.SetFrameStart();
 	manager.ComputeFrameData(data, lightmap, camera.viewProjection, scene);
-	return manager.getPointLightBuckets();
+}
+
+static size_t lightCount(const LightManager& manager)
+{
+	return useLightGrid ? manager.getPointLightGrid().lights.size() / 3 : manager.getPointLightBuckets().lightsUsed;
+}
+
+static size_t listDataSize(const LightManager& manager)
+{
+	return useLightGrid ? manager.getPointLightGrid().grid.data().size() : manager.getPointLightBuckets().indexEntriesUsed;
+}
+
+/// The light's three vec4s, as the shaders read them
+static std::array<glm::vec4, 3> uploadedLight(const LightManager& manager, size_t index)
+{
+	if (useLightGrid)
+	{
+		const auto& lights = manager.getPointLightGrid().lights;
+		return {lights[index * 3], lights[index * 3 + 1], lights[index * 3 + 2]};
+	}
+	const auto& buckets = manager.getPointLightBuckets();
+	return {buckets.positionAndRange[index], buckets.colorAndIntensity[index], buckets.directionAndCos[index]};
 }
 
 /// The light's index in the uploaded list, or -1
-static int findLight(ILightingManager& manager, const LIGHT& light)
+static int findLight(const LightManager& manager, const LIGHT& light)
 {
-	const auto& flat = manager.getFlatPointLightData();
-	for (size_t i = 0; i < manager.getPointLightBuckets().lightsUsed; ++i)
+	for (size_t i = 0; i < lightCount(manager); ++i)
 	{
-		const glm::vec3 position = glm::vec3(flat.lights[i * 3]);
+		const glm::vec3 position = glm::vec3(uploadedLight(manager, i)[0]);
 		if (glm::distance(position, glm::vec3(light.position.x, light.position.y, light.position.z)) < 0.5f)
 		{
 			return static_cast<int>(i);
 		}
 	}
 	return -1;
+}
+
+/// The lights that the shaders loop over at a point, as wzLightList() and wzLightIndex() find them in the grid
+static std::vector<int> lightsAt(const glm::ivec4& area, int32_t cellSize, const std::vector<int32_t>& data, const glm::vec3& point)
+{
+	const int column = static_cast<int>(std::floor(point.x / static_cast<float>(cellSize))) - area.x;
+	const int row = static_cast<int>(std::floor(-point.z / static_cast<float>(cellSize))) - area.y;
+	std::vector<int> lights;
+	if (column < 0 || row < 0 || column >= area.z || row >= area.w)
+	{
+		return lights;
+	}
+	const size_t header = static_cast<size_t>((row * area.z + column) * 2);
+	const int32_t lengthsAndSplit = data[header + 1];
+	const int groundLength = lengthsAndSplit & 0xFF;
+	const bool inAir = point.y >= static_cast<float>(lengthsAndSplit >> 16);
+	const int first = data[header] + (inAir ? groundLength : 0);
+	const int length = inAir ? (lengthsAndSplit >> 8) & 0xFF : groundLength;
+	for (int entry = first; entry < first + length; ++entry)
+	{
+		lights.push_back((data[entry / 2] >> ((entry % 2) * 16)) & 0xFFFF);
+	}
+	return lights;
+}
+
+static std::vector<int> lightsAt(const LightManager& manager, const glm::vec3& point, const glm::vec4& clip)
+{
+	const auto lookup = manager.getLightLookup();
+	if (useLightGrid)
+	{
+		return lightsAt(lookup[0], lookup[1].x, manager.getPointLightGrid().grid.data(), point);
+	}
+	const auto& buckets = manager.getPointLightBuckets();
+	const int dimension = static_cast<int>(buckets.bucketDimensionUsed);
+	const int column = static_cast<int>(static_cast<float>(dimension) * (clip.x / clip.w * 0.5f + 0.5f));
+	const int row = static_cast<int>(static_cast<float>(dimension) * (clip.y / clip.w * 0.5f + 0.5f));
+	const glm::ivec4 bucket = lookup[std::min(row + column * dimension, dimension * dimension - 1)];
+	std::vector<int> lights;
+	for (int entry = bucket.x; entry < bucket.x + bucket.y; ++entry)
+	{
+		lights.push_back(buckets.light_index[entry / 4][entry % 4]);
+	}
+	return lights;
 }
 
 static bool coneContains(const Cone& cone, const glm::vec3& point)
@@ -399,29 +475,6 @@ static int32_t testLowestGround(int32_t tileX, int32_t tileY, int32_t tiles)
 		}
 	}
 	return lowest;
-}
-
-/// The lights that the shaders loop over at a point, as wzLightList() and wzLightIndex() find them
-static std::vector<int> lightsAt(const glm::ivec4& area, int32_t cellSize, const std::vector<int32_t>& data, const glm::vec3& point)
-{
-	const int column = static_cast<int>(std::floor(point.x / static_cast<float>(cellSize))) - area.x;
-	const int row = static_cast<int>(std::floor(-point.z / static_cast<float>(cellSize))) - area.y;
-	std::vector<int> lights;
-	if (column < 0 || row < 0 || column >= area.z || row >= area.w)
-	{
-		return lights;
-	}
-	const size_t header = static_cast<size_t>((row * area.z + column) * 2);
-	const int32_t lengthsAndSplit = data[header + 1];
-	const int groundLength = lengthsAndSplit & 0xFF;
-	const bool inAir = point.y >= static_cast<float>(lengthsAndSplit >> 16);
-	const int first = data[header] + (inAir ? groundLength : 0);
-	const int length = inAir ? (lengthsAndSplit >> 8) & 0xFF : groundLength;
-	for (int entry = first; entry < first + length; ++entry)
-	{
-		lights.push_back((data[entry / 2] >> ((entry % 2) * 16)) & 0xFFFF);
-	}
-	return lights;
 }
 
 static std::vector<LightGrid::Light> randomGridLights(std::mt19937& rng, int count, float spread, float maxHeight, float maxRange)
@@ -575,12 +628,11 @@ static void testLightsBehindTheCamera()
 	}
 	LightManager alone;
 	LightManager together;
-	const auto& expected = run(alone, onScreen, camera);
-	const auto& actual = run(together, withFires, camera);
-	check(expected.lightsUsed == onScreen.size(), "lights on screen are all kept");
-	check(actual.lightsUsed == expected.lightsUsed, "lights behind the camera are not kept");
-	check(actual.indexEntriesUsed == expected.indexEntriesUsed, "lights behind the camera take up no bucket entries");
-	check(actual.bucketDimensionUsed == expected.bucketDimensionUsed, "lights behind the camera do not coarsen the bucket grid");
+	run(alone, onScreen, camera);
+	run(together, withFires, camera);
+	check(lightCount(alone) == onScreen.size(), "lights on screen are all kept");
+	check(lightCount(together) == onScreen.size(), "lights behind the camera are not kept");
+	check(listDataSize(together) == listDataSize(alone), "lights behind the camera take up no room in the lists");
 }
 
 static void testLightCloseToTheCamera()
@@ -589,7 +641,8 @@ static void testLightCloseToTheCamera()
 	const glm::vec3 ahead = low.position + glm::vec3(0.f, -10.f, 200.f);
 	const LIGHT lamp = makeLight(static_cast<int>(ahead.x), static_cast<int>(ahead.y), static_cast<int>(-ahead.z), 60);
 	LightManager manager;
-	check(run(manager, {lamp}, low).lightsUsed == 1, "a small light just beyond the near plane is kept");
+	run(manager, {lamp}, low);
+	check(lightCount(manager) == 1, "a small light just beyond the near plane is kept");
 }
 
 static void testLinesOfLights()
@@ -603,11 +656,13 @@ static void testLinesOfLights()
 		eastWest.push_back(makeLight(-1800 + i * 90, 30, -1500, 300));
 	}
 	LightManager manager;
-	check(run(manager, eastWest, camera).lightsUsed == eastWest.size(), "an east-west line of lights is kept whole");
-	check(run(manager, northSouth, camera).lightsUsed == northSouth.size(), "a north-south line of lights is kept whole");
+	run(manager, eastWest, camera);
+	check(lightCount(manager) == eastWest.size(), "an east-west line of lights is kept whole");
+	run(manager, northSouth, camera);
+	check(lightCount(manager) == northSouth.size(), "a north-south line of lights is kept whole");
 }
 
-static void testBucketsAreComplete()
+static void testListsAreComplete()
 {
 	std::mt19937 rng(3);
 	std::uniform_real_distribution<float> unit(0.f, 1.f);
@@ -625,9 +680,7 @@ static void testBucketsAreComplete()
 			lights.push_back((i % 2) ? makeLight(x, height, z, range) : makeCone(x, height, z, range, randomUnit(rng), 10.f + unit(rng) * 110.f));
 		}
 		LightManager manager;
-		const auto& buckets = run(manager, lights, camera);
-		const auto& flat = manager.getFlatPointLightData();
-		const int dimension = static_cast<int>(buckets.bucketDimensionUsed);
+		run(manager, lights, camera);
 		for (const auto& light : lights)
 		{
 			Cone cone;
@@ -640,26 +693,21 @@ static void testBucketsAreComplete()
 			{
 				const glm::vec3 point = cone.apex + randomUnit(rng) * (cone.range * 0.99f * std::cbrt(unit(rng)));
 				const glm::vec4 clip = camera.viewProjection * glm::vec4(point, 1.f);
-				if (!coneContains(cone, point) || clip.w <= 0.f || clip.z < -clip.w || std::abs(clip.x) >= clip.w || std::abs(clip.y) >= clip.w)
+				const bool onScreen = clip.w > 0.f && clip.z >= -clip.w && std::abs(clip.x) < clip.w && std::abs(clip.y) < clip.w;
+				// The grid also has the lights of points off screen, as long as the light itself is in view
+				const bool inGrid = useLightGrid && lightIndex >= 0;
+				if (!coneContains(cone, point) || !(onScreen || inGrid) || (useLightGrid && point.y < 0.f))
 				{
 					continue;
 				}
 				++reached;
-				// As in iterateOverAllPointLights()
-				const int column = static_cast<int>(static_cast<float>(dimension) * (clip.x / clip.w * 0.5f + 0.5f));
-				const int row = static_cast<int>(static_cast<float>(dimension) * (clip.y / clip.w * 0.5f + 0.5f));
-				const glm::ivec4 bucket = buckets.bucketOffsetAndSize[std::min(row + column * dimension, dimension * dimension - 1)];
-				bool found = false;
-				for (int entry = 0; entry < bucket.y; ++entry)
-				{
-					found = found || flat.indices[bucket.x + entry] == lightIndex;
-				}
-				missed += (lightIndex < 0 || !found) ? 1 : 0;
+				const auto found = lightsAt(manager, point, clip);
+				missed += std::count(found.begin(), found.end(), lightIndex) == 1 ? 0 : 1;
 			}
 		}
 	}
-	check(reached > 10000, "buckets: enough points on screen are lit for the next check to mean something");
-	check(missed == 0, "buckets: every light that reaches a point on screen is in that point's bucket");
+	check(reached > 10000, "lists: enough points are lit for the next check to mean something");
+	check(missed == 0, "lists: every light that reaches a point is in that point's list, once");
 	if (missed != 0)
 	{
 		std::printf("      (%d of %d missed)\n", missed, reached);
@@ -668,24 +716,22 @@ static void testBucketsAreComplete()
 
 static void testRankingUnderLoad()
 {
-	const gfx_api::light_capacity previous = gfx_api::activeLightCapacity();
-	gfx_api::light_capacity small = previous;
-	// One light per bucket, so each bucket gets its first choice
-	small.maxLights = 16;
-	small.bucketDimension = 4;
-	gfx_api::setActiveLightCapacity(small);
+	// One light for each part of the screen that the limit is shared out over, so each gets its first choice
+	const size_t limit = useLightGrid ? 256 : 64;
+	setLimit(limit);
 
 	const Camera camera = makeCamera();
 	std::vector<LIGHT> lights;
-	for (int i = 0; i < 60; ++i)
+	for (int i = 0; i < 400; ++i)
 	{
-		lights.push_back(makeLight(-1000 + (i % 10) * 200, 30, -200 - (i / 10) * 200, 250, 0.5f));
+		lights.push_back(makeLight(-1000 + (i % 20) * 100, 30, -200 - (i / 20) * 100, 250, 0.5f));
 	}
 	// In the middle of a bucket, where its score is highest
-	const LIGHT bright = makeLight(500, 60, -1100, 260, 3.f);
+	const LIGHT bright = makeLight(240, 60, -760, 260, 3.f);
 	lights.push_back(bright);
 	LightManager manager;
-	check(run(manager, lights, camera).lightsUsed == small.maxLights, "ranking: the limit is used in full");
+	run(manager, lights, camera);
+	check(lightCount(manager) == limit, "ranking: the limit is used in full");
 	check(findLight(manager, bright) >= 0, "ranking: a bright light is kept ahead of dim ones");
 
 	// Close to the ground, as when tracking a unit
@@ -695,7 +741,7 @@ static void testRankingUnderLoad()
 	run(manager, lights, low);
 	check(findLight(manager, atTheCamera) >= 0, "ranking: a light at the camera is kept ahead of those further away");
 
-	gfx_api::setActiveLightCapacity(previous);
+	setLimit(gfx_api::max_lights);
 }
 
 static void testUploadLayout()
@@ -704,10 +750,10 @@ static void testUploadLayout()
 	const LIGHT cone = makeCone(100, 40, -600, 350, glm::vec3(1.f, 0.f, 0.f), 60.f);
 	LightManager manager;
 	run(manager, {cone}, camera);
-	const auto& flat = manager.getFlatPointLightData();
-	check(flat.lights[0] == glm::vec4(100.f, 40.f, -600.f, 350.f), "upload: the first vec4 is the position and the range");
-	check(flat.lights[1].w == cone.intensity, "upload: the second vec4 ends with the intensity");
-	check(flat.lights[2].w == cone.cosOuter, "upload: the third vec4 ends with the cosine of the cone");
+	const auto uploaded = uploadedLight(manager, 0);
+	check(uploaded[0] == glm::vec4(100.f, 40.f, -600.f, 350.f), "upload: the first vec4 is the position and the range");
+	check(uploaded[1].w == cone.intensity, "upload: the second vec4 ends with the intensity");
+	check(uploaded[2].w == cone.cosOuter, "upload: the third vec4 ends with the cosine of the cone");
 }
 
 int main()
@@ -718,25 +764,28 @@ int main()
 		std::printf("FAIL: could not start the null graphics backend\n");
 		return 1;
 	}
-	// The null backend's own limits are too low for these tests
-	gfx_api::light_capacity capacity;
-	capacity.maxLights = 512;
-	capacity.maxIndexedLights = 2048;
-	capacity.bucketDimension = gfx_api::max_bucket_dimension;
-	gfx_api::setActiveLightCapacity(capacity);
-
 	testConeBounds();
 	testOutsideCone();
 	testLightGrid();
 	testGroundAndAirLists();
 	testLightGridUnderLoad();
 	testOutsideView();
-	testLightsBehindTheCamera();
-	testLightCloseToTheCamera();
-	testLinesOfLights();
-	testBucketsAreComplete();
-	testRankingUnderLoad();
-	testUploadLayout();
+	for (const bool grid : {true, false})
+	{
+		const int failuresBefore = failures;
+		useLightGrid = grid;
+		setLimit(gfx_api::max_lights);
+		testLightsBehindTheCamera();
+		testLightCloseToTheCamera();
+		testLinesOfLights();
+		testListsAreComplete();
+		testRankingUnderLoad();
+		testUploadLayout();
+		if (failures != failuresBefore)
+		{
+			std::printf("      (by %s)\n", grid ? "map tile" : "screen bucket");
+		}
+	}
 
 	std::printf("%d checks, %d failures\n", checks, failures);
 	return (failures == 0) ? 0 : 1;

@@ -26,8 +26,13 @@ layout(std140, set = 0, binding = 0) uniform globaluniforms
 	float additiveCoreBoost; // gain on additive effects' bright cores (0 = none)
 	float pad2;
 	vec4 contactShadowUvScaleClamp;
-	// Last because its length follows the grid dimension
+	// Last because it depends on the transport
+#if WZ_LIGHT_TRANSPORT == 0
 	ivec4 bucketOffsetAndSize[WZ_BUCKET_DIMENSION * WZ_BUCKET_DIMENSION];
+#else
+	ivec4 lightGridArea; // first column, first row, columns, rows
+	ivec4 lightGridCellSize; // x, in world units
+#endif
 };
 
 layout(std140, set = 1, binding = 0) uniform meshuniforms
