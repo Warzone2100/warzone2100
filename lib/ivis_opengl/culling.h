@@ -63,6 +63,10 @@ struct Cone
 BoundingSphere boundingSphereOfCone(const Cone& cone);
 BoundingBox boundingBoxOfCone(const Cone& cone);
 
+/// True if no part of the sphere is inside the cone, whose half angle has to be under 90 degrees.
+/// (It may still be false for a sphere just outside the apex or the rim.)
+bool sphereOutsideCone(const Cone& cone, const glm::vec3& center, float radius);
+
 /// The four side planes of a view and the plane through the eye, with unit normals that point into the view.
 using ViewPlanes = std::array<glm::vec4, 5>;
 
