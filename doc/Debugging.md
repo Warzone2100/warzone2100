@@ -68,3 +68,33 @@ Possible levels to warp to:
 
 Used in conjunction with `let me win` you will be able to get to any mission
 in the campaign fairly quick.
+
+Timing point lights
+-------------------
+
+`--lightbench=<file.csv>` measures what point lights cost on your hardware. It needs a build configured with `-DWZ_PERF_COUNTERS=ON`.
+
+Before running it, set Terrain Appearance to Remastered (HQ), Point Lights to Per-Pixel (HQ), and turn vertical sync off (with it on, many GPUs lower their clock speed and appear slower).
+
+Then start the game with the option, and start any skirmish. The benchmark begins by itself:
+
+```shell
+warzone2100 --lightbench=lights.csv
+```
+
+It reveals the map, dims the sun, and holds the view over the middle of the map. It replaces the game's lights with a fixed set, steps through rising light counts, writes a CSV file, and quits. To compare two results, use the same map, resolution and graphics settings.
+
+Each row is one light count:
+
+| Column | Meaning |
+|---|---|
+| `lightsInView` | Lights placed in front of the camera |
+| `lightsBehind` | Lights placed behind it, which cannot reach anything on screen |
+| `lightsKept` | Lights sent to the GPU, after culling and merging |
+| `bucketGrid` | The size of the bucket grid |
+| `lightsPerBucket` | How many lights a fragment loops over on average |
+| `listsCpuMs` | Median CPU time to cull the lights and build the lists |
+| `gpuMs`, `gpuMsP95` | Median and 95th percentile GPU time of the whole frame, or `nan` if the driver can't measure it (ex. OpenGL on macOS) |
+| `frameMs` | Median time from one frame to the next. Without `gpuMs`, use this, as long as the GPU is what limits the frame rate |
+
+The first and last rows both have no lights. Subtract them from the others to get the cost of the lights. If the two differ much, something else was using the GPU, so run it again.

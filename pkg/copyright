@@ -724,6 +724,7 @@ Files: data/base/menuscene/*
        src/input/gamepadbindings.*
        src/input/gamepadcursor.*
        src/knownplayers.*
+       src/lightbench.*
        src/mapbrowserinstalled.*
        src/mapbrowsermodel.*
        src/mapfavorites.*
