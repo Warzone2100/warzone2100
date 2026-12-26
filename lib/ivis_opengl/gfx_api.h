@@ -393,7 +393,14 @@ namespace gfx_api
 		uint32_t shadowFilterSize = 5;
 		uint32_t shadowCascadesCount = WZ_MAX_SHADOW_CASCADES;
 		bool isPointLightPerPixelEnabled = false;
+		bool pointLightHeatMap = false; ///< show how many lights each fragment loops over
 		bool contactShadowsEnabled = false;
+
+		/// The value of WZ_POINT_LIGHT_ENABLED in the shaders
+		uint32_t pointLightMode() const
+		{
+			return isPointLightPerPixelEnabled ? (pointLightHeatMap ? 2 : 1) : 0;
+		}
 
 		bool operator==(const lighting_constants& rhs) const
 		{
@@ -401,6 +408,7 @@ namespace gfx_api
 			&& shadowFilterSize == rhs.shadowFilterSize
 			&& shadowCascadesCount == rhs.shadowCascadesCount
 			&& isPointLightPerPixelEnabled == rhs.isPointLightPerPixelEnabled
+			&& pointLightHeatMap == rhs.pointLightHeatMap
 			&& contactShadowsEnabled == rhs.contactShadowsEnabled;
 		}
 	};

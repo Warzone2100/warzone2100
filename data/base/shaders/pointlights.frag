@@ -188,6 +188,14 @@ int wzLightIndex(int entryInLightList)
 }
 #endif
 
+// From blue through green and yellow to red, for up to 32 lights
+vec4 wzLightHeat(int lightCount)
+{
+	float heat = min(float(lightCount) / 32.f, 1.f);
+	vec3 color = vec3(smoothstep(0.25f, 0.5f, heat), smoothstep(0.f, 0.25f, heat) - smoothstep(0.5f, 1.f, heat), 1.f - smoothstep(0.25f, 0.5f, heat));
+	return lightCount == 0 ? vec4(0.f) : vec4(color, 1.f);
+}
+
 // This function expects that we have the light accessors declared above.
 // Everything here is in world space.
 vec4 iterateOverAllPointLights(
@@ -201,6 +209,9 @@ vec4 iterateOverAllPointLights(
 ) {
 	vec4 light = vec4(0.f);
 	ivec2 lightList = wzLightList(clipSpaceCoord, WorldFragPos);
+#if WZ_POINT_LIGHT_ENABLED == 2
+	return wzLightHeat(lightList.y);
+#endif
 
 	for (int i = 0; i < lightList.y; i++)
 	{

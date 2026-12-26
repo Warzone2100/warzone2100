@@ -56,7 +56,7 @@ out vec4 FragColor;
 // Uses gl_FragColor
 #endif
 
-#if WZ_POINT_LIGHT_ENABLED == 1
+#if WZ_POINT_LIGHT_ENABLED != 0
 #include "pointlights.frag"
 #endif
 #include "shadow_mapping.glsl"
@@ -161,7 +161,7 @@ void main()
 		light += boostedAmbient * visibility;
 	}
 
-#if WZ_POINT_LIGHT_ENABLED == 1
+#if WZ_POINT_LIGHT_ENABLED != 0
 	vec2 clipSpaceCoord = gl_FragCoord.xy / vec2(float(viewportWidth), float(viewportHeight));
 	light += iterateOverAllPointLights(clipSpaceCoord, posModelSpace, N, normalize(normal), normalize(halfVec - lightDir), diffuseMap, pointLightSpecularMap);
 #endif
