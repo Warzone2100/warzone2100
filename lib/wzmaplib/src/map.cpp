@@ -643,10 +643,11 @@ static inline bool jsonGetBaseMapObjectInfo(T& mapObj, uint32_t jsonFileVersion,
 		return false;
 	}
 	// "rotation" must contain at least one components [x]
-	auto rotation = jsonGetListOfType<uint16_t>(jsonObj, "rotation", 1, maxComponentsRotation, jsonContext, pCustomLogger, rotationAllowNonArray);
+	// (a rotation outside of uint16_t wraps around)
+	auto rotation = jsonGetListOfType<int32_t>(jsonObj, "rotation", 1, maxComponentsRotation, jsonContext, pCustomLogger, rotationAllowNonArray);
 	if (rotation.has_value())
 	{
-		mapObj.direction = rotation.value()[0];
+		mapObj.direction = static_cast<uint16_t>(static_cast<uint32_t>(rotation.value()[0]));
 	}
 
 	return true;

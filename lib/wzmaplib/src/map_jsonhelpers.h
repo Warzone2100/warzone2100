@@ -30,6 +30,7 @@
 #include <string>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <type_traits>
 
@@ -47,7 +48,7 @@ optional<nlohmann::json> loadJsonObjectFromFile(const std::string& filename, WzM
 bool saveOrderedJsonObjectToFile(const nlohmann::ordered_json& jsonObj, const std::string& filename, IOProvider& mapIO, LoggingProtocol* pCustomLogger = nullptr);
 
 // Convert a JSON number to integral type T, truncating a float toward zero.
-// Returns nullopt if the value is not a number, or is a float that is not finite or outside int64_t range.
+// Returns nullopt if the value is not a number, is a float that is not finite, or is outside the range of T.
 template <typename T>
 optional<T> jsonGetIntegral(const nlohmann::json& j)
 {
@@ -56,17 +57,36 @@ optional<T> jsonGetIntegral(const nlohmann::json& j)
 	{
 		return nullopt;
 	}
+	if (j.is_number_unsigned())
+	{
+		const uint64_t value = j.get<uint64_t>();
+		if (value > static_cast<uint64_t>(std::numeric_limits<T>::max()))
+		{
+			return nullopt;
+		}
+		return static_cast<T>(value);
+	}
+	int64_t value = 0;
 	if (!j.is_number_float())
 	{
-		return j.get<T>();
+		value = j.get<int64_t>();
 	}
-	const double d = j.get<double>();
-	// [-2^63, 2^63) is exactly the range of doubles whose truncation fits in int64_t
-	if (!std::isfinite(d) || d < -9223372036854775808.0 || d >= 9223372036854775808.0)
+	else
+	{
+		const double d = j.get<double>();
+		// [-2^63, 2^63) is exactly the range of doubles whose truncation fits in int64_t
+		if (!std::isfinite(d) || d < -9223372036854775808.0 || d >= 9223372036854775808.0)
+		{
+			return nullopt;
+		}
+		value = static_cast<int64_t>(d);
+	}
+	if (value < static_cast<int64_t>(std::numeric_limits<T>::min())
+		|| (value > 0 && static_cast<uint64_t>(value) > static_cast<uint64_t>(std::numeric_limits<T>::max())))
 	{
 		return nullopt;
 	}
-	return static_cast<T>(static_cast<int64_t>(d));
+	return static_cast<T>(value);
 }
 
 // Like jsonGetIntegral, but throws like get<T>() instead of returning nullopt.
