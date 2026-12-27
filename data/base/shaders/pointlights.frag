@@ -117,6 +117,30 @@ int wzLightGridData(int position)
 {
 	return lightGridData[position];
 }
+#elif WZ_LIGHT_TRANSPORT == 3
+// Each row has one light in the first texture, and 256 ints of the light grid in the second
+uniform highp sampler2D lightDataTexture;
+uniform highp isampler2D lightIndexTexture;
+
+vec4 wzLightPositionAndInverseRangeSq(int lightIndex)
+{
+	return texelFetch(lightDataTexture, ivec2(0, lightIndex), 0);
+}
+
+vec4 wzLightColorAndIntensity(int lightIndex)
+{
+	return texelFetch(lightDataTexture, ivec2(1, lightIndex), 0);
+}
+
+vec4 wzLightConeAxisAndOffset(int lightIndex)
+{
+	return texelFetch(lightDataTexture, ivec2(2, lightIndex), 0);
+}
+
+int wzLightGridData(int position)
+{
+	return texelFetch(lightIndexTexture, ivec2(position & 0xFF, position >> 8), 0).r;
+}
 #else
 vec4 wzLightPositionAndInverseRangeSq(int lightIndex)
 {

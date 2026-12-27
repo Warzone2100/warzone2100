@@ -444,6 +444,7 @@ namespace gfx_api
 		uniform_block,   ///< std140 arrays in the point lights block, available everywhere
 		texel_buffer,    ///< samplerBuffer read with texelFetch, desktop GL 3.1 and Vulkan
 		storage_buffer,  ///< readonly std430 buffer block, desktop GL 4.3 and Vulkan
+		texture,         ///< 2D textures read with texelFetch, available everywhere
 	};
 
 	const char* to_string(data_buffer_transport transport);

@@ -589,6 +589,7 @@ public:
 private:
 	bool initGLContext();
 	void initLightDataTransport();
+	void uploadLightTextures(const void* lights, size_t lightBytes, const void* indices, size_t indexBytes);
 	bool initTessellationSupport();
 	bool initTextureGatherSupport();
 	/// MSAA sample count actually in use, the requested count clamped to what the
@@ -655,6 +656,13 @@ private:
 	GLuint lightIndexTexture = 0;
 	size_t lightDataBufferSize = 0;
 	size_t lightIndexBufferSize = 0;
+	struct LightTextures
+	{
+		GLuint data = 0;
+		GLuint index = 0;
+	};
+	std::vector<LightTextures> lightTextures;
+	size_t currentLightTextures = 0;
 	struct GpuTimingSlot
 	{
 		GLuint beginQuery = 0;
