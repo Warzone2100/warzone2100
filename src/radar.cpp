@@ -148,6 +148,18 @@ static PIELIGHT flashColours[] =
 	{{254, 37, 37, 200}},   // Player F
 };
 
+STATIC_ASSERT(ARRAY_SIZE(clanColours) == ARRAY_SIZE(flashColours));
+
+static inline size_t radarColourIndex(unsigned colour)
+{
+	return colour < ARRAY_SIZE(clanColours) ? colour : 0;
+}
+
+PIELIGHT radarClanColour(unsigned colour)
+{
+	return clanColours[radarColourIndex(colour)];
+}
+
 static size_t radarWidth, radarHeight, radarTexWidth, radarTexHeight;
 static SDWORD radarCenterX, radarCenterY;
 static uint8_t RadarZoom;
@@ -571,11 +583,11 @@ static void DrawRadarObjects(GameWorld& world)
 		{
 			//original 8-color mode
 			STATIC_ASSERT(MAX_PLAYERS <= ARRAY_SIZE(clanColours));
-			playerCol = clanColours[getPlayerColour(clan)];
+			playerCol = clanColours[radarColourIndex(getPlayerColour(clan))];
 		}
 
 		STATIC_ASSERT(MAX_PLAYERS <= ARRAY_SIZE(flashColours));
-		flashCol = flashColours[getPlayerColour(clan)];
+		flashCol = flashColours[radarColourIndex(getPlayerColour(clan))];
 
 		/* Go through all droids */
 		for (const DROID* psDroid : world.objects.droids[clan])
@@ -644,9 +656,9 @@ static void DrawRadarObjects(GameWorld& world)
 			else
 			{
 				//original 8-color mode
-				playerCol = clanColours[getPlayerColour(clan)];
+				playerCol = clanColours[radarColourIndex(getPlayerColour(clan))];
 			}
-			flashCol = flashColours[getPlayerColour(clan)];
+			flashCol = flashColours[radarColourIndex(getPlayerColour(clan))];
 
 			if (psStruct->visibleForLocalDisplay()
 			    || (bMultiPlayer && alliancesSharedVision(game.alliance)
