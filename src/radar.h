@@ -73,6 +73,9 @@ bool isRadarDragging();
 
 extern PIELIGHT clanColours[];
 
+/// clanColours[colour], or its first entry if colour is out of range
+PIELIGHT radarClanColour(unsigned colour);
+
 /** @} */
 
 #endif // __INCLUDED_SRC_RADAR_H__

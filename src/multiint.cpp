@@ -666,7 +666,7 @@ public:
 		}
 		unsigned playerid = getPlayerColour(RemapPlayerNumber(player));
 		// kludge to fix black, so you can see it on some maps.
-		PIELIGHT color = playerid == 3? WZCOL_GREY : clanColours[playerid];
+		PIELIGHT color = playerid == 3? WZCOL_GREY : radarClanColour(playerid);
 		return PIELIGHT_to_MapPreviewColor(color);
 	}
 private:
@@ -6280,6 +6280,12 @@ bool WZGameReplayOptionsHandler::restoreOptions(const nlohmann::json& object, Em
 		if (player.position < 0 || player.position >= MAX_CONNECTED_PLAYERS)
 		{
 			debug(LOG_ERROR, "Invalid position (%" PRIi32 ") for player %zu", player.position, i);
+			return false;
+		}
+		// (getPlayerColour() only reads the player slots)
+		if (i < MAX_PLAYERS && (player.colour < 0 || player.colour >= 16))  // as setPlayerColour() allows
+		{
+			debug(LOG_ERROR, "Invalid colour (%" PRIi32 ") for player %zu", player.colour, i);
 			return false;
 		}
 		restoredPlayers.push_back(std::move(player));
