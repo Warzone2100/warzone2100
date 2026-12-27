@@ -141,7 +141,7 @@ static void recordScenePass(const gfx_api::RenderPassContext& passCtx)
 
 	wzPerfBegin(PERF_TERRAIN, "3D scene - terrain");
 	pie_SetFogStatus(true);
-	drawTerrain(fc.perspectiveViewMatrix, fc.viewMatrix, cameraPos, sunPos, fc.shadowCascadesInfo, lighting, fc.pointLights);
+	drawTerrain(fc.perspectiveViewMatrix, fc.viewMatrix, cameraPos, sunPos, fc.shadowCascadesInfo, lighting);
 	wzPerfEnd(PERF_TERRAIN);
 
 	wzPerfBegin(PERF_SKYBOX, "3D scene - skybox");
@@ -150,7 +150,7 @@ static void recordScenePass(const gfx_api::RenderPassContext& passCtx)
 
 	wzPerfBegin(PERF_WATER, "3D scene - water");
 	pie_SetFogStatus(true);
-	drawWater(fc.perspectiveViewMatrix, fc.viewMatrix, cameraPos, sunPos, fc.shadowCascadesInfo, lighting, fc.pointLights);
+	drawWater(fc.perspectiveViewMatrix, fc.viewMatrix, cameraPos, sunPos, fc.shadowCascadesInfo, lighting);
 	wzPerfEnd(PERF_WATER);
 
 	// When no post-effect is enabled, the blueprint emits no SceneTransparent pass and the transparents fuse back into this pass
@@ -165,7 +165,7 @@ static void recordScenePass(const gfx_api::RenderPassContext& passCtx)
 		// Opaque meshes keep per-mesh fog disabled either way (fogOutput is Disabled outside the transparent buckets),
 		// so ForwardDistance in the fused case only fogs the transparent buckets, from fragment distance.
 		pie_DrawAllMeshes(fc.currentGameFrame, fc.perspectiveMatrix, fc.viewMatrix, cameraPos,
-			fc.shadowCascadesInfo, lighting, fc.pointLights, MeshDepthPassMode::None,
+			fc.shadowCascadesInfo, lighting, MeshDepthPassMode::None,
 			fusedTransparents ? MeshDrawParts::All : MeshDrawParts::Opaque,
 			fusedTransparents ? MeshFogMode::ForwardDistance : MeshFogMode::Disabled);
 	}
@@ -196,7 +196,7 @@ static void recordSceneTransparent(const gfx_api::RenderPassContext& passCtx)
 		// composited result with it would assign that unrelated depth to every
 		// transparent layer, so forward transparents fog from fragment distance.
 		pie_DrawAllMeshes(fc.currentGameFrame, fc.perspectiveMatrix, fc.viewMatrix, cameraPos,
-			fc.shadowCascadesInfo, lighting, fc.pointLights, MeshDepthPassMode::None,
+			fc.shadowCascadesInfo, lighting, MeshDepthPassMode::None,
 			MeshDrawParts::Translucent | MeshDrawParts::Additive, MeshFogMode::ForwardDistance);
 	}
 
@@ -225,7 +225,7 @@ static void recordShadowCascade(const gfx_api::RenderPassContext& passCtx)
 		drawTerrainDepthOnly(fc.cascadeProj[cascadeIndex] * fc.cascadeView[cascadeIndex], fc.perspectiveViewMatrix);
 	}
 	pie_DrawAllMeshes(fc.currentGameFrame, fc.cascadeProj[cascadeIndex], fc.cascadeView[cascadeIndex],
-		cameraPos, fc.shadowCascadesInfo, gfx_api::SceneLightingInputs::dummy(nullptr, contact_shadows::dummyLitTexture()), fc.pointLights, MeshDepthPassMode::ShadowMap);
+		cameraPos, fc.shadowCascadesInfo, gfx_api::SceneLightingInputs::dummy(nullptr, contact_shadows::dummyLitTexture()), MeshDepthPassMode::ShadowMap);
 }
 
 static void recordSceneBlit(const gfx_api::RenderPassContext& passCtx)

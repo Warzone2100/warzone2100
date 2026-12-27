@@ -10,13 +10,13 @@ layout (constant_id = 4) const uint WZ_POINT_LIGHT_ENABLED = 0;
 layout (constant_id = 5) const uint WZ_CONTACT_SHADOWS = 0;
 
 // Set 2 rather than 1, because the point light block takes a set of its own ahead of these
-layout(set = 2, binding = 0) uniform sampler2DArray tex;
-layout(set = 2, binding = 1) uniform sampler2DArray tex_nm;
-layout(set = 2, binding = 2) uniform sampler2DArray tex_sm;
-layout(set = 2, binding = 3) uniform sampler2D lightmap_tex;
+layout(set = 1, binding = 0) uniform sampler2DArray tex;
+layout(set = 1, binding = 1) uniform sampler2DArray tex_nm;
+layout(set = 1, binding = 2) uniform sampler2DArray tex_sm;
+layout(set = 1, binding = 3) uniform sampler2D lightmap_tex;
 // depth map
-layout(set = 2, binding = 4) uniform sampler2DArrayShadow shadowMap;
-layout(set = 2, binding = 5) uniform sampler2D contactShadowTex;
+layout(set = 1, binding = 4) uniform sampler2DArrayShadow shadowMap;
+layout(set = 1, binding = 5) uniform sampler2D contactShadowTex;
 
 layout(location = 1) in vec4 uv1_uv2;
 layout(location = 2) in vec2 uvLightmap;
@@ -104,8 +104,7 @@ vec4 main_bumpMapping()
 	{
 		// Water needs no tangent frame: its normal is already in model space and the surface it sits on is flat,
 		// so the geometric normal is just up.
-		vec2 clipSpaceCoord = gl_FragCoord.xy / vec2(float(viewportWidth), float(viewportHeight));
-		finalColor.rgb += iterateOverAllPointLights(clipSpaceCoord, frag.posModelSpace, N, vec3(0.f, 1.f, 0.f), normalize(eyeVec), vec4(waterColor, 1.f), waterGloss).rgb;
+		finalColor.rgb += iterateOverAllPointLights(frag.posModelSpace, N, vec3(0.f, 1.f, 0.f), normalize(eyeVec), vec4(waterColor, 1.f), waterGloss).rgb;
 	}
 
 	return finalColor;

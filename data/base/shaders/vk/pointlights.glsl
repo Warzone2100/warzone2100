@@ -115,45 +115,14 @@ int wzLightGridData(int position)
 {
 	return lightGridData[position];
 }
-#else
-vec4 wzLightPositionAndInverseRangeSq(int lightIndex)
-{
-	return PointLightsPositionAndInverseRangeSq[lightIndex];
-}
-
-vec4 wzLightColorAndIntensity(int lightIndex)
-{
-	return PointLightsColorAndIntensity[lightIndex];
-}
-
-vec4 wzLightConeAxisAndOffset(int lightIndex)
-{
-	return PointLightsConeAxisAndOffset[lightIndex];
-}
-
-int wzLightIndex(int entryInLightList)
-{
-	return PointLightsIndex[entryInLightList / 4][entryInLightList % 4];
-}
 #endif
 
 // The first entry and the length of the list of lights that may reach a fragment
-// This expects that we have :
-// - on the uniform block transport: bucketOffsetAndSize of ivec4[] and bucketDimensionUsed of int
-// - on the others: lightGridArea and lightGridCellSize of ivec4
-#if WZ_LIGHT_TRANSPORT == 0
-ivec2 wzLightList(vec2 clipSpaceCoord, vec3 WorldFragPos)
-{
-	ivec2 bucket = ivec2(bucketDimensionUsed * clipSpaceCoord);
-	int bucketId = min(bucket.y + bucket.x * bucketDimensionUsed, bucketDimensionUsed * bucketDimensionUsed - 1);
-	return bucketOffsetAndSize[bucketId].xy;
-}
-#else
-// See light_grid.h for the layout
-ivec2 wzLightList(vec2 clipSpaceCoord, vec3 WorldFragPos)
+// This expects that we have lightGridArea of ivec4 and lightGridCellSize of int. (See light_grid.h for the layout)
+ivec2 wzLightList(vec3 WorldFragPos)
 {
 	vec2 mapPos = WorldFragPos.xz * vec2(1., -1.);
-	ivec2 cell = ivec2(floor(mapPos / float(lightGridCellSize.x))) - lightGridArea.xy;
+	ivec2 cell = ivec2(floor(mapPos / float(lightGridCellSize))) - lightGridArea.xy;
 	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, lightGridArea.zw)))
 	{
 		return ivec2(0);
@@ -174,7 +143,6 @@ int wzLightIndex(int entryInLightList)
 	int pair = wzLightGridData(entryInLightList / 2);
 	return ((entryInLightList & 1) == 0 ? pair : pair >> 16) & 0xFFFF;
 }
-#endif
 
 // From blue through green and yellow to red, for up to 32 lights
 vec4 wzLightHeat(int lightCount)
@@ -187,7 +155,6 @@ vec4 wzLightHeat(int lightCount)
 // This function expects that we have the light accessors declared above.
 // Everything here is in world space.
 vec4 iterateOverAllPointLights(
-	vec2 clipSpaceCoord,
 	vec3 WorldFragPos,
 	vec3 fragNormal,
 	vec3 surfaceNormal,
@@ -196,7 +163,7 @@ vec4 iterateOverAllPointLights(
 	float gloss
 ) {
 	vec4 light = vec4(0);
-	ivec2 lightList = wzLightList(clipSpaceCoord, WorldFragPos);
+	ivec2 lightList = wzLightList(WorldFragPos);
 	if (WZ_POINT_LIGHT_ENABLED == 2)
 	{
 		return wzLightHeat(lightList.y);

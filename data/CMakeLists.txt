@@ -269,10 +269,9 @@ file(GLOB VK_SHADER_INCLUDES CONFIGURE_DEPENDS
 # patching to keep their point light and shadow limits in step with the C++ definitions.
 # Read the values straight out of the headers that define them and generate the include
 # the shaders use, so the two cannot silently disagree.
-set(_wz_gfx_api_header "${CMAKE_SOURCE_DIR}/lib/ivis_opengl/gfx_api.h")
 set(_wz_shadows_header "${CMAKE_SOURCE_DIR}/lib/ivis_opengl/shadows.h")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-	"${_wz_gfx_api_header}" "${_wz_shadows_header}")
+	"${_wz_shadows_header}")
 
 function(_wz_extract_constant OUT_VAR FILE_PATH PATTERN DESCRIPTION)
 	file(STRINGS "${FILE_PATH}" _matched_lines REGEX "${PATTERN}")
@@ -286,12 +285,6 @@ function(_wz_extract_constant OUT_VAR FILE_PATH PATTERN DESCRIPTION)
 	set(${OUT_VAR} "${CMAKE_MATCH_1}" PARENT_SCOPE)
 endfunction()
 
-_wz_extract_constant(WZ_MAX_POINT_LIGHTS "${_wz_gfx_api_header}"
-	"constexpr[ \t]+size_t[ \t]+max_lights[ \t]*=" "max_lights")
-_wz_extract_constant(WZ_MAX_INDEXED_POINT_LIGHTS "${_wz_gfx_api_header}"
-	"constexpr[ \t]+size_t[ \t]+max_indexed_lights[ \t]*=" "max_indexed_lights")
-_wz_extract_constant(WZ_BUCKET_DIMENSION "${_wz_gfx_api_header}"
-	"constexpr[ \t]+size_t[ \t]+bucket_dimension[ \t]*=" "bucket_dimension")
 _wz_extract_constant(WZ_MAX_SHADOW_CASCADES "${_wz_shadows_header}"
 	"#define[ \t]+WZ_MAX_SHADOW_CASCADES" "WZ_MAX_SHADOW_CASCADES")
 
@@ -306,7 +299,7 @@ configure_file(
 	"${_vk_generated_constants}"
 	@ONLY
 )
-message(STATUS "Vulkan shader constants: point lights ${WZ_MAX_POINT_LIGHTS}, indexed ${WZ_MAX_INDEXED_POINT_LIGHTS}, buckets ${WZ_BUCKET_DIMENSION}, cascades ${WZ_MAX_SHADOW_CASCADES}")
+message(STATUS "Vulkan shader constants: cascades ${WZ_MAX_SHADOW_CASCADES}")
 
 set(SHADER_LIST "")
 if(GLSLC)

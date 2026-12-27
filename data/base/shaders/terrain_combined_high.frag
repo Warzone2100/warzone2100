@@ -156,11 +156,10 @@ vec4 doBumpMapping(BumpData b, vec3 groundLightDir, vec3 groundHalfVec) {
 
 #if WZ_POINT_LIGHT_ENABLED != 0
 	// point lights
-	vec2 clipSpaceCoord = gl_FragCoord.xy / vec2(float(viewportWidth), float(viewportHeight));
 	// The light loop works in world space, so the tangent frame is inverted once here.
 	// The frame is built orthonormal, so its transpose stands in for its inverse, and the third column of that is the vertex normal.
 	mat3 tangentToWorld = transpose(ModelTangentMatrix);
-	res += iterateOverAllPointLights(clipSpaceCoord, posModelSpace, tangentToWorld * b.N, tangentToWorld[2], tangentToWorld * normalize(groundHalfVec - groundLightDir), albedoLinear, pointLightGloss);
+	res += iterateOverAllPointLights(posModelSpace, tangentToWorld * b.N, tangentToWorld[2], tangentToWorld * normalize(groundHalfVec - groundLightDir), albedoLinear, pointLightGloss);
 #endif
 
 	// Calculate water murkiness based on non-constant-density-fog, see https://iquilezles.org/articles/fog/

@@ -2027,9 +2027,6 @@ static void patchFragmentShaderTextureGather(std::string& fragmentShaderStr, boo
 static bool patchShaderPointLightsDefines(std::string& shaderStr, const gfx_api::lighting_constants& lightingConstants, gfx_api::data_buffer_transport lightTransport)
 {
 	const auto defines = {
-		std::make_pair("WZ_MAX_POINT_LIGHTS", gfx_api::max_lights),
-		std::make_pair("WZ_MAX_INDEXED_POINT_LIGHTS", gfx_api::max_indexed_lights),
-		std::make_pair("WZ_BUCKET_DIMENSION", gfx_api::bucket_dimension),
 		std::make_pair("WZ_POINT_LIGHT_ENABLED", static_cast<size_t>(lightingConstants.pointLightMode())),
 		std::make_pair("WZ_LIGHT_TRANSPORT", static_cast<size_t>(lightTransport)),
 	};
@@ -2659,15 +2656,6 @@ gl_compute_pipeline_state_object::gl_compute_pipeline_state_object(gl_context& c
 	, owningContext(&ctx)
 {
 	const gfx_api::shader_program_desc& shaderInfo = gfx_api::shader_catalog(createInfo.shader_mode);
-	for (const auto& blockType : createInfo.uniform_blocks)
-	{
-		if (blockType == std::type_index(typeid(gfx_api::PointLightsUniforms)))
-		{
-			broken = true;
-			debug(LOG_ERROR, "Compute pipeline \"%s\" cannot use PointLightsUniforms", shaderInfo.friendly_name);
-			return;
-		}
-	}
 	if (!ctx.supportsComputeShaders())
 	{
 		broken = true;
@@ -6322,11 +6310,6 @@ void gl_context::upload_light_data(const void* lights, size_t lightBytes, const 
 	}
 #if !defined(WZ_STATIC_GL_BINDINGS)
 	const bool useTexelBuffer = (lightTransport == gfx_api::data_buffer_transport::texel_buffer);
-	const bool useStorageBuffer = (lightTransport == gfx_api::data_buffer_transport::storage_buffer);
-	if (!useTexelBuffer && !useStorageBuffer)
-	{
-		return;
-	}
 	const GLenum target = useTexelBuffer ? GL_TEXTURE_BUFFER : GL_SHADER_STORAGE_BUFFER;
 	if (lightDataBuffer == 0)
 	{
@@ -6390,14 +6373,9 @@ void gl_context::initLightDataTransport()
 	// WebGL has neither of these, which leaves textures
 	const bool hasTexelBuffers = false;
 	const bool hasStorageBuffers = false;
-	const bool hasUnitsForLightSamplers = true;
 #else
 	// texelFetch on a samplerBuffer is core in desktop OpenGL 3.1 but absent from OpenGLES and WebGL
-	// NOTE: The two samplers need units of their own, so a context that cannot reach them falls back
-	GLint maxTextureImageUnits = 0;
-	glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &maxTextureImageUnits);
-	const bool hasUnitsForLightSamplers = maxTextureImageUnits > lightIndexTextureUnit;
-	const bool hasTexelBuffers = !gles && GLAD_GL_VERSION_3_1 && (glTexBuffer != nullptr) && hasUnitsForLightSamplers;
+	const bool hasTexelBuffers = !gles && GLAD_GL_VERSION_3_1 && (glTexBuffer != nullptr);
 	// The fragment header still requires the ARB extensions under #version 330.
 	// A 4.3 core context that does not advertise them cannot compile that shader.
 	// Entry points alone are not enough.
@@ -6411,7 +6389,6 @@ void gl_context::initLightDataTransport()
 	// 1. storage buffer (spends no sampler, and the index can be scalarized)
 	// 2. texel buffer (wider support, including macOS which stops at OpenGL 4.1)
 	// 3. textures (OpenGLES and WebGL)
-	// 4. uniform block
 	if (hasStorageBuffers)
 	{
 		lightTransport = gfx_api::data_buffer_transport::storage_buffer;
@@ -6420,24 +6397,16 @@ void gl_context::initLightDataTransport()
 	{
 		lightTransport = gfx_api::data_buffer_transport::texel_buffer;
 	}
-	else if (hasUnitsForLightSamplers)
+	else
 	{
 		lightTransport = gfx_api::data_buffer_transport::texture;
 	}
-	else
-	{
-		lightTransport = gfx_api::data_buffer_transport::uniform_block;
-	}
 
 	// Runtime override for testing:
-	//   WZ_LIGHT_TRANSPORT = uniform | texel | storage | texture
+	//   WZ_LIGHT_TRANSPORT = texel | storage | texture
 	if (const char* transportOverride = getenv("WZ_LIGHT_TRANSPORT"))
 	{
-		if (strcmp(transportOverride, "uniform") == 0)
-		{
-			lightTransport = gfx_api::data_buffer_transport::uniform_block;
-		}
-		else if (strcmp(transportOverride, "texel") == 0)
+		if (strcmp(transportOverride, "texel") == 0)
 		{
 			if (hasTexelBuffers)
 			{
@@ -6465,13 +6434,8 @@ void gl_context::initLightDataTransport()
 		}
 		else
 		{
-			debug(LOG_INFO, "Unrecognized WZ_LIGHT_TRANSPORT value \"%s\" (expected uniform | texel | storage | texture) - ignoring", transportOverride);
+			debug(LOG_INFO, "Unrecognized WZ_LIGHT_TRANSPORT value \"%s\" (expected texel | storage | texture) - ignoring", transportOverride);
 		}
-	}
-
-	if (!hasUnitsForLightSamplers)
-	{
-		debug(LOG_INFO, "  * Only %d texture image units, too few to spare two for light data samplers", static_cast<int>(maxTextureImageUnits));
 	}
 #endif
 

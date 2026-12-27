@@ -154,9 +154,8 @@ const uint32_t minRequired_DescriptorSetUniformBuffers = 1;
 const uint32_t minRequired_DescriptorSetUniformBuffersDynamic = 1;
 const uint32_t minRequired_BoundDescriptorSets = 4;
 
-// Light data storage buffers share the texture set rather than taking one of their own, because
-// the instanced mesh pipeline already uses the four sets Vulkan guarantees. These must match the
-// binding numbers in vk/pointlights.glsl.
+// Light data storage buffers share the texture set rather than taking one of their own.
+// These must match the binding numbers in vk/pointlights.glsl.
 constexpr uint32_t lightDataStorageBinding = 14;
 constexpr uint32_t lightIndexStorageBinding = 15;
 const uint32_t minRequired_Viewports = 1;
@@ -1914,10 +1913,9 @@ VkPSO::VkPSO(vk::Device _dev,
 				.setStageFlags(textureStageFlags(texture.stage))
 		);
 	}
-	// A pipeline that carries the point light block reads the light arrays out of these, so its texture set needs them declared.
-	// NOLIGHT pipelines carry the block without reading it, which simply costs two descriptors they never sample.
-	hasLightDataBindings = std::find(uniformBlockTypes.begin(), uniformBlockTypes.end(),
-		std::type_index(typeid(gfx_api::PointLightsUniforms))) != uniformBlockTypes.end();
+	// A pipeline that carries the place of the light grid reads the light arrays out of these, so its texture set needs them declared.
+	// NOLIGHT pipelines carry it without reading them, which simply costs two descriptors they never sample.
+	hasLightDataBindings = createInfo.readsLightData;
 	if (hasLightDataBindings)
 	{
 		for (const auto& texture : texture_desc)
@@ -3225,13 +3223,6 @@ VkComputePSO::VkComputePSO(vk::Device _dev,
 	, storage_buffers(createInfo.storage_buffers)
 {
 	const gfx_api::shader_program_desc& shaderInfo = gfx_api::shader_catalog(createInfo.shader_mode);
-	if (std::find(uniformBlockTypes.begin(), uniformBlockTypes.end(), std::type_index(typeid(gfx_api::PointLightsUniforms))) != uniformBlockTypes.end())
-	{
-		broken = true;
-		debug(LOG_ERROR, "Compute pipeline \"%s\" cannot use PointLightsUniforms", shaderInfo.friendly_name);
-		return;
-	}
-
 	const gfx_api::shader_local_size local = shaderInfo.local_size;
 	const uint64_t invocations = static_cast<uint64_t>(local.x) * local.y * local.z;
 	if (local.x == 0 || local.y == 0 || local.z == 0

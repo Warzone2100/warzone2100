@@ -1514,37 +1514,13 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 		lightData.lights.clear();
 	}
 
-	// Every pass that lights reads the same point lights, so upload them once here and hand the reference to the consumers
-	const auto& bucketLight = lightManager.getPointLightBuckets();
-	// Only the uniform block transport still has a point light block to send.
-	const bool lightArraysInBlock = gfx_api::context::get().lightDataTransport() == gfx_api::data_buffer_transport::uniform_block;
-
-	gfx_api::frame_uniform_block_ref<gfx_api::PointLightsUniforms> pointLightsRef;
-	if (lightArraysInBlock)
-	{
-		gfx_api::PointLightsUniforms pointLightUniforms = {};
-		// Since capacity is sized to match the uniform block max in this case, we copy the whole thing.
-		ASSERT(bucketLight.positionAndInverseRangeSq.size() == gfx_api::max_lights
-			&& bucketLight.light_index.size() == gfx_api::max_indexed_lights,
-			"Light capacity (%zu, %zu) does not match the block on the uniform block transport",
-			bucketLight.positionAndInverseRangeSq.size(), bucketLight.light_index.size());
-		std::copy_n(bucketLight.positionAndInverseRangeSq.begin(), gfx_api::max_lights, pointLightUniforms.PointLightsPositionAndInverseRangeSq.begin());
-		std::copy_n(bucketLight.colorAndIntensity.begin(), gfx_api::max_lights, pointLightUniforms.PointLightsColorAndIntensity.begin());
-		std::copy_n(bucketLight.coneAxisAndOffset.begin(), gfx_api::max_lights, pointLightUniforms.PointLightsConeAxisAndOffset.begin());
-		std::copy_n(bucketLight.light_index.begin(), gfx_api::max_indexed_lights, pointLightUniforms.indexed_lights.begin());
-		pointLightsRef = gfx_api::context::get().upload_frame_uniform(pointLightUniforms);
-	}
-	else
-	{
-		// The lights and the grid travel separately and the grid's area rides in each pipeline's globals,
-		// so the pointLightsRef block has nothing left in it and is not declared at all.
-
-		const auto& lightGrid = lightManager.getPointLightGrid();
-		const auto& gridData = lightGrid.grid.data();
-		gfx_api::context::get().upload_light_data(
-			lightGrid.lights.data(), lightGrid.lights.size() * sizeof(glm::vec4),
-			gridData.data(), gridData.size() * sizeof(int32_t));
-	}
+	// Every pass that lights reads the same point lights, so upload them once here
+	// (The place of the grid is in the uniforms of each pipeline instead)
+	const auto& lightGrid = lightManager.getPointLightGrid();
+	const auto& gridData = lightGrid.grid.data();
+	gfx_api::context::get().upload_light_data(
+		lightGrid.lights.data(), lightGrid.lights.size() * sizeof(glm::vec4),
+		gridData.data(), gridData.size() * sizeof(int32_t));
 
 	// prepare terrain for drawing
 	perFrameTerrainUpdates(gameWorld.map, lightmap);
@@ -1598,7 +1574,6 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	ctx.perspectiveMatrix = perspectiveMatrix;
 	ctx.cameraPos = cameraPos;
 	ctx.currentGameFrame = currentGameFrame;
-	ctx.pointLights = pointLightsRef;
 	ctx.shadowCascadesInfo = shadowCascadesInfo;
 	for (size_t i = 0; i < shadowCascades.size() && i < WZ_MAX_SHADOW_CASCADES; ++i)
 	{

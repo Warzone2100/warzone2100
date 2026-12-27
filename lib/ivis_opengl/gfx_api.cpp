@@ -55,7 +55,6 @@ const char* gfx_api::to_string(gfx_api::data_buffer_transport transport)
 {
 	switch (transport)
 	{
-		case gfx_api::data_buffer_transport::uniform_block: return "uniform block";
 		case gfx_api::data_buffer_transport::texel_buffer: return "texel buffer";
 		case gfx_api::data_buffer_transport::storage_buffer: return "storage buffer";
 		case gfx_api::data_buffer_transport::texture: return "texture";
@@ -119,15 +118,10 @@ bool gfx_api::context::initialize(const gfx_api::backend_Impl_Factory& impl, int
 		return false;
 	}
 
-	// The transport is settled once the context is up, and the context is what decides whether the light
-	// arrays are still bound by the uniform block size limits.
 	{
 		gfx_api::light_capacity capacity;
-		if (current_backend_context->lightDataTransport() != gfx_api::data_buffer_transport::uniform_block)
-		{
-			capacity.maxLights = 2048;
-			capacity.usesLightGrid = true;
-		}
+		capacity.maxLights = 2048;
+		capacity.usesLightGrid = true;
 		gfx_api::setActiveLightCapacity(capacity);
 	}
 

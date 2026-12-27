@@ -363,13 +363,15 @@ namespace gfx_api
 		std::vector<gfx_api::texture_input> texture_desc;
 		std::vector<gfx_api::vertex_buffer> attribute_descriptions;
 		std::vector<const char*> uniform_block_names;
+		bool readsLightData; ///< the light data travels outside of the uniform blocks and the textures above
 
 		pipeline_create_info(const gfx_api::state_description &state_desc, const SHADER_MODE& shader_mode, const gfx_api::primitive_type& primitive,
 								  const gfx_api::index_type& index,
 								  const std::vector<std::type_index>& uniform_blocks,
 								  const std::vector<gfx_api::texture_input>& texture_desc,
 								  const std::vector<gfx_api::vertex_buffer>& attribute_descriptions,
-								  const std::vector<const char*>& uniform_block_names)
+								  const std::vector<const char*>& uniform_block_names,
+								  bool readsLightData)
 		: state_desc(state_desc)
 		, shader_mode(shader_mode)
 		, primitive(primitive)
@@ -378,6 +380,7 @@ namespace gfx_api
 		, texture_desc(texture_desc)
 		, attribute_descriptions(attribute_descriptions)
 		, uniform_block_names(uniform_block_names)
+		, readsLightData(readsLightData)
 		{
 			// Vulkan binds these by position and OpenGL by declared unit, which agree only while ids run 0, 1, 2 in order
 			for (size_t i = 0; i < texture_desc.size(); ++i)
@@ -438,13 +441,12 @@ namespace gfx_api
 		frame_uniform_allocation allocation_;
 	};
 
-	/// How per frame point light data reaches the shaders
+	/// How per frame point light data reaches the shaders. (The values match WZ_LIGHT_TRANSPORT)
 	enum class data_buffer_transport
 	{
-		uniform_block,   ///< std140 arrays in the point lights block, available everywhere
-		texel_buffer,    ///< samplerBuffer read with texelFetch, desktop GL 3.1 and Vulkan
-		storage_buffer,  ///< readonly std430 buffer block, desktop GL 4.3 and Vulkan
-		texture,         ///< 2D textures read with texelFetch, available everywhere
+		texel_buffer = 1, ///< samplerBuffer read with texelFetch, desktop GL 3.1 and Vulkan
+		storage_buffer,   ///< readonly std430 buffer block, desktop GL 4.3 and Vulkan
+		texture,          ///< 2D textures read with texelFetch, available everywhere
 	};
 
 	const char* to_string(data_buffer_transport transport);
@@ -556,11 +558,10 @@ namespace gfx_api
 		virtual void set_frame_uniform_at(size_t slot, const frame_uniform_allocation& allocation, std::type_index type) = 0;
 		uint32_t frameUniformGeneration() const { return _frameUniformGeneration; }
 		/// Which transport carries the point light arrays.
-		virtual data_buffer_transport lightDataTransport() const { return data_buffer_transport::uniform_block; }
+		virtual data_buffer_transport lightDataTransport() const { return data_buffer_transport::texture; }
 		/// Replace this frame's point light data.
 		virtual void upload_light_data(const void* lights, size_t lightBytes, const void* indices, size_t indexBytes)
 		{
-			// Does nothing on the uniform block transport, where the same data travels in the block instead.
 			(void)lights; (void)lightBytes; (void)indices; (void)indexBytes;
 		}
 		virtual void draw(const std::size_t& offset, const std::size_t&, const primitive_type&) = 0;
@@ -1131,6 +1132,12 @@ namespace gfx_api
 		static constexpr const char* value = "cbuffer";
 	};
 
+	/// Whether a uniform block has the place of the light grid, which only pipelines that read the light data need
+	template<typename T, typename = void>
+	struct has_light_grid : std::false_type {};
+	template<typename T>
+	struct has_light_grid<T, std::void_t<decltype(T::lightGridArea)>> : std::true_type {};
+
 	// Debug builds check that depth-format textures are only bound to depth_map or nearest_depth slots
 #if !defined(WZ_GFX_API_DEPTH_SLOT_CHECKS)
 #  if !defined(NDEBUG)
@@ -1273,7 +1280,7 @@ namespace gfx_api
 		bool recompile()
 		{
 			ASSERT(!shader_is_compute(shader_catalog(shader)), "graphics pipeline cannot use a compute shader");
-			nextpso = gfx_api::context::get().build_pipeline(pso, pipeline_create_info(rasterizer::get(), shader, primitive, index, untuple_typeinfo(uniform_inputs{}), texture_descriptions(), untuple<vertex_buffer>(vertex_buffer_inputs{}), untuple_block_names(uniform_inputs{})));
+			nextpso = gfx_api::context::get().build_pipeline(pso, pipeline_create_info(rasterizer::get(), shader, primitive, index, untuple_typeinfo(uniform_inputs{}), texture_descriptions(), untuple<vertex_buffer>(vertex_buffer_inputs{}), untuple_block_names(uniform_inputs{}), untuple_has_light_grid(uniform_inputs{})));
 			return nextpso != nullptr && !nextpso->broken;
 		}
 
@@ -1343,6 +1350,12 @@ namespace gfx_api
 		static std::vector<const char*> untuple_block_names(const std::tuple<Args...>&)
 		{
 			return std::vector<const char*>({ uniform_block_name<Args>::value... });
+		}
+
+		template<typename...Args>
+		static constexpr bool untuple_has_light_grid(const std::tuple<Args...>&)
+		{
+			return (has_light_grid<Args>::value || ...);
 		}
 	};
 
@@ -1757,8 +1770,7 @@ namespace gfx_api
 		static constexpr const char* value = "instanceuniforms";
 	};
 
-	// The minimum, and the std140 layout of the block below.
-	// (A uniform block is guaranteed only 16 KB, which these very nearly fill.)
+	// The limits of the screen buckets
 	constexpr size_t max_lights = 128;
 	constexpr size_t max_indexed_lights = 512;
 	constexpr size_t bucket_dimension = 8;
@@ -1778,40 +1790,6 @@ namespace gfx_api
 	/// - by its place on the screen: the start and the length of each bucket's list
 	/// - by its place on the map: LightGrid::area(), then LightGrid::cellSize()
 	using light_lookup_table = std::array<glm::ivec4, bucket_dimension * bucket_dimension>;
-
-	/// Bytes of a globals block that are actually in use.
-	/// Only the active part of the trailing light lookup counts.
-	template<typename T>
-	size_t globals_block_active_size()
-	{
-		const size_t entries = activeLightCapacity().usesLightGrid ? 2 : std::tuple_size<light_lookup_table>::value;
-		return offsetof(T, lightLookup) + entries * sizeof(glm::ivec4);
-	}
-
-	// Only change once per frame
-	// Declared and bound only on the uniform block transport - the other transports fetch these from a buffer.
-	// The light lookup lives in the per-pipeline globals.
-	struct PointLightsUniforms
-	{
-		std::array<glm::vec4, max_lights> PointLightsPositionAndInverseRangeSq;
-		std::array<glm::vec4, max_lights> PointLightsColorAndIntensity;
-		std::array<glm::vec4, max_lights> PointLightsConeAxisAndOffset;
-		std::array<glm::ivec4, max_indexed_lights> indexed_lights;
-	};
-
-	// std140 puts every one of these arrays on a 16 byte boundary and rounds the block up to
-	// a multiple of 16, neither of which C++ does on its own here.
-	static_assert(offsetof(PointLightsUniforms, PointLightsPositionAndInverseRangeSq) % 16 == 0, "std140 requires 16 byte alignment");
-	static_assert(offsetof(PointLightsUniforms, PointLightsColorAndIntensity) % 16 == 0, "std140 requires 16 byte alignment");
-	static_assert(offsetof(PointLightsUniforms, PointLightsConeAxisAndOffset) % 16 == 0, "std140 requires 16 byte alignment");
-	static_assert(offsetof(PointLightsUniforms, indexed_lights) % 16 == 0, "std140 requires 16 byte alignment");
-	static_assert(sizeof(PointLightsUniforms) % 16 == 0, "std140 rounds the block up to a multiple of 16");
-
-	template<>
-	struct uniform_block_name<PointLightsUniforms>
-	{
-		static constexpr const char* value = "pointlights";
-	};
 
 	// Only change once per frame
 	struct Draw3DShapeInstancedGlobalUniforms
@@ -1834,17 +1812,15 @@ namespace gfx_api
 		int viewportWidth;
 		int viewportheight;
 		float mipLoadBias;
-		int bucketDimensionUsed;
+		int lightGridCellSize; // LightGrid::cellSize()
 		/// Gain on additive effects' bright cores (0 = none)
 		float additiveCoreBoost = 0.f;
 		float pad2 = 0.f;
 		glm::vec4 contactShadowUvScaleClamp{1.f, 1.f, 1.f, 1.f};
-		// The light lookup is last because its length depends on the transport.
-		// (Anything placed after it would shift whenever that changed.)
-		light_lookup_table lightLookup;
+		glm::ivec4 lightGridArea; // LightGrid::area()
 	};
 	static_assert(offsetof(Draw3DShapeInstancedGlobalUniforms, contactShadowUvScaleClamp) % 16 == 0, "Instanced contact-shadow UV clamp must sit where std140 puts a vec4");
-	static_assert(offsetof(Draw3DShapeInstancedGlobalUniforms, lightLookup) % 16 == 0, "Instanced light lookup must sit where std140 puts it");
+	static_assert(offsetof(Draw3DShapeInstancedGlobalUniforms, lightGridArea) % 16 == 0, "Instanced light grid area must sit where std140 puts it");
 
 	// Only change per mesh
 	struct Draw3DShapeInstancedPerMeshUniforms
@@ -1961,18 +1937,16 @@ namespace gfx_api
 		int viewportheight;
 		float tessMaxLevel; // hardware-tessellated terrain only
 		float mipLoadBias;
-		int bucketDimensionUsed;
+		int lightGridCellSize; // LightGrid::cellSize()
 		/// 1 when linear lighting is on
 		int linearLighting = 0;
-		// bucketDimensionUsed begins 8 bytes into a 16-byte slot, so this int
+		// lightGridCellSize begins 8 bytes into a 16-byte slot, so this int
 		// finishes that slot and the vec4 below starts where std140 puts it.
 		glm::vec4 contactShadowUvScaleClamp{1.f, 1.f, 1.f, 1.f};
-		// The light lookup is last because its length depends on the transport.
-		// (Anything placed after it would shift whenever that changed.)
-		light_lookup_table lightLookup;
+		glm::ivec4 lightGridArea; // LightGrid::area()
 	};
 	static_assert(offsetof(TerrainCombinedUniforms, contactShadowUvScaleClamp) % 16 == 0, "Terrain contact-shadow UV clamp must sit where std140 puts a vec4");
-	static_assert(offsetof(TerrainCombinedUniforms, lightLookup) % 16 == 0, "Terrain light lookup must sit where std140 puts it");
+	static_assert(offsetof(TerrainCombinedUniforms, lightGridArea) % 16 == 0, "Terrain light grid area must sit where std140 puts it");
 	static_assert(WZ_MAX_SHADOW_CASCADES <= 4, "Packing the ShadowMapCascadeSplits into a vec4 won't work...");
 
 	// position-only view of the TerrainDecalVertex buffer, for the tessellated shadow/depth map pass

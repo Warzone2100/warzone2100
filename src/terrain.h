@@ -67,11 +67,9 @@ void drawWaterDepthNormalPrepass(const glm::mat4& projection, const glm::mat4& v
 /// Water surface depth alone, for a prepass with no normals attachment (PrepassNeed::Normals absent).
 void drawWaterDepthOnlyPrepass(const glm::mat4& projection, const glm::mat4& view);
 void drawTerrain(const glm::mat4 &mvp, const glm::mat4& viewMatrix, const Vector3f &cameraPos, const Vector3f &sunPos,
-	const ShadowCascadesInfo& shadowMVPMatrix, const gfx_api::SceneLightingInputs& lighting,
-	const gfx_api::frame_uniform_block_ref<gfx_api::PointLightsUniforms>& pointLights);
+	const ShadowCascadesInfo& shadowMVPMatrix, const gfx_api::SceneLightingInputs& lighting);
 void drawWater(const glm::mat4 &ModelViewProjection, const glm::mat4& viewMatrix, const Vector3f &cameraPos, const Vector3f &sunPos,
-	const ShadowCascadesInfo& shadowCascades, const gfx_api::SceneLightingInputs& lighting,
-	const gfx_api::frame_uniform_block_ref<gfx_api::PointLightsUniforms>& pointLights);
+	const ShadowCascadesInfo& shadowCascades, const gfx_api::SceneLightingInputs& lighting);
 
 // The pipelines the terrain and water draws bind with the current options (to build them ahead: see
 // lib/ivis_opengl/render_graph/pipeline_prewarm.h)
