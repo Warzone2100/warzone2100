@@ -3370,7 +3370,8 @@ int NETsendFile(WZFile &file, unsigned player)
 	memset(inBuff, 0x0, sizeof(inBuff));
 
 	// read some bytes.
-	PHYSFS_sint64 readBytesResult = WZ_PHYSFS_readBytes(file.handle(), inBuff, MAX_FILE_TRANSFER_PACKET);
+	const uint32_t bytesLeft = (file.pos < file.size) ? file.size - file.pos : 0;
+	PHYSFS_sint64 readBytesResult = WZ_PHYSFS_readBytes(file.handle(), inBuff, std::min<uint32_t>(bytesLeft, MAX_FILE_TRANSFER_PACKET));
 	if (readBytesResult < 0)
 	{
 		ASSERT(readBytesResult >= 0, "Error reading file.");
@@ -3388,15 +3389,16 @@ int NETsendFile(WZFile &file, unsigned player)
 	NETend(w);
 
 	file.pos += bytesToRead;  // update position!
-	if (file.pos == file.size)
+	if (file.pos == file.size || bytesToRead == 0)
 	{
+		if (file.pos != file.size)
+		{
+			debug(LOG_ERROR, "File %s ended before the size it was opened with (sent %" PRIu32 " of %" PRIu32 " bytes)", file.filename.c_str(), file.pos, file.size);
+		}
 		file.closeFile(); // We are done sending to this client.
-	}
-
-	if (file.size == 0)
-	{
 		return 100;
 	}
+
 	return static_cast<int>((uint64_t)file.pos * 100 / file.size);
 }
 
