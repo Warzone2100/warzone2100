@@ -1394,6 +1394,13 @@ std::vector<uint32_t> VkPSO::readShaderBuf(const std::string& name)
 	ASSERT_OR_RETURN(std::vector<uint32_t>(), filesize < static_cast<PHYSFS_sint64>(std::numeric_limits<PHYSFS_sint32>::max()), "\"%s\" filesize >= std::numeric_limits<PHYSFS_sint32>::max()", name.c_str());
 	ASSERT_OR_RETURN(std::vector<uint32_t>(), static_cast<PHYSFS_uint64>(filesize) < static_cast<PHYSFS_uint64>(std::numeric_limits<size_t>::max()), "\"%s\" filesize >= std::numeric_limits<size_t>::max()", name.c_str());
 
+	if (filesize % sizeof(uint32_t) != 0)
+	{
+		PHYSFS_close(fp);
+		ASSERT(false, "\"%s\" filesize is not a multiple of 4", name.c_str());
+		return {};
+	}
+
 	auto buffer = std::vector<uint32_t>(static_cast<size_t>(filesize / sizeof(uint32_t)));
 	WZ_PHYSFS_readBytes(fp, buffer.data(), static_cast<PHYSFS_uint32>(filesize));
 	PHYSFS_close(fp);
