@@ -2653,7 +2653,7 @@ std::shared_ptr<WzMap::Map> GameLoadDetails::getMap(uint32_t mapSeed) const
 			{
 				return nullptr;
 			}
-			return m_loadedPackage->loadMap(mapSeed);
+			return m_loadedPackage->loadMap(mapSeed, m_logger);
 		}
 		case GameLoadType::Level:
 			return WzMap::Map::loadFromPath(getMapFolderPath(), getWzMapType(false), game.maxPlayers, mapSeed, m_logger, std::make_shared<WzMapPhysFSIO>());
