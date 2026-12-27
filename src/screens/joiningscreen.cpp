@@ -61,6 +61,7 @@ struct WzJoiningGameScreen;
 
 static std::weak_ptr<WzJoiningGameScreen> psCurrentJoiningAttemptScreen;
 static size_t currentNumRedirectAttempts = 0;
+static std::shared_ptr<JoinAttemptPresenter> lastStartedAttemptPresenter;
 
 void shutdownJoiningAttemptInternal(std::shared_ptr<W_SCREEN> expectedScreen);
 
@@ -2700,12 +2701,14 @@ static bool startLobbyJoiningAttemptInternal(char* playerName, const std::string
 bool startLobbyJoiningAttempt(char* playerName, const std::string& lobbyAddress, const std::string& gameId, bool asSpectator /*= false*/, const ExpectedHostProperties& expectedHostProps /*= ExpectedHostProperties()*/, const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes /*= nullptr*/, const std::shared_ptr<JoinAttemptPresenter>& presenter /*= nullptr*/)
 {
 	resetJoinRedirectTracking();
+	lastStartedAttemptPresenter = presenter;
 	return startLobbyJoiningAttemptInternal(playerName, lobbyAddress, gameId, asSpectator, expectedHostProps, pKnownAvailableConnectionTypes, presenter);
 }
 
 bool startJoiningAttempt(char* playerName, std::vector<JoinConnectionDescription> connection_list, bool asSpectator /*= false*/, const ExpectedHostProperties& expectedHostProps /*= ExpectedHostProperties()*/, const std::shared_ptr<JoinAttemptPresenter>& presenter /*= nullptr*/)
 {
 	resetJoinRedirectTracking();
+	lastStartedAttemptPresenter = presenter;
 	return startJoiningAttemptInternal(playerName, connection_list, asSpectator, expectedHostProps, presenter);
 }
 
@@ -2720,7 +2723,7 @@ void shutdownJoiningAttempt()
 	}
 }
 
-bool startJoinRedirectAttempt(char* playerName, std::vector<JoinConnectionDescription> connection_list, bool asSpectator /*= false*/, const ExpectedHostProperties& expectedHostProps /*= ExpectedHostProperties()*/)
+bool startJoinRedirectAttempt(char* playerName, std::vector<JoinConnectionDescription> connection_list, bool asSpectator /*= false*/, const ExpectedHostProperties& expectedHostProps /*= ExpectedHostProperties()*/, const WzString& redirectingHostName /*= WzString()*/)
 {
 	if (currentNumRedirectAttempts < std::numeric_limits<size_t>::max())
 	{
@@ -2736,7 +2739,11 @@ bool startJoinRedirectAttempt(char* playerName, std::vector<JoinConnectionDescri
 	}
 	else
 	{
-		return startJoiningAttemptInternal(playerName, connection_list, asSpectator, expectedHostProps, nullptr);
+		if (lastStartedAttemptPresenter)
+		{
+			lastStartedAttemptPresenter->joinRedirected(redirectingHostName);
+		}
+		return startJoiningAttemptInternal(playerName, connection_list, asSpectator, expectedHostProps, lastStartedAttemptPresenter);
 	}
 }
 

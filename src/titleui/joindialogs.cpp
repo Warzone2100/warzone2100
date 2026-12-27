@@ -844,9 +844,20 @@ static const std::function<void ()> &closeJoinAttempt()
 
 void MenuJoinPresenter::attach(WIDGET &root)
 {
-	dialog = JoinDialogPanel::make(game);
-	root.attach(dialog);
-	dialog->show(stepsView(game, game.viaLobby ? JoinStep::GatheringDetails : JoinStep::Connecting, closeJoinAttempt()));
+	auto panel = JoinDialogPanel::make(game);
+	root.attach(panel);
+	panel->show(stepsView(game, game.viaLobby ? JoinStep::GatheringDetails : JoinStep::Connecting, closeJoinAttempt()));
+	dialog = panel;
+}
+
+void MenuJoinPresenter::joinRedirected(const WzString &hostName)
+{
+	// The redirect may lead to a game with another map or settings, so the card keeps nothing of the first one
+	JoinDialogGame redirected;
+	redirected.name = hostName;
+	redirected.line = WzString::fromUtf8(_("Redirected by the host"));
+	redirected.viaLobby = false; // (a redirected attempt doesn't ask the lobby server)
+	game = redirected;
 }
 
 PIELIGHT MenuJoinPresenter::backdropColor() const
@@ -856,36 +867,55 @@ PIELIGHT MenuJoinPresenter::backdropColor() const
 
 void MenuJoinPresenter::relayout()
 {
-	dialog->callCalcLayout();
+	if (auto panel = dialog.lock())
+	{
+		panel->callCalcLayout();
+	}
 }
 
 void MenuJoinPresenter::joinStepReached(JoinStep step, const WzString &)
 {
-	if (dialog->currentView().body == JoinDialogBody::Steps)
+	auto panel = dialog.lock();
+	if (!panel)
 	{
-		dialog->setStep(step);
 		return;
 	}
-	dialog->show(stepsView(game, step, closeJoinAttempt()));
+	if (panel->currentView().body == JoinDialogBody::Steps)
+	{
+		panel->setStep(step);
+		return;
+	}
+	panel->show(stepsView(game, step, closeJoinAttempt()));
 }
 
 void MenuJoinPresenter::joinNeedsPassword(bool rejected, const std::function<void (const WzString &password)> &submit)
 {
-	dialog->show(passwordView(rejected, submit, closeJoinAttempt()));
+	if (auto panel = dialog.lock())
+	{
+		panel->show(passwordView(rejected, submit, closeJoinAttempt()));
+	}
 }
 
 void MenuJoinPresenter::joinNeedsLobbyErrorResolve(const std::shared_ptr<WIDGET> &resolveWidget)
 {
+	auto panel = dialog.lock();
+	if (!panel)
+	{
+		return;
+	}
 	JoinDialogView view = stepsView(game, JoinStep::GatheringDetails, closeJoinAttempt());
 	view.state = "verify";
 	view.body = JoinDialogBody::Resolve;
 	view.resolveWidget = resolveWidget;
-	dialog->show(view);
+	panel->show(view);
 }
 
 void MenuJoinPresenter::joinFailed(const JoinFailure &failure)
 {
-	dialog->show(failureView(game, failure, closeJoinAttempt(), retry, asSpectator));
+	if (auto panel = dialog.lock())
+	{
+		panel->show(failureView(game, failure, closeJoinAttempt(), retry, asSpectator));
+	}
 }
 
 // MARK: - Notices
