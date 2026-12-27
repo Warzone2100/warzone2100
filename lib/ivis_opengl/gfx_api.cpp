@@ -58,6 +58,7 @@ const char* gfx_api::to_string(gfx_api::data_buffer_transport transport)
 		case gfx_api::data_buffer_transport::uniform_block: return "uniform block";
 		case gfx_api::data_buffer_transport::texel_buffer: return "texel buffer";
 		case gfx_api::data_buffer_transport::storage_buffer: return "storage buffer";
+		case gfx_api::data_buffer_transport::texture: return "texture";
 	}
 	return "";
 }

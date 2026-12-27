@@ -3,7 +3,7 @@
 
 #include "wz_shader_constants.glsl"
 
-// Which transport carries the light arrays: 0 uniform block, 1 buffer texture, 2 storage buffer.
+// Which transport carries the light arrays: 0 uniform block, 1 buffer texture, 2 storage buffer, 3 textures.
 // Patched at load on OpenGL, fixed at build time on Vulkan.
 #define WZ_LIGHT_TRANSPORT 0
 

@@ -998,6 +998,11 @@ static const std::vector<std::pair<const char*, GLuint>> lightStorageBlocks = {
 static const std::vector<std::tuple<std::string, GLint>> lightDataSamplers = {
 	{"lightDataBuffer", lightDataTextureUnit}, {"lightIndexBuffer", lightIndexTextureUnit}
 };
+static const std::vector<std::tuple<std::string, GLint>> lightTextureSamplers = {
+	{"lightDataTexture", lightDataTextureUnit}, {"lightIndexTexture", lightIndexTextureUnit}
+};
+// The shaders have the same width in wzLightGridData()
+constexpr GLsizei lightIndexTextureWidth = 256;
 
 static std::string gl_stage_path(const gfx_api::shader_program_desc& desc, gfx_api::shader_stage_kind kind)
 {
@@ -1300,7 +1305,7 @@ desc(createInfo.state_desc), vertex_buffer_desc(createInfo.attribute_description
 			programInfo.friendly_name, texture.glsl_name, texture.id);
 	}
 
-	// Recipe samplers first; light data samplers only exist in a program built for the buffer texture transport.
+	// Recipe samplers first; light data samplers only exist in a program built for the buffer texture or texture transport.
 	std::vector<std::tuple<std::string, GLint>> samplersToBind;
 	samplersToBind.reserve(createInfo.texture_desc.size() + lightDataSamplers.size());
 	for (const auto& texture : createInfo.texture_desc)
@@ -1310,6 +1315,10 @@ desc(createInfo.state_desc), vertex_buffer_desc(createInfo.attribute_description
 	if (ctx.lightDataTransport() == gfx_api::data_buffer_transport::texel_buffer)
 	{
 		samplersToBind.insert(samplersToBind.end(), lightDataSamplers.begin(), lightDataSamplers.end());
+	}
+	else if (ctx.lightDataTransport() == gfx_api::data_buffer_transport::texture)
+	{
+		samplersToBind.insert(samplersToBind.end(), lightTextureSamplers.begin(), lightTextureSamplers.end());
 	}
 
 	build_program(ctx,
@@ -6245,8 +6254,72 @@ void gl_context::initUniformBufferLimits()
 #endif
 }
 
+static GLuint createLightTexture(GLint internalFormat, GLsizei width, GLsizei height, GLenum format, GLenum type)
+{
+	GLuint texture = 0;
+	glGenTextures(1, &texture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, width, height, 0, format, type, nullptr);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	return texture;
+}
+
+void gl_context::uploadLightTextures(const void* lights, size_t lightBytes, const void* indices, size_t indexBytes)
+{
+	// One light in each row
+	constexpr GLsizei lightTextureWidth = 3;
+	const GLsizei maxLightRows = static_cast<GLsizei>(gfx_api::activeLightCapacity().maxLights);
+	constexpr GLsizei maxIndexRows = static_cast<GLsizei>(LightGrid::maxDataInts) / lightIndexTextureWidth;
+	const GLsizei lightRows = static_cast<GLsizei>(lightBytes / (lightTextureWidth * sizeof(glm::vec4)));
+	const GLsizei indexCount = static_cast<GLsizei>(indexBytes / sizeof(int32_t));
+	ASSERT_OR_RETURN(, lightRows <= maxLightRows && indexCount <= maxIndexRows * lightIndexTextureWidth,
+		"Too much light data for the textures (%zu and %zu bytes)", lightBytes, indexBytes);
+
+	// The GPU may still be reading the textures of the last frames
+	lightTextures.resize(maxFramesInFlight() + 1);
+	currentLightTextures = (currentLightTextures + 1) % lightTextures.size();
+	auto& textures = lightTextures[currentLightTextures];
+
+	// Nothing else claims these units, so one binding per frame holds for every draw.
+	glActiveTexture(GL_TEXTURE0 + lightDataTextureUnit);
+	if (textures.data == 0)
+	{
+		textures.data = createLightTexture(GL_RGBA32F, lightTextureWidth, maxLightRows, GL_RGBA, GL_FLOAT);
+	}
+	glBindTexture(GL_TEXTURE_2D, textures.data);
+	if (lightRows > 0)
+	{
+		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, lightTextureWidth, lightRows, GL_RGBA, GL_FLOAT, lights);
+	}
+
+	glActiveTexture(GL_TEXTURE0 + lightIndexTextureUnit);
+	if (textures.index == 0)
+	{
+		textures.index = createLightTexture(GL_R32I, lightIndexTextureWidth, maxIndexRows, GL_RED_INTEGER, GL_INT);
+	}
+	glBindTexture(GL_TEXTURE_2D, textures.index);
+	const GLsizei fullRows = indexCount / lightIndexTextureWidth;
+	const GLsizei lastRowCount = indexCount % lightIndexTextureWidth;
+	if (fullRows > 0)
+	{
+		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, lightIndexTextureWidth, fullRows, GL_RED_INTEGER, GL_INT, indices);
+	}
+	if (lastRowCount > 0)
+	{
+		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, fullRows, lastRowCount, 1, GL_RED_INTEGER, GL_INT,
+			static_cast<const int32_t*>(indices) + static_cast<size_t>(fullRows) * lightIndexTextureWidth);
+	}
+	glActiveTexture(GL_TEXTURE0);
+}
+
 void gl_context::upload_light_data(const void* lights, size_t lightBytes, const void* indices, size_t indexBytes)
 {
+	if (lightTransport == gfx_api::data_buffer_transport::texture)
+	{
+		uploadLightTextures(lights, lightBytes, indices, indexBytes);
+		return;
+	}
 #if !defined(WZ_STATIC_GL_BINDINGS)
 	const bool useTexelBuffer = (lightTransport == gfx_api::data_buffer_transport::texel_buffer);
 	const bool useStorageBuffer = (lightTransport == gfx_api::data_buffer_transport::storage_buffer);
@@ -6308,8 +6381,6 @@ void gl_context::upload_light_data(const void* lights, size_t lightBytes, const 
 		glBindTexture(GL_TEXTURE_BUFFER, lightIndexTexture);
 		glActiveTexture(GL_TEXTURE0);
 	}
-#else
-	(void)lights; (void)lightBytes; (void)indices; (void)indexBytes;
 #endif
 }
 
@@ -6355,7 +6426,7 @@ void gl_context::initLightDataTransport()
 	}
 
 	// Runtime override for testing:
-	//   WZ_LIGHT_TRANSPORT = uniform | texel | storage
+	//   WZ_LIGHT_TRANSPORT = uniform | texel | storage | texture
 	if (const char* transportOverride = getenv("WZ_LIGHT_TRANSPORT"))
 	{
 		if (strcmp(transportOverride, "uniform") == 0)
@@ -6384,9 +6455,13 @@ void gl_context::initLightDataTransport()
 				debug(LOG_INFO, "WZ_LIGHT_TRANSPORT=storage requested, but storage buffers are unavailable on this context - ignoring");
 			}
 		}
+		else if (strcmp(transportOverride, "texture") == 0)
+		{
+			lightTransport = gfx_api::data_buffer_transport::texture;
+		}
 		else
 		{
-			debug(LOG_INFO, "Unrecognized WZ_LIGHT_TRANSPORT value \"%s\" (expected uniform | texel | storage) - ignoring", transportOverride);
+			debug(LOG_INFO, "Unrecognized WZ_LIGHT_TRANSPORT value \"%s\" (expected uniform | texel | storage | texture) - ignoring", transportOverride);
 		}
 	}
 
