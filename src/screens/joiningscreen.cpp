@@ -1916,6 +1916,7 @@ void WzJoiningGameScreen_HandlerRoot::processOpenConnectionResult(size_t connect
 		const auto writeErrMsg = writeResult.error().message();
 		debug(LOG_ERROR, "Couldn't send my version: %s", writeErrMsg.c_str());
 		closeConnectionAttempt();
+		tryNextConnectionOption(connectionIdx, writeResult.error(), "Couldn't send the netcode version to the host");
 		return;
 	}
 
@@ -1925,6 +1926,7 @@ void WzJoiningGameScreen_HandlerRoot::processOpenConnectionResult(size_t connect
 	{
 		debug(LOG_ERROR, "Cannot create socket set - out of memory?");
 		closeConnectionAttempt();
+		tryNextConnectionOption(connectionIdx, std::make_error_code(std::errc::not_enough_memory), "Cannot create socket set");
 		return;
 	}
 	debug(LOG_NET, "Created socket_set %p", static_cast<void *>(tmp_joining_socket_set));
