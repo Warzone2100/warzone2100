@@ -1919,7 +1919,7 @@ void intCommanderGroupDamaged(const DROID *psCommander, uint64_t additionalDamag
 bool intShowGroupSelectionMenu()
 {
 	bool isSpectator = (bMultiPlayer && selectedPlayer < NetPlay.players.size() && NetPlay.players[selectedPlayer].isSpectator);
-	if (getGroupButtonEnabled() && !isSpectator)
+	if (getGroupButtonEnabled() && !isSpectator && selectedPlayer < MAX_PLAYERS)
 	{
 		GroupsForum* groupsUIFormWidg = (GroupsForum*)widgGetFromID(psWScreen, IDOBJ_GROUP);
 		if (!groupsUIFormWidg)

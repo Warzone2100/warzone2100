@@ -413,7 +413,9 @@ void GroupsUIController::updateData()
 	};
 
 	std::array<AccumulatedGroupInfo, 10> calculatedGroupInfo;
-	for (DROID *psDroid : gameWorld.objects.droids[selectedPlayer])
+	static const DroidList noDroids;
+	const DroidList& droids = (selectedPlayer < MAX_PLAYERS) ? gameWorld.objects.droids[selectedPlayer] : noDroids;
+	for (DROID *psDroid : droids)
 	{
 		if (psDroid->repairGroup < calculatedGroupInfo.size()) {
 			calculatedGroupInfo[psDroid->repairGroup].numberDamagedInGroup++;
