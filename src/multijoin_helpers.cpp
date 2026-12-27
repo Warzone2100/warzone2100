@@ -26,6 +26,7 @@
 #include "lib/framework/crc.h"
 #include "lib/netplay/netlobby.h"
 #include "screens/joiningscreen.h"
+#include "titleui/joindialogs.h"
 #include "multiint.h"
 #include "multiplay.h"
 #include "console.h"
@@ -135,12 +136,33 @@ optional<IPAddressInfo> parseAsIPAddress(const std::string& input)
 	return nullopt;
 }
 
+static std::shared_ptr<JoinAttemptPresenter> makeStandaloneJoinPresenter(const std::string& joined, bool viaLobby, bool asSpectator)
+{
+	JoinDialogGame card;
+	card.name = WzString::fromUtf8(joined);
+	card.line = WzString::fromUtf8(_("Joining by address"));
+	card.viaLobby = viaLobby;
+	return std::make_shared<MenuJoinPresenter>(card, asSpectator, nullptr);
+}
+
+static std::string connectionCardName(const JoinConnectionDescription& connection)
+{
+	if (connection.port == 0)
+	{
+		return connection.host;
+	}
+	const bool isIPv6Address = connection.host.find(':') != std::string::npos;
+	return (isIPv6Address ? "[" + connection.host + "]" : connection.host) + ":" + std::to_string(connection.port);
+}
+
 // MARK: - Public API
 
 // Start a join with an expected ip, ip:port, hostname, or hostname:port string
 // Note: Does not attempt a lobby join
 void joinGameFromIPOrHostnameConnectionStr(const std::string& ipOrHostnameConnectionStr, bool asSpectator /*= false*/)
 {
+	const auto presenter = makeStandaloneJoinPresenter(ipOrHostnameConnectionStr, false, asSpectator);
+
 	// 1. Try to parse as an IP address or IP:port
 	auto parseIPAddressDetails = parseAsIPAddress(ipOrHostnameConnectionStr);
 	if (parseIPAddressDetails.has_value())
@@ -150,7 +172,7 @@ void joinGameFromIPOrHostnameConnectionStr(const std::string& ipOrHostnameConnec
 		auto host = parseIPAddressDetails.value().ip;
 		auto port = parseIPAddressDetails.value().port.value_or(0 /* 0 = try default port */);
 		debug(LOG_INFO, "Connecting to ip [%s] port %d", host.c_str(), port);
-		joinGameFromIPPort(host, port, asSpectator);
+		joinGameFromIPPort(host, port, asSpectator, presenter);
 		return;
 	}
 
@@ -160,12 +182,12 @@ void joinGameFromIPOrHostnameConnectionStr(const std::string& ipOrHostnameConnec
 	{
 		// hopefully hostPart is either a valid ip or hostname - give it a try
 		debug(LOG_INFO, "Connecting to host [%s] port %d", optHostAndPort.value().host.c_str(), optHostAndPort.value().port);
-		joinGameFromIPPort(optHostAndPort.value().host, optHostAndPort.value().port, asSpectator);
+		joinGameFromIPPort(optHostAndPort.value().host, optHostAndPort.value().port, asSpectator, presenter);
 		return;
 	}
 
 	// 3. Otherwise, perhaps this is just a hostname (without a port specified) - give that a try with the default port
-	joinGameFromIPPort(ipOrHostnameConnectionStr, 0, asSpectator);
+	joinGameFromIPPort(ipOrHostnameConnectionStr, 0, asSpectator, presenter);
 }
 
 
@@ -209,12 +231,13 @@ optional<JoinGameFromConnectionStrOutcome> joinGameFromConnectionStr(const std::
 
 void joinGame(const std::vector<JoinConnectionDescription>& connection_list, bool asSpectator /*= false*/)
 {
-	startJoiningAttempt(sPlayer, connection_list, asSpectator);
+	ASSERT_OR_RETURN(, !connection_list.empty(), "Empty connection_list?");
+	startJoiningAttempt(sPlayer, connection_list, asSpectator, ExpectedHostProperties(), makeStandaloneJoinPresenter(connectionCardName(connection_list.front()), false, asSpectator));
 }
 
 void joinLobbyGame(const std::string& lobbyAddress, const std::string& lobbyGameId, bool asSpectator /*= false*/)
 {
-	startLobbyJoiningAttempt(sPlayer, lobbyAddress, lobbyGameId, asSpectator);
+	startLobbyJoiningAttempt(sPlayer, lobbyAddress, lobbyGameId, asSpectator, ExpectedHostProperties(), nullptr, makeStandaloneJoinPresenter(lobbyGameId, true, asSpectator));
 }
 
 void joinLobbyGameListing(const netlobby::GameListing& listing, bool asSpectator /*= false*/, const std::shared_ptr<JoinAttemptPresenter>& presenter /*= nullptr*/)

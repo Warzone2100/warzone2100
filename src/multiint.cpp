@@ -4429,6 +4429,7 @@ void WzMultiplayerOptionsTitleUI::handleKickRedirect(uint8_t kickerPlayerIdx, co
 	// Get the info for the host we're currently connected to
 	auto optCurrHostAddress = NET_getCurrentHostTextAddress();
 	IdentityId hostId = getVerifiedJoinIdentity(NetPlay.hostPlayer).id();
+	const WzString hostName = WzString::fromUtf8(getPlayerName(NetPlay.hostPlayer));
 
 	if (!optCurrHostAddress.has_value())
 	{
@@ -4460,7 +4461,7 @@ void WzMultiplayerOptionsTitleUI::handleKickRedirect(uint8_t kickerPlayerIdx, co
 	ExpectedHostProperties expectedHostProps;
 	expectedHostProps.hostId = hostId;
 	expectedHostProps.gamePassword = redirectInfo->gamePassword;
-	if (!startJoinRedirectAttempt(sPlayer, redirectInfo->connList, redirectInfo->asSpectator, expectedHostProps))
+	if (!startJoinRedirectAttempt(sPlayer, redirectInfo->connList, redirectInfo->asSpectator, expectedHostProps, hostName))
 	{
 		// Display a message box about being kicked, and unable to rejoin
 		debug(LOG_INFO, "startJoinRedirectAttempt failed");

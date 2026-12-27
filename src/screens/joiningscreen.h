@@ -71,7 +71,8 @@ struct JoinFailure
 };
 
 /// Shows a join attempt: the join state machine tells it how the attempt goes. The attempt runs on an overlay screen
-/// whose root (a click form over the whole screen) the presenter adds its widgets to
+/// whose root (a click form over the whole screen) the presenter adds its widgets to.
+/// NOTE: A redirected attempt reuses the presenter, so it must not own the widgets it adds (the root does)
 class JoinAttemptPresenter
 {
 public:
@@ -79,6 +80,8 @@ public:
 
 	/// Adds its widgets to the overlay's root
 	virtual void attach(WIDGET &root) = 0;
+	/// The host (`hostName`) redirected the player from its lobby: the next attach() is for the redirected attempt
+	virtual void joinRedirected(const WzString &hostName) {}
 	/// The root's fill over the screen behind
 	virtual PIELIGHT backdropColor() const;
 	virtual void relayout() {}
@@ -95,7 +98,7 @@ public:
 bool startLobbyJoiningAttempt(char* playerName, const std::string& lobbyAddress, const std::string& gameId, bool asSpectator = false, const ExpectedHostProperties& expectedHostProps = ExpectedHostProperties(), const std::vector<netlobby::ConnectionType>* pKnownAvailableConnectionTypes = nullptr, const std::shared_ptr<JoinAttemptPresenter>& presenter = nullptr);
 
 bool startJoiningAttempt(char* playerName, std::vector<JoinConnectionDescription> connection_list, bool asSpectator = false, const ExpectedHostProperties& expectedHostProps = ExpectedHostProperties(), const std::shared_ptr<JoinAttemptPresenter>& presenter = nullptr);
-bool startJoinRedirectAttempt(char* playerName, std::vector<JoinConnectionDescription> connection_list, bool asSpectator = false, const ExpectedHostProperties& expectedHostProps = ExpectedHostProperties());
+bool startJoinRedirectAttempt(char* playerName, std::vector<JoinConnectionDescription> connection_list, bool asSpectator = false, const ExpectedHostProperties& expectedHostProps = ExpectedHostProperties(), const WzString& redirectingHostName = WzString());
 void resetJoinRedirectTracking();
 void shutdownJoiningAttempt();
 

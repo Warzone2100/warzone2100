@@ -66,9 +66,11 @@ typedef std::function<void (bool asSpectator)> JoinRetry;
 class MenuJoinPresenter : public JoinAttemptPresenter
 {
 public:
+	/// Without a `retry` the dialog offers no "Try again"
 	MenuJoinPresenter(const JoinDialogGame &game, bool asSpectator, const JoinRetry &retry);
 
 	void attach(WIDGET &root) override;
+	void joinRedirected(const WzString &hostName) override;
 	PIELIGHT backdropColor() const override;
 	void relayout() override;
 	void joinStepReached(JoinStep step, const WzString &status) override;
@@ -76,14 +78,14 @@ public:
 	void joinNeedsLobbyErrorResolve(const std::shared_ptr<WIDGET> &resolveWidget) override;
 	void joinFailed(const JoinFailure &failure) override;
 
-	/// The dialog (for tests)
-	const std::shared_ptr<JoinDialogPanel> &panel() const { return dialog; }
+	/// The dialog (for tests), while the attempt's overlay is open
+	std::shared_ptr<JoinDialogPanel> panel() const { return dialog.lock(); }
 
 private:
 	JoinDialogGame game;
 	bool asSpectator = false;
 	JoinRetry retry;
-	std::shared_ptr<JoinDialogPanel> dialog;
+	std::weak_ptr<JoinDialogPanel> dialog; ///< owned by the overlay's root
 };
 
 /// What a notice dialog says
