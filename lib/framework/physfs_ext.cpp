@@ -26,6 +26,11 @@
 using nonstd::optional;
 using nonstd::nullopt;
 
+static bool isNamelessEntry(const char *name)
+{
+	return *name == '\0';
+}
+
 bool WZ_PHYSFS_enumerateFiles(const char *dir, const std::function<bool (const char* file)>& enumFunc)
 {
 	char **files = PHYSFS_enumerateFiles(dir);
@@ -36,6 +41,10 @@ bool WZ_PHYSFS_enumerateFiles(const char *dir, const std::function<bool (const c
 	}
 	for (char **i = files; *i != nullptr; ++i)
 	{
+		if (isNamelessEntry(*i))
+		{
+			continue;
+		}
 		if (!enumFunc(*i))
 		{
 			break;
@@ -51,7 +60,8 @@ enum class ExtendedEnumResult
 	EnumFuncStoppedEnumeration,
 	Complete
 };
-static ExtendedEnumResult WZ_PHYSFS_enumerateFilesEx_Impl(const std::string& baseDir, std::string dir, const std::function<bool (const char* file)>& enumFunc, bool recurse)
+static constexpr size_t MAX_ENUMERATE_DEPTH = 64;
+static ExtendedEnumResult WZ_PHYSFS_enumerateFilesEx_Impl(const std::string& baseDir, std::string dir, const std::function<bool (const char* file)>& enumFunc, bool recurse, size_t depth = 0)
 {
 	ExtendedEnumResult result = ExtendedEnumResult::Complete;
 	std::string fullEnumPath = baseDir;
@@ -77,14 +87,22 @@ static ExtendedEnumResult WZ_PHYSFS_enumerateFilesEx_Impl(const std::string& bas
 	std::string relativePath;
 	for (char **i = files; *i != nullptr; ++i)
 	{
+		if (isNamelessEntry(*i))
+		{
+			continue;
+		}
 		fullPath = fullEnumPath;
 		fullPath.append(*i);
 		if (WZ_PHYSFS_isDirectory(fullPath.c_str()))
 		{
-			if (recurse)
+			if (recurse && depth >= MAX_ENUMERATE_DEPTH)
+			{
+				debug(LOG_ERROR, "Not enumerating \"%s\": too many levels of subfolders", fullPath.c_str());
+			}
+			else if (recurse)
 			{
 				std::string relativeRecurseDir = dir + *i;
-				if (WZ_PHYSFS_enumerateFilesEx_Impl(baseDir, relativeRecurseDir, enumFunc, recurse) == ExtendedEnumResult::EnumFuncStoppedEnumeration)
+				if (WZ_PHYSFS_enumerateFilesEx_Impl(baseDir, relativeRecurseDir, enumFunc, recurse, depth + 1) == ExtendedEnumResult::EnumFuncStoppedEnumeration)
 				{
 					result = ExtendedEnumResult::EnumFuncStoppedEnumeration;
 					break;
@@ -125,6 +143,10 @@ bool WZ_PHYSFS_enumerateFolders(const std::string &dir, const std::function<bool
 	std::string isDir;
 	for (char **i = files; *i != nullptr; ++i)
 	{
+		if (isNamelessEntry(*i))
+		{
+			continue;
+		}
 		isDir = baseDir;
 		isDir.append(*i);
 		if (!WZ_PHYSFS_isDirectory(isDir.c_str()))
