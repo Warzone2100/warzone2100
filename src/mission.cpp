@@ -967,73 +967,76 @@ static void saveMissionData()
 	//clear out the audio
 	audio_StopAll();
 
-	//set any structures currently being built to completed for the selected player
-	mutating_list_iterate(gameWorld.objects.structures[selectedPlayer], [&bRepairExists, &bRearmPadExists](STRUCTURE* psStruct)
+	if (selectedPlayer < MAX_PLAYERS)
 	{
-		STRUCTURE* psStructBeingBuilt;
-		if (psStruct->status == SS_BEING_BUILT)
+		//set any structures currently being built to completed for the selected player
+		mutating_list_iterate(gameWorld.objects.structures[selectedPlayer], [&bRepairExists, &bRearmPadExists](STRUCTURE* psStruct)
 		{
-			//find a droid working on it
-			for (const DROID* psDroid : gameWorld.objects.droids[selectedPlayer])
+			STRUCTURE* psStructBeingBuilt;
+			if (psStruct->status == SS_BEING_BUILT)
 			{
-				if ((psStructBeingBuilt = (STRUCTURE*)orderStateObj(psDroid, DORDER_BUILD))
-					&& psStructBeingBuilt == psStruct)
+				//find a droid working on it
+				for (const DROID* psDroid : gameWorld.objects.droids[selectedPlayer])
 				{
-					// just give it all its build points
-					structureBuild(gameWorld, psStruct, nullptr, structureBuildPointsToCompletion(*psStruct));
-					//don't bother looking for any other droids working on it
-					break;
+					if ((psStructBeingBuilt = (STRUCTURE*)orderStateObj(psDroid, DORDER_BUILD))
+						&& psStructBeingBuilt == psStruct)
+					{
+						// just give it all its build points
+						structureBuild(gameWorld, psStruct, nullptr, structureBuildPointsToCompletion(*psStruct));
+						//don't bother looking for any other droids working on it
+						break;
+					}
+				}
+			}
+			//check if have a completed repair facility or rearming pad on home world
+			if (psStruct->status == SS_BUILT && psStruct->pStructureType)
+			{
+				if (psStruct->pStructureType->type == REF_REPAIR_FACILITY)
+				{
+					bRepairExists = true;
+				}
+				else if (psStruct->pStructureType->type == REF_REARM_PAD)
+				{
+					bRearmPadExists = true;
+				}
+			}
+			return IterationResult::CONTINUE_ITERATION;
+		});
+
+		//repair and rearm all droids back at home base if have a repair facility or rearming pad
+		if (bRepairExists || bRearmPadExists)
+		{
+			for (DROID* psDroid : gameWorld.objects.droids[selectedPlayer])
+			{
+				bool vtolAndPadsExist = (psDroid->isVtol() && bRearmPadExists);
+				if ((bRepairExists || vtolAndPadsExist) && psDroid->isDamaged())
+				{
+					psDroid->body = psDroid->originalBody;
+				}
+				if (vtolAndPadsExist)
+				{
+					fillVtolDroid(psDroid);
 				}
 			}
 		}
-		//check if have a completed repair facility or rearming pad on home world
-		if (psStruct->status == SS_BUILT && psStruct->pStructureType)
-		{
-			if (psStruct->pStructureType->type == REF_REPAIR_FACILITY)
-			{
-				bRepairExists = true;
-			}
-			else if (psStruct->pStructureType->type == REF_REARM_PAD)
-			{
-				bRearmPadExists = true;
-			}
-		}
-		return IterationResult::CONTINUE_ITERATION;
-	});
 
-	//repair and rearm all droids back at home base if have a repair facility or rearming pad
-	if (bRepairExists || bRearmPadExists)
-	{
+		//clear droid orders for all droids except constructors still building
 		for (DROID* psDroid : gameWorld.objects.droids[selectedPlayer])
 		{
-			bool vtolAndPadsExist = (psDroid->isVtol() && bRearmPadExists);
-			if ((bRepairExists || vtolAndPadsExist) && psDroid->isDamaged())
+			STRUCTURE* psStructBeingBuilt;
+			if ((psStructBeingBuilt = (STRUCTURE *)orderStateObj(psDroid, DORDER_BUILD)))
 			{
-				psDroid->body = psDroid->originalBody;
+				if (psStructBeingBuilt->status == SS_BUILT)
+				{
+					orderDroid(psDroid, DORDER_STOP, ModeImmediate);
+				}
 			}
-			if (vtolAndPadsExist)
-			{
-				fillVtolDroid(psDroid);
-			}
-		}
-	}
-
-	//clear droid orders for all droids except constructors still building
-	for (DROID* psDroid : gameWorld.objects.droids[selectedPlayer])
-	{
-		STRUCTURE* psStructBeingBuilt;
-		if ((psStructBeingBuilt = (STRUCTURE *)orderStateObj(psDroid, DORDER_BUILD)))
-		{
-			if (psStructBeingBuilt->status == SS_BUILT)
+			else
 			{
 				orderDroid(psDroid, DORDER_STOP, ModeImmediate);
 			}
+			resetObjectAnimationState(psDroid);
 		}
-		else
-		{
-			orderDroid(psDroid, DORDER_STOP, ModeImmediate);
-		}
-		resetObjectAnimationState(psDroid);
 	}
 
 	resetHomeStructureObjects(); //get rid of soon-to-be illegal references of droids in repair facilities and rearming pads.
@@ -1133,10 +1136,10 @@ void saveMissionLimboData()
 {
 	debug(LOG_SAVE, "called");
 
-	ASSERT(selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
-
 	//clear out the audio
 	audio_StopAll();
+
+	ASSERT_OR_RETURN(, selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
 
 	// before copy the pointers over check selectedPlayer's mission.droids since
 	// there might be some from the previous camapign
@@ -1260,95 +1263,98 @@ void saveCampaignData()
 
 	ASSERT(selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
 
-	// If the droids have been moved to safety then get any Transporters that exist
-	if (getDroidsToSafetyFlag())
+	if (selectedPlayer < MAX_PLAYERS)
 	{
-		// Move any Transporters into the mission list
-		mutating_list_iterate(gameWorld.objects.droids[selectedPlayer], [](DROID* psDroid)
+		// If the droids have been moved to safety then get any Transporters that exist
+		if (getDroidsToSafetyFlag())
 		{
-			if (psDroid->isTransporter())
+			// Move any Transporters into the mission list
+			mutating_list_iterate(gameWorld.objects.droids[selectedPlayer], [](DROID* psDroid)
 			{
-				// Empty the transporter into the mission list
-				ASSERT_OR_RETURN(IterationResult::CONTINUE_ITERATION, psDroid->psGroup != nullptr, "Transporter does not have a group");
-
-				mutating_list_iterate(psDroid->psGroup->psList, [psDroid](DROID* psCurr)
+				if (psDroid->isTransporter())
 				{
-					if (psCurr == psDroid)
+					// Empty the transporter into the mission list
+					ASSERT_OR_RETURN(IterationResult::CONTINUE_ITERATION, psDroid->psGroup != nullptr, "Transporter does not have a group");
+
+					mutating_list_iterate(psDroid->psGroup->psList, [psDroid](DROID* psCurr)
 					{
-						return IterationResult::BREAK_ITERATION;
-					}
-					// Remove it from the transporter group
-					psDroid->psGroup->remove(psCurr);
-					// Cam change add droid
-					psCurr->pos.x = INVALID_XY;
-					psCurr->pos.y = INVALID_XY;
-					// Add it back into current droid lists
-					addDroid(psCurr, mission.gameWorld.objects.droids);
-
-					return IterationResult::CONTINUE_ITERATION;
-				});
-				// Remove the transporter from the current list
-				if (droidRemove(psDroid, gameWorld.objects.droids))
-				{
-					//cam change add droid
-					psDroid->pos.x = INVALID_XY;
-					psDroid->pos.y = INVALID_XY;
-					addDroid(psDroid, mission.gameWorld.objects.droids);
-				}
-			}
-			return IterationResult::CONTINUE_ITERATION;
-		});
-	}
-	else
-	{
-		// Reserve the droids for selected player for start of next campaign
-		mission.gameWorld.objects.droids[selectedPlayer] = std::move(gameWorld.objects.droids[selectedPlayer]);
-		gameWorld.objects.droids[selectedPlayer].clear();
-		for (DROID* psDroid : mission.gameWorld.objects.droids[selectedPlayer])
-		{
-			//cam change add droid
-			psDroid->pos.x = INVALID_XY;
-			psDroid->pos.y = INVALID_XY;
-		}
-	}
-
-	//if the droids have been moved to safety then get any Transporters that exist
-	if (getDroidsToSafetyFlag())
-	{
-		/*now that every unit for the selected player has been moved into the
-		mission list - reverse it and fill the transporter with the first ten units*/
-		mission.gameWorld.objects.droids[selectedPlayer].reverse();
-
-		//find the *first* transporter
-		mutating_list_iterate(mission.gameWorld.objects.droids[selectedPlayer], [](DROID* psDroid)
-		{
-			if (psDroid->isTransporter())
-			{
-				//fill it with droids from the mission list
-				mutating_list_iterate(mission.gameWorld.objects.droids[selectedPlayer], [psDroid](DROID* psSafeDroid)
-				{
-					if (psSafeDroid != psDroid)
-					{
-						//add to the Transporter, checking for when full
-						if (checkTransporterSpace(psDroid, psSafeDroid))
-						{
-							if (droidRemove(psSafeDroid, mission.gameWorld.objects.droids))
-							{
-								psDroid->psGroup->add(psSafeDroid);
-							}
-						}
-						else
+						if (psCurr == psDroid)
 						{
 							return IterationResult::BREAK_ITERATION;
 						}
+						// Remove it from the transporter group
+						psDroid->psGroup->remove(psCurr);
+						// Cam change add droid
+						psCurr->pos.x = INVALID_XY;
+						psCurr->pos.y = INVALID_XY;
+						// Add it back into current droid lists
+						addDroid(psCurr, mission.gameWorld.objects.droids);
+
+						return IterationResult::CONTINUE_ITERATION;
+					});
+					// Remove the transporter from the current list
+					if (droidRemove(psDroid, gameWorld.objects.droids))
+					{
+						//cam change add droid
+						psDroid->pos.x = INVALID_XY;
+						psDroid->pos.y = INVALID_XY;
+						addDroid(psDroid, mission.gameWorld.objects.droids);
 					}
-					return IterationResult::CONTINUE_ITERATION;
-				});
-				//only want to fill one transporter
-				return IterationResult::BREAK_ITERATION;
+				}
+				return IterationResult::CONTINUE_ITERATION;
+			});
+		}
+		else
+		{
+			// Reserve the droids for selected player for start of next campaign
+			mission.gameWorld.objects.droids[selectedPlayer] = std::move(gameWorld.objects.droids[selectedPlayer]);
+			gameWorld.objects.droids[selectedPlayer].clear();
+			for (DROID* psDroid : mission.gameWorld.objects.droids[selectedPlayer])
+			{
+				//cam change add droid
+				psDroid->pos.x = INVALID_XY;
+				psDroid->pos.y = INVALID_XY;
 			}
-			return IterationResult::CONTINUE_ITERATION;
-		});
+		}
+
+		//if the droids have been moved to safety then get any Transporters that exist
+		if (getDroidsToSafetyFlag())
+		{
+			/*now that every unit for the selected player has been moved into the
+			mission list - reverse it and fill the transporter with the first ten units*/
+			mission.gameWorld.objects.droids[selectedPlayer].reverse();
+
+			//find the *first* transporter
+			mutating_list_iterate(mission.gameWorld.objects.droids[selectedPlayer], [](DROID* psDroid)
+			{
+				if (psDroid->isTransporter())
+				{
+					//fill it with droids from the mission list
+					mutating_list_iterate(mission.gameWorld.objects.droids[selectedPlayer], [psDroid](DROID* psSafeDroid)
+					{
+						if (psSafeDroid != psDroid)
+						{
+							//add to the Transporter, checking for when full
+							if (checkTransporterSpace(psDroid, psSafeDroid))
+							{
+								if (droidRemove(psSafeDroid, mission.gameWorld.objects.droids))
+								{
+									psDroid->psGroup->add(psSafeDroid);
+								}
+							}
+							else
+							{
+								return IterationResult::BREAK_ITERATION;
+							}
+						}
+						return IterationResult::CONTINUE_ITERATION;
+					});
+					//only want to fill one transporter
+					return IterationResult::BREAK_ITERATION;
+				}
+				return IterationResult::CONTINUE_ITERATION;
+			});
+		}
 	}
 
 	//clear all other droids
@@ -1512,7 +1518,7 @@ static void clearCampaignUnits()
 /*This deals with droids at the end of an offworld mission*/
 static void processMission()
 {
-	ASSERT(selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
+	ASSERT_OR_RETURN(, selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
 
 	//and the rest on the mission map  - for now?
 	mutating_list_iterate(gameWorld.objects.droids[selectedPlayer], [](DROID* psDroid)
@@ -1556,7 +1562,7 @@ void processMissionLimbo()
 {
 	UDWORD	numDroidsAddedToLimboList = 0;
 
-	ASSERT(selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
+	ASSERT_OR_RETURN(, selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
 
 	//all droids (for selectedPlayer only) are placed into the limbo list
 	mutating_list_iterate(gameWorld.objects.droids[selectedPlayer], [&numDroidsAddedToLimboList](DROID* psDroid)
@@ -1783,8 +1789,6 @@ static void missionResetDroids()
 {
 	debug(LOG_SAVE, "called");
 
-	ASSERT(selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
-
 	for (unsigned int player = 0; player < MAX_PLAYERS; player++)
 	{
 		mutating_list_iterate(gameWorld.objects.droids[player], [](DROID* d)
@@ -1818,6 +1822,8 @@ static void missionResetDroids()
 			return IterationResult::CONTINUE_ITERATION;
 		});
 	}
+
+	ASSERT_OR_RETURN(, selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
 
 	mutating_list_iterate(gameWorld.objects.droids[selectedPlayer], [](DROID* psDroid)
 	{
@@ -3347,17 +3353,20 @@ void missionDestroyObjects()
 
 	// human player, check that we do not reference the cleared out data
 	ASSERT(selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
-	Player = selectedPlayer;
-
-	auto isDead = [](const BASE_OBJECT *psObj) { return psObj->died != 0; };
-	for (DROID* psDroid : gameWorld.objects.droids[Player])
+	if (selectedPlayer < MAX_PLAYERS)
 	{
-		clearDroidTargetsIf(psDroid, isDead);
-	}
+		Player = selectedPlayer;
 
-	for (STRUCTURE* psStruct : gameWorld.objects.structures[Player])
-	{
-		clearStructureTargetsIf(psStruct, isDead);
+		auto isDead = [](const BASE_OBJECT *psObj) { return psObj->died != 0; };
+		for (DROID* psDroid : gameWorld.objects.droids[Player])
+		{
+			clearDroidTargetsIf(psDroid, isDead);
+		}
+
+		for (STRUCTURE* psStruct : gameWorld.objects.structures[Player])
+		{
+			clearStructureTargetsIf(psStruct, isDead);
+		}
 	}
 
 	// The objects removed above are freed below with no tick in between,
@@ -3388,7 +3397,7 @@ void missionDestroyObjects()
 
 void processPreviousCampDroids()
 {
-	ASSERT(selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
+	ASSERT_OR_RETURN(, selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
 
 	// See if any are left
 	if (!mission.gameWorld.objects.droids[selectedPlayer].empty())
