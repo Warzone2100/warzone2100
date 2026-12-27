@@ -66,8 +66,7 @@ namespace gfx_api
 	using Draw3DShapeInstanced = typename gfx_api::pipeline_state_helper<rasterizer_state<render_mode, depth_mode, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::back>, primitive_type::triangles, index_type::u16,
 	std::tuple<
 	Draw3DShapeInstancedGlobalUniforms,
-	Draw3DShapeInstancedPerMeshUniforms,
-	PointLightsUniforms
+	Draw3DShapeInstancedPerMeshUniforms
 	>,
 	std::tuple<
 	vertex_buffer_description<12, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<position, gfx_api::vertex_attribute_type::float3, 0>>,
@@ -297,7 +296,7 @@ namespace gfx_api
 
 	template<REND_MODE render_mode, SHADER_MODE shader>
 	using TerrainCombinedTemplate = typename gfx_api::pipeline_state_helper<rasterizer_state<render_mode, DEPTH_CMP_LEQ_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::back>, primitive_type::triangles, index_type::u32,
-	std::tuple<TerrainCombinedUniforms, PointLightsUniforms>,
+	std::tuple<TerrainCombinedUniforms>,
 	std::tuple<
 	vertex_buffer_description<sizeof(TerrainDecalVertex), gfx_api::vertex_attribute_input_rate::vertex, // TerrainDecalVertex struct
 	vertex_attribute_description<position, gfx_api::vertex_attribute_type::float3, 0>,
@@ -336,7 +335,7 @@ namespace gfx_api
 	// biases depth only, not the rasterized position.
 	template<SHADER_MODE shader>
 	using TerrainCombinedTessTemplate = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_LEQ_WRT_ON, 255, polygon_offset::enabled, stencil_mode::stencil_disabled, cull_mode::back>, primitive_type::patch_list_4, index_type::u32,
-	std::tuple<TerrainCombinedUniforms, PointLightsUniforms>,
+	std::tuple<TerrainCombinedUniforms>,
 	std::tuple<
 	vertex_buffer_description<sizeof(TerrainDecalVertex), gfx_api::vertex_attribute_input_rate::vertex, // TerrainDecalVertex struct
 	vertex_attribute_description<position, gfx_api::vertex_attribute_type::float3, 0>,
@@ -469,23 +468,21 @@ namespace gfx_api
 		float mipLoadBias;
 		int viewportWidth;
 		int viewportHeight;
-		int bucketDimensionUsed;
+		int lightGridCellSize; // LightGrid::cellSize()
 		/// 1 when linear lighting is on
 		int linearLighting = 0;
 		float pad2 = 0.f;
-		// bucketDimensionUsed begins 4 bytes into a 16-byte slot. linearLighting
+		// lightGridCellSize begins 4 bytes into a 16-byte slot. linearLighting
 		// and pad2 finish it, so the vec4 starts where std140 puts it.
 		glm::vec4 contactShadowUvScaleClamp{1.f, 1.f, 1.f, 1.f};
-		// The light lookup is last because its length depends on the transport.
-		// (Anything placed after it would shift whenever that changed.)
-		light_lookup_table lightLookup;
+		glm::ivec4 lightGridArea; // LightGrid::area()
 	};
 	// std140 starts an ivec4 array on a 16-byte boundary, while glm::ivec4 only needs 4, so the C++ side must pad by hand.
 	static_assert(offsetof(constant_buffer_type<SHADER_WATER_HIGH>, contactShadowUvScaleClamp) % 16 == 0, "Water contact-shadow UV clamp must sit where std140 puts a vec4");
-	static_assert(offsetof(constant_buffer_type<SHADER_WATER_HIGH>, lightLookup) % 16 == 0, "Water light lookup must sit where std140 puts it");
+	static_assert(offsetof(constant_buffer_type<SHADER_WATER_HIGH>, lightGridArea) % 16 == 0, "Water light grid area must sit where std140 puts it");
 
 	using WaterHighPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_ALPHA, DEPTH_CMP_LEQ_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::back>, primitive_type::triangles, index_type::u32,
-	std::tuple<constant_buffer_type<SHADER_WATER_HIGH>, PointLightsUniforms>,
+	std::tuple<constant_buffer_type<SHADER_WATER_HIGH>>,
 	std::tuple<
 	vertex_buffer_description<16, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<position, gfx_api::vertex_attribute_type::float4, 0>> // WaterVertex, w is depth
 	>, std::tuple<

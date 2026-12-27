@@ -9,23 +9,23 @@ layout (constant_id = 3) const uint WZ_SHADOW_CASCADES_COUNT = 3;
 layout (constant_id = 4) const uint WZ_POINT_LIGHT_ENABLED = 0;
 layout (constant_id = 5) const uint WZ_CONTACT_SHADOWS = 0;
 
-layout(set = 2, binding = 0) uniform sampler2D lightmap_tex;
+layout(set = 1, binding = 0) uniform sampler2D lightmap_tex;
 
 // ground texture arrays. layer = ground type
-layout(set = 2, binding = 1) uniform sampler2DArray groundTex;
-layout(set = 2, binding = 2) uniform sampler2DArray groundNormal;
-layout(set = 2, binding = 3) uniform sampler2DArray groundSpecular;
-layout(set = 2, binding = 4) uniform sampler2DArray groundHeight;
+layout(set = 1, binding = 1) uniform sampler2DArray groundTex;
+layout(set = 1, binding = 2) uniform sampler2DArray groundNormal;
+layout(set = 1, binding = 3) uniform sampler2DArray groundSpecular;
+layout(set = 1, binding = 4) uniform sampler2DArray groundHeight;
 
 // decal texture arrays. layer = decal tile
-layout(set = 2, binding = 5) uniform sampler2DArray decalTex;
-layout(set = 2, binding = 6) uniform sampler2DArray decalNormal;
-layout(set = 2, binding = 7) uniform sampler2DArray decalSpecular;
-layout(set = 2, binding = 8) uniform sampler2DArray decalHeight;
+layout(set = 1, binding = 5) uniform sampler2DArray decalTex;
+layout(set = 1, binding = 6) uniform sampler2DArray decalNormal;
+layout(set = 1, binding = 7) uniform sampler2DArray decalSpecular;
+layout(set = 1, binding = 8) uniform sampler2DArray decalHeight;
 
 // depth map
-layout(set = 2, binding = 9) uniform sampler2DArrayShadow shadowMap;
-layout(set = 2, binding = 10) uniform sampler2D contactShadowTex;
+layout(set = 1, binding = 9) uniform sampler2DArrayShadow shadowMap;
+layout(set = 1, binding = 10) uniform sampler2D contactShadowTex;
 
 layout(location = 0) in FragData frag;
 layout(location = 10) flat in int fragf_tileNo;
@@ -111,11 +111,10 @@ vec4 doBumpMapping(BumpData b, vec3 groundLightDir, vec3 groundHalfVec) {
 	if (WZ_POINT_LIGHT_ENABLED != 0)
 	{
 		// point lights
-		vec2 clipSpaceCoord = gl_FragCoord.xy / vec2(viewportWidth, viewportHeight);
 		// The light loop works in world space, so the tangent frame is inverted once here.
 		// The frame is built orthonormal, so its transpose stands in for its inverse, and the third column of that is the vertex normal.
 		mat3 tangentToWorld = transpose(ModelTangentMatrix);
-		res += iterateOverAllPointLights(clipSpaceCoord, frag.posModelSpace, tangentToWorld * b.N, tangentToWorld[2], tangentToWorld * normalize(groundHalfVec - groundLightDir), albedoLinear, pointLightGloss);
+		res += iterateOverAllPointLights(frag.posModelSpace, tangentToWorld * b.N, tangentToWorld[2], tangentToWorld * normalize(groundHalfVec - groundLightDir), albedoLinear, pointLightGloss);
 	}
 
 	// Calculate water murkiness based on non-constant-density-fog, see https://iquilezles.org/articles/fog/

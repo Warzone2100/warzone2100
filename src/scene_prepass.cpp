@@ -67,6 +67,6 @@ void recordScenePrepass(const gfx_api::RenderPassContext& passCtx)
 	}
 	pie_DrawAllMeshes(fc.currentGameFrame, fc.perspectiveMatrix, fc.viewMatrix,
 		cameraPos, fc.shadowCascadesInfo,
-		gfx_api::SceneLightingInputs::dummy(nullptr, contact_shadows::dummyLitTexture()), fc.pointLights,
+		gfx_api::SceneLightingInputs::dummy(nullptr, contact_shadows::dummyLitTexture()),
 		writesNormals ? MeshDepthPassMode::ScenePrepass : MeshDepthPassMode::ScenePrepassDepthOnly);
 }
