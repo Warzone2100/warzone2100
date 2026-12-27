@@ -75,55 +75,19 @@ struct LightingSceneInfo
 {
 	//! camera position in world space (z negated, matching getLightCone)
 	glm::vec3 cameraPosition = glm::vec3(0.f);
-	//! terrain height under a world XY, in raw light coordinates. Consulted once per
-	//! candidate light, so the indirection here costs nothing measurable.
-	std::function<int32_t(int32_t, int32_t)> groundHeightAt;
 	LightGrid::LowestGround lowestGround;
 };
 
 class ILightingManager
 {
 public:
-	//! The lights on the uniform block transport, with a list for each part of the screen
-	struct PointLightBuckets
-	{
-		std::vector<glm::vec4> positionAndInverseRangeSq;
-		std::vector<glm::vec4> colorAndIntensity;
-		// xyz is the scaled cone axis, w the offset, or 0 and 1 for no cone
-		std::vector<glm::vec4> coneAxisAndOffset;
-
-		// z and y components are used for padding, keep ivec4 !
-		gfx_api::light_lookup_table bucketOffsetAndSize = {};
-		// Unfortunately due to std140 constraint, we pack indexes in glm::ivec4 and unpack them in shader later
-		std::vector<glm::ivec4> light_index;
-
-		size_t bucketDimensionUsed = gfx_api::bucket_dimension;
-
-		//! How many entries of the arrays above a frame actually filled. (Everything past these is stale instead of cleared.)
-		size_t lightsUsed = 0;
-		size_t indexEntriesUsed = 0;
-
-		//! Size the arrays to the active capacity.
-		//! Sizing instead of clearing is safe because the bucket table is cleared in full, and bounds every read to the part the frame wrote, so anything
-		//! remaining past that (from a prior frame) can never be indexed.
-		void reset()
-		{
-			const auto& capacity = gfx_api::activeLightCapacity();
-			positionAndInverseRangeSq.resize(capacity.maxLights);
-			colorAndIntensity.resize(capacity.maxLights);
-			coneAxisAndOffset.resize(capacity.maxLights);
-			light_index.resize(gfx_api::max_indexed_lights);
-			bucketOffsetAndSize = {};
-			bucketDimensionUsed = gfx_api::bucket_dimension;
-			lightsUsed = 0;
-			indexEntriesUsed = 0;
-		}
-	};
-
-	//! The lights on the buffer transports, with lists for each part of the map
+	//! The lights that reach the shaders, with lists for each part of the map
 	struct PointLightGrid
 	{
-		//! three vec4 per light, like those of PointLightBuckets
+		//! three vec4 per light:
+		//! - the position, then the inverse of the squared range
+		//! - the color, then the intensity
+		//! - the scaled cone axis, then the offset (or 0 and 1 for no cone)
 		std::vector<glm::vec4> lights;
 		LightGrid grid;
 	};
@@ -132,28 +96,18 @@ public:
 
 	void SetFrameStart()
 	{
-		currentPointLightBuckets.reset();
 		currentPointLightGrid.lights.clear();
 		currentPointLightGrid.grid.clear();
 	}
 
 	virtual void ComputeFrameData(const LightingData& data, LightMap& lightmap, const glm::mat4& worldViewProjectionMatrix, const LightingSceneInfo& scene) = 0;
 
-	const PointLightBuckets& getPointLightBuckets() const
-	{
-		return currentPointLightBuckets;
-	}
-
 	const PointLightGrid& getPointLightGrid() const
 	{
 		return currentPointLightGrid;
 	}
 
-	//! What the shaders need to find a fragment's list in either of these
-	gfx_api::light_lookup_table getLightLookup() const;
-
 protected:
-	PointLightBuckets currentPointLightBuckets;
 	PointLightGrid currentPointLightGrid;
 };
 

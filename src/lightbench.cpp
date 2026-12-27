@@ -226,12 +226,11 @@ static void start()
 	placeLights();
 
 	const auto sceneSize = ctx.usedPipelineSurfaceExtent(gfx_api::PipelineSurfaceId::SceneColor);
-	const auto &capacity = gfx_api::activeLightCapacity();
 	fprintf(outFile, "# %s\n", version_getFormattedVersionString(false));
 	fprintf(outFile, "# %s\n", ctx.getFormattedRendererInfoString().c_str());
 	fprintf(outFile, "# scene %" PRIu32 "x%" PRIu32 ", map %dx%d, light data in a %s, at most %zu lights\n",
 	        sceneSize.first, sceneSize.second, gameWorld.map.width, gameWorld.map.height,
-	        gfx_api::to_string(ctx.lightDataTransport()), capacity.maxLights);
+	        gfx_api::to_string(ctx.lightDataTransport()), gfx_api::max_lights);
 	fprintf(outFile, "lightsInView,lightsBehind,lightsKept,grid,lightsPerFragment,listsCpuMs,gpuMs,gpuMsP95,frameMs\n");
 	started = true;
 }
@@ -376,20 +375,10 @@ void recordLists(const ILightingManager &lightManager, const glm::mat4 &viewProj
 	{
 		return;
 	}
-	if (gfx_api::activeLightCapacity().usesLightGrid)
-	{
-		const auto &lights = lightManager.getPointLightGrid();
-		lightsKept = lights.lights.size() / 3;
-		gridSize = glm::ivec2(lights.grid.area().z, lights.grid.area().w);
-		lightsPerFragment = averageGroundListLength(lights.grid, viewProjection, scene.cameraPosition);
-	}
-	else
-	{
-		const auto &buckets = lightManager.getPointLightBuckets();
-		lightsKept = buckets.lightsUsed;
-		gridSize = glm::ivec2(static_cast<int>(buckets.bucketDimensionUsed));
-		lightsPerFragment = static_cast<double>(buckets.indexEntriesUsed) / (gridSize.x * gridSize.y);
-	}
+	const auto &lights = lightManager.getPointLightGrid();
+	lightsKept = lights.lights.size() / 3;
+	gridSize = glm::ivec2(lights.grid.area().z, lights.grid.area().w);
+	lightsPerFragment = averageGroundListLength(lights.grid, viewProjection, scene.cameraPosition);
 }
 
 } // namespace lightbench

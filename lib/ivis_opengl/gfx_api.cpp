@@ -62,19 +62,6 @@ const char* gfx_api::to_string(gfx_api::data_buffer_transport transport)
 	return "";
 }
 
-static gfx_api::light_capacity activeCapacity;
-
-const gfx_api::light_capacity& gfx_api::activeLightCapacity()
-{
-	return activeCapacity;
-}
-
-void gfx_api::setActiveLightCapacity(const gfx_api::light_capacity& capacity)
-{
-	activeCapacity = capacity;
-	debug(LOG_3D, "Point light capacity: %zu lights, listed by %s", capacity.maxLights, capacity.usesLightGrid ? "map tile" : "screen bucket");
-}
-
 bool gfx_api::context::initialize(const gfx_api::backend_Impl_Factory& impl, int32_t antialiasing, swap_interval_mode swapMode, optional<float> mipLodBias, uint32_t depthMapResolution, gfx_api::backend_type backendType)
 {
 	if (current_backend_context != nullptr && backend == backendType)
@@ -116,13 +103,6 @@ bool gfx_api::context::initialize(const gfx_api::backend_Impl_Factory& impl, int
 		delete current_backend_context;
 		current_backend_context = nullptr;
 		return false;
-	}
-
-	{
-		gfx_api::light_capacity capacity;
-		capacity.maxLights = 2048;
-		capacity.usesLightGrid = true;
-		gfx_api::setActiveLightCapacity(capacity);
 	}
 
 	// Calculate the best available compression formats, and whether they can all be sampled as sRGB
