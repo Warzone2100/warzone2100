@@ -6387,13 +6387,12 @@ void gl_context::upload_light_data(const void* lights, size_t lightBytes, const 
 void gl_context::initLightDataTransport()
 {
 #if defined(WZ_STATIC_GL_BINDINGS)
-	// WebGL has neither of these
+	// WebGL has neither of these, which leaves textures
 	const bool hasTexelBuffers = false;
 	const bool hasStorageBuffers = false;
 	const bool hasUnitsForLightSamplers = true;
 #else
-	// texelFetch on a samplerBuffer is core in desktop OpenGL 3.1 but absent from OpenGLES and WebGL,
-	// (where the uniform block stays the only option)
+	// texelFetch on a samplerBuffer is core in desktop OpenGL 3.1 but absent from OpenGLES and WebGL
 	// NOTE: The two samplers need units of their own, so a context that cannot reach them falls back
 	GLint maxTextureImageUnits = 0;
 	glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &maxTextureImageUnits);
@@ -6411,7 +6410,8 @@ void gl_context::initLightDataTransport()
 	// Preference order:
 	// 1. storage buffer (spends no sampler, and the index can be scalarized)
 	// 2. texel buffer (wider support, including macOS which stops at OpenGL 4.1)
-	// 3. uniform block
+	// 3. textures (OpenGLES and WebGL)
+	// 4. uniform block
 	if (hasStorageBuffers)
 	{
 		lightTransport = gfx_api::data_buffer_transport::storage_buffer;
@@ -6419,6 +6419,10 @@ void gl_context::initLightDataTransport()
 	else if (hasTexelBuffers)
 	{
 		lightTransport = gfx_api::data_buffer_transport::texel_buffer;
+	}
+	else if (hasUnitsForLightSamplers)
+	{
+		lightTransport = gfx_api::data_buffer_transport::texture;
 	}
 	else
 	{

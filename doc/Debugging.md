@@ -91,7 +91,7 @@ Each row is one light count:
 | `lightsInView` | Lights placed in front of the camera |
 | `lightsBehind` | Lights placed behind it, which cannot reach anything on screen |
 | `lightsKept` | Lights sent to the GPU, after culling and merging |
-| `grid` | The size of the grid that the lights are sorted into. It covers the lit part of the map, or the screen on OpenGL ES |
+| `grid` | The size of the grid that the lights are sorted into. It covers the lit part of the map |
 | `lightsPerFragment` | How many lights a fragment on the ground loops over on average |
 | `listsCpuMs` | Median CPU time to cull the lights and build the lists |
 | `gpuMs`, `gpuMsP95` | Median and 95th percentile GPU time of the whole frame, or `nan` if the driver can't measure it (ex. OpenGL on macOS) |

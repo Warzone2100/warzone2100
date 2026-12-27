@@ -649,7 +649,7 @@ private:
 
 	// GPU frame timing (a ring of timestamp query pairs, read a few frames late)
 	bool hasGpuTimestampSupport = false;
-	gfx_api::data_buffer_transport lightTransport = gfx_api::data_buffer_transport::uniform_block;
+	gfx_api::data_buffer_transport lightTransport = gfx_api::data_buffer_transport::texture;
 	GLuint lightDataBuffer = 0;
 	GLuint lightIndexBuffer = 0;
 	GLuint lightDataTexture = 0;
