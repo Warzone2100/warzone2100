@@ -698,14 +698,18 @@ static uint32_t bjoScavengerSlot(uint32_t mapMaxPlayer)
 	return std::max<uint32_t>(mapMaxPlayer, 7);
 }
 
-static int8_t bjoConvertPlayer(uint32_t bjoPlayer, uint32_t mapMaxPlayers)
+static optional<int8_t> bjoConvertPlayer(uint32_t bjoPlayer, uint32_t mapMaxPlayers)
 {
 	if (bjoScavengerSlot(mapMaxPlayers) == bjoPlayer)
 	{
 		return PLAYER_SCAVENGERS;
 	}
+	if (bjoPlayer > static_cast<uint32_t>(std::numeric_limits<int8_t>::max()))
+	{
+		return nullopt;
+	}
 
-	return bjoPlayer;
+	return static_cast<int8_t>(bjoPlayer);
 }
 
 static uint32_t convertPlayerToBJOPlayer(int8_t player, uint32_t mapMaxPlayers)
@@ -843,7 +847,13 @@ static optional<FileLoadResult<Structure>> loadBJOStructureInit(const std::strin
 		structure.position.y = y;
 		// ignore z component
 		structure.direction = DEG(direction);
-		structure.player = bjoConvertPlayer(player, mapMaxPlayers);
+		auto converted_player = bjoConvertPlayer(player, mapMaxPlayers);
+		if (!converted_player.has_value())
+		{
+			debug(pCustomLogger, LOG_ERROR, "%s: Invalid player (%" PRIu32 ") for structure %" PRIu32 "", path, player, i);
+			continue;
+		}
+		structure.player = converted_player.value();
 		// check inFire
 		if (inFire != 0)
 		{
@@ -1247,7 +1257,13 @@ static optional<FileLoadResult<Droid>> loadBJODroidInit(const std::string& filen
 		droid.position.y = (y & ~TILE_MASK) + TILE_UNITS / 2;
 		// ignore z component
 		droid.direction = DEG(direction);
-		droid.player = bjoConvertPlayer(player, mapMaxPlayers);
+		auto converted_player = bjoConvertPlayer(player, mapMaxPlayers);
+		if (!converted_player.has_value())
+		{
+			debug(pCustomLogger, LOG_ERROR, "%s: Invalid player (%" PRIu32 ") for droid %" PRIu32 "", path, player, i);
+			continue;
+		}
+		droid.player = converted_player.value();
 		// check inFire
 		if (inFire != 0)
 		{
@@ -1615,7 +1631,7 @@ static optional<FileLoadResult<Feature>> loadBJOFeatureInit(const std::string& f
 		feature.direction = DEG(direction);
 		// check player - ONLY POSSIBLY USED FOR CAMPAIGN, but prior code always ignored it??
 		auto converted_player = bjoConvertPlayer(player, mapMaxPlayers);
-		if (converted_player != PLAYER_SCAVENGERS && static_cast<uint32_t>(converted_player) != mapMaxPlayers)
+		if (!converted_player.has_value() || (converted_player.value() != PLAYER_SCAVENGERS && static_cast<uint32_t>(converted_player.value()) != mapMaxPlayers))
 		{
 			// Since the prior code did not actually utilize this value, just check and print a warning (for now) if we are ignoring it
 			debug(pCustomLogger, LOG_WARNING, "%s: Ignoring player(%" PRIi32 ") for feature %" PRIu32 "", path, player, i);
