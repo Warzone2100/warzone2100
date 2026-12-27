@@ -1770,26 +1770,8 @@ namespace gfx_api
 		static constexpr const char* value = "instanceuniforms";
 	};
 
-	// The limits of the screen buckets
-	constexpr size_t max_lights = 128;
-	constexpr size_t max_indexed_lights = 512;
-	constexpr size_t bucket_dimension = 8;
-
-	/// How many lights the active transport can carry.
-	/// On the uniform block transport, this is equal to the constants above.
-	/// On buffer transports it is larger.
-	struct light_capacity
-	{
-		size_t maxLights = max_lights;
-		bool usesLightGrid = false; ///< the shaders look lights up by map tile (buffer transports), not by screen bucket
-	};
-	const light_capacity& activeLightCapacity();
-	void setActiveLightCapacity(const light_capacity& capacity);
-
-	/// What the shaders need to find a fragment's list of lights:
-	/// - by its place on the screen: the start and the length of each bucket's list
-	/// - by its place on the map: LightGrid::area(), then LightGrid::cellSize()
-	using light_lookup_table = std::array<glm::ivec4, bucket_dimension * bucket_dimension>;
+	/// The most point lights that reach the shaders in one frame
+	constexpr size_t max_lights = 2048;
 
 	// Only change once per frame
 	struct Draw3DShapeInstancedGlobalUniforms

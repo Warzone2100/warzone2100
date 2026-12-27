@@ -75,8 +75,8 @@ namespace renderingRemastered
 		std::vector<CulledLightInfo> culledLights;
 		//! tile coordinates to indices into culledLights, rebuilt per frame
 		std::unordered_map<std::pair<int32_t, int32_t>, std::vector<size_t>, TileCoordsHasher> tileRangeLights;
-		//! per screen bucket candidate lists and scores, reused across frames
-		std::vector<std::vector<std::pair<float, size_t>>> bucketCandidates;
+		//! candidate lists and scores for each region of the screen, reused across frames
+		std::vector<std::vector<std::pair<float, size_t>>> regionCandidates;
 		//! selection bookkeeping, reused across frames
 		std::vector<bool> selectedLights;
 		std::vector<size_t> nextCandidate;

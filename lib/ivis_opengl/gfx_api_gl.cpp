@@ -6257,7 +6257,7 @@ void gl_context::uploadLightTextures(const void* lights, size_t lightBytes, cons
 {
 	// One light in each row
 	constexpr GLsizei lightTextureWidth = 3;
-	const GLsizei maxLightRows = static_cast<GLsizei>(gfx_api::activeLightCapacity().maxLights);
+	constexpr GLsizei maxLightRows = static_cast<GLsizei>(gfx_api::max_lights);
 	constexpr GLsizei maxIndexRows = static_cast<GLsizei>(LightGrid::maxDataInts) / lightIndexTextureWidth;
 	const GLsizei lightRows = static_cast<GLsizei>(lightBytes / (lightTextureWidth * sizeof(glm::vec4)));
 	const GLsizei indexCount = static_cast<GLsizei>(indexBytes / sizeof(int32_t));
@@ -6319,7 +6319,7 @@ void gl_context::upload_light_data(const void* lights, size_t lightBytes, const 
 		// Size the stores once.
 		// Reallocating a store that a buffer texture is already attached to leaves what the texture reads undefined, so every
 		// later frame writes into the existing store.
-		lightDataBufferSize = gfx_api::activeLightCapacity().maxLights * 3 * sizeof(glm::vec4);
+		lightDataBufferSize = gfx_api::max_lights * 3 * sizeof(glm::vec4);
 		lightIndexBufferSize = LightGrid::maxDataInts * sizeof(int32_t);
 		glBindBuffer(target, lightDataBuffer);
 		glBufferData(target, static_cast<GLsizeiptr>(lightDataBufferSize), nullptr, GL_STREAM_DRAW);

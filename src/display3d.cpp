@@ -1489,9 +1489,6 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 		WZ_PROFILE_SCOPE(LightingManager_ComputeFrameData);
 		LightingSceneInfo lightScene;
 		lightScene.cameraPosition = cameraPos;
-		lightScene.groundHeightAt = [](int32_t worldX, int32_t worldY) {
-			return map_Height(gameWorld.map, worldX, worldY);
-		};
 		lightScene.lowestGround = [](int32_t tileX, int32_t tileY, int32_t tiles) {
 			int32_t lowest = map_TileHeight(gameWorld.map, tileX, tileY);
 			for (int32_t y = tileY; y <= tileY + tiles; ++y)
