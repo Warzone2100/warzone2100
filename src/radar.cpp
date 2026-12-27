@@ -279,6 +279,12 @@ bool InitRadar()
 	return true;
 }
 
+static bool radarFitsScrollLimits(const WorldMapState& mapState)
+{
+	return radarTexWidth == static_cast<size_t>(std::abs(mapState.scroll.maxX - mapState.scroll.minX))
+	       && radarTexHeight == static_cast<size_t>(std::abs(mapState.scroll.maxY - mapState.scroll.minY));
+}
+
 bool resizeRadar(const WorldMapState& mapState)
 {
 	radarBitmap.clear();
@@ -389,6 +395,12 @@ void CalcRadarPosition(const WorldMapState& mapState, int mX, int mY, int *PosX,
 void drawRadar(GameWorld& world)
 {
 	float	pixSizeH, pixSizeV;
+
+	if (!radarFitsScrollLimits(world.map))
+	{
+		debug(LOG_WZ, "Resizing the radar to the scroll limits (%d, %d) - (%d, %d)", world.map.scroll.minX, world.map.scroll.minY, world.map.scroll.maxX, world.map.scroll.maxY);
+		resizeRadar(world.map);
+	}
 
 	CalcRadarPixelSize(&pixSizeH, &pixSizeV);
 
@@ -537,7 +549,7 @@ static void DrawRadarTiles(WorldMapState& mapState)
 			MAPTILE	*psTile = mapTile(mapState, x, y);
 			size_t pixelStartPos = (radarTexWidth * (y - mapState.scroll.minY) + (x - mapState.scroll.minX)) * 4;
 
-			ASSERT(pixelStartPos < radarBufferSize2, "Buffer overrun");
+			ASSERT_OR_RETURN(, pixelStartPos + 4 <= radarBufferSize2, "Buffer overrun");
 			if (y == mapState.scroll.minY || x == mapState.scroll.minX || y == mapState.scroll.maxY - 1 || x == mapState.scroll.maxX - 1)
 			{
 				pRaderBuffer[pixelStartPos] = WZCOL_BLACK.byte.r;
@@ -605,7 +617,7 @@ static void DrawRadarObjects(GameWorld& world)
 				int	y = psDroid->pos.y / TILE_UNITS;
 				size_t	pos = (x - world.map.scroll.minX) + (y - world.map.scroll.minY) * radarTexWidth;
 
-				ASSERT(pos * sizeof(*radarOverlayBuffer) < radarBufferSize, "Buffer overrun");
+				ASSERT_OR_RETURN(, pos < radarBufferSize / sizeof(*radarOverlayBuffer), "Buffer overrun");
 				if (clan == selectedPlayer && gameTime > HIT_NOTIFICATION && gameTime - psDroid->timeLastHit < HIT_NOTIFICATION)
 				{
 					if (psDroid->selected && !blinkState)
@@ -633,7 +645,7 @@ static void DrawRadarObjects(GameWorld& world)
 			STRUCTURE	*psStruct;
 			size_t		pos = (x - world.map.scroll.minX) + (y - world.map.scroll.minY) * radarTexWidth;
 
-			ASSERT(pos * sizeof(*radarOverlayBuffer) < radarBufferSize, "Buffer overrun");
+			ASSERT_OR_RETURN(, pos < radarBufferSize / sizeof(*radarOverlayBuffer), "Buffer overrun");
 			if (!TileHasStructure(psTile))
 			{
 				continue;
