@@ -880,7 +880,7 @@ DROID *missionFlyTransportersIn(SDWORD iPlayer, bool bTrackTransporter)
 	SDWORD	iLandX, iLandY;
 	DROID *psFlownIn = nullptr;
 
-	ASSERT_OR_RETURN(nullptr, iPlayer < MAX_PLAYERS, "Flying nonexistent player %d's transporters in", iPlayer);
+	ASSERT_OR_RETURN(nullptr, iPlayer >= 0 && iPlayer < MAX_PLAYERS, "Flying nonexistent player %d's transporters in", iPlayer);
 
 	iLandX = getLandingX(iPlayer);
 	iLandY = getLandingY(iPlayer);
@@ -3101,7 +3101,7 @@ void resetMissionPauseState()
 //gets the coords for a no go area
 LANDING_ZONE *getLandingZone(SDWORD i)
 {
-	ASSERT((i >= 0) && (i < MAX_NOGO_AREAS), "getLandingZone out of range.");
+	ASSERT_OR_RETURN(nullptr, (i >= 0) && (i < MAX_NOGO_AREAS), "getLandingZone out of range.");
 	return &sLandingZone[i];
 }
 
@@ -3117,6 +3117,8 @@ void initNoGoAreas()
 //sets the coords for a no go area
 void setNoGoArea(UBYTE x1, UBYTE y1, UBYTE x2, UBYTE y2, UBYTE area)
 {
+	ASSERT_OR_RETURN(, area < MAX_NOGO_AREAS, "setNoGoArea: area %d out of range", (int)area);
+
 	// make sure that x2 > x1 and y2 > y1
 	if (x2 < x1)
 	{
@@ -3197,7 +3199,7 @@ bool withinLandingZone(const WorldMapState& mapState, UDWORD x, UDWORD y)
 //returns the x coord for where the Transporter can land (for player 0)
 UWORD getLandingX(SDWORD iPlayer)
 {
-	ASSERT_OR_RETURN(0, iPlayer < MAX_NOGO_AREAS, "getLandingX: player %d out of range", iPlayer);
+	ASSERT_OR_RETURN(0, iPlayer >= 0 && iPlayer < MAX_NOGO_AREAS, "getLandingX: player %d out of range", iPlayer);
 	return (UWORD)world_coord((sLandingZone[iPlayer].x1 + (sLandingZone[iPlayer].x2 -
 	                           sLandingZone[iPlayer].x1) / 2));
 }
@@ -3205,7 +3207,7 @@ UWORD getLandingX(SDWORD iPlayer)
 //returns the y coord for where the Transporter can land
 UWORD getLandingY(SDWORD iPlayer)
 {
-	ASSERT_OR_RETURN(0, iPlayer < MAX_NOGO_AREAS, "getLandingY: player %d out of range", iPlayer);
+	ASSERT_OR_RETURN(0, iPlayer >= 0 && iPlayer < MAX_NOGO_AREAS, "getLandingY: player %d out of range", iPlayer);
 	return (UWORD)world_coord((sLandingZone[iPlayer].y1 + (sLandingZone[iPlayer].y2 -
 	                           sLandingZone[iPlayer].y1) / 2));
 }
@@ -3224,7 +3226,7 @@ UDWORD getHomeLandingY()
 
 void missionSetTransporterEntry(SDWORD iPlayer, SDWORD iEntryTileX, SDWORD iEntryTileY)
 {
-	ASSERT_OR_RETURN(, iPlayer < MAX_PLAYERS, "missionSetTransporterEntry: player %i too high", iPlayer);
+	ASSERT_OR_RETURN(, iPlayer >= 0 && iPlayer < MAX_PLAYERS, "missionSetTransporterEntry: player %i out of range", iPlayer);
 
 	if ((iEntryTileX > gameWorld.map.scroll.minX) && (iEntryTileX < gameWorld.map.scroll.maxX))
 	{
@@ -3249,7 +3251,7 @@ void missionSetTransporterEntry(SDWORD iPlayer, SDWORD iEntryTileX, SDWORD iEntr
 
 void missionSetTransporterExit(SDWORD iPlayer, SDWORD iExitTileX, SDWORD iExitTileY)
 {
-	ASSERT_OR_RETURN(, iPlayer < MAX_PLAYERS, "missionSetTransporterExit: player %i too high", iPlayer);
+	ASSERT_OR_RETURN(, iPlayer >= 0 && iPlayer < MAX_PLAYERS, "missionSetTransporterExit: player %i out of range", iPlayer);
 
 	if ((iExitTileX > gameWorld.map.scroll.minX) && (iExitTileX < gameWorld.map.scroll.maxX))
 	{
@@ -3274,7 +3276,9 @@ void missionSetTransporterExit(SDWORD iPlayer, SDWORD iExitTileX, SDWORD iExitTi
 
 void missionGetTransporterEntry(SDWORD iPlayer, UWORD *iX, UWORD *iY)
 {
-	ASSERT_OR_RETURN(, iPlayer < MAX_PLAYERS, "missionGetTransporterEntry: player %i too high", iPlayer);
+	*iX = 0;
+	*iY = 0;
+	ASSERT_OR_RETURN(, iPlayer >= 0 && iPlayer < MAX_PLAYERS, "missionGetTransporterEntry: player %i out of range", iPlayer);
 
 	*iX = (UWORD) world_coord(mission.iTranspEntryTileX[iPlayer]);
 	*iY = (UWORD) world_coord(mission.iTranspEntryTileY[iPlayer]);
@@ -3282,7 +3286,9 @@ void missionGetTransporterEntry(SDWORD iPlayer, UWORD *iX, UWORD *iY)
 
 void missionGetTransporterExit(SDWORD iPlayer, UDWORD *iX, UDWORD *iY)
 {
-	ASSERT_OR_RETURN(, iPlayer < MAX_PLAYERS, "missionGetTransporterExit: player %i too high", iPlayer);
+	*iX = 0;
+	*iY = 0;
+	ASSERT_OR_RETURN(, iPlayer >= 0 && iPlayer < MAX_PLAYERS, "missionGetTransporterExit: player %i out of range", iPlayer);
 
 	*iX = world_coord(mission.iTranspExitTileX[iPlayer]);
 	*iY = world_coord(mission.iTranspExitTileY[iPlayer]);
