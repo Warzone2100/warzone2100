@@ -91,3 +91,6 @@ bool boundsOverlapClipRegion(const ClipSpaceBounds& bounds, float x0, float x1, 
 /// May be false for an unseen box near a corner of the volume.
 /// Unlike clipSpaceBoundsOfBoundingBox(), this can also reject boxes that reach behind the eye.
 bool boundingBoxOutsideClipVolume(const glm::mat4& worldViewProjectionMatrix, const BoundingBox& worldSpaceBoundingBox);
+
+/// Same as boundingBoxOutsideClipVolume(), for the volume that the box sweeps when it moves by `movement`
+bool movedBoundingBoxOutsideClipVolume(const glm::mat4& worldViewProjectionMatrix, const BoundingBox& worldSpaceBoundingBox, const glm::vec3& movement);
