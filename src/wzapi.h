@@ -1271,6 +1271,8 @@ namespace wzapi
 
 	QueuedObjectRemovalsVector& scriptQueuedObjectRemovals();
 	bool scriptIsObjectQueuedForRemoval(const BASE_OBJECT *psObj);
+	/// Must be called before `psObj` is freed
+	void scriptForgetQueuedObjectRemoval(const BASE_OBJECT *psObj);
 	/// <summary>
 	/// Walks `scriptQueuedObjectRemovals()` list, destroys every object in that list
 	/// and clears the container.

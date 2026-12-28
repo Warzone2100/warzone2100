@@ -3357,6 +3357,9 @@ void missionDestroyObjects()
 		}
 	}
 
+	// Must happen before the objects are freed below
+	wzapi::processScriptQueuedObjectRemovals();
+
 	// human player, check that we do not reference the cleared out data
 	ASSERT(selectedPlayer < MAX_PLAYERS, "selectedPlayer %" PRIu32 " exceeds MAX_PLAYERS", selectedPlayer);
 	if (selectedPlayer < MAX_PLAYERS)

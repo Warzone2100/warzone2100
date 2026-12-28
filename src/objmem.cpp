@@ -42,6 +42,7 @@
 #include "combat.h"
 #include "visibility.h"
 #include "qtscript.h"
+#include "wzapi.h"
 #include "order.h"
 #include "wzcrashhandlingproviders.h"
 #include "world_object_state.h"
@@ -108,6 +109,7 @@ void objmemShutdown()
 	objMemShutdownContainerImpl(GlobalDroidContainer());
 	objMemShutdownContainerImpl(GlobalStructContainer());
 	objMemShutdownContainerImpl(GlobalFeatureContainer());
+	wzapi::scriptQueuedObjectRemovals().clear();
 }
 
 static const char* objTypeToStr(OBJECT_TYPE type)
@@ -314,6 +316,8 @@ static void prepareToFree(BASE_OBJECT *psObj)
 
 	// Make sure to get rid of some final references in the sound code to this object first
 	audio_RemoveObj(psObj);
+
+	wzapi::scriptForgetQueuedObjectRemoval(psObj);
 }
 
 static bool freeObject(BASE_OBJECT *psObj)
@@ -721,6 +725,7 @@ static void freeAllEntitiesImpl(PerPlayerObjectLists<Entity, PlayerCount>& entit
 			// (e.g. a droid's looping dynamic track), so a queued audio callback cannot later fire on
 			// the freed object - matching objmemDestroy's single-object teardown.
 			audio_RemoveObj((BASE_OBJECT*)ent);
+			wzapi::scriptForgetQueuedObjectRemoval((BASE_OBJECT*)ent);
 			if (map != nullptr)
 			{
 				visRemoveVisibility((BASE_OBJECT*)ent, *map);

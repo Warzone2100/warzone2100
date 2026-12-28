@@ -5456,6 +5456,18 @@ bool wzapi::scriptIsObjectQueuedForRemoval(const BASE_OBJECT *psObj)
 	});
 }
 
+void wzapi::scriptForgetQueuedObjectRemoval(const BASE_OBJECT *psObj)
+{
+	// Entries aren't erased, as processScriptQueuedObjectRemovals() may be iterating over them
+	for (auto& queued : scriptQueuedObjectRemovals())
+	{
+		if (queued.first == psObj)
+		{
+			queued.first = nullptr;
+		}
+	}
+}
+
 void wzapi::processScriptQueuedObjectRemovals()
 {
 	auto& queuedObjRemovals = scriptQueuedObjectRemovals();
@@ -5463,6 +5475,10 @@ void wzapi::processScriptQueuedObjectRemovals()
 	for (size_t i = 0; i < queuedObjRemovals.size(); ++i)
 	{
 		const auto [psObj, withSfx] = queuedObjRemovals[i];
+		if (psObj == nullptr)
+		{
+			continue; // freed since it was queued
+		}
 		if (psObj->died)
 		{
 			debug(LOG_MSG, "Object %p is already dead, not processing", static_cast<void*>(psObj));
