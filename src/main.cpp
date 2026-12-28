@@ -2104,6 +2104,9 @@ void mainShutdown()
 
 	ActivityManager::instance().preSystemShutdown();
 
+	// Must happen before shutting down anything a load may use
+	ResourceLoadingController::instance().cancelAll();
+
 	switch (GetGameMode())
 	{
 		case GS_NORMAL:

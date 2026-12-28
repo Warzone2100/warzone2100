@@ -1251,6 +1251,10 @@ void systemShutdown()
 	}
 
 	debug(LOG_MAIN, "shutting down graphics subsystem");
+	// Already done by now, except when quitting during a load
+	closeLoadingScreen();
+	shutdown3DView();
+	shutdown3DView_FullReset();
 	levShutDown();
 	notificationsShutDown();
 	closeGamepadLayoutScreen();

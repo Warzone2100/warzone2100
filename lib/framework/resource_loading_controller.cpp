@@ -50,8 +50,8 @@ ResourceLoadingController::~ResourceLoadingController()
 
 ResourceLoadingController& ResourceLoadingController::instance()
 {
-	static ResourceLoadingController instance;
-	return instance;
+	static ResourceLoadingController* const instance = new ResourceLoadingController();
+	return *instance;
 }
 
 ResourceLoadingController::FrameYield ResourceLoadingController::yieldFrame() noexcept
@@ -389,6 +389,19 @@ void ResourceLoadingController::startNextPendingSubmission()
 	std::unique_ptr<ResourceLoadingSubmission> nextSubmission = std::move(pendingSubmissions.front());
 	pendingSubmissions.pop();
 	begin(std::move(nextSubmission));
+}
+
+void ResourceLoadingController::cancelAll()
+{
+	ASSERT_OR_RETURN(, !isExecutingLoadingCoroutine(), "cancelAll called from inside a LoadingTask coroutine");
+
+	pendingSubmissions = {};
+	if (!activeSubmission)
+	{
+		return;
+	}
+	activeSubmission.reset();
+	resetTaskState();
 }
 
 bool ResourceLoadingController::active() const
