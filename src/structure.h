@@ -109,7 +109,7 @@ void structureRepair(STRUCTURE *psStruct, DROID *psDroid, int buildRate);
 /* Set the type of droid for a factory to build */
 bool structSetManufacture(STRUCTURE *psStruct, DROID_TEMPLATE *psTempl, QUEUE_MODE mode);
 uint32_t structureBuildPointsToCompletion(const STRUCTURE & structure);
-float structureCompletionProgress(const STRUCTURE & structure);
+float structureCompletionProgress(const STRUCTURE & structure);  ///< For display only (not for the synchronized game state)
 
 //builds a specified structure at a given location
 STRUCTURE *buildStructure(GameWorld& world, STRUCTURE_STATS *pStructureType, UDWORD x, UDWORD y, UDWORD player, bool FromSave);
