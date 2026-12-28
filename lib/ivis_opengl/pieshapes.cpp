@@ -225,16 +225,20 @@ void PieShapes::draw(float x, float y)
 	{
 		return;
 	}
-	if (!gfx)
-	{
-		gfx = std::make_unique<GFX>(GFX_COLOUR, 2);
-	}
 	if (!uploaded)
 	{
-		gfx->buffers(static_cast<int>(colours.size() / 4), vertices.data(), colours.data());
+		// (never the same buffer twice in a frame: with Vulkan, each draw from it would show what it held last)
+		const size_t frame = gfx_api::context::get().current_FrameNum();
+		current = (uploadFrame == frame) ? current + 1 : 0;
+		uploadFrame = frame;
+		if (current == gfx.size())
+		{
+			gfx.push_back(std::make_unique<GFX>(GFX_COLOUR, 2));
+		}
+		gfx[current]->buffers(static_cast<int>(colours.size() / 4), vertices.data(), colours.data());
 		uploaded = true;
 	}
 	const glm::mat4 mvp = defaultProjectionMatrix() * glm::translate(glm::vec3(x, y, 0.f));
 	gfx_api::Shapes2DPSO::get().bind();
-	gfx->draw<gfx_api::Shapes2DPSO>(mvp);
+	gfx[current]->draw<gfx_api::Shapes2DPSO>(mvp);
 }
