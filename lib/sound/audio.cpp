@@ -889,7 +889,7 @@ void audio_PlayBuildFailedOnce()
 // =======================================================================================================================
 // =======================================================================================================================
 //
-void audio_PlayTrack(int iTrack, const bool playIfPaused/*=true*/)
+void audio_PlayTrack(int iTrack, const bool playIfPaused/*=true*/, float volume/*=1.f*/, float pitch/*=1.f*/)
 {
 	//~~~~~~~~~~~~~~~~~~~~~~
 	AUDIO_SAMPLE	*psSample;
@@ -923,7 +923,7 @@ void audio_PlayTrack(int iTrack, const bool playIfPaused/*=true*/)
 	 */
 
 	// add sample to list if able to play
-	if (!sound_Play2DTrack(psSample, false))
+	if (!sound_Play2DTrack(psSample, false, volume, pitch))
 	{
 		debug(LOG_NEVER, "audio_PlayTrack: couldn't play sample\n");
 		free(psSample);

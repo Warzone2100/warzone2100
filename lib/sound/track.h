@@ -101,7 +101,7 @@ const char 	*sound_GetTrackName(SDWORD iTrack);
 bool	sound_TrackLooped(SDWORD iTrack);
 void	sound_SetCallbackFunction(void *fn);
 
-bool	sound_Play2DTrack(AUDIO_SAMPLE *psSample, bool bQueued);
+bool	sound_Play2DTrack(AUDIO_SAMPLE *psSample, bool bQueued, float volume = 1.f, float pitch = 1.f);
 bool	sound_Play3DTrack(AUDIO_SAMPLE *psSample);
 void	sound_FinishedCallback(AUDIO_SAMPLE *psSample);
 

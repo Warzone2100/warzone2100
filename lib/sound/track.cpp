@@ -298,7 +298,7 @@ const char *sound_GetTrackName(SDWORD iTrack)
 // =======================================================================================================================
 // =======================================================================================================================
 //
-bool sound_Play2DTrack(AUDIO_SAMPLE *psSample, bool bQueued)
+bool sound_Play2DTrack(AUDIO_SAMPLE *psSample, bool bQueued, float volume, float pitch)
 {
 	TRACK	*psTrack;
 
@@ -309,7 +309,7 @@ bool sound_Play2DTrack(AUDIO_SAMPLE *psSample, bool bQueued)
 	}
 
 	psTrack = g_apTrack[psSample->iTrack];
-	return sound_Play2DSample(psTrack, psSample, bQueued);
+	return sound_Play2DSample(psTrack, psSample, bQueued, volume, pitch);
 }
 
 //*
