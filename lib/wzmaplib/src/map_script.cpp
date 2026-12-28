@@ -543,6 +543,13 @@ static JSValue runMap_generateFractalValueNoise(JSContext *ctx, JSValueConst thi
 	};
 
 	std::vector<RiggedRegion> riggedRegions;
+	auto free_riggedRegions_ref = gsl::finally([ctx, &riggedRegions]
+	{
+		for (const auto &r : riggedRegions)
+		{
+			JS_FreeValue(ctx, r.callback);
+		}
+	});
 	if (argc >= 7)
 	{
 		// Unwrap JS regions for faster lookup.
@@ -558,13 +565,6 @@ static JSValue runMap_generateFractalValueNoise(JSContext *ctx, JSValueConst thi
 
 		size_t numRiggedRegions = static_cast<size_t>(regionsArrayLength);
 		riggedRegions.reserve(numRiggedRegions);
-		auto free_riggedRegions_ref = gsl::finally([ctx, &riggedRegions]
-		{
-			for (const auto &r : riggedRegions)
-			{
-				JS_FreeValue(ctx, r.callback);
-			}
-		});
 
 		for (uint32_t i = 0; i < numRiggedRegions; ++i)
 		{
