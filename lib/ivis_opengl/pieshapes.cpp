@@ -225,7 +225,21 @@ void PieShapes::draw(float x, float y)
 	{
 		return;
 	}
-	if (!uploaded)
+	bool fades = false;
+	if (pie_CurrentUIClip().has_value())
+	{
+		fadedColours = colours;
+		for (size_t i = 0; i < colours.size() / 4; ++i)
+		{
+			const float fade = pie_UIClipFadeAt(vertices[i * 2] + x, vertices[i * 2 + 1] + y);
+			if (fade < 1.f)
+			{
+				fadedColours[i * 4 + 3] = static_cast<uint8_t>(static_cast<float>(colours[i * 4 + 3]) * fade);
+				fades = true;
+			}
+		}
+	}
+	if (!uploaded || fades)
 	{
 		// (never the same buffer twice in a frame: with Vulkan, each draw from it would show what it held last)
 		const size_t frame = gfx_api::context::get().current_FrameNum();
@@ -235,8 +249,8 @@ void PieShapes::draw(float x, float y)
 		{
 			gfx.push_back(std::make_unique<GFX>(GFX_COLOUR, 2));
 		}
-		gfx[current]->buffers(static_cast<int>(colours.size() / 4), vertices.data(), colours.data());
-		uploaded = true;
+		gfx[current]->buffers(static_cast<int>(colours.size() / 4), vertices.data(), (fades ? fadedColours : colours).data());
+		uploaded = !fades;
 	}
 	const glm::mat4 mvp = defaultProjectionMatrix() * glm::translate(glm::vec3(x, y, 0.f));
 	gfx_api::Shapes2DPSO::get().bind();

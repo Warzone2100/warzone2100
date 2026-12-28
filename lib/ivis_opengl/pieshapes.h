@@ -62,7 +62,8 @@ private:
 	std::vector<std::unique_ptr<GFX>> gfx;   ///< one for each upload in a frame
 	size_t current = 0;                      ///< the one last uploaded to
 	optional<size_t> uploadFrame;
-	bool uploaded = false;
+	bool uploaded = false;                   ///< `current` holds the shapes, not faded by a clip
+	std::vector<uint8_t> fadedColours;       ///< (kept for its memory)
 };
 
 #endif // __INCLUDED_LIB_IVIS_OPENGL_PIESHAPES_H__

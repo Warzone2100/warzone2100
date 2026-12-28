@@ -699,6 +699,20 @@ nonstd::optional<WzRect> pie_CurrentUIClip()
 	return uiClipStack.back().rect;
 }
 
+float pie_UIClipFadeAt(float x, float y)
+{
+	if (uiClipStack.empty())
+	{
+		return 1.f;
+	}
+	const UiClipEntry &clip = uiClipStack.back();
+	auto edge = [](float inside, float fade) {
+		return fade > 0.f ? std::clamp(inside / fade, 0.f, 1.f) : 1.f;
+	};
+	return edge(x - static_cast<float>(clip.rect.left()), clip.fade.left) * edge(static_cast<float>(clip.rect.right()) - x, clip.fade.right)
+	       * edge(y - static_cast<float>(clip.rect.top()), clip.fade.top) * edge(static_cast<float>(clip.rect.bottom()) - y, clip.fade.bottom);
+}
+
 static void pie_DrawUIBoxWithMVP(const glm::mat4& mvp, float w, float h, PIELIGHT from, PIELIGHT to, glm::vec2 gradientDir, float falloffExponent, glm::vec4 cornerRadii, PIELIGHT borderColour, float borderWidth, float edgeSoftness = 1.f, glm::vec4 clipRectLocal = glm::vec4(0.f), glm::vec2 dash = glm::vec2(0.f), UiBoxShapeParams shape = {}, glm::vec4 clipFade = glm::vec4(0.f))
 {
 	gfx_api::constant_buffer_type<SHADER_UI_BOX> constants = { mvp, Vector2f(w, h), gradientDir,

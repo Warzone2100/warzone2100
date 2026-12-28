@@ -354,13 +354,17 @@ struct UiClipFade
 	float right = 0.f;
 };
 /// Clips what is drawn after it - the styled boxes here, text and images (iV_DrawImage*, WzText) - to `rect` (screen
-/// space), fading out over the fade lengths inside its edges, until the matching pie_PopUIClip. Nested clips intersect
+/// space), fading out over the fade lengths inside its edges, until the matching pie_PopUIClip. PieShapes too, by the
+/// fade at each of their vertices. Nested clips intersect
 /// (each edge fades as the clip it comes from asks). Other draws are cut at the rect's edges by a scissor rectangle,
 /// without a fade.
 void pie_PushUIClip(const WzRect &rect, const UiClipFade &fade = {});
 void pie_PopUIClip();
 /// The clip in force (pie_PushUIClip), if any
 nonstd::optional<WzRect> pie_CurrentUIClip();
+/// How much of what's drawn at (x, y) the fades of the clip in force leave: 0 at an edge that fades, rising to 1 over its
+/// fade (an edge with a crisp cut doesn't count)
+float pie_UIClipFadeAt(float x, float y);
 
 // Rounded box with a dashed border (whole dashes on the straight sides, at least dashGap apart, and whole corners)
 void pie_DrawDashedRoundedBox(float x0, float y0, float x1, float y1, PIELIGHT fill, float cornerRadius, PIELIGHT borderColour, float borderWidth, float dashLength, float dashGap);
