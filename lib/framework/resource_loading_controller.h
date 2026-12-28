@@ -92,6 +92,7 @@ public:
 	struct FrameYield;
 	struct BackgroundWait;
 
+	// Never destroyed, as a loading coroutine may call exit()
 	static ResourceLoadingController& instance();
 
 	ResourceLoadingController(const ResourceLoadingController&) = delete;
@@ -110,6 +111,10 @@ public:
 
 	// Advance the active load by one frame quantum.
 	void step();
+
+	// Destroy the active load and any queued ones, without resuming them.
+	// Precondition (debug ASSERT): !isExecutingLoadingCoroutine().
+	void cancelAll();
 
 	// Run a loading task to completion on the calling thread.
 	// Preconditions (debug ASSERT): !active(), !isExecutingLoadingCoroutine().
