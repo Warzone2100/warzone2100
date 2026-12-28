@@ -151,3 +151,29 @@ bool boundsOverlapClipRegion(const ClipSpaceBounds& bounds, float x0, float x1, 
 	}
 	return true;
 }
+
+bool boundingBoxOutsideClipVolume(const glm::mat4& worldViewProjectionMatrix, const BoundingBox& worldSpaceBoundingBox)
+{
+	unsigned outsideAll = 0x3F; // one bit per clip plane
+	for (int corner = 0; corner < 8; ++corner)
+	{
+		const glm::vec3 position(
+			(corner & 1) ? worldSpaceBoundingBox.maximum.x : worldSpaceBoundingBox.minimum.x,
+			(corner & 2) ? worldSpaceBoundingBox.maximum.y : worldSpaceBoundingBox.minimum.y,
+			(corner & 4) ? worldSpaceBoundingBox.maximum.z : worldSpaceBoundingBox.minimum.z);
+		const glm::vec4 p = worldViewProjectionMatrix * glm::vec4(position, 1.f);
+		unsigned outside = 0;
+		outside |= (p.x < -p.w) ? 0x01 : 0;
+		outside |= (p.x > p.w) ? 0x02 : 0;
+		outside |= (p.y < -p.w) ? 0x04 : 0;
+		outside |= (p.y > p.w) ? 0x08 : 0;
+		outside |= (p.z < -p.w) ? 0x10 : 0;
+		outside |= (p.z > p.w) ? 0x20 : 0;
+		outsideAll &= outside;
+		if (outsideAll == 0)
+		{
+			return false;
+		}
+	}
+	return true;
+}

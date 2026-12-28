@@ -86,3 +86,8 @@ ClipSpaceBounds clipSpaceBoundsOfBoundingBox(const glm::mat4& worldViewProjectio
 /// [x0, x1] x [y0, y1] x [-1, 1]. Culling regions are axis aligned, so comparing
 /// extents answers this exactly.
 bool boundsOverlapClipRegion(const ClipSpaceBounds& bounds, float x0, float x1, float y0, float y1);
+
+/// True if the box lies wholly outside one plane of the clip volume (x, y and z in [-w, w]).
+/// May be false for an unseen box near a corner of the volume.
+/// Unlike clipSpaceBoundsOfBoundingBox(), this can also reject boxes that reach behind the eye.
+bool boundingBoxOutsideClipVolume(const glm::mat4& worldViewProjectionMatrix, const BoundingBox& worldSpaceBoundingBox);

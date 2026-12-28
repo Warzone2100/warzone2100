@@ -994,6 +994,13 @@ if(WZ_BUILD_FRAMEPACER_TEST)
 	target_include_directories(framepacer_test PRIVATE "${PROJECT_SOURCE_DIR}")
 endif()
 
+# Unit test for boundingBoxOutsideClipVolume() (lib/ivis_opengl/culling.h)
+option(WZ_BUILD_CULLING_TEST "Build the bounding box culling unit test (tests/culling_test.cpp)" OFF)
+if(WZ_BUILD_CULLING_TEST)
+	add_executable(culling_test "${PROJECT_SOURCE_DIR}/tests/culling_test.cpp" "${PROJECT_SOURCE_DIR}/lib/ivis_opengl/culling.cpp")
+	target_include_directories(culling_test PRIVATE "${PROJECT_SOURCE_DIR}")
+endif()
+
 # In-memory golden PassId sequences from PassGraphTopologyBlueprint::fromSnapshot (no GPU)
 option(WZ_BUILD_RENDER_GRAPH_TEST "Build the render-graph pass sequence unit test (tests/render_graph_pass_sequence_test.cpp)" OFF)
 if(WZ_BUILD_RENDER_GRAPH_TEST)
