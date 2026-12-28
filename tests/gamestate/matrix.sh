@@ -12,6 +12,7 @@
 # - mb:gamestate_scripts has script groups and labels a load must restore
 # - mb:gamestate_rewind has script state only a rewind can get wrong
 # - mb:demolish_vision has structures left half demolished
+# - mb:reward_vision has a structure that gave a reward, and one given away while getting a module
 # The miza 28102 cells are saved right before the messages for the next tick request a route.
 # The betweenticks cell (betweenticks.sh) is saved between two ticks with coverage changes pending.
 # The builtins cell (builtins.sh) saves, loads and rewinds Map / Set / Date script globals.
@@ -61,6 +62,8 @@ mb:dead_grid 10000 19900 --no-loaded --dying
 mb:dead_grid 17000 19900 --no-loaded --dying
 mb:demolish_vision 12000 35000 --no-loaded
 mb:demolish_vision 12000 35000 --rewind 5000
+mb:reward_vision 18000 35000 --no-loaded
+mb:reward_vision 18000 35000 --rewind 5000
 cam:CAM_2A 60000 120000
 cam:CAM_2A 60000 120000 --no-loaded
 cam:CAM_2A 30000 150000 --no-loaded --dying
@@ -171,6 +174,9 @@ if echo "deadgrid" | grep -qE "$FILTER"; then
 fi
 if echo "demolishvision" | grep -qE "$FILTER"; then
 	"$HERE/demolishvision.sh" "$BIN" | head -1
+fi
+if echo "rewardvision" | grep -qE "$FILTER"; then
+	"$HERE/rewardvision.sh" "$BIN" | head -1
 fi
 if echo "camtakeover" | grep -qE "$FILTER"; then
 	"$HERE/camtakeover.sh" "$BIN" | grep -v '^  '

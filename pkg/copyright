@@ -538,6 +538,7 @@ Files: data/base/menuscene/*
        data/mp/tests/movebench_perf_scout_patrol.js
        data/mp/tests/movebench_perf_vtol_rearm.js
        data/mp/tests/movebench_perf_walled_assault.js
+       data/mp/tests/movebench_reward_vision.js
        data/mp/tests/movebench_rush_corner.js
        data/mp/tests/movebench_rush_turn.js
        data/mp/tests/movebench_separating.js
