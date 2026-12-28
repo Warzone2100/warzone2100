@@ -503,6 +503,7 @@ void pie_DeclareInterfacePipelines(std::vector<void (*)()>& out)
 {
 	out.insert(out.end(), {
 		&gfx_api::DrawImagePSO::prewarm, &gfx_api::DrawImageAnisotropicPSO::prewarm, &gfx_api::DrawImageTextPSO::prewarm,
+		&gfx_api::DrawImageTextOutlinedPSO::prewarm,
 		&gfx_api::BoxFillPSO::prewarm, &gfx_api::BoxFillAlphaPSO::prewarm, &gfx_api::BoxFillPSO_Instanced::prewarm,
 		&gfx_api::UIBoxPSO::prewarm, &gfx_api::UniTransBoxPSO::prewarm, &gfx_api::ShadowBox2DPSO::prewarm, &gfx_api::LinePSO::prewarm,
 		&gfx_api::Shapes2DPSO::prewarm,
@@ -905,6 +906,25 @@ void iV_DrawImageText(gfx_api::texture& TextureID, Vector2f Position, Vector2f o
 	glm::mat4 mvp = defaultProjectionMatrix() * glm::translate(glm::vec3(Position.x, Position.y, 0)) * glm::rotate(RADIANS(angle), glm::vec3(0.f, 0.f, 1.f));
 
 	iv_DrawImageImpl<gfx_api::DrawImageTextPSO>(TextureID, offset, size, Vector2f(0.f, 0.f), Vector2f(1.f, 1.f), colour, mvp, SHADER_TEXT);
+}
+
+void iV_DrawImageTextOutlined(gfx_api::texture& TextureID, Vector2f position, Vector2f size, PIELIGHT colour, PIELIGHT outlineColour)
+{
+	if (size.x <= 0.f || size.y <= 0.f)
+	{
+		return;
+	}
+	const glm::vec2 outlinedSize = size + Vector2f(2.f, 2.f);
+	const glm::mat4 transform = defaultProjectionMatrix() * glm::translate(glm::vec3(position.x - 1.f, position.y - 1.f, 0.f)) * glm::scale(glm::vec3(outlinedSize, 1.f));
+
+	gfx_api::DrawImageTextOutlinedPSO::get().bind();
+	gfx_api::DrawImageTextOutlinedPSO::get().bind_constants({ transform,
+		-1.f / size, outlinedSize / size,
+		pielightToRGBAVec4(colour), uiClipFadeX(), uiClipFadeY(), pielightToRGBAVec4(outlineColour) });
+	gfx_api::DrawImageTextOutlinedPSO::get().bind_textures(&TextureID);
+	gfx_api::DrawImageTextOutlinedPSO::get().bind_vertex_buffers(pie_internal::rectBuffer);
+	gfx_api::DrawImageTextOutlinedPSO::get().draw(4, 0);
+	gfx_api::DrawImageTextOutlinedPSO::get().unbind_vertex_buffers(pie_internal::rectBuffer);
 }
 
 void iV_DrawTextureTinted(gfx_api::texture& TextureID, Vector2f position, Vector2f size, PIELIGHT colour, const glm::mat4 &modelViewProjection)

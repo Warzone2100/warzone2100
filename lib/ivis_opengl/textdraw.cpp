@@ -2636,12 +2636,12 @@ void WzText::render(Vector2f position, PIELIGHT colour, float rotation, int maxW
 
 void WzText::renderOutlined(int x, int y, PIELIGHT colour, PIELIGHT outlineColour)
 {
-	for (auto i = -1; i <= 1; i++)
+	updateCacheIfNecessary();
+
+	if (texture == nullptr)
 	{
-		for (auto j = -1; j <= 1; j++)
-		{
-			render(x + i, y + j, outlineColour);
-		}
+		return;
 	}
-	render(x, y, colour);
+	const Vector2f scale(mRenderingHorizScaleFactor, mRenderingVertScaleFactor);
+	iV_DrawImageTextOutlined(*texture, Vector2f(x, y) + Vector2f(offsets) / scale, Vector2f(dimensions) / scale, colour, outlineColour);
 }
