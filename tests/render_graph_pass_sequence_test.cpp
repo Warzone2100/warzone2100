@@ -118,7 +118,16 @@ WZ_THREAD* wzThreadCreate(int (*)(void*), void*, const char*)
 	return nullptr;
 }
 
+int wzThreadJoin(WZ_THREAD*)
+{
+	return 0;
+}
+
 void wzThreadDetach(WZ_THREAD*)
+{
+}
+
+void wzThreadStart(WZ_THREAD*)
 {
 }
 
