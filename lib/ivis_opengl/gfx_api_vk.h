@@ -384,7 +384,7 @@ private:
 
 struct buffering_mechanism
 {
-	static std::vector<std::unique_ptr<perFrameResources_t>> perFrameResources;
+	static std::vector<std::unique_ptr<perFrameResources_t>>& perFrameResources; // never destroyed, as static variables may own textures and buffers
 	static std::vector<std::unique_ptr<perSwapchainImageResources_t>> perSwapchainImageResources;
 
 	static size_t currentFrame;

@@ -140,8 +140,11 @@ static bool perfStarted = false;
 #endif
 
 #if defined(WZ_DEBUG_GFX_API_LEAKS)
-static std::unordered_set<const gl_texture*> debugLiveTextures;
+// Never destroyed, as static variables may own textures
+static std::unordered_set<const gl_texture*>& debugLiveTextures = *new std::unordered_set<const gl_texture*>();
 #endif
+
+static bool glContextAlive = false;
 
 #if !defined(WZ_STATIC_GL_BINDINGS)
 PFNGLDRAWARRAYSINSTANCEDPROC wz_dyn_glDrawArraysInstanced = nullptr;
@@ -558,6 +561,7 @@ gl_gpurendered_texture::gl_gpurendered_texture()
 
 gl_gpurendered_texture::~gl_gpurendered_texture()
 {
+	if (!glContextAlive) { return; }
 	glDeleteTextures(1, &_id);
 }
 
@@ -591,7 +595,7 @@ void gl_gpurendered_texture::unbind()
 
 gl_gpurendered_renderbuffer::~gl_gpurendered_renderbuffer()
 {
-	if (_id != 0)
+	if (_id != 0 && glContextAlive)
 	{
 		glDeleteRenderbuffers(1, &_id);
 		_id = 0;
@@ -636,6 +640,7 @@ gl_texture::gl_texture()
 
 gl_texture::~gl_texture()
 {
+	if (!glContextAlive) { return; }
 	glDeleteTextures(1, &_id);
 #if defined(WZ_DEBUG_GFX_API_LEAKS)
 	debugLiveTextures.erase(this);
@@ -811,7 +816,10 @@ gl_texture_array::gl_texture_array()
 
 gl_texture_array::~gl_texture_array()
 {
-	glDeleteTextures(1, &_id);
+	if (glContextAlive)
+	{
+		glDeleteTextures(1, &_id);
+	}
 	delete pInternalBuffer;
 }
 
@@ -907,6 +915,7 @@ gl_buffer::gl_buffer(const gfx_api::buffer::usage& usage, const gfx_api::context
 
 gl_buffer::~gl_buffer()
 {
+	if (!glContextAlive) { return; }
 	glDeleteBuffers(1, &buffer);
 }
 
@@ -4128,8 +4137,10 @@ bool gl_context::_initialize(const gfx_api::backend_Impl_Factory& impl, int32_t 
 		return false;
 	}
 
+	glContextAlive = true;
 	if (!initGLContext())
 	{
+		glContextAlive = false;
 		backend_impl->destroyGLContext();
 		return false;
 	}
@@ -7418,6 +7429,7 @@ void gl_context::shutdown()
 	}
 #endif
 
+	glContextAlive = false;
 	if (backend_impl)
 	{
 		backend_impl->destroyGLContext();
