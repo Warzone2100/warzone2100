@@ -80,6 +80,7 @@
 #include "lib/sound/audio.h"
 #include "lib/sound/cdaudio.h"
 
+#include "challenge.h"
 #include "clparse.h"
 #include "configuration.h"
 #include "display.h"
@@ -1228,6 +1229,9 @@ static void stopGameLoop(bool onWzShutdown)
 			{
 				NetPlay.scriptSetPlayerDataStrings[i].clear();
 			}
+			// (a savegame restores its challenge before its level loads, so a failed load leaves it set)
+			challengeActive = false;
+			challengeFileName = "";
 		}
 		closeLoadingScreen();
 		reloadMPConfig();
