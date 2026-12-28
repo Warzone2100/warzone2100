@@ -239,7 +239,7 @@ protected:
 	WzCompressionProvider* compressionProvider_ = nullptr;
 	// Pending writes manager instance, specific to a particular connection provider,
 	// which is used to schedule all write operations for this connection.
-	PendingWritesManager* pwm_ = nullptr;
+	std::shared_ptr<PendingWritesManager> pwm_;
 
 
 	inline optional<std::error_code> writeErrorCode() const

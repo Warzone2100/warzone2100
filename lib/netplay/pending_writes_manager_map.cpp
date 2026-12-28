@@ -26,12 +26,13 @@
 
 PendingWritesManagerMap& PendingWritesManagerMap::instance()
 {
-	static PendingWritesManagerMap instance;
-	return instance;
+	static PendingWritesManagerMap* const instance = new PendingWritesManagerMap();
+	return *instance;
 }
 
 PendingWritesManager& PendingWritesManagerMap::get(ConnectionProviderType pt)
 {
+	const std::lock_guard<std::mutex> guard {mtx_};
 	auto& cpr = ConnectionProviderRegistry::Instance();
 	ASSERT(cpr.IsRegistered(pt), "Connection provider %d is not registered", static_cast<int>(pt));
 	auto it = pendingWritesManagers_.find(pt);
@@ -41,7 +42,7 @@ PendingWritesManager& PendingWritesManagerMap::get(ConnectionProviderType pt)
 	}
 	auto connProvider = cpr.Get(pt);
 	ASSERT(connProvider != nullptr, "Null connection provider");
-	auto pwm = std::make_unique<PendingWritesManager>();
+	auto pwm = std::make_shared<PendingWritesManager>();
 	pwm->initialize(*connProvider);
 	it = pendingWritesManagers_.emplace(pt, std::move(pwm)).first;
 	return *it->second;
@@ -52,11 +53,22 @@ PendingWritesManager& PendingWritesManagerMap::get(const WzConnectionProvider& c
 	return get(connProvider.type());
 }
 
+std::shared_ptr<PendingWritesManager> PendingWritesManagerMap::find(ConnectionProviderType pt) const
+{
+	const std::lock_guard<std::mutex> guard {mtx_};
+	const auto it = pendingWritesManagers_.find(pt);
+	return (it != pendingWritesManagers_.end()) ? it->second : nullptr;
+}
+
 void PendingWritesManagerMap::Shutdown()
 {
-	for (auto& it : pendingWritesManagers_)
+	decltype(pendingWritesManagers_) managers;
+	{
+		const std::lock_guard<std::mutex> guard {mtx_};
+		managers.swap(pendingWritesManagers_);
+	}
+	for (auto& it : managers)
 	{
 		it.second->deinitialize();
 	}
-	pendingWritesManagers_.clear();
 }

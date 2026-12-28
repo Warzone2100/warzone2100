@@ -33,7 +33,7 @@ IClientConnection::IClientConnection(WzConnectionProvider& connProvider, WzCompr
 	: selfConnList_({ this }),
 	connProvider_(connProvider.shared_from_this()),
 	compressionProvider_(&compressionProvider),
-	pwm_(&pwm),
+	pwm_(pwm.shared_from_this()),
 	readAllDescriptorSet_(connProvider.newDescriptorSet(PollEventType::READABLE))
 {}
 
@@ -286,7 +286,8 @@ void IClientConnection::enableCompression()
 
 void IClientConnection::close()
 {
-	pwm_->safeDispose(this);
+	const auto pwm = pwm_; // keeps the manager alive, as `safeDispose()` may delete this connection
+	pwm->safeDispose(this);
 }
 
 void IClientConnection::setWriteErrorCode(optional<std::error_code> ec)

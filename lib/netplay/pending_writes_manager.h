@@ -63,7 +63,7 @@ int pendingWritesThreadFunction(void*);
 /// for the data to be sent before actually terminating a client
 /// connection).
 /// </summary>
-class PendingWritesManager
+class PendingWritesManager : public std::enable_shared_from_this<PendingWritesManager>
 {
 public:
 
@@ -71,7 +71,7 @@ public:
 
 	~PendingWritesManager();
 
-	explicit PendingWritesManager() = default;
+	explicit PendingWritesManager();
 	PendingWritesManager(const PendingWritesManager&) = delete;
 	PendingWritesManager(PendingWritesManager&&) = delete;
 
@@ -106,7 +106,7 @@ public:
 	{
 		executeUnderLock([this, conn, &appendFn]
 		{
-			if (pendingWrites_.empty())
+			if (pendingWrites_.empty() && sema_ != nullptr)
 			{
 				wzSemaphorePost(sema_);
 			}

@@ -29,9 +29,15 @@
 
 #include <system_error>
 
+PendingWritesManager::PendingWritesManager()
+	: mtx_(wzMutexCreate())
+{ }
+
 PendingWritesManager::~PendingWritesManager()
 {
 	deinitialize();
+	wzMutexDestroy(mtx_);
+	mtx_ = nullptr;
 }
 
 void PendingWritesManager::deinitialize()
@@ -52,20 +58,23 @@ void PendingWritesManager::deinitialize()
 
 	// Connections handed over for deferred deletion by `safeDispose()` are owned by this manager.
 	// Any data still pending is dropped.
-	for (auto& pendingConnWrite : pendingWrites_)
+	ConnectionThreadWriteMap abandonedWrites;
+	wzMutexLock(mtx_);
+	abandonedWrites.swap(pendingWrites_);
+	wzMutexUnlock(mtx_);
+	for (auto& pendingConnWrite : abandonedWrites)
 	{
 		if (pendingConnWrite.first->deleteLaterRequested())
 		{
 			delete pendingConnWrite.first;
 		}
 	}
-	pendingWrites_.clear();
 	writableSet_.reset();
 
-	wzMutexDestroy(mtx_);
+	wzMutexLock(mtx_);
 	wzSemaphoreDestroy(sema_);
-	mtx_ = nullptr;
 	sema_ = nullptr;
+	wzMutexUnlock(mtx_);
 }
 
 void PendingWritesManager::initialize(WzConnectionProvider& connProvider)
@@ -77,7 +86,6 @@ void PendingWritesManager::initialize(WzConnectionProvider& connProvider)
 	}
 	writableSet_ = connProvider.newDescriptorSet(PollEventType::WRITABLE);
 	stopRequested_ = false;
-	mtx_ = wzMutexCreate();
 	sema_ = wzSemaphoreCreate(0);
 	thread_ = wzThreadCreate(pendingWritesThreadFunction, reinterpret_cast<void*>(this), "WzPendingWrites");
 	wzThreadStart(thread_);

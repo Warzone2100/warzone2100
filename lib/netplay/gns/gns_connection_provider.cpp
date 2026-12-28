@@ -104,7 +104,10 @@ void GNSConnectionProvider::initialize()
 
 	initialized_ = true;
 
-	addressResolver_ = std::make_unique<tcp::TCPAddressResolver>();
+	if (!addressResolver_)
+	{
+		addressResolver_ = std::make_unique<tcp::TCPAddressResolver>();
+	}
 
 	// FIXME: This doesn't work for some reason (the pointer is not set to the correct value
 	// in the connection state change callback), although this would be a better alternative to
@@ -154,7 +157,7 @@ void GNSConnectionProvider::shutdown()
 {
 	if (!initialized_) { return; }
 	initialized_ = false;
-	addressResolver_.reset();
+	// NOTE: `addressResolver_` is kept, as a connection thread may be using it
 	activeServer = nullptr;
 }
 
@@ -203,6 +206,12 @@ net::result<IClientConnection*> GNSConnectionProvider::openClientConnectionAny(c
 	const auto gnsAddr = dynamic_cast<const GNSConnectionAddress*>(&addr);
 	ASSERT_OR_RETURN(tl::make_unexpected(make_network_error_code(EINVAL)), gnsAddr != nullptr, "Expected to have GNSConnectionAddress instance");
 
+	const auto pwm = PendingWritesManagerMap::instance().find(type());
+	if (!pwm)
+	{
+		return tl::make_unexpected(std::make_error_code(std::errc::connection_aborted));
+	}
+
 	std::vector<SteamNetworkingConfigValue_t> connectOpts = clientConnOpts_;
 	SteamNetworkingConfigValue_t timeoutInitialConf;
 	timeoutInitialConf.SetInt32(k_ESteamNetworkingConfig_TimeoutInitial, static_cast<int32_t>(timeout));
@@ -224,7 +233,7 @@ net::result<IClientConnection*> GNSConnectionProvider::openClientConnectionAny(c
 	{
 		return tl::make_unexpected(make_network_error_code(EBADF)); // bad file descriptor
 	}
-	auto conn = new GNSClientConnection(*this, WzCompressionProvider::Instance(), PendingWritesManagerMap::instance().get(type()), networkInterface_, h);
+	auto conn = new GNSClientConnection(*this, WzCompressionProvider::Instance(), *pwm, networkInterface_, h);
 	std::unique_lock lock(activeClientsMtx_);
 	activeClients_.emplace(h, conn);
 	return conn;
@@ -429,8 +438,10 @@ void GNSConnectionProvider::disposeConnectionImpl(HSteamNetConnection hConn)
 		if (conn)
 		{
 			// Remove any pending writes for this connection
-			auto& pwm = PendingWritesManagerMap::instance().get(type());
-			pwm.clearPendingWrites(conn);
+			if (const auto pwm = PendingWritesManagerMap::instance().find(type()))
+			{
+				pwm->clearPendingWrites(conn);
+			}
 			// Attempt to flush any messages, that are waiting in the internal GNS queue for this connection
 			// and discard any pending messages that weren't yet processed by this connection object
 			conn->flushPendingMessages();

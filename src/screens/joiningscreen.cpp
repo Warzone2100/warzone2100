@@ -903,7 +903,8 @@ private:
 	void attemptToOpenConnection(size_t connectionIdx);
 
 	// Process a connection result (to be called from non-main threads)
-	void processOpenConnectionResultOnMainThread(size_t connectionIdx, OpenConnectionResult&& result);
+	// NOTE: Must not lock weakSelf, as the last reference must be released on the main thread
+	static void processOpenConnectionResultOnMainThread(const std::weak_ptr<WzJoiningGameScreen_HandlerRoot>& weakSelf, size_t connectionIdx, OpenConnectionResult&& result);
 
 	// Process a connection result - **Only to be called on the main thread**
 	void processOpenConnectionResult(size_t connectionIdx, OpenConnectionResult&& result);
@@ -1824,10 +1825,8 @@ void WzJoiningGameScreen_HandlerRoot::run(W_CONTEXT *psContext)
 	processJoining();
 }
 
-void WzJoiningGameScreen_HandlerRoot::processOpenConnectionResultOnMainThread(size_t connectionIdx, OpenConnectionResult&& result)
+void WzJoiningGameScreen_HandlerRoot::processOpenConnectionResultOnMainThread(const std::weak_ptr<WzJoiningGameScreen_HandlerRoot>& weakSelf, size_t connectionIdx, OpenConnectionResult&& result)
 {
-	auto weakSelf = std::weak_ptr<WzJoiningGameScreen_HandlerRoot>(std::dynamic_pointer_cast<WzJoiningGameScreen_HandlerRoot>(shared_from_this()));
-
 	// Work around the fact that we need to copy a move-only type into the lambda (which is stored as a std::function)
 	auto pResult = std::make_unique<OpenConnectionResult>(std::move(result));
 	auto ppResult = std::make_shared<std::unique_ptr<OpenConnectionResult>>(std::move(pResult));
@@ -1979,13 +1978,7 @@ void WzJoiningGameScreen_HandlerRoot::attemptToOpenConnection(size_t connectionI
 	auto connProvider = ConnectionProviderRegistry::Instance().Get(ct);
 	connProvider->openClientConnectionAsync(description.host, description.port, CLIENT_OPEN_ASYNC_TIMEOUT,
 		[weakSelf, connectionIdx](OpenConnectionResult&& result) {
-		auto strongSelf = weakSelf.lock();
-		if (!strongSelf)
-		{
-			// background thread ultimately returned after the requester has gone away (join was cancelled?) - just return
-			return;
-		}
-		strongSelf->processOpenConnectionResultOnMainThread(connectionIdx, std::move(result));
+		processOpenConnectionResultOnMainThread(weakSelf, connectionIdx, std::move(result));
 	});
 	updateJoiningStatus(JoinStep::Connecting, _("Establishing connection with host"));
 }

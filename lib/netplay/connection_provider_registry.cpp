@@ -27,12 +27,13 @@
 
 ConnectionProviderRegistry& ConnectionProviderRegistry::Instance()
 {
-	static ConnectionProviderRegistry instance;
-	return instance;
+	static ConnectionProviderRegistry* const instance = new ConnectionProviderRegistry();
+	return *instance;
 }
 
-std::shared_ptr<WzConnectionProvider> ConnectionProviderRegistry::Get(ConnectionProviderType pt)
+std::shared_ptr<WzConnectionProvider> ConnectionProviderRegistry::Get(ConnectionProviderType pt) const
 {
+	const std::lock_guard<std::mutex> guard {mtx_};
 	const auto it = registeredProviders_.find(pt);
 	if (it == registeredProviders_.end())
 	{
@@ -43,12 +44,14 @@ std::shared_ptr<WzConnectionProvider> ConnectionProviderRegistry::Get(Connection
 
 bool ConnectionProviderRegistry::IsRegistered(ConnectionProviderType pt) const
 {
+	const std::lock_guard<std::mutex> guard {mtx_};
 	return registeredProviders_.count(pt) != 0;
 }
 
 void ConnectionProviderRegistry::Register(ConnectionProviderType pt)
 {
-	if (IsRegistered(pt))
+	const std::lock_guard<std::mutex> guard {mtx_};
+	if (registeredProviders_.count(pt) != 0)
 	{
 		return;
 	}
@@ -70,9 +73,13 @@ void ConnectionProviderRegistry::Register(ConnectionProviderType pt)
 
 void ConnectionProviderRegistry::Shutdown()
 {
-	for (auto it : registeredProviders_)
+	decltype(registeredProviders_) providers;
+	{
+		const std::lock_guard<std::mutex> guard {mtx_};
+		providers.swap(registeredProviders_);
+	}
+	for (auto& it : providers)
 	{
 		it.second->shutdown();
 	}
-	registeredProviders_.clear();
 }

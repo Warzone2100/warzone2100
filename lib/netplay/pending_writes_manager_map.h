@@ -22,6 +22,8 @@
 #pragma once
 
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 
 #include "lib/netplay/connection_provider_registry.h"
 
@@ -32,6 +34,8 @@ class PendingWritesManager;
 ///
 /// Each `PendingWritesManager` instance obtained via `get(ConnectionProviderType)`,
 /// should be `initialize()`-d with a corresponding `WzConnectionProvider` instance.
+///
+/// Thread-safe, and never destroyed (see `ConnectionProviderRegistry`).
 /// </summary>
 class PendingWritesManagerMap
 {
@@ -51,6 +55,12 @@ public:
 	PendingWritesManager& get(ConnectionProviderType pt);
 	PendingWritesManager& get(const WzConnectionProvider& connProvider);
 
+	/// <summary>
+	/// Get the existing `PendingWritesManager` instance for a given connection provider type,
+	/// or `nullptr` if there is none (ex. after `Shutdown()`).
+	/// </summary>
+	std::shared_ptr<PendingWritesManager> find(ConnectionProviderType pt) const;
+
 	void Shutdown();
 
 private:
@@ -59,9 +69,7 @@ private:
 	PendingWritesManagerMap(const PendingWritesManagerMap&) = delete;
 	PendingWritesManagerMap(PendingWritesManagerMap&&) = delete;
 
-	// `PendingWritesManager` is stored as `unique_ptr` to avoid undesired theoretical
-	// side effects in case `pendingWritesManagers_` map is rehashed upon insertion.
-	// We don't want `PendingWritesManager` to ever be destroyed and reallocated (possibly midway
-	// during some work).
-	std::unordered_map<ConnectionProviderType, std::unique_ptr<PendingWritesManager>> pendingWritesManagers_;
+	mutable std::mutex mtx_;
+	// `PendingWritesManager` is stored as `shared_ptr`, as a connection may outlive `Shutdown()`.
+	std::unordered_map<ConnectionProviderType, std::shared_ptr<PendingWritesManager>> pendingWritesManagers_;
 };
