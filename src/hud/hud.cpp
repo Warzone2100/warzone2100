@@ -28,6 +28,7 @@
 #include "hud.h"
 #include "hudlayout.h"
 #include "hudbadges.h"
+#include "huddesign.h"
 #include "huddetail.h"
 #include "hudmodel.h"
 #include "hudskin.h"
@@ -155,6 +156,7 @@ void hudShutdown()
 	modernHudSkin().releaseCaches();
 	hudReleaseJobBadges();
 	hudReleaseReadableBars();
+	hudDesignReleaseCaches();
 	initialized = false;
 	rebuildPending = false;
 }

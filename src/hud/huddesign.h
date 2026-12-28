@@ -44,6 +44,9 @@ class WzText;
 /// Whether the skin draws the design screen
 bool hudDrawsDesignScreen();
 
+/// Releases the cached texts
+void hudDesignReleaseCaches();
+
 /// Display functions: the part buttons, Store, Delete, and the parts list's Weapons and Systems buttons
 void hudDesignDisplayButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
 /// A part button whose part is still missing (Classic's flashing)
