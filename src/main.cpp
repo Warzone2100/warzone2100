@@ -2141,6 +2141,7 @@ void mainShutdown()
 	hashRequestShutdown();
 	coreDataCheckShutdown();
 	selfExeDetailsShutdown();
+	WzInfoManager::shutdown();
 	// NOTE: urlRequestShutdown is called inside systemShutdown, as it must happen after certain other calls
 	systemShutdown();
 #ifdef WZ_OS_WIN	// clean up the memory allocated for the command line conversion
