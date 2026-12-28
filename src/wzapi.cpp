@@ -2731,7 +2731,7 @@ nlohmann::json wzapi::getWeaponInfo(WZAPI_PARAMS(std::string weaponName)) WZAPI_
 	result["impactClass"] = psStats->weaponClass == WC_KINETIC ? "KINETIC" : "HEAT";
 	result["damage"] = psStats->base.damage;
 	result["firePause"] = psStats->base.firePause;
-	result["fireOnMove"] = psStats->fireOnMove;
+	result["fireOnMove"] = psStats->base.fireOnMove != 0;
 	return result;
 }
 
@@ -4191,6 +4191,18 @@ static bool setUpgradeStatsIn(wzapi::UpgradeTables *tables, WZAPI_BASE_PARAMS(in
 		{
 			u.reloadTime = value;
 		}
+		else if (name == "FireOnMove")
+		{
+			u.fireOnMove = value != 0 ? 1 : 0;
+		}
+		else if (name == "MoveHitPct")
+		{
+			u.moveHitPct = value;
+		}
+		else if (name == "MoveFirePausePct")
+		{
+			u.moveFirePausePct = value;
+		}
 		else if (name == "Damage")
 		{
 			u.damage = value;
@@ -4548,6 +4560,18 @@ static nlohmann::json getUpgradeStatsIn(const wzapi::UpgradeTables *tables, WZAP
 		{
 			return u.reloadTime;
 		}
+		else if (name == "FireOnMove")
+		{
+			return u.fireOnMove != 0;
+		}
+		else if (name == "MoveHitPct")
+		{
+			return u.moveHitPct;
+		}
+		else if (name == "MoveFirePausePct")
+		{
+			return u.moveFirePausePct;
+		}
 		else if (name == "Damage")
 		{
 			return u.damage;
@@ -4662,6 +4686,8 @@ wzapi::UpgradeNumberReader wzapi::getUpgradeNumberReader(const std::string &name
 			{"FirePause", READER(asWeaponStats, asWeaponStats.size(), firePause)},
 			{"Rounds", READER(asWeaponStats, asWeaponStats.size(), numRounds)},
 			{"ReloadTime", READER(asWeaponStats, asWeaponStats.size(), reloadTime)},
+			{"MoveHitPct", READER(asWeaponStats, asWeaponStats.size(), moveHitPct)},
+			{"MoveFirePausePct", READER(asWeaponStats, asWeaponStats.size(), moveFirePausePct)},
 			{"Damage", READER(asWeaponStats, asWeaponStats.size(), damage)},
 			{"MinimumDamage", READER(asWeaponStats, asWeaponStats.size(), minimumDamage)},
 			{"EmpRadius", READER(asWeaponStats, asWeaponStats.size(), empRadius)},
@@ -4953,6 +4979,9 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 				{"HitPoints", COMP_WEAPON},
 				{"HitPointPct", COMP_WEAPON},
 				{"EmpRadius", COMP_WEAPON},
+				{"FireOnMove", COMP_WEAPON},
+				{"MoveHitPct", COMP_WEAPON},
+				{"MoveFirePausePct", COMP_WEAPON},
 			});
 			wbase.addRules(psStats->name.toUtf8(), std::move(weap));
 		}
@@ -5135,7 +5164,9 @@ nlohmann::json wzapi::constructStatsObject()
 			weap["RepeatType"] = psStats->periodicalDamageWeaponClass == WC_KINETIC ? "KINETIC" : "HEAT";
 			weap["ImpactClass"] = getWeaponSubClass(psStats->weaponSubClass);
 			weap["RepeatClass"] = getWeaponSubClass(psStats->periodicalDamageWeaponSubClass);
-			weap["FireOnMove"] = psStats->fireOnMove;
+			weap["FireOnMove"] = psStats->base.fireOnMove != 0;
+			weap["MoveHitPct"] = psStats->base.moveHitPct;
+			weap["MoveFirePausePct"] = psStats->base.moveFirePausePct;
 			weap["Effect"] = getWeaponEffect(psStats->weaponEffect);
 			weap["ShootInAir"] = static_cast<bool>((psStats->surfaceToAir & SHOOT_IN_AIR) != 0);
 			weap["ShootOnGround"] = static_cast<bool>((psStats->surfaceToAir & SHOOT_ON_GROUND) != 0);

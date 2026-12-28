@@ -152,6 +152,7 @@ Multiplayer runs in lockstep: **every client runs the rules script and must reac
 |---|---|
 | Add units, weapons, structures, research | Stats JSON + PIE models. Make them available with research results or `enableStructure` / `enableComponent` / `makeComponentAvailable` / `enableTemplate` |
 | Make units stop to fire | `"fireOnMove": 0` on the weapon in `weapons.json` |
+| Make a weapon less accurate, or slower to fire, on the move | `"moveHitPct"` and `"moveFirePausePct"` on the weapon in `weapons.json`: percentages of its hit chance and of its pause between shots while its unit moves (100 is unchanged). As with `fireOnMove`, turning on the spot counts as moving. A unit that stops during a longer pause only waits the usual time |
 | Give a vehicle a second gun (such as a hull MG) | A body with `"weaponSlots": 2` and two weapons in the template |
 | Add damage types (such as "mechanical" vs "energy") | Weapons have a `weaponClass` (`KINETIC` or `HEAT`), and bodies have `armourKinetic` and `armourHeat`. Change them per player at runtime with `Upgrades[player].Body[id].Armour` / `.Thermal` |
 | Restrict tech per faction or player | Per-player `makeComponentAvailable`, `enableComponent`, `enableResearch` |

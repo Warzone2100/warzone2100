@@ -176,7 +176,7 @@ static void printWeaponInfo(const WEAPON_STATS *psStats)
 								  psStats->upgrade[selectedPlayer].periodicalDamageTime, psStats->upgrade[selectedPlayer].periodicalDamage, psStats->upgrade[selectedPlayer].periodicalDamageRadius);
 	}
 	CONPRINTF("   flSpd %d %s\n",
-	                          psStats->flightSpeed, psStats->fireOnMove ? "fireOnMove" : "not fireOnMove");
+	                          psStats->flightSpeed, weaponFiresOnMove(*psStats, selectedPlayer) ? "fireOnMove" : "not fireOnMove");
 	CONPRINTF("   %s %s %s\n", pWC, pWSC, pMM);
 	CONPRINTF("   %srotate recoil %d\n"
 	                          "   radLife %d\n",

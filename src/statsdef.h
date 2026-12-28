@@ -421,6 +421,9 @@ struct WEAPON_STATS : public COMPONENT_STATS
 		unsigned periodicalDamageRadius = 0; ///< Repeat damage radius
 		unsigned periodicalDamageTime = 0;   ///< How long the round keeps damaging
 		unsigned minimumDamage = 0;          ///< Minimum amount of damage done, in percentage of damage
+		unsigned fireOnMove = 1;             ///< Whether the weapon can fire while its droid moves (0 or 1, and scripts may change it per player)
+		unsigned moveHitPct = 100;           ///< Hit chance while its droid moves, in percent of the hit chance (when it fires on the move)
+		unsigned moveFirePausePct = 100;     ///< Pause between shots, and a salvo's reload, while its droid moves, in percent
 	} base, upgrade[MAX_PLAYERS];
 
 	WEAPON_CLASS periodicalDamageWeaponClass = WC_NUM_WEAPON_CLASSES;  ///< Periodical damage weapon class by damage type (KINETIC, HEAT)
@@ -445,7 +448,6 @@ struct WEAPON_STATS : public COMPONENT_STATS
 	UBYTE surfaceToAir = 0;				///< indicates how good in the air - SHOOT_ON_GROUND, SHOOT_IN_AIR or both
 	bool lightWorld = false;			///< flag to indicate whether the effect lights up the world
 	bool penetrate = false;				///< flag to indicate whether pentrate droid or not
-	bool fireOnMove = false;			///< indicates whether the droid has to stop before firing
 
 	std::bitset<WEAPON_FLAG_COUNT> flags;
 
