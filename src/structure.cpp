@@ -7122,7 +7122,6 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 
 	ASSERT_OR_RETURN(nullptr, attackPlayer < MAX_PLAYERS, "attackPlayer (%" PRIu32 ") must be < MAX_PLAYERS", attackPlayer);
 	CHECK_STRUCTURE(psStructure);
-	visRemoveVisibility(psStructure, gameWorld.map);
 
 	int prevState = intGetResearchState();
 	bool reward = grantReward && electronicReward(psStructure, attackPlayer);
@@ -7133,6 +7132,7 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 		if (!electronic_warfare || !reward)
 		{
 			originalPlayer = psStructure->player;
+			visRemoveVisibility(psStructure, gameWorld.map);
 			//tell the system the structure no longer exists
 			(void)removeStruct(psStructure, false, gameWorld);
 
@@ -7203,6 +7203,10 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 			{
 				buildingComplete(psStructure, gameWorld);
 			}
+			else
+			{
+				visTilesUpdate(psStructure, gameWorld.map);  // (still sees while getting a module)
+			}
 			// buildingComplete() sets a gate's bits as closed: set them for the state the gate is in
 			structureApplyGateStateBlocking(psStructure, gameWorld.map);
 			//since the structure isn't being rebuilt, the visibility code needs to be adjusted
@@ -7228,6 +7232,7 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 	//check module not attached
 	psModule = getModuleStat(psStructure);
 	//get rid of the structure
+	visRemoveVisibility(psStructure, gameWorld.map);
 	(void)removeStruct(psStructure, true, gameWorld);
 
 	//make sure power is not used to build
