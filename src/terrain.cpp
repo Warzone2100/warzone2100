@@ -243,6 +243,21 @@ static void batchDrawElements(GLsizei count, GLuint offset)
 	drawElementsBatchActive = true;
 }
 
+/// Draw an index range of every visible sector
+template<typename PSO>
+static void drawSectors(int Sector::*indexSize, int Sector::*indexOffset)
+{
+	for (int i = 0; i < xSectors * ySectors; i++)
+	{
+		const Sector& sector = sectors[i];
+		if (sector.draw)
+		{
+			batchDrawElements<PSO>(sector.*indexSize, sector.*indexOffset);
+		}
+	}
+	flushDrawElementsBatch<PSO>();
+}
+
 
 static void flipRotateTexCoords(unsigned short texture, Vector2f &sP1, Vector2f &sP2, Vector2f &sP3, Vector2f &sP4);
 
@@ -1931,19 +1946,7 @@ static void drawDepthOnly(const glm::mat4 &ModelViewProjection, const glm::vec4 
 		gfx_api::context::get().set_polygon_offset(0.1f, 1.f);
 	}
 
-	for (int x = 0; x < xSectors; x++)
-	{
-		for (int y = 0; y < ySectors; y++)
-		{
-			if (sectors[x * ySectors + y].draw)
-			{
-				batchDrawElements<gfx_api::TerrainDepth>(
-					sectors[x * ySectors + y].geometryIndexSize,
-					sectors[x * ySectors + y].geometryIndexOffset);
-			}
-		}
-	}
-	flushDrawElementsBatch<gfx_api::TerrainDepth>();
+	drawSectors<gfx_api::TerrainDepth>(&Sector::geometryIndexSize, &Sector::geometryIndexOffset);
 	if (withOffset)
 	{
 		gfx_api::context::get().set_polygon_offset(0.f, 0.f);
@@ -1967,19 +1970,7 @@ static void drawDepthOnlyForDepthMapTess(const glm::mat4 &ModelViewProjection, c
 	terrainTessParams() });
 	gfx_api::context::get().bind_index_buffer(*terrainPatchIndexVBO, gfx_api::index_type::u32);
 
-	for (int x = 0; x < xSectors; x++)
-	{
-		for (int y = 0; y < ySectors; y++)
-		{
-			if (sectors[x * ySectors + y].draw)
-			{
-				batchDrawElements<gfx_api::TerrainDepthOnlyForDepthMapTess>(
-					sectors[x * ySectors + y].patchIndexSize,
-					sectors[x * ySectors + y].patchIndexOffset);
-			}
-		}
-	}
-	flushDrawElementsBatch<gfx_api::TerrainDepthOnlyForDepthMapTess>();
+	drawSectors<gfx_api::TerrainDepthOnlyForDepthMapTess>(&Sector::patchIndexSize, &Sector::patchIndexOffset);
 	gfx_api::TerrainDepthOnlyForDepthMapTess::get().unbind_vertex_buffers(terrainDecalVBO);
 	gfx_api::context::get().unbind_index_buffer(*terrainPatchIndexVBO);
 }
@@ -2006,19 +1997,7 @@ static void drawDepthOnlyForDepthMap(const glm::mat4 &ModelViewProjection, const
 //		gfx_api::context::get().set_polygon_offset(0.1f, 1.f);
 //	}
 
-	for (int x = 0; x < xSectors; x++)
-	{
-		for (int y = 0; y < ySectors; y++)
-		{
-			if (sectors[x * ySectors + y].draw)
-			{
-				batchDrawElements<gfx_api::TerrainDepthOnlyForDepthMap>(
-					sectors[x * ySectors + y].geometryIndexSize,
-					sectors[x * ySectors + y].geometryIndexOffset);
-			}
-		}
-	}
-	flushDrawElementsBatch<gfx_api::TerrainDepthOnlyForDepthMap>();
+	drawSectors<gfx_api::TerrainDepthOnlyForDepthMap>(&Sector::geometryIndexSize, &Sector::geometryIndexOffset);
 //	if (withOffset)
 //	{
 //		gfx_api::context::get().set_polygon_offset(0.f, 0.f);
@@ -2062,19 +2041,7 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms);
 
-	for (int x = 0; x < xSectors; x++)
-	{
-		for (int y = 0; y < ySectors; y++)
-		{
-			if (sectors[x * ySectors + y].draw)
-			{
-				batchDrawElements<PSO>(
-					sectors[x * ySectors + y].terrainAndDecalIndexSize,
-					sectors[x * ySectors + y].terrainAndDecalIndexOffset);
-			}
-		}
-	}
-	flushDrawElementsBatch<PSO>();
+	drawSectors<PSO>(&Sector::terrainAndDecalIndexSize, &Sector::terrainAndDecalIndexOffset);
 	PSO::get().unbind_vertex_buffers(terrainDecalVBO);
 	gfx_api::context::get().unbind_index_buffer(*terrainDecalIndexVBO);
 }
@@ -2121,19 +2088,7 @@ static void drawTerrainCombinedTessImpl(const glm::mat4 &ModelViewProjection, co
 	// the rasterized position, so the drawn terrain is unaffected.
 	gfx_api::context::get().set_polygon_offset(0.1f, 1.f);
 
-	for (int x = 0; x < xSectors; x++)
-	{
-		for (int y = 0; y < ySectors; y++)
-		{
-			if (sectors[x * ySectors + y].draw)
-			{
-				batchDrawElements<PSO>(
-					sectors[x * ySectors + y].patchIndexSize,
-					sectors[x * ySectors + y].patchIndexOffset);
-			}
-		}
-	}
-	flushDrawElementsBatch<PSO>();
+	drawSectors<PSO>(&Sector::patchIndexSize, &Sector::patchIndexOffset);
 	gfx_api::context::get().set_polygon_offset(0.f, 0.f);
 	PSO::get().unbind_vertex_buffers(terrainDecalVBO);
 	gfx_api::context::get().unbind_index_buffer(*terrainPatchIndexVBO);
@@ -2237,19 +2192,7 @@ static void drawTerrainScenePrepassImpl(const glm::mat4& modelViewProjection, co
 		TessPSO::get().template set_uniforms_at<0>(tessUniforms);
 		gfx_api::context::get().bind_index_buffer(*terrainPatchIndexVBO, gfx_api::index_type::u32);
 
-		for (int x = 0; x < xSectors; x++)
-		{
-			for (int y = 0; y < ySectors; y++)
-			{
-				if (sectors[x * ySectors + y].draw)
-				{
-					batchDrawElements<TessPSO>(
-						sectors[x * ySectors + y].patchIndexSize,
-						sectors[x * ySectors + y].patchIndexOffset);
-				}
-			}
-		}
-		flushDrawElementsBatch<TessPSO>();
+		drawSectors<TessPSO>(&Sector::patchIndexSize, &Sector::patchIndexOffset);
 		TessPSO::get().unbind_vertex_buffers(terrainDecalVBO);
 		gfx_api::context::get().unbind_index_buffer(*terrainPatchIndexVBO);
 		gfx_api::context::get().set_polygon_offset(0.f, 0.f);
@@ -2268,19 +2211,7 @@ static void drawTerrainScenePrepassImpl(const glm::mat4& modelViewProjection, co
 	PSO::get().template set_uniforms_at<0>(uniforms);
 	gfx_api::context::get().bind_index_buffer(*geometryIndexVBO, gfx_api::index_type::u32);
 
-	for (int x = 0; x < xSectors; x++)
-	{
-		for (int y = 0; y < ySectors; y++)
-		{
-			if (sectors[x * ySectors + y].draw)
-			{
-				batchDrawElements<PSO>(
-					sectors[x * ySectors + y].geometryIndexSize,
-					sectors[x * ySectors + y].geometryIndexOffset);
-			}
-		}
-	}
-	flushDrawElementsBatch<PSO>();
+	drawSectors<PSO>(&Sector::geometryIndexSize, &Sector::geometryIndexOffset);
 	PSO::get().unbind_vertex_buffers(geometryVBO);
 	gfx_api::context::get().unbind_index_buffer(*geometryIndexVBO);
 	gfx_api::context::get().set_polygon_offset(0.f, 0.f);
@@ -2312,19 +2243,7 @@ static void drawWaterScenePrepassImpl(const glm::mat4& projection, const glm::ma
 	PSO::get().template set_uniforms_at<0>(uniforms);
 	gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-	for (int x = 0; x < xSectors; x++)
-	{
-		for (int y = 0; y < ySectors; y++)
-		{
-			if (sectors[x * ySectors + y].draw)
-			{
-				batchDrawElements<PSO>(
-					sectors[x * ySectors + y].waterIndexSize,
-					sectors[x * ySectors + y].waterIndexOffset);
-			}
-		}
-	}
-	flushDrawElementsBatch<PSO>();
+	drawSectors<PSO>(&Sector::waterIndexSize, &Sector::waterIndexOffset);
 	PSO::get().unbind_vertex_buffers(waterVBO);
 	gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
 }
@@ -2351,19 +2270,7 @@ void drawWaterDepthNormalPrepass(const glm::mat4& projection, const glm::mat4& v
 		});
 		gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-		for (int x = 0; x < xSectors; x++)
-		{
-			for (int y = 0; y < ySectors; y++)
-			{
-				if (sectors[x * ySectors + y].draw)
-				{
-					batchDrawElements<gfx_api::WaterDepthPrepassBump>(
-						sectors[x * ySectors + y].waterIndexSize,
-						sectors[x * ySectors + y].waterIndexOffset);
-				}
-			}
-		}
-		flushDrawElementsBatch<gfx_api::WaterDepthPrepassBump>();
+		drawSectors<gfx_api::WaterDepthPrepassBump>(&Sector::waterIndexSize, &Sector::waterIndexOffset);
 		gfx_api::WaterDepthPrepassBump::get().unbind_vertex_buffers(waterVBO);
 		gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
 		return;
@@ -2445,19 +2352,7 @@ void drawWaterNormalImpl(const glm::mat4 &ModelViewProjection, const Vector3f &c
 
 	gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-	for (int x = 0; x < xSectors; x++)
-	{
-		for (int y = 0; y < ySectors; y++)
-		{
-			if (sectors[x * ySectors + y].draw)
-			{
-				batchDrawElements<PSO>(
-				                     sectors[x * ySectors + y].waterIndexSize,
-				                     sectors[x * ySectors + y].waterIndexOffset);
-			}
-		}
-	}
-	flushDrawElementsBatch<PSO>();
+	drawSectors<PSO>(&Sector::waterIndexSize, &Sector::waterIndexOffset);
 	PSO::get().unbind_vertex_buffers(waterVBO);
 	gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
 
@@ -2508,19 +2403,7 @@ void drawWaterHighImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& vi
 
 	gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-	for (int x = 0; x < xSectors; x++)
-	{
-		for (int y = 0; y < ySectors; y++)
-		{
-			if (sectors[x * ySectors + y].draw)
-			{
-				batchDrawElements<PSO>(
-									 sectors[x * ySectors + y].waterIndexSize,
-									 sectors[x * ySectors + y].waterIndexOffset);
-			}
-		}
-	}
-	flushDrawElementsBatch<PSO>();
+	drawSectors<PSO>(&Sector::waterIndexSize, &Sector::waterIndexOffset);
 	PSO::get().unbind_vertex_buffers(waterVBO);
 	gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
 
@@ -2561,19 +2444,7 @@ void drawWaterClassic(const glm::mat4 &ModelViewProjection, const glm::mat4 &Mod
 
 	gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-	for (int x = 0; x < xSectors; x++)
-	{
-		for (int y = 0; y < ySectors; y++)
-		{
-			if (sectors[x * ySectors + y].draw)
-			{
-				batchDrawElements<gfx_api::WaterClassicPSO>(
-									 sectors[x * ySectors + y].waterIndexSize,
-									 sectors[x * ySectors + y].waterIndexOffset);
-			}
-		}
-	}
-	flushDrawElementsBatch<gfx_api::WaterClassicPSO>();
+	drawSectors<gfx_api::WaterClassicPSO>(&Sector::waterIndexSize, &Sector::waterIndexOffset);
 	gfx_api::WaterClassicPSO::get().unbind_vertex_buffers(waterVBO);
 	gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
 
