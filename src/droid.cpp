@@ -251,6 +251,10 @@ int droidReloadBar(const BASE_OBJECT *psObj, const WEAPON *psWeap, int weapon_sl
 			{
 				interval += interval;
 			}
+			if (psObj->type == OBJ_DROID && ((const DROID *)psObj)->sMove.Status != MOVEINACTIVE)
+			{
+				interval = static_cast<int>(static_cast<int64_t>(interval) * weaponMoveFirePausePct(*psStats, psObj->player) / 100);
+			}
 		}
 		if (firingStage < interval && interval > 0)
 		{

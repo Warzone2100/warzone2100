@@ -114,10 +114,14 @@ bool combFire(WEAPON *psWeap, BASE_OBJECT *psAttacker, BASE_OBJECT *psTarget, in
 
 	unsigned fireTime = gameTime - deltaGameTime + 1;  // Can fire earliest at the start of the tick.
 
+	// While a droid moves, moveFirePausePct scales its pause between shots and its reload, and moveHitPct its hit chance
+	const bool firingOnMove = psAttacker->type == OBJ_DROID && ((DROID *)psAttacker)->sMove.Status != MOVEINACTIVE;
+	const int64_t movePausePct = firingOnMove ? weaponMoveFirePausePct(*psStats, psAttacker->player) : 100;
+
 	// See if reloadable weapon.
 	if (psStats->upgrade[psAttacker->player].reloadTime)
 	{
-		unsigned reloadTime = psWeap->lastFired + weaponReloadTime(*psStats, psAttacker->player);
+		unsigned reloadTime = psWeap->lastFired + static_cast<unsigned>(weaponReloadTime(*psStats, psAttacker->player) * movePausePct / 100);
 		if (psWeap->ammo == 0)  // Out of ammo?
 		{
 			fireTime = std::max(fireTime, reloadTime);  // Have to wait for weapon to reload before firing.
@@ -135,7 +139,7 @@ bool combFire(WEAPON *psWeap, BASE_OBJECT *psAttacker, BASE_OBJECT *psTarget, in
 	}
 
 	/* See when the weapon last fired to control it's rate of fire */
-	firePause = weaponFirePause(*psStats, psAttacker->player);
+	firePause = static_cast<UDWORD>(weaponFirePause(*psStats, psAttacker->player) * movePausePct / 100);
 	firePause = std::max(firePause, 1u);  // Don't shoot infinitely many shots at once.
 	if (!bMultiPlayer && getCamTweakOption_heavilyDamagedPenalty() && objectBelowHealthLevel(psAttacker, HEAVY_DAMAGE_LEVEL))
 	{
@@ -253,10 +257,13 @@ bool combFire(WEAPON *psWeap, BASE_OBJECT *psAttacker, BASE_OBJECT *psTarget, in
 		resultHitChance -= EXP_ACCURACY_BONUS * level * baseHitChance / 100;
 	}
 
-	if (psAttacker->type == OBJ_DROID && ((DROID *)psAttacker)->sMove.Status != MOVEINACTIVE
-	    && !psStats->fireOnMove)
+	if (firingOnMove)
 	{
-		return false;	// Can't fire while moving
+		if (!weaponFiresOnMove(*psStats, psAttacker->player))
+		{
+			return false;	// Can't fire while moving
+		}
+		resultHitChance = static_cast<int>(static_cast<int64_t>(resultHitChance) * weaponMoveHitPct(*psStats, psAttacker->player) / 100);
 	}
 
 	/* -------!!! From that point we are sure that we are firing !!!------- */

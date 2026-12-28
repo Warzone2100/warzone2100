@@ -226,6 +226,12 @@ WZ_DECL_PURE int weaponFirePause(const WEAPON_STATS& psStats, int player);
 WZ_DECL_PURE int weaponReloadTime(const WEAPON_STATS& psStats, int player);
 WZ_DECL_PURE int weaponShortHit(const WEAPON_STATS& psStats, int player);
 WZ_DECL_PURE int weaponLongHit(const WEAPON_STATS& psStats, int player);
+/// Whether the weapon can fire while its droid moves (the droid has to stop before firing if not)
+WZ_DECL_PURE bool weaponFiresOnMove(const WEAPON_STATS& psStats, int player);
+/// Its hit chance while its droid moves, in percent of the hit chance
+WZ_DECL_PURE int weaponMoveHitPct(const WEAPON_STATS& psStats, int player);
+/// Its pause between shots, and a salvo's reload, while its droid moves, in percent
+WZ_DECL_PURE int weaponMoveFirePausePct(const WEAPON_STATS& psStats, int player);
 WZ_DECL_PURE int weaponDamage(const WEAPON_STATS& psStats, int player);
 WZ_DECL_PURE int weaponRadDamage(const WEAPON_STATS& psStats, int player);
 WZ_DECL_PURE int weaponPeriodicalDamage(const WEAPON_STATS& psStats, int player);

@@ -417,6 +417,13 @@ bool loadWeaponStats(WzConfig &ini)
 		psStats->base.periodicalDamageTime = ini.value("periodicalDamageTime", 0).toUInt();
 		psStats->base.periodicalDamage = ini.value("periodicalDamage", 0).toUInt();
 		psStats->base.periodicalDamageRadius = ini.value("periodicalDamageRadius", 0).toUInt();
+		psStats->base.fireOnMove = ini.value("fireOnMove", true).toBool() ? 1 : 0;
+		psStats->base.moveHitPct = ini.value("moveHitPct", 100).toUInt();
+		psStats->base.moveFirePausePct = ini.value("moveFirePausePct", 100).toUInt();
+		if (!psStats->base.fireOnMove && (ini.contains("moveHitPct") || ini.contains("moveFirePausePct")))
+		{
+			debug(LOG_INFO, "%s: moveHitPct and moveFirePausePct only apply to a weapon that can fire on the move (\"fireOnMove\")", list[i].toUtf8().c_str());
+		}
 		// multiply time stats
 		psStats->base.firePause *= WEAPON_TIME;
 		psStats->base.periodicalDamageTime *= WEAPON_TIME;
@@ -480,7 +487,6 @@ bool loadWeaponStats(WzConfig &ini)
 			psStats->pWaterHitGraphic = statsGetIMD(ini, psStats, "waterGfx");
 			psStats->pTrailGraphic = statsGetIMD(ini, psStats, "trailGfx");
 		}
-		psStats->fireOnMove = ini.value("fireOnMove", true).toBool();
 
 		//set the weapon class
 		if (!getWeaponClass(ini.value("weaponClass").toWzString(), &psStats->weaponClass))
@@ -1833,6 +1839,24 @@ int weaponReloadTime(const WEAPON_STATS& psStats, int player)
 {
 	ASSERT_PLAYER_OR_RETURN(0, player);
 	return psStats.upgrade[player].reloadTime;
+}
+
+bool weaponFiresOnMove(const WEAPON_STATS& psStats, int player)
+{
+	ASSERT_PLAYER_OR_RETURN(false, player);
+	return psStats.upgrade[player].fireOnMove != 0;
+}
+
+int weaponMoveHitPct(const WEAPON_STATS& psStats, int player)
+{
+	ASSERT_PLAYER_OR_RETURN(100, player);
+	return psStats.upgrade[player].moveHitPct;
+}
+
+int weaponMoveFirePausePct(const WEAPON_STATS& psStats, int player)
+{
+	ASSERT_PLAYER_OR_RETURN(100, player);
+	return psStats.upgrade[player].moveFirePausePct;
 }
 
 int weaponLongHit(const WEAPON_STATS& psStats, int player)

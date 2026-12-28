@@ -833,6 +833,9 @@ static void visitWeaponUpgrade(U &u, F &&f)
 	f("periodicalDamageRadius", u.periodicalDamageRadius);
 	f("periodicalDamageTime", u.periodicalDamageTime);
 	f("minimumDamage", u.minimumDamage);
+	f("fireOnMove", u.fireOnMove);
+	f("moveHitPct", u.moveHitPct);
+	f("moveFirePausePct", u.moveFirePausePct);
 }
 
 template<typename U, typename F>

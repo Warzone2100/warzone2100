@@ -921,7 +921,7 @@ void actionUpdateDroid(DROID *psDroid)
 					if (!psDroid->isVtol()
 					    && psDroid->asWeaps[i].nStat > 0
 					    && psWeapStats->rotate
-					    && psWeapStats->fireOnMove
+					    && weaponFiresOnMove(*psWeapStats, psDroid->player)
 						&& IS_TIME_TO_CHECK_FOR_NEW_TARGET(psDroid)
 						&& (secondaryGetState(psDroid, DSO_ATTACK_LEVEL) == DSS_ALEV_ALWAYS)
 					    && aiBestNearestTarget(psDroid, &psTemp, i) >= 0)
@@ -1437,7 +1437,7 @@ void actionUpdateDroid(DROID *psDroid)
 						if (!psDroid->isVtol() &&
 						    psDroid->psActionTarget[0]->type == OBJ_DROID &&
 						    ((DROID *)psDroid->psActionTarget[0])->droidType == DROID_PERSON &&
-						    psWeapStats->fireOnMove)
+						    weaponFiresOnMove(*psWeapStats, psDroid->player))
 						{
 							chaseBloke = true;
 						}

@@ -469,6 +469,9 @@ nlohmann::ordered_json componentToString(const COMPONENT_STATS *psStats, int pla
 			key["Hit chance"] = psWeap->upgrade[player].hitChance;
 			key["Short hit chance"] = psWeap->upgrade[player].shortHitChance;
 			key["Short range"] = psWeap->upgrade[player].shortRange;
+			key["Fire on move"] = psWeap->upgrade[player].fireOnMove;
+			key["Move hit percent"] = psWeap->upgrade[player].moveHitPct;
+			key["Move fire pause percent"] = psWeap->upgrade[player].moveFirePausePct;
 			break;
 		}
 	case COMP_NUMCOMPONENTS:

@@ -1834,7 +1834,7 @@ SDWORD moveCalcDroidSpeed(DROID *psDroid)
 		if (psDroid->asWeaps[0].nStat > 0 && psDroid->asWeaps[0].lastFired + FOM_MOVEPAUSE > gameTime)
 		{
 			psWStats = psDroid->getWeaponStats(0);
-			if (!psWStats->fireOnMove)
+			if (!weaponFiresOnMove(*psWStats, psDroid->player))
 			{
 				speed = 0;
 			}
