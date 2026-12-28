@@ -30,6 +30,9 @@
 #include "map.h"
 #include "game_world.h"
 
+#include <algorithm>
+#include <vector>
+
 // ------------------------------------------------------------------------------------
 #define FADE_IN_TIME	(GAME_TICKS_PER_SEC/10)
 #define	START_DIVIDE	(8)
@@ -46,38 +49,83 @@ inline float getTileIllumination(const MAPTILE *psTile)
 }
 
 // ------------------------------------------------------------------------------------
+/// The inputs of the tiles' target brightness, apart from the tiles (which should only change with a game update)
+struct TileLevelInputs
+{
+	const MAPTILE *tiles = nullptr;
+	int len = 0;
+	UDWORD time = 0;
+	unsigned player = 0;
+	bool seesAll = false;
+	PlayerMask alliance = 0;
+	PlayerMask uplinks = 0;
+
+	bool operator==(const TileLevelInputs &other) const
+	{
+		return tiles == other.tiles && len == other.len && time == other.time && player == other.player
+		       && seesAll == other.seesAll && alliance == other.alliance && uplinks == other.uplinks;
+	}
+};
+
+/// Returns whether the tile is still fading
+static inline bool updateTileLevel(MAPTILE *psTile, const TileLevelInputs &inputs, PlayerMask playermask, float increment)
+{
+	float maxLevel = getTileIllumination(psTile);
+
+	if (psTile->level > MIN_ILLUM || psTile->tileExploredBits & playermask)	// seen
+	{
+		// If we are not omniscient, and we are not seeing the tile, and none of our allies see the tile...
+		if (!inputs.seesAll && !(inputs.alliance & (inputs.uplinks | psTile->sensorBits)))
+		{
+			maxLevel /= 2;
+		}
+		if (psTile->level > maxLevel)
+		{
+			psTile->level = MAX(psTile->level - increment, maxLevel);
+		}
+		else if (psTile->level < maxLevel)
+		{
+			psTile->level = MIN(psTile->level + increment, maxLevel);
+		}
+		return psTile->level != maxLevel;
+	}
+	return false;
+}
+
 void	avUpdateTiles(WorldMapState& mapState)
 {
 	WZ_PROFILE_SCOPE(avUpdateTiles);
-	const int len = mapState.height * mapState.width;
-	const int playermask = 1 << selectedPlayer;
-	UDWORD i = 0;
-	float maxLevel, increment = graphicsTimeAdjustedIncrement(FADE_IN_TIME);	// call once per frame
-	MAPTILE *psTile;
+	static TileLevelInputs lastInputs;
+	static std::vector<uint32_t> fadingTiles;
 
-	PlayerMask playerAllianceBits = (selectedPlayer < MAX_PLAYER_SLOTS) ? alliancebits[selectedPlayer] : 0;
+	const float increment = graphicsTimeAdjustedIncrement(FADE_IN_TIME);	// call once per frame
+	const PlayerMask playermask = 1 << selectedPlayer;
+
+	TileLevelInputs inputs;
+	inputs.tiles = mapState.tiles.get();
+	inputs.len = mapState.height * mapState.width;
+	inputs.time = gameTime;
+	inputs.player = selectedPlayer;
+	inputs.seesAll = godMode;
+	inputs.alliance = (selectedPlayer < MAX_PLAYER_SLOTS) ? alliancebits[selectedPlayer] : 0;
+	inputs.uplinks = satuplinkbits;
+
+	if (inputs == lastInputs)
+	{
+		fadingTiles.erase(std::remove_if(fadingTiles.begin(), fadingTiles.end(), [&](uint32_t tile) {
+			return !updateTileLevel(&mapState.tiles[tile], inputs, playermask, increment);
+		}), fadingTiles.end());
+		return;
+	}
+	lastInputs = inputs;
 
 	/* Go through the tiles */
-	for (; i < len; i++)
+	fadingTiles.clear();
+	for (int i = 0; i < inputs.len; i++)
 	{
-		psTile = &mapState.tiles[i];
-		maxLevel = getTileIllumination(psTile);
-
-		if (psTile->level > MIN_ILLUM || psTile->tileExploredBits & playermask)	// seen
+		if (updateTileLevel(&mapState.tiles[i], inputs, playermask, increment))
 		{
-			// If we are not omniscient, and we are not seeing the tile, and none of our allies see the tile...
-			if (!godMode && !(playerAllianceBits & (satuplinkbits | psTile->sensorBits)))
-			{
-				maxLevel /= 2;
-			}
-			if (psTile->level > maxLevel)
-			{
-				psTile->level = MAX(psTile->level - increment, maxLevel);
-			}
-			else if (psTile->level < maxLevel)
-			{
-				psTile->level = MIN(psTile->level + increment, maxLevel);
-			}
+			fadingTiles.push_back(static_cast<uint32_t>(i));
 		}
 	}
 }
