@@ -237,7 +237,7 @@ static void recordShadowCascade(const gfx_api::RenderPassContext& passCtx)
 	const Vector3f cameraPos = toVector3f(fc.cameraPos);
 	if (getDrawTerrainShadows())
 	{
-		drawTerrainDepthOnly(fc.cascadeProj[cascadeIndex] * fc.cascadeView[cascadeIndex], fc.perspectiveViewMatrix);
+		drawTerrainDepthOnly(fc.cascadeProj[cascadeIndex] * fc.cascadeView[cascadeIndex], fc.perspectiveViewMatrix, getTheSun());
 	}
 	pie_DrawAllMeshes(fc.currentGameFrame, fc.cascadeProj[cascadeIndex], fc.cascadeView[cascadeIndex],
 		cameraPos, fc.shadowCascadesInfo, gfx_api::SceneLightingInputs::dummy(nullptr, contact_shadows::dummyLitTexture()), MeshDepthPassMode::ShadowMap);

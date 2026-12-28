@@ -142,12 +142,54 @@ static void testRandomBoxes()
 	std::printf("random boxes: %d visible, %d culled, %d kept with no sampled point in view\n", visible, culled, keptUnseen);
 }
 
+// A box must be kept if any point that it sweeps is in view
+static void testMovedBoxes()
+{
+	std::mt19937 rng(7654321);
+	std::uniform_real_distribution<float> unit(0.f, 1.f);
+	auto range = [&](float lo, float hi) { return lo + (hi - lo) * unit(rng); };
+
+	int visible = 0, onlyShadowVisible = 0, culled = 0, keptUnseen = 0;
+	for (int n = 0; n < 20000; n++)
+	{
+		const glm::mat4 view = glm::rotate(glm::mat4(1.f), range(-1.57f, -0.4f), glm::vec3(1.f, 0.f, 0.f)) // looking down
+			* glm::rotate(glm::mat4(1.f), range(0.f, 6.28f), glm::vec3(0.f, 1.f, 0.f))
+			* glm::translate(glm::mat4(1.f), glm::vec3(range(-6000.f, 6000.f), range(-5000.f, -1000.f), range(-6000.f, 6000.f)));
+		const glm::mat4 matrix = cameraProjection() * view;
+		const glm::vec3 lo(range(-6000.f, 6000.f), range(-100.f, 200.f), range(-6000.f, 6000.f));
+		const glm::vec3 size(range(100.f, 2100.f), range(50.f, 700.f), range(100.f, 2100.f));
+		const float height = lo.y + size.y + 100.f;
+		const glm::vec3 movement = glm::vec3(range(-3.f, 3.f), -1.f, range(-3.f, 3.f)) * height;
+
+		bool boxSeen = false, seen = false;
+		for (int i = 0; i < 400; i++)
+		{
+			const glm::vec3 point = lo + size * glm::vec3(unit(rng), unit(rng), unit(rng));
+			boxSeen = boxSeen || pointInClipVolume(matrix, point);
+			seen = seen || boxSeen || pointInClipVolume(matrix, point + movement * unit(rng));
+		}
+		const BoundingBox box = makeBox(lo, lo + size);
+		const bool outside = movedBoundingBoxOutsideClipVolume(matrix, box, movement);
+		CHECK(!(seen && outside), "box %d or its shadow has a point in view but was culled", n);
+		CHECK(!outside || boundingBoxOutsideClipVolume(matrix, box), "box %d was culled, but it isn't without its shadow", n);
+		CHECK(movedBoundingBoxOutsideClipVolume(matrix, box, glm::vec3(0.f)) == boundingBoxOutsideClipVolume(matrix, box), "box %d: not moving makes a difference", n);
+		visible += seen;
+		onlyShadowVisible += seen && !boxSeen;
+		culled += outside;
+		keptUnseen += !seen && !outside;
+	}
+	CHECK(visible > 1000 && onlyShadowVisible > 200 && culled > 1000, "the random boxes cover too little: %d visible, %d with only the shadow visible, %d culled", visible, onlyShadowVisible, culled);
+	CHECK(keptUnseen < culled / 3, "too many boxes that are out of view were kept: %d (%d culled)", keptUnseen, culled);
+	std::printf("moved boxes: %d visible (%d only by their shadow), %d culled, %d kept with no sampled point in view\n", visible, onlyShadowVisible, culled, keptUnseen);
+}
+
 int main()
 {
 	testEachPlane();
 	testNearHalfOfCascade();
 	testBoxAcrossEyePlane();
 	testRandomBoxes();
+	testMovedBoxes();
 	std::printf("%d checks, %d failures\n", checks, failures);
 	return failures == 0 ? 0 : 1;
 }

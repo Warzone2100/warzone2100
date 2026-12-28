@@ -152,16 +152,16 @@ bool boundsOverlapClipRegion(const ClipSpaceBounds& bounds, float x0, float x1, 
 	return true;
 }
 
-bool boundingBoxOutsideClipVolume(const glm::mat4& worldViewProjectionMatrix, const BoundingBox& worldSpaceBoundingBox)
+/// One bit per clip plane that all corners of the box are outside of
+static unsigned planesWithBoxOutside(const glm::mat4& worldViewProjectionMatrix, const BoundingBox& worldSpaceBoundingBox, const glm::vec3& offset, unsigned outsideAll)
 {
-	unsigned outsideAll = 0x3F; // one bit per clip plane
-	for (int corner = 0; corner < 8; ++corner)
+	for (int corner = 0; corner < 8 && outsideAll != 0; ++corner)
 	{
 		const glm::vec3 position(
 			(corner & 1) ? worldSpaceBoundingBox.maximum.x : worldSpaceBoundingBox.minimum.x,
 			(corner & 2) ? worldSpaceBoundingBox.maximum.y : worldSpaceBoundingBox.minimum.y,
 			(corner & 4) ? worldSpaceBoundingBox.maximum.z : worldSpaceBoundingBox.minimum.z);
-		const glm::vec4 p = worldViewProjectionMatrix * glm::vec4(position, 1.f);
+		const glm::vec4 p = worldViewProjectionMatrix * glm::vec4(position + offset, 1.f);
 		unsigned outside = 0;
 		outside |= (p.x < -p.w) ? 0x01 : 0;
 		outside |= (p.x > p.w) ? 0x02 : 0;
@@ -170,10 +170,19 @@ bool boundingBoxOutsideClipVolume(const glm::mat4& worldViewProjectionMatrix, co
 		outside |= (p.z < -p.w) ? 0x10 : 0;
 		outside |= (p.z > p.w) ? 0x20 : 0;
 		outsideAll &= outside;
-		if (outsideAll == 0)
-		{
-			return false;
-		}
 	}
-	return true;
+	return outsideAll;
+}
+
+bool boundingBoxOutsideClipVolume(const glm::mat4& worldViewProjectionMatrix, const BoundingBox& worldSpaceBoundingBox)
+{
+	return planesWithBoxOutside(worldViewProjectionMatrix, worldSpaceBoundingBox, glm::vec3(0.f), 0x3F) != 0;
+}
+
+bool movedBoundingBoxOutsideClipVolume(const glm::mat4& worldViewProjectionMatrix, const BoundingBox& worldSpaceBoundingBox, const glm::vec3& movement)
+{
+	// The swept volume is the convex hull of the box before and after the movement
+	unsigned outsideAll = planesWithBoxOutside(worldViewProjectionMatrix, worldSpaceBoundingBox, glm::vec3(0.f), 0x3F);
+	outsideAll = planesWithBoxOutside(worldViewProjectionMatrix, worldSpaceBoundingBox, movement, outsideAll);
+	return outsideAll != 0;
 }

@@ -52,10 +52,11 @@ namespace gfx_api
 }
 
 void perFrameTerrainUpdates(WorldMapState& mapState, const LightMap& lightData);
-// tessCameraMVP: the MAIN camera's MVP for this frame
+// cameraMVP: the MAIN camera's MVP for this frame
 // under the hardware tessellation strategy, every pass must derive tessellation factors from the
 // same camera or the passes rasterize different terrain geometry
-void drawTerrainDepthOnly(const glm::mat4 &mvp, const glm::mat4 &tessCameraMVP);
+// sunDirection: the direction that the light travels in
+void drawTerrainDepthOnly(const glm::mat4 &mvp, const glm::mat4 &cameraMVP, const Vector3f &sunDirection);
 /// Opaque terrain depth + view-space normals for the SSAO / deferred-fog scene prepass.
 void drawTerrainDepthNormalPrepass(const glm::mat4& modelViewProjection, const glm::mat4& view);
 /// Opaque terrain depth alone, for a prepass with no normals attachment (PrepassNeed::Normals absent).

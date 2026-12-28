@@ -247,16 +247,50 @@ static void batchDrawElements(GLsizei count, GLuint offset)
 	drawElementsBatchActive = true;
 }
 
+/// Finds the terrain that a shadow map can skip, because neither it nor its shadow is in the main camera's view
+struct VisibleShadows
+{
+	glm::mat4 cameraMVP = glm::mat4(1.f);
+	glm::vec4 fall = glm::vec4(0.f); ///< xz: shadow offset per unit of height, y: lowest terrain, w: 0 to skip nothing
+
+	bool reachedFrom(const BoundingBox &bounds) const
+	{
+		if (fall.w == 0.f)
+		{
+			return true;
+		}
+		const float height = std::max(bounds.maximum.y - fall.y, 0.f);
+		return !movedBoundingBoxOutsideClipVolume(cameraMVP, bounds, glm::vec3(fall.x, -1.f, fall.z) * height);
+	}
+};
+
+static float lowestTerrain = 0.f; ///< Of the sectors that are drawn this frame
+
+static VisibleShadows findVisibleShadows(const glm::mat4 &cameraMVP, const Vector3f &sunDirection)
+{
+	VisibleShadows result;
+	// Slightly larger than the view, because shadow edges are blurred
+	result.cameraMVP = glm::scale(glm::vec3(1.f / 1.05f, 1.f / 1.05f, 1.f)) * cameraMVP;
+	const Vector3f direction = glm::normalize(sunDirection);
+	// Shadows can be of any length when the sun is very low
+	if (direction.y < -0.1f)
+	{
+		result.fall = glm::vec4(direction.x / -direction.y, lowestTerrain, direction.z / -direction.y, 1.f);
+	}
+	return result;
+}
+
 /// Draw an index range of every sector in view of ModelViewProjection (the light's, for a shadow cascade)
 template<typename PSO>
 static void drawSectors(const glm::mat4 &ModelViewProjection,
                         int Sector::*indexSize, int Sector::*indexOffset,
-                        BoundingBox Sector::*bounds = &Sector::bounds)
+                        BoundingBox Sector::*bounds = &Sector::bounds, const VisibleShadows *shadows = nullptr)
 {
 	for (int i = 0; i < xSectors * ySectors; i++)
 	{
 		const Sector& sector = sectors[i];
-		if (sector.draw && sector.*indexSize > 0 && !boundingBoxOutsideClipVolume(ModelViewProjection, sector.*bounds))
+		if (sector.draw && sector.*indexSize > 0 && !boundingBoxOutsideClipVolume(ModelViewProjection, sector.*bounds)
+		    && (shadows == nullptr || shadows->reachedFrom(sector.*bounds)))
 		{
 			batchDrawElements<PSO>(sector.*indexSize, sector.*indexOffset);
 		}
@@ -1985,6 +2019,16 @@ static void cullTerrain(WorldMapState& mapState)
 			}
 		}
 	}
+
+	float lowest = std::numeric_limits<float>::max();
+	for (int i = 0; i < xSectors * ySectors; i++)
+	{
+		if (sectors[i].draw)
+		{
+			lowest = std::min(lowest, sectors[i].bounds.minimum.y);
+		}
+	}
+	lowestTerrain = lowest;
 }
 
 /// Near-camera tessellation level for the Terrain Detail setting
@@ -2031,7 +2075,7 @@ static void drawDepthOnly(const glm::mat4 &ModelViewProjection, const glm::vec4 
 	gfx_api::context::get().unbind_index_buffer(*geometryIndexVBO);
 }
 
-static void drawDepthOnlyForDepthMapTess(const glm::mat4 &ModelViewProjection, const glm::mat4 &tessCameraMVP)
+static void drawDepthOnlyForDepthMapTess(const glm::mat4 &ModelViewProjection, const glm::mat4 &tessCameraMVP, const VisibleShadows &visibleShadows)
 {
 	if (!terrainDecalVBO || !terrainPatchIndexVBO)
 	{
@@ -2046,16 +2090,16 @@ static void drawDepthOnlyForDepthMapTess(const glm::mat4 &ModelViewProjection, c
 	terrainTessParams() });
 	gfx_api::context::get().bind_index_buffer(*terrainPatchIndexVBO, gfx_api::index_type::u32);
 
-	drawSectors<gfx_api::TerrainDepthOnlyForDepthMapTess>(ModelViewProjection, &Sector::patchIndexSize, &Sector::patchIndexOffset);
+	drawSectors<gfx_api::TerrainDepthOnlyForDepthMapTess>(ModelViewProjection, &Sector::patchIndexSize, &Sector::patchIndexOffset, &Sector::bounds, &visibleShadows);
 	gfx_api::TerrainDepthOnlyForDepthMapTess::get().unbind_vertex_buffers(terrainDecalVBO);
 	gfx_api::context::get().unbind_index_buffer(*terrainPatchIndexVBO);
 }
 
-static void drawDepthOnlyForDepthMap(const glm::mat4 &ModelViewProjection, const glm::mat4 &tessCameraMVP, const glm::vec4 &paramsXLight, const glm::vec4 &paramsYLight, bool withOffset)
+static void drawDepthOnlyForDepthMap(const glm::mat4 &ModelViewProjection, const glm::mat4 &tessCameraMVP, const VisibleShadows &visibleShadows, const glm::vec4 &paramsXLight, const glm::vec4 &paramsYLight, bool withOffset)
 {
 	if (terrainMeshStrategy == TerrainMeshStrategy::HardwareTess)
 	{
-		drawDepthOnlyForDepthMapTess(ModelViewProjection, tessCameraMVP);
+		drawDepthOnlyForDepthMapTess(ModelViewProjection, tessCameraMVP, visibleShadows);
 		return;
 	}
 
@@ -2073,7 +2117,7 @@ static void drawDepthOnlyForDepthMap(const glm::mat4 &ModelViewProjection, const
 //		gfx_api::context::get().set_polygon_offset(0.1f, 1.f);
 //	}
 
-	drawSectors<gfx_api::TerrainDepthOnlyForDepthMap>(ModelViewProjection, &Sector::geometryIndexSize, &Sector::geometryIndexOffset);
+	drawSectors<gfx_api::TerrainDepthOnlyForDepthMap>(ModelViewProjection, &Sector::geometryIndexSize, &Sector::geometryIndexOffset, &Sector::bounds, &visibleShadows);
 //	if (withOffset)
 //	{
 //		gfx_api::context::get().set_polygon_offset(0.f, 0.f);
@@ -2234,9 +2278,9 @@ const glm::mat4& getModelUVLightmapMatrix()
 	return lightmapValues.ModelUVLightmap;
 }
 
-void drawTerrainDepthOnly(const glm::mat4 &mvp, const glm::mat4 &tessCameraMVP)
+void drawTerrainDepthOnly(const glm::mat4 &mvp, const glm::mat4 &cameraMVP, const Vector3f &sunDirection)
 {
-	drawDepthOnlyForDepthMap(mvp, tessCameraMVP, lightmapValues.paramsXLight, lightmapValues.paramsYLight, false);
+	drawDepthOnlyForDepthMap(mvp, cameraMVP, findVisibleShadows(cameraMVP, sunDirection), lightmapValues.paramsXLight, lightmapValues.paramsYLight, false);
 }
 
 // Shared body for the terrain scene-prepass draw.
