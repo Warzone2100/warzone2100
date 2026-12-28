@@ -87,6 +87,19 @@ float wz_edgeTessFactor(vec3 cornerA, vec3 cornerB, mat4 factorMVP, float viewpo
 	return wz_snapTessFactor(clamp(pixels / WZ_TESS_TARGET_PIXELS, 1.0, maxLevel));
 }
 
+// One bit per clip plane that p is outside of. A margin above 1 widens the sides.
+int wz_planesOutside(vec4 p, float margin)
+{
+	int outcode = 0;
+	if (p.x < -p.w * margin) { outcode |= 1; }
+	if (p.x >  p.w * margin) { outcode |= 2; }
+	if (p.y < -p.w * margin) { outcode |= 4; }
+	if (p.y >  p.w * margin) { outcode |= 8; }
+	if (p.z < -p.w) { outcode |= 16; }
+	if (p.z >  p.w) { outcode |= 32; }
+	return outcode;
+}
+
 // Conservative whole-patch frustum test in the pass's own clip space. Corners
 // are inflated outward from the patch center (covers the horizontal outline
 // warp) and tested at two vertical extremes (covers the true surface's
@@ -101,19 +114,34 @@ bool wz_patchOutsideFrustum(mat4 passMVP, vec3 c00, vec3 c10, vec3 c11, vec3 c01
 		c.xz = center.xz + (c.xz - center.xz) * 1.75;
 		for (int j = 0; j < 2; j++)
 		{
-			vec4 p = passMVP * vec4(c.x, c.y + ((j == 0) ? -80.0 : 80.0), c.z, 1.0);
-			int outcode = 0;
-			if (p.x < -p.w) { outcode |= 1; }
-			if (p.x >  p.w) { outcode |= 2; }
-			if (p.y < -p.w) { outcode |= 4; }
-			if (p.y >  p.w) { outcode |= 8; }
-			if (p.z < -p.w) { outcode |= 16; }
-			if (p.z >  p.w) { outcode |= 32; }
-			outsideAll &= outcode;
+			outsideAll &= wz_planesOutside(passMVP * vec4(c.x, c.y + ((j == 0) ? -80.0 : 80.0), c.z, 1.0), 1.0);
 			if (outsideAll == 0) { return false; }
 		}
 	}
 	return outsideAll != 0;
+}
+
+// True if neither the patch nor its shadow can be in the main camera's view.
+// shadowFall is VisibleShadows::fall in terrain.cpp.
+bool wz_patchShadowOutsideView(mat4 cameraMVP, vec4 shadowFall, vec3 c00, vec3 c10, vec3 c11, vec3 c01)
+{
+	if (shadowFall.w == 0.0) { return false; }
+	const float margin = 1.05; // shadow edges are blurred
+	vec3 center = (c00 + c10 + c11 + c01) * 0.25;
+	int outsideAll = 0x3F;
+	for (int i = 0; i < 4; i++)
+	{
+		vec3 c = (i == 0) ? c00 : (i == 1) ? c10 : (i == 2) ? c11 : c01;
+		c.xz = center.xz + (c.xz - center.xz) * 1.75; // as in wz_patchOutsideFrustum()
+		float top = c.y + 80.0;
+		float bottom = min(shadowFall.y, c.y - 80.0);
+		outsideAll &= wz_planesOutside(cameraMVP * vec4(c.x, top, c.z, 1.0), margin);
+		outsideAll &= wz_planesOutside(cameraMVP * vec4(c.x, bottom, c.z, 1.0), margin);
+		vec2 fallen = c.xz + shadowFall.xz * (top - bottom);
+		outsideAll &= wz_planesOutside(cameraMVP * vec4(fallen.x, bottom, fallen.y, 1.0), margin);
+		if (outsideAll == 0) { return false; }
+	}
+	return true;
 }
 
 // Compute the patch's tessellation levels. passMVP is the pass's own
