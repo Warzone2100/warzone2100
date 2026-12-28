@@ -65,6 +65,7 @@
 #include "titleui/mainmenu.h"
 #include "titleui/menu/menuskin.h"
 
+#include <cmath>
 #include <type_traits>
 
 #include "3rdparty/INIReaderWriter.h"
@@ -1106,9 +1107,9 @@ bool saveConfig()
 
 	// //////////////////////////
 	// voicevol, fxvol and cdvol
-	iniSetInteger("voicevol", (int)(sound_GetUIVolume() * 100.0));
-	iniSetInteger("fxvol", (int)(sound_GetEffectsVolume() * 100.0));
-	iniSetInteger("cdvol", (int)(sound_GetMusicVolume() * 100.0));
+	iniSetInteger("voicevol", static_cast<int>(std::lround(sound_GetUIVolume() * 100.0)));
+	iniSetInteger("fxvol", static_cast<int>(std::lround(sound_GetEffectsVolume() * 100.0)));
+	iniSetInteger("cdvol", static_cast<int>(std::lround(sound_GetMusicVolume() * 100.0)));
 	iniSetBool("music_enabled", war_GetMusicEnabled());
 	iniSetInteger("hrtf", static_cast<typename std::underlying_type<HRTFMode>::type>(war_GetHRTFMode()));
 	iniSetInteger("mapZoom", war_GetMapZoom());

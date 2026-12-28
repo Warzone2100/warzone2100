@@ -36,6 +36,8 @@
 #include "../../musicmanager.h"
 #include "../../screens/ingameopscreen.h"
 
+#include <cmath>
+
 // MARK: -
 
 OptionInfo::AvailabilityResult HRTFSupported(const OptionInfo&)
@@ -76,7 +78,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 	{
 		auto optionInfo = OptionInfo("audio.voiceVol", N_("Voice Volume"), N_("The volume level used for intel messages, research messages, video sequences, and other audio cues."));
 		auto valueChanger = OptionsSlider::make(0, AUDIO_VOL_MAX, 1,
-			[]() { return static_cast<int32_t>(sound_GetUIVolume() * 100.0f); },
+			[]() { return static_cast<int32_t>(std::lround(sound_GetUIVolume() * 100.0f)); },
 			[](int32_t newValue) {
 				sound_SetUIVolume((float)newValue / 100.0f);
 			}, false
@@ -86,7 +88,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 	{
 		auto optionInfo = OptionInfo("audio.fxVol", N_("FX Volume"), N_("The volume level used for in-game sound effects."));
 		auto valueChanger = OptionsSlider::make(0, AUDIO_VOL_MAX, 1,
-			[]() { return static_cast<int32_t>(sound_GetEffectsVolume() * 100.0f); },
+			[]() { return static_cast<int32_t>(std::lround(sound_GetEffectsVolume() * 100.0f)); },
 			[](int32_t newValue) {
 				sound_SetEffectsVolume((float)newValue / 100.0f);
 			}, false
@@ -96,7 +98,7 @@ std::shared_ptr<OptionsForm> makeAudioOptionsForm()
 	{
 		auto optionInfo = OptionInfo("audio.musicVol", N_("Music Volume"), N_("The volume level used for music."));
 		auto valueChanger = OptionsSlider::make(0, AUDIO_VOL_MAX, 1,
-			[]() { return static_cast<int32_t>(sound_GetMusicVolume() * 100.0f); },
+			[]() { return static_cast<int32_t>(std::lround(sound_GetMusicVolume() * 100.0f)); },
 			[](int32_t newValue) {
 				sound_SetMusicVolume((float)newValue / 100.0f);
 			}, false
