@@ -32,6 +32,7 @@ using json = nlohmann::json;
 #include "lib/framework/frame.h"
 #include "lib/framework/file.h"
 #include "lib/framework/physfs_ext.h"
+#include "lib/framework/waitlog.h"
 #include "lib/framework/wzapp.h"
 #include "lib/framework/wzstring.h"
 #include "urlhelpers.h"
@@ -45,6 +46,8 @@ using json = nlohmann::json;
 #include <re2/re2.h>
 
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
 
 #if defined(__GNUC__) && !defined(__INTEL_COMPILER) && !defined(__clang__) && ((4 < __GNUC__) || ((4 == __GNUC__) && (7 <= __GNUC_MINOR__)))
 # pragma GCC diagnostic push
@@ -1078,10 +1081,39 @@ static void fetchLatestData(const std::vector<std::string> &updateDataUrls, cons
 	});
 }
 
+static std::mutex startupThreadsMutex;
+static std::condition_variable startupThreadsDone;
+static size_t startupThreadsRunning = 0;
+
+static void startupThreadFinished()
+{
+	const std::lock_guard<std::mutex> lock(startupThreadsMutex);
+	--startupThreadsRunning;
+	startupThreadsDone.notify_all();
+}
+
+static void launchStartupThread(int (*threadFunc)(void *), const char *name)
+{
+	{
+		const std::lock_guard<std::mutex> lock(startupThreadsMutex);
+		++startupThreadsRunning;
+	}
+	WZ_THREAD *thread = wzThreadCreate(threadFunc, nullptr, name);
+	if (thread == nullptr)
+	{
+		debug(LOG_ERROR, "Failed to create thread: %s", name);
+		startupThreadFinished();
+		return;
+	}
+	wzThreadStart(thread);
+	wzThreadDetach(thread);
+}
+
 /** This runs in a separate thread */
 static int updateManagerThreadFunc(void *)
 {
 	WzUpdateManager::initUpdateCheck();
+	startupThreadFinished();
 	return 0;
 }
 
@@ -1089,6 +1121,7 @@ static int updateManagerThreadFunc(void *)
 static int compatManagerThreadFunc(void *)
 {
 	WzCompatCheckManager::initCompatCheck();
+	startupThreadFinished();
 	return 0;
 }
 
@@ -1104,18 +1137,16 @@ void WzInfoManager::initialize()
 		}
 	}
 
-	WZ_THREAD* updateManagerThread = wzThreadCreate(updateManagerThreadFunc, nullptr, "updateManager");
-	wzThreadStart(updateManagerThread);
-	wzThreadDetach(updateManagerThread);
-
-	WZ_THREAD* compatManagerThread = wzThreadCreate(compatManagerThreadFunc, nullptr, "compatManager");
-	wzThreadStart(compatManagerThread);
-	wzThreadDetach(compatManagerThread);
+	launchStartupThread(updateManagerThreadFunc, "updateManager");
+	launchStartupThread(compatManagerThreadFunc, "compatManager");
 }
 
 void WzInfoManager::shutdown()
 {
-	/* currently, no-op */
+	// They use PhysFS, so they must finish before PHYSFS_deinit()
+	WaitLog waitLog("the update check threads");
+	std::unique_lock<std::mutex> lock(startupThreadsMutex);
+	startupThreadsDone.wait(lock, []() { return startupThreadsRunning == 0; });
 }
 
 // Get the compat check results
