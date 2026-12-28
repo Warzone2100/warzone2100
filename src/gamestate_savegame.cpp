@@ -296,7 +296,7 @@ nlohmann::ordered_json writeSetupHeader(SaveType saveType)
 	{
 		jlevel["campaignDifficulty"] = static_cast<uint8_t>(getDifficultyLevel());
 	}
-	// The settings file whose scripts a --skirmish test or --autohost game was started with (loadMultiScripts)
+	// The settings file whose scripts a challenge, --skirmish test or --autohost game was started with (loadMultiScripts)
 	if (!getLaunchScriptsIni().isEmpty())
 	{
 		jlevel["launchScriptsIni"] = getLaunchScriptsIni().toUtf8();
