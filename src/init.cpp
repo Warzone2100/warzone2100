@@ -1523,6 +1523,34 @@ bool stageOneInitialise()
 }
 
 
+void restoreMenuModsAndLevelList()
+{
+	// Two separate reasons the level list must be rebuilt:
+	// 1. Loading a campaign save rebuilds it with only campaign levels, so the multiplayer maps are simply not present
+	// 2. Mods may supply their own levels, which aren't present after the mod is gone
+	bool needsLevReload = isLevelListCampaignOnly()
+		|| ((hasOverrideMods() || hasCampaignMods()) && (game.type == LEVEL_TYPE::CAMPAIGN));
+	clearOverrideMods();
+	clearCampaignMods();
+	clearCamTweakOptions();
+
+	// Use mod_multiplay as the default (campaign might have set it to mod_singleplayer)
+	rebuildSearchPath(mod_multiplay, true);
+
+	if (needsLevReload)
+	{
+		// Clear & reload level list
+		levShutDown();
+		levInitialise();
+		pal_Init(); // Update palettes.
+		if (!buildMapList(false))
+		{
+			debug(LOG_FATAL, "Failed to rebuild map / level list?");
+		}
+	}
+}
+
+
 /******************************************************************************/
 /*                       Shutdown after data is released                      */
 
@@ -1578,29 +1606,7 @@ bool stageOneShutDown()
 	modelShutdown();
 	pie_TexShutDown();
 
-	// Two separate reasons the level list must be rebuilt:
-	// 1. Loading a campaign save rebuilds it with only campaign levels, so the multiplayer maps are simply not present
-	// 2. Mods may supply their own levels, which aren't present after the mod is gone
-	bool needsLevReload = isLevelListCampaignOnly()
-		|| ((hasOverrideMods() || hasCampaignMods()) && (game.type == LEVEL_TYPE::CAMPAIGN));
-	clearOverrideMods();
-	clearCampaignMods();
-	clearCamTweakOptions();
-
-	// Use mod_multiplay as the default (campaign might have set it to mod_singleplayer)
-	rebuildSearchPath(mod_multiplay, true);
-
-	if (needsLevReload)
-	{
-		// Clear & reload level list
-		levShutDown();
-		levInitialise();
-		pal_Init(); // Update palettes.
-		if (!buildMapList(false))
-		{
-			debug(LOG_FATAL, "Failed to rebuild map / level list?");
-		}
-	}
+	restoreMenuModsAndLevelList();
 
 	clearSpecialInMemoryMap();
 

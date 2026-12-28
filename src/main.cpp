@@ -1220,6 +1220,12 @@ static void stopGameLoop(bool onWzShutdown)
 			{
 				debug(LOG_ERROR, "levReleaseAll failed!");
 			}
+			if (isLevelListCampaignOnly() || hasOverrideMods())
+			{
+				// A savegame's mods and level list are set before its level loads, and levReleaseAll() only restores
+				// them if there was a level to release, so a failed load leaves them set
+				restoreMenuModsAndLevelList();
+			}
 			for (auto& player : NetPlay.players)
 			{
 				player.resetAll();
