@@ -117,6 +117,7 @@ struct Sector
 	int patchIndexOffset = 0; ///< The point in the patch index VBO where our patches start (HardwareTess strategy)
 	int patchIndexSize = 0;   ///< The size of our patch indices (HardwareTess strategy)
 	BoundingBox bounds = {};  ///< Bounds of this sector's terrain and water
+	BoundingBox waterBounds = {}; ///< Bounds of this sector's water (empty if it has none)
 	bool draw;               ///< Do we draw this sector this frame?
 	bool dirty;              ///< Do we need to update the geometry for this sector?
 };
@@ -249,12 +250,13 @@ static void batchDrawElements(GLsizei count, GLuint offset)
 /// Draw an index range of every sector in view of ModelViewProjection (the light's, for a shadow cascade)
 template<typename PSO>
 static void drawSectors(const glm::mat4 &ModelViewProjection,
-                        int Sector::*indexSize, int Sector::*indexOffset)
+                        int Sector::*indexSize, int Sector::*indexOffset,
+                        BoundingBox Sector::*bounds = &Sector::bounds)
 {
 	for (int i = 0; i < xSectors * ySectors; i++)
 	{
 		const Sector& sector = sectors[i];
-		if (sector.draw && sector.*indexSize > 0 && !boundingBoxOutsideClipVolume(ModelViewProjection, sector.bounds))
+		if (sector.draw && sector.*indexSize > 0 && !boundingBoxOutsideClipVolume(ModelViewProjection, sector.*bounds))
 		{
 			batchDrawElements<PSO>(sector.*indexSize, sector.*indexOffset);
 		}
@@ -513,6 +515,13 @@ static void setSectorGeometry(const WorldMapState& mapState, int sx, int sy,
 	}
 }
 
+static BoundingBox makeSectorBox(glm::vec3 minimum, glm::vec3 maximum)
+{
+	// The cliff and shore fillets of hardware tessellation can reach a few units beyond the vertices
+	const glm::vec3 margin(TILE_UNITS / 2);
+	return {minimum - margin, maximum + margin};
+}
+
 static BoundingBox calcSectorBounds(const TerrainVertex *geometry, int geometrySize, const WaterVertex *water, int waterSize)
 {
 	glm::vec3 minimum(std::numeric_limits<float>::max());
@@ -527,10 +536,47 @@ static BoundingBox calcSectorBounds(const TerrainVertex *geometry, int geometryS
 		minimum = glm::min(minimum, glm::vec3(water[i]));
 		maximum = glm::max(maximum, glm::vec3(water[i]));
 	}
+	return makeSectorBox(minimum, maximum);
+}
 
-	// The cliff and shore fillets of hardware tessellation can reach a few units beyond the vertices
-	const glm::vec3 margin(TILE_UNITS / 2);
-	return {minimum - margin, maximum + margin};
+/// The water vertices cover the whole sector, but only those of water tiles are drawn
+static BoundingBox calcSectorWaterBounds(WorldMapState& mapState, int sx, int sy, const WaterVertex *water)
+{
+	glm::vec3 minimum(std::numeric_limits<float>::max());
+	glm::vec3 maximum(std::numeric_limits<float>::lowest());
+	bool anyWater = false;
+
+	// The vertex layout of setSectorGeometry(), where the basic mesh has a center vertex after each corner
+	const bool subdivided = terrainSubdivision > 1;
+	const int N = subdivided ? terrainSubdivision : 1;
+	const int perCorner = subdivided ? 1 : 2;
+	const int gridStride = sectorSize * N + 1;
+	for (int i = 0; i < sectorSize; i++)
+	{
+		for (int j = 0; j < sectorSize; j++)
+		{
+			const int x = sx * sectorSize + i;
+			const int y = sy * sectorSize + j;
+			if (x >= mapState.width || y >= mapState.height || !isWater(mapState, x, y))
+			{
+				continue;
+			}
+			anyWater = true;
+			for (int a = 0; a <= N; a++)
+			{
+				for (int b = 0; b <= N; b++)
+				{
+					const int corner = ((i * N + a) * gridStride + (j * N + b)) * perCorner;
+					for (int v = corner; v < corner + perCorner; v++)
+					{
+						minimum = glm::min(minimum, glm::vec3(water[v]));
+						maximum = glm::max(maximum, glm::vec3(water[v]));
+					}
+				}
+			}
+		}
+	}
+	return anyWater ? makeSectorBox(minimum, maximum) : BoundingBox{};
 }
 
 /// Decal/ground info for one tile, shared by the legacy and subdivided builders
@@ -833,6 +879,7 @@ static void updateSectorGeometry(WorldMapState& mapState, int x, int y)
 	ASSERT(geometrySize == sectors[x * ySectors + y].geometrySize, "something went seriously wrong updating the terrain");
 	ASSERT(waterSize    == sectors[x * ySectors + y].waterSize   , "something went seriously wrong updating the terrain");
 	sectors[x * ySectors + y].bounds = calcSectorBounds(geometry, geometrySize, water, waterSize);
+	sectors[x * ySectors + y].waterBounds = calcSectorWaterBounds(mapState, x, y, water);
 
 	if (geometryVBO) // absent under HardwareTess (the shadow pass draws tessellated patches and the color pass writes depth)
 	{
@@ -1487,6 +1534,7 @@ bool initTerrain(WorldMapState& mapState)
 			sectors[x * ySectors + y].bounds = calcSectorBounds(
 				&geometry[sectors[x * ySectors + y].geometryOffset], sectors[x * ySectors + y].geometrySize,
 				&water[sectors[x * ySectors + y].waterOffset], sectors[x * ySectors + y].waterSize);
+			sectors[x * ySectors + y].waterBounds = calcSectorWaterBounds(mapState, x, y, &water[sectors[x * ySectors + y].waterOffset]);
 			// and do the index buffers
 			sectors[x * ySectors + y].geometryIndexOffset = geometryIndexSize;
 			sectors[x * ySectors + y].geometryIndexSize = 0;
@@ -2271,7 +2319,7 @@ static void drawWaterScenePrepassImpl(const glm::mat4& projection, const glm::ma
 	PSO::get().template set_uniforms_at<0>(uniforms);
 	gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-	drawSectors<PSO>(mvp, &Sector::waterIndexSize, &Sector::waterIndexOffset);
+	drawSectors<PSO>(mvp, &Sector::waterIndexSize, &Sector::waterIndexOffset, &Sector::waterBounds);
 	PSO::get().unbind_vertex_buffers(waterVBO);
 	gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
 }
@@ -2298,7 +2346,7 @@ void drawWaterDepthNormalPrepass(const glm::mat4& projection, const glm::mat4& v
 		});
 		gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-		drawSectors<gfx_api::WaterDepthPrepassBump>(mvp, &Sector::waterIndexSize, &Sector::waterIndexOffset);
+		drawSectors<gfx_api::WaterDepthPrepassBump>(mvp, &Sector::waterIndexSize, &Sector::waterIndexOffset, &Sector::waterBounds);
 		gfx_api::WaterDepthPrepassBump::get().unbind_vertex_buffers(waterVBO);
 		gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
 		return;
@@ -2380,7 +2428,7 @@ void drawWaterNormalImpl(const glm::mat4 &ModelViewProjection, const Vector3f &c
 
 	gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-	drawSectors<PSO>(ModelViewProjection, &Sector::waterIndexSize, &Sector::waterIndexOffset);
+	drawSectors<PSO>(ModelViewProjection, &Sector::waterIndexSize, &Sector::waterIndexOffset, &Sector::waterBounds);
 	PSO::get().unbind_vertex_buffers(waterVBO);
 	gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
 
@@ -2431,7 +2479,7 @@ void drawWaterHighImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& vi
 
 	gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-	drawSectors<PSO>(ModelViewProjection, &Sector::waterIndexSize, &Sector::waterIndexOffset);
+	drawSectors<PSO>(ModelViewProjection, &Sector::waterIndexSize, &Sector::waterIndexOffset, &Sector::waterBounds);
 	PSO::get().unbind_vertex_buffers(waterVBO);
 	gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
 
@@ -2472,7 +2520,7 @@ void drawWaterClassic(const glm::mat4 &ModelViewProjection, const glm::mat4 &Mod
 
 	gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-	drawSectors<gfx_api::WaterClassicPSO>(ModelViewProjection, &Sector::waterIndexSize, &Sector::waterIndexOffset);
+	drawSectors<gfx_api::WaterClassicPSO>(ModelViewProjection, &Sector::waterIndexSize, &Sector::waterIndexOffset, &Sector::waterBounds);
 	gfx_api::WaterClassicPSO::get().unbind_vertex_buffers(waterVBO);
 	gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
 
