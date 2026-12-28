@@ -993,6 +993,17 @@ float structureCompletionProgress(const STRUCTURE & structure)
 	return MIN(1, structure.currentBuildPts / (float)structureBuildPointsToCompletion(structure));
 }
 
+/// Scales value by the completion progress, rounding down (integer-only, for use in the synchronized game state)
+static uint32_t scaleByCompletionProgress(const STRUCTURE &structure, uint32_t value)
+{
+	const uint32_t requiredBuildPts = structureBuildPointsToCompletion(structure);
+	if (structure.currentBuildPts >= requiredBuildPts)
+	{
+		return value;
+	}
+	return static_cast<uint32_t>(static_cast<uint64_t>(value) * structure.currentBuildPts / requiredBuildPts);
+}
+
 /// Add buildPoints to the structures currentBuildPts, due to construction work by the droid
 /// Also can deconstruct (demolish) a building if passed negative buildpoints
 void structureBuild(GameWorld& world, STRUCTURE *psStruct, DROID *psDroid, int buildPoints, int buildRate)
@@ -4935,7 +4946,7 @@ bool destroyStruct(STRUCTURE *psDel, unsigned impactTime, GameWorld& world, cons
 	unsigned burnDuration = bMinor ? burnDurationWall : bDerrick ? burnDurationOilWell : burnDurationOther;
 	if (psDel->status == SS_BEING_BUILT)
 	{
-		burnDuration = static_cast<unsigned>(burnDuration * structureCompletionProgress(*psDel));
+		burnDuration = scaleByCompletionProgress(*psDel, burnDuration);
 	}
 
 	/* Only add if visible */
@@ -6130,7 +6141,7 @@ unsigned structureBodyBuilt(const STRUCTURE *psStructure)
 	{
 		// Calculate the body points the structure would have, if not damaged.
 		unsigned unbuiltBody = (maxBody + 9) / 10;  // See droidStartBuild() in droid.cpp.
-		unsigned deltaBody = static_cast<unsigned>(maxBody * 9 * structureCompletionProgress(*psStructure) / 10);  // See structureBuild() in structure.cpp.
+		unsigned deltaBody = scaleByCompletionProgress(*psStructure, maxBody * 9) / 10;  // See structureBuild() in structure.cpp.
 		maxBody = unbuiltBody + deltaBody;
 	}
 
