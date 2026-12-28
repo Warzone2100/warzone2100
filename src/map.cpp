@@ -2339,6 +2339,11 @@ static int dangerFloodFill(WorldMapState& mapState, int player)
 	pos.y = map_coord(pos.y);
 	bucketcounter = 0;
 
+	if (!tileOnMap(mapState, pos.x, pos.y))
+	{
+		return 0;
+	}
+
 	do
 	{
 		// Add accessible neighbouring tiles to the open list
