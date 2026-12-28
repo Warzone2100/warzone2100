@@ -1923,8 +1923,9 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 				debug(LOG_ERROR, "%s bad ANIMOBJ: %s", filename.toUtf8().c_str(), pFileData);
 				return nullptr;
 			}
-			if (s.objanimframes <= 0 || s.objanimframes > MAX_PIE_ANIM_FRAMES || s.objanimcycles < 0
-			    || value == 0 || value > static_cast<uint32_t>(std::numeric_limits<int>::max() / std::max(s.objanimframes, s.objanimcycles)))
+			// (0 frames is valid - the level isn't animated)
+			if (s.objanimframes < 0 || s.objanimframes > MAX_PIE_ANIM_FRAMES || s.objanimcycles < 0
+			    || value == 0 || value > static_cast<uint32_t>(std::numeric_limits<int>::max() / std::max({1, s.objanimframes, s.objanimcycles})))
 			{
 				debug(LOG_ERROR, "%s bad ANIMOBJ time / cycles / frames: %" PRIu32 " %d %d", filename.toUtf8().c_str(), value, s.objanimcycles, s.objanimframes);
 				return nullptr;
