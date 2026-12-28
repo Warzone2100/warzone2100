@@ -370,8 +370,8 @@ namespace gfx_api
 	{
 		glm::mat4 ModelViewProjectionMatrix; // this pass's MVP (the light's, for shadow cascades)
 		glm::mat4 tessCameraMVP; // the MAIN camera's MVP: tessellation factors must match the color pass
-		glm::vec4 paramX; // unused by this pass (retained to match the terrain depth shader interface)
-		glm::vec4 paramY;
+		glm::vec4 shadowFall; // VisibleShadows::fall in terrain.cpp
+		glm::vec4 paramY; // unused by this pass (retained to match the terrain depth shader interface)
 		glm::mat4 texture_matrix;
 		glm::vec4 tessParams; // x = max tess level, y = viewport height (pixels)
 	};
