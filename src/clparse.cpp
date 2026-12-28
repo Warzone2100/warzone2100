@@ -219,7 +219,8 @@ void SetStdOutToConsole_Win()
 static void poptPrintHelp(poptContext ctx, FILE *output, bool listHidden = false)
 {
 	// TRANSLATORS: Summary of commandline option syntax
-	fprintf(output, _("Usage: %s [OPTION...]\n"), ctx->argv[0]);
+	fprintf(output, _("Usage: %s [OPTION...]"), ctx->argv[0]);
+	fprintf(output, "\n");
 	for (int i = 0; i < ctx->size; i++)
 	{
 		if (ctx->table[i].hidden && !listHidden)
