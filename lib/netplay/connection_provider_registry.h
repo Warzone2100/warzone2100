@@ -21,6 +21,7 @@
 
 #include <stdint.h>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 
 #include "lib/framework/wzglobal.h" // for WZ_GNS_NETWORK_BACKEND_ENABLED
@@ -40,6 +41,8 @@ enum class ConnectionProviderType : uint8_t
 
 /// <summary>
 /// Global singleton registry containing available network connection providers.
+///
+/// Thread-safe, and never destroyed, as a connection thread may still use it at exit.
 /// </summary>
 class ConnectionProviderRegistry
 {
@@ -47,7 +50,7 @@ public:
 
 	static ConnectionProviderRegistry& Instance();
 
-	std::shared_ptr<WzConnectionProvider> Get(ConnectionProviderType pt);
+	std::shared_ptr<WzConnectionProvider> Get(ConnectionProviderType pt) const;
 	bool IsRegistered(ConnectionProviderType) const;
 
 	void Register(ConnectionProviderType pt);
@@ -60,5 +63,6 @@ private:
 	ConnectionProviderRegistry(const ConnectionProviderRegistry&) = delete;
 	ConnectionProviderRegistry(ConnectionProviderRegistry&&) = delete;
 
+	mutable std::mutex mtx_;
 	std::unordered_map<ConnectionProviderType, std::shared_ptr<WzConnectionProvider>> registeredProviders_;
 };

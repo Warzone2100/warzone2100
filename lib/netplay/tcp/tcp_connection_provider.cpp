@@ -48,14 +48,17 @@ void TCPConnectionProvider::initialize()
 	if (initialized_) { return; }
 	initialized_ = true;
 	SOCKETinit();
-	addressResolver_ = std::make_unique<TCPAddressResolver>();
+	if (!addressResolver_)
+	{
+		addressResolver_ = std::make_unique<TCPAddressResolver>();
+	}
 }
 
 void TCPConnectionProvider::shutdown()
 {
 	if (!initialized_) { return; }
 	initialized_ = false;
-	addressResolver_.reset();
+	// NOTE: `addressResolver_` is kept, as a connection thread may be using it
 	SOCKETshutdown();
 }
 
@@ -90,7 +93,13 @@ net::result<IClientConnection*> TCPConnectionProvider::openClientConnectionAny(c
 	{
 		return tl::make_unexpected(res.error());
 	}
-	return new TCPClientConnection(*this, WzCompressionProvider::Instance(), PendingWritesManagerMap::instance().get(type()), res.value());
+	const auto pwm = PendingWritesManagerMap::instance().find(type());
+	if (!pwm)
+	{
+		socketCloseNow(res.value());
+		return tl::make_unexpected(std::make_error_code(std::errc::connection_aborted));
+	}
+	return new TCPClientConnection(*this, WzCompressionProvider::Instance(), *pwm, res.value());
 }
 
 IConnectionPollGroup* TCPConnectionProvider::newConnectionPollGroup()
