@@ -79,6 +79,8 @@ bool rebuildExistingSearchPathWithGraphicsOptionChange();
 
 bool buildMapList(bool campaignOnly = false);
 bool isLevelListCampaignOnly();
+/// Goes back to the player's own mods and the full level list, after a game or a savegame that changed them
+void restoreMenuModsAndLevelList();
 bool CheckForMod(char const *mapFile);
 bool CheckForRandom(char const *mapFile, char const *mapDataFile0);
 bool setSpecialInMemoryMap(std::vector<uint8_t>&& mapArchiveData);
