@@ -601,6 +601,26 @@ namespace gfx_api
 	std::tuple<texture_description<0, sampler_type::bilinear, kSampler_Texture>>, SHADER_TEXT>;
 
 	template<>
+	struct constant_buffer_type<SHADER_TEXT_OUTLINED>
+	{
+		glm::mat4 transform_matrix;
+		glm::vec2 offset;
+		glm::vec2 size;
+		glm::vec4 color;
+		glm::vec4 fade_x = glm::vec4(0.f);
+		glm::vec4 fade_y = glm::vec4(0.f);
+		glm::vec4 outline_color;
+	};
+	static_assert(offsetof(constant_buffer_type<SHADER_TEXT_OUTLINED>, outline_color) == 128, "Must match std140 layout");
+
+	using DrawImageTextOutlinedPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_TEXT, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangle_strip, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_TEXT_OUTLINED>>,
+	std::tuple<
+	vertex_buffer_description<4, gfx_api::vertex_attribute_input_rate::vertex, vertex_attribute_description<position, gfx_api::vertex_attribute_type::u8x4_norm, 0>>
+	>,
+	std::tuple<texture_description<0, sampler_type::bilinear, kSampler_Texture>>, SHADER_TEXT_OUTLINED>;
+
+	template<>
 	struct constant_buffer_type<SHADER_RECT>
 	{
 		glm::mat4 transform_matrix;

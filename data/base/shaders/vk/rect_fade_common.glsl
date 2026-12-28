@@ -9,6 +9,9 @@ layout(std140, set = 0, binding = 0) uniform cbuffer {
 	vec4 color;
 	vec4 fadeX;
 	vec4 fadeY;
+#ifdef WZ_TEXT_OUTLINE
+	vec4 outlineColor;
+#endif
 };
 
 // How much of a pixel at `position` (clip space, before Vulkan's flip) the clip leaves: 0 outside it, rising over

@@ -76,6 +76,7 @@ constexpr std::array<shader_program_desc, SHADER_MAX> make_catalog_table()
 	t[SHADER_CONSTRUCTION_LINE] = make_program("construction line program", "construction_line.vert", "construction_line.frag");
 	t[SHADER_LINE] = make_program("line program", "line.vert", "rect.frag");
 	t[SHADER_TEXT] = make_program("Text program", "rect_fade.vert", "text.frag");
+	t[SHADER_TEXT_OUTLINED] = make_program("Outlined text program", "text_outlined.vert", "text_outlined.frag");
 	t[SHADER_UI_BOX] = make_program("UI box program", "uibox.vert", "uibox.frag");
 	t[SHADER_TERRAIN_COMBINED_CLASSIC] = make_program("terrain decals program", "terrain_combined.vert", "terrain_combined_classic.frag", nullptr, nullptr, SPEC_SHADOW);
 	t[SHADER_TERRAIN_COMBINED_MEDIUM] = make_program("terrain decals program", "terrain_combined.vert", "terrain_combined_medium.frag", nullptr, nullptr, SPEC_SHADOW);

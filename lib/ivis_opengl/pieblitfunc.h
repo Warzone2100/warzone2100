@@ -251,6 +251,8 @@ private:
 
 void iV_DrawImageAnisotropic(gfx_api::texture& TextureID, Vector2i Position, Vector2f offset, Vector2f size, float angle, PIELIGHT colour);
 void iV_DrawImageText(gfx_api::texture& TextureID, Vector2f Position, Vector2f offset, Vector2f size, float angle, PIELIGHT colour);
+/// iV_DrawImageText() with an outline of one point
+void iV_DrawImageTextOutlined(gfx_api::texture& TextureID, Vector2f position, Vector2f size, PIELIGHT colour, PIELIGHT outlineColour);
 /// A whole texture (straight alpha) drawn into a rectangle, multiplied by the given color
 void iV_DrawTextureTinted(gfx_api::texture& TextureID, Vector2f position, Vector2f size, PIELIGHT colour, const glm::mat4 &modelViewProjection = defaultProjectionMatrix());
 /// A region of a texture (ex. an atlas) drawn into a rectangle, multiplied by the given color
