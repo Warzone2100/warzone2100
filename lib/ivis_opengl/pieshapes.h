@@ -35,6 +35,7 @@
 #include <vector>
 
 /// UI shapes: lines of any width (with joins, and dashes) and filled areas, gathered and drawn at once.
+/// One can be cleared, filled and drawn again several times a frame.
 /// Anti-aliased by a pixel-wide fade at their edges (in the vertices' alpha, so the colored-vertex shader draws them)
 class PieShapes
 {
@@ -58,7 +59,9 @@ private:
 
 	std::vector<gfx_api::gfxFloat> vertices;
 	std::vector<uint8_t> colours;
-	std::unique_ptr<GFX> gfx;
+	std::vector<std::unique_ptr<GFX>> gfx;   ///< one for each upload in a frame
+	size_t current = 0;                      ///< the one last uploaded to
+	optional<size_t> uploadFrame;
 	bool uploaded = false;
 };
 
