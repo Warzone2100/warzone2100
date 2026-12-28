@@ -137,6 +137,9 @@ const StatRow *statRow(UDWORD label)
 	return nullptr;
 }
 
+/// The slot numbers' texts
+WzText slotNumberTexts[3];
+
 /// The weapon slot's number, once the body has more than one
 int slotNumber(UDWORD id)
 {
@@ -216,14 +219,21 @@ bool drawButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset, bool missing)
 
 	if (const int number = slotNumber(psWidget->id))
 	{
-		static WzText numbers[3];
-		WzText &text = numbers[number - 1];
+		WzText &text = slotNumberTexts[number - 1];
 		text.setText(WzString::number(number), font_small);
 		text.render(rect.right() - text.width() - 3, rect.y() + 2 - text.aboveBase(), on ? colors.textPrimary : colors.textSecondary);
 	}
 	return true;
 }
 
+}
+
+void hudDesignReleaseCaches()
+{
+	for (WzText &text : slotNumberTexts)
+	{
+		text = WzText();
+	}
 }
 
 bool hudDrawsDesignScreen()
