@@ -1257,8 +1257,9 @@ void iV_font(const char *fontName, const char *fontFace, const char *fontFaceBol
 
 FTlib &getGlobalFTlib()
 {
-	static FTlib globalFT;
-	return globalFT;
+	// Never destroyed, as the static font slots would outlive it
+	static FTlib* const globalFT = new FTlib();
+	return *globalFT;
 }
 
 TextShaper &getShaper()
