@@ -4,7 +4,8 @@
 
 #include "terrain_tess.glsl"
 
-layout(quads, fractional_odd_spacing, ccw) in;
+// cw because of the Y-flip below (see terrain_combined_tess.tese)
+layout(quads, fractional_odd_spacing, cw) in;
 
 layout(std140, set = 0, binding = 0) uniform cbuffer {
 	mat4 ModelViewProjectionMatrix;
