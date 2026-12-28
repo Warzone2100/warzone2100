@@ -221,7 +221,8 @@ const std::vector<vk::LayerSettingEXT> vulkan_mvk_layer_settings = {
 #endif
 
 #if defined(WZ_DEBUG_GFX_API_LEAKS)
-static std::unordered_set<const VkTexture*> debugLiveTextures;
+// Never destroyed, as static variables may own textures
+static std::unordered_set<const VkTexture*>& debugLiveTextures = *new std::unordered_set<const VkTexture*>();
 #endif
 
 enum class VulkanBackendInternalTextureType : size_t
@@ -1269,7 +1270,7 @@ void buffering_mechanism::destroy(vk::Device dev, const WZ_vk::DispatchLoaderDyn
 
 // MARK: Definitions of statics
 
-std::vector<std::unique_ptr<perFrameResources_t>> buffering_mechanism::perFrameResources;
+std::vector<std::unique_ptr<perFrameResources_t>>& buffering_mechanism::perFrameResources = *new std::vector<std::unique_ptr<perFrameResources_t>>();
 std::vector<std::unique_ptr<perSwapchainImageResources_t>> buffering_mechanism::perSwapchainImageResources;
 size_t buffering_mechanism::currentFrame;
 
