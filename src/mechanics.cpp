@@ -29,7 +29,9 @@
 #include "basedef.h"
 #include "droid.h"
 #include "feature.h"
+#include "game_world.h"
 #include "mechanics.h"
+#include "mission.h"
 #include "objmem.h"
 #include "research.h"
 #include "structure.h"
@@ -44,6 +46,9 @@ void mechanicsPurgeDestroyedObjects()
 		// map may already be gone, so don't touch it) so the destructor's assert is satisfied
 		visRemoveVisibilityOffWorld(psObj);
 	}
+	gameWorld.objects.pendingVisRemoval.clear();
+	mission.gameWorld.objects.pendingVisRemoval.clear();
+
 	objmemDestroyObjects(psDestroyedObj);
 	psDestroyedObj.clear();
 }
