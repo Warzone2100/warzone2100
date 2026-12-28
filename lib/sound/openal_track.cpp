@@ -1024,7 +1024,7 @@ static bool sound_SetupChannel(AUDIO_SAMPLE *psSample)
 // =======================================================================================================================
 // =======================================================================================================================
 //
-bool sound_Play2DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample, bool bQueued)
+bool sound_Play2DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample, bool bQueued, float volumeScale, float pitch)
 {
 	ALfloat zero[3] = { 0.0, 0.0, 0.0 };
 	ALfloat volume;
@@ -1033,7 +1033,7 @@ bool sound_Play2DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample, bool bQueued)
 	{
 		return false;
 	}
-	volume = ((float)psTrack->iVol / 100.0f);		// each object can have OWN volume!
+	volume = ((float)psTrack->iVol / 100.0f) * std::max(0.f, volumeScale);		// each object can have OWN volume!
 	psSample->fVol = volume;						// save computed volume
 	volume *= sfx_volume;							// and now take into account the Users sound Prefs.
 
@@ -1050,7 +1050,7 @@ bool sound_Play2DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample, bool bQueued)
 		return false;
 	}
 
-	alSourcef(psSample->iSample, AL_PITCH, 1.0f);
+	alSourcef(psSample->iSample, AL_PITCH, std::max(0.01f, pitch));
 	alSourcef(psSample->iSample, AL_GAIN, volume);
 	alSourcefv(psSample->iSample, AL_POSITION, zero);
 	alSourcefv(psSample->iSample, AL_VELOCITY, zero);

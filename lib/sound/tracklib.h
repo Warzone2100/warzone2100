@@ -37,8 +37,9 @@ bool	sound_SetHRTFMode(HRTFMode mode);
 
 void	sound_FreeTrack(TRACK *psTrack);
 
+/// `volume` scales the track's own volume, `pitch` its pitch (1: as recorded)
 bool	sound_Play2DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample,
-                           bool bQueued);
+                           bool bQueued, float volume = 1.f, float pitch = 1.f);
 bool	sound_Play3DSample(TRACK *psTrack, AUDIO_SAMPLE *psSample);
 void	sound_StopSample(AUDIO_SAMPLE *psSample);
 void	sound_PauseSample(AUDIO_SAMPLE *psSample);
