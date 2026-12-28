@@ -903,6 +903,7 @@ LoadingTask<> startGameAbortLevelLoadFailure(ResourceLoadingController& controll
 	orderProvenanceReset();
 	removeSpotters();
 	shutdownScripts();
+	clearLaunchScripts(); // (a load that failed may have restored them)
 	levReleaseAll();
 	closeLoadingScreen();
 	cdAudio_SetGameMode(MusicGameMode::MENUS);
@@ -1068,6 +1069,7 @@ LoadingTask<> saveGameLoadAbortOnFailure(ResourceLoadingController& controller)
 	gameLoopStatus = GAMECODE_FASTEXIT;
 	removeSpotters();
 	shutdownScripts();
+	clearLaunchScripts(); // (a load that failed may have restored them)
 	// we had a error loading savegame (corrupt?), so go back to title screen?
 	stopGameLoop();
 	if (!(co_await startTitleLoopTask(controller))) // Restart into titleloop

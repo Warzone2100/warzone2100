@@ -2100,6 +2100,7 @@ bool stageThreeShutDown()
 
 	challengeActive = false;
 	challengeFileName = "";
+	clearLaunchScripts();
 	resetInGameHostQuit();
 	InGameOpUp = false;
 	bInTutorial = false;
