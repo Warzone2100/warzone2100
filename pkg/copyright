@@ -202,6 +202,11 @@ Copyright: 2017-2020 Fabrice Bellard
            2017-2020 Charlie Gordon
 License: Expat
 
+Files: 3rdparty/quickjs-wz/detmath/v8/*
+Copyright: 1993-2004 Sun Microsystems, Inc.
+           2016 the V8 project authors
+License: fdlibm and BSD-3-clause-re2
+
 Files: 3rdparty/re2/*
 Copyright: 2009 The RE2 Authors
 License: BSD-3-clause-re2
@@ -1404,6 +1409,11 @@ License: BSD-3-clause-re2
  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: fdlibm
+ Permission to use, copy, modify, and distribute this
+ software is freely granted, provided that this notice
+ is preserved.
 
 License: BSD-3-clause-Xiph-org
  Redistribution and use in source and binary forms, with or without
