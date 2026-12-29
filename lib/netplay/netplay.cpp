@@ -39,6 +39,7 @@
 #include <physfs.h>
 #include "lib/framework/physfs_ext.h"
 #include "lib/framework/displayname.h"
+#include "lib/framework/legalnotices.h"
 #include <string.h>
 #include <memory>
 #include <thread>
@@ -4469,6 +4470,7 @@ static void NETallowJoining()
 					std::vector<uint8_t> joinMessage;
 					std::vector<uint8_t> joinSignature;
 					std::string joinToken;
+					std::vector<uint8_t> noticesAnswer;
 
 					auto r = NETbeginDecode(NETnetTmpQueue(i), NET_JOIN);
 					{
@@ -4479,6 +4481,7 @@ static void NETallowJoining()
 						NETbytes(r, joinMessage, 1024);
 						NETbytes(r, joinSignature, ROOM_SIGNATURE_MAX_BYTES);
 						NETstring(r, joinToken);
+						NETbytes(r, noticesAnswer, LEGAL_NOTICES_ANSWER_BYTES);
 					}
 					NETend(r);
 					NETpop(NETnetTmpQueue(i));
@@ -4531,6 +4534,13 @@ static void NETallowJoining()
 						debug(LOG_INFO, "%s", rejectMsg.c_str());
 						debug(LOG_NET, "freeing temp socket %p, couldn't verify player identity", static_cast<void *>(tmp_socket[i]));
 						NETrejectTempSocketClient(i, ERROR_WRONGDATA, true);
+						continue;
+					}
+
+					if (!checkLegalNoticesAnswer(LegalNoticesPurpose::Join, joinHandshake->handshakeHash(), noticesAnswer))
+					{
+						debug(LOG_INFO, "**Rejecting player(%s), different or missing license texts.", tmp_connectState[i].ip.c_str());
+						NETrejectTempSocketClient(i, ERROR_WRONGVERSION, false);
 						continue;
 					}
 
@@ -4822,6 +4832,7 @@ static void NETallowJoining()
 			// complete the join handshake, and sign its hash
 			std::vector<uint8_t> joinReply;
 			std::vector<uint8_t> joinReplySignature;
+			std::vector<uint8_t> noticesAnswer;
 			if (joinRequestInfo.joinHandshake && joinRequestInfo.certificate.has_value())
 			{
 				auto reply = joinRequestInfo.joinHandshake->writeMessage({});
@@ -4829,6 +4840,7 @@ static void NETallowJoining()
 				{
 					joinReply = std::move(reply.value());
 					joinReplySignature = NETsessionsSign(roomSessionJoinReplyMessage(joinRequestInfo.joinHandshake->handshakeHash()));
+					noticesAnswer = legalNoticesAnswer(LegalNoticesPurpose::JoinReply, joinRequestInfo.joinHandshake->handshakeHash());
 					NETsessionsSetCertificate(index, joinRequestInfo.certificate.value());
 					NETsessionsSetBlindSalt(index, joinRequestInfo.blindSalt);
 					NETsessionsInstall(index, joinRequestInfo.joinHandshake->split(), false);
@@ -4844,6 +4856,7 @@ static void NETallowJoining()
 				NETuint8_t(w, blindModeVal);
 				NETbytes(w, joinReply);
 				NETbytes(w, joinReplySignature, ROOM_SIGNATURE_MAX_BYTES);
+				NETbytes(w, noticesAnswer, LEGAL_NOTICES_ANSWER_BYTES);
 				NETend(w);
 			}
 
