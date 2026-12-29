@@ -911,6 +911,34 @@ CHECK_IS_ABSOLUTE_PATH(WZ_DATADIR WZ_DATADIR_ISABSOLUTE)
 CHECK_IS_ABSOLUTE_PATH(WZ_LOCALEDIR WZ_LOCALEDIR_ISABSOLUTE)
 CHECK_IS_ABSOLUTE_PATH(WZ_BUILDMANIFEST_DIR WZ_BUILDMANIFEST_DIR_ISABSOLUTE)
 
+# Avoid the excess precision of the x87 FPU (the default for GCC on 32-bit x86), which can change the results of scripts
+# NOTE: This must come before `add_subdirectory(3rdparty)`, so it applies to QuickJS
+if(NOT MSVC)
+	include(CheckCXXSourceCompiles)
+	include(CMakePushCheckState)
+	set(_test_no_excess_precision_source "
+		#include <cfloat>
+		#if !defined(FLT_EVAL_METHOD) || FLT_EVAL_METHOD != 0
+		#error Floating-point expressions are evaluated with excess precision
+		#endif
+		int main() { return 0; }"
+	)
+	check_cxx_source_compiles("${_test_no_excess_precision_source}" WZ_FP_NO_EXCESS_PRECISION)
+	if(NOT WZ_FP_NO_EXCESS_PRECISION)
+		cmake_push_check_state()
+		string(APPEND CMAKE_REQUIRED_FLAGS " -msse2 -mfpmath=sse")
+		check_cxx_source_compiles("${_test_no_excess_precision_source}" WZ_FP_NO_EXCESS_PRECISION_WITH_SSE2)
+		cmake_pop_check_state()
+		if(WZ_FP_NO_EXCESS_PRECISION_WITH_SSE2)
+			message(STATUS "Using SSE2 for floating-point math (-msse2 -mfpmath=sse)")
+			add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-msse2;-mfpmath=sse>") # (not for windres)
+		else()
+			message(WARNING "Floating-point expressions are evaluated with excess precision on this target. This build may desync in multiplayer games with other builds.")
+		endif()
+	endif()
+	unset(_test_no_excess_precision_source)
+endif()
+
 add_subdirectory(3rdparty)
 
 # This should come after `add_subdirectory(3rdparty)` to capture submodule-specific vars
