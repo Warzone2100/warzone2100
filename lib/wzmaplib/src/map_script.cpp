@@ -858,6 +858,10 @@ std::shared_ptr<Map> runMapScript(const std::vector<char>& fileBuffer, const std
 		return nullptr;
 	}
 	auto free_context_ref = gsl::finally([ctx] { JS_FreeContext(ctx); });
+
+	// Seed Math.random() (not from data.mt, as that would change the results of gameRand())
+	JS_SetRandomState(ctx, std::mt19937_64(seed)());
+
 	JSValue global_obj = JS_GetGlobalObject(ctx);
 	auto free_globalobj_ref = gsl::finally([ctx, global_obj] { JS_FreeValue(ctx, global_obj); });
 
