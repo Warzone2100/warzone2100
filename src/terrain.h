@@ -63,7 +63,8 @@ void drawTerrainDepthNormalPrepass(const glm::mat4& modelViewProjection, const g
 void drawTerrainDepthOnlyPrepass(const glm::mat4& modelViewProjection, const glm::mat4& view);
 /// Water surface depth + view-space normals so deferred fog samples the lake, not the lakebed.
 /// writeSsrWaterNormals selects the bump-mapped water prepass (SSR tracing normals).
-void drawWaterDepthNormalPrepass(const glm::mat4& projection, const glm::mat4& view,
+/// Returns whether any water was drawn.
+bool drawWaterDepthNormalPrepass(const glm::mat4& projection, const glm::mat4& view,
 	bool writeSsrWaterNormals);
 /// Water surface depth alone, for a prepass with no normals attachment (PrepassNeed::Normals absent).
 void drawWaterDepthOnlyPrepass(const glm::mat4& projection, const glm::mat4& view);

@@ -103,7 +103,7 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 	{
 		constants.ssaoIntensity = ssao::intensity();
 	}
-	if (reflections != nullptr && normals != nullptr && depth != nullptr)
+	if (ssr::reflectorsInView() && reflections != nullptr && normals != nullptr && depth != nullptr)
 	{
 		constants.ssrIntensity = ssr::composeIntensity();
 		constants.ssrF0 = ssr::composeF0();

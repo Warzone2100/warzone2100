@@ -130,6 +130,8 @@ constexpr Tuning DEFAULT_TUNING = {
 
 Tuning s_tuning = DEFAULT_TUNING;
 
+bool s_reflectorsInView = true;
+
 // Graph reads are depth, normals, and scene. skyboxTexture is CPU-bound and may be null.
 void drawSSRGenerate(
 	const gfx_api::RenderPassContext& passCtx,
@@ -174,6 +176,16 @@ void drawSSRGenerate(
 
 } // namespace
 
+void setReflectorsInView(bool inView)
+{
+	s_reflectorsInView = inView;
+}
+
+bool reflectorsInView()
+{
+	return s_reflectorsInView;
+}
+
 float composeIntensity()
 {
 	return s_tuning.intensity * s_tuning.overWaterMix;
@@ -197,7 +209,7 @@ void recordGenerate(const gfx_api::RenderPassContext& passCtx)
 	// Graph reads: 0 depth, 1 normals, 2 scene. The skybox is pie_Skybox_GetTexture(),
 	// a persistent CPU texture, not a PassId read.
 	ASSERT(passCtx.readCount() == 3, "SSR generate: 0 depth, 1 normals, 2 scene");
-	if (!pie_IsInGame3DFrameContextReady())
+	if (!s_reflectorsInView || !pie_IsInGame3DFrameContextReady())
 	{
 		return;
 	}
@@ -216,11 +228,19 @@ void recordGenerate(const gfx_api::RenderPassContext& passCtx)
 
 void recordDownsample(const gfx_api::RenderPassContext& passCtx)
 {
+	if (!s_reflectorsInView)
+	{
+		return;
+	}
 	post_effect_blur::recordBilinearResample(passCtx, "SSR downsample");
 }
 
 void recordBlurH(const gfx_api::RenderPassContext& passCtx)
 {
+	if (!s_reflectorsInView)
+	{
+		return;
+	}
 	post_effect_blur::recordDepthAwareBlur<SHADER_SSR_BLUR, gfx_api::SSRBlurPSO>(
 		passCtx, post_effect_blur::Axis::Horizontal, s_tuning.blurDepthSigma,
 		activeSettings().blurTapPairs, "SSR blur");
@@ -228,6 +248,10 @@ void recordBlurH(const gfx_api::RenderPassContext& passCtx)
 
 void recordBlurV(const gfx_api::RenderPassContext& passCtx)
 {
+	if (!s_reflectorsInView)
+	{
+		return;
+	}
 	post_effect_blur::recordDepthAwareBlur<SHADER_SSR_BLUR, gfx_api::SSRBlurPSO>(
 		passCtx, post_effect_blur::Axis::Vertical, s_tuning.blurDepthSigma,
 		activeSettings().blurTapPairs, "SSR blur");

@@ -50,6 +50,10 @@ struct SsrSettings
 SsrSettings settingsFor(SSR_MODE mode);
 /// settingsFor(war_getSsrMode()), then disabled unless Normal Mapping terrain has water.
 SsrSettings activeSettings();
+/// Whether the scene prepass drew any water this frame. If not, the SSR passes draw nothing,
+/// and their output must not be sampled. They stay in the render graph, so panning across a shore doesn't rebuild it.
+void setReflectorsInView(bool inView);
+bool reflectorsInView();
 float composeIntensity();
 float composeF0();
 

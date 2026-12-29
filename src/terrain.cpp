@@ -282,10 +282,11 @@ static VisibleShadows findVisibleShadows(const glm::mat4 &cameraMVP, const Vecto
 
 /// Draw an index range of every sector in view of ModelViewProjection (the light's, for a shadow cascade)
 template<typename PSO>
-static void drawSectors(const glm::mat4 &ModelViewProjection,
+static bool drawSectors(const glm::mat4 &ModelViewProjection,
                         int Sector::*indexSize, int Sector::*indexOffset,
                         BoundingBox Sector::*bounds = &Sector::bounds, const VisibleShadows *shadows = nullptr)
 {
+	bool anyDrawn = false;
 	for (int i = 0; i < xSectors * ySectors; i++)
 	{
 		const Sector& sector = sectors[i];
@@ -293,9 +294,11 @@ static void drawSectors(const glm::mat4 &ModelViewProjection,
 		    && (shadows == nullptr || shadows->reachedFrom(sector.*bounds)))
 		{
 			batchDrawElements<PSO>(sector.*indexSize, sector.*indexOffset);
+			anyDrawn = true;
 		}
 	}
 	flushDrawElementsBatch<PSO>();
+	return anyDrawn;
 }
 
 
@@ -2349,11 +2352,11 @@ void drawTerrainDepthOnlyPrepass(const glm::mat4& modelViewProjection, const glm
 
 // Shared body for the water scene-prepass draw - see drawTerrainScenePrepassImpl
 template <typename PSO>
-static void drawWaterScenePrepassImpl(const glm::mat4& projection, const glm::mat4& view)
+static bool drawWaterScenePrepassImpl(const glm::mat4& projection, const glm::mat4& view)
 {
 	if (!waterVBO || !waterIndexVBO)
 	{
-		return;
+		return false;
 	}
 
 	const glm::mat4 mvp = projection * view;
@@ -2363,17 +2366,18 @@ static void drawWaterScenePrepassImpl(const glm::mat4& projection, const glm::ma
 	PSO::get().template set_uniforms_at<0>(uniforms);
 	gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-	drawSectors<PSO>(mvp, &Sector::waterIndexSize, &Sector::waterIndexOffset, &Sector::waterBounds);
+	const bool anyDrawn = drawSectors<PSO>(mvp, &Sector::waterIndexSize, &Sector::waterIndexOffset, &Sector::waterBounds);
 	PSO::get().unbind_vertex_buffers(waterVBO);
 	gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
+	return anyDrawn;
 }
 
-void drawWaterDepthNormalPrepass(const glm::mat4& projection, const glm::mat4& view,
+bool drawWaterDepthNormalPrepass(const glm::mat4& projection, const glm::mat4& view,
 	bool writeSsrWaterNormals)
 {
 	if (!waterVBO || !waterIndexVBO)
 	{
-		return;
+		return false;
 	}
 
 	const bool bumpPrepass = writeSsrWaterNormals
@@ -2390,13 +2394,13 @@ void drawWaterDepthNormalPrepass(const glm::mat4& projection, const glm::mat4& v
 		});
 		gfx_api::context::get().bind_index_buffer(*waterIndexVBO, gfx_api::index_type::u32);
 
-		drawSectors<gfx_api::WaterDepthPrepassBump>(mvp, &Sector::waterIndexSize, &Sector::waterIndexOffset, &Sector::waterBounds);
+		const bool anyDrawn = drawSectors<gfx_api::WaterDepthPrepassBump>(mvp, &Sector::waterIndexSize, &Sector::waterIndexOffset, &Sector::waterBounds);
 		gfx_api::WaterDepthPrepassBump::get().unbind_vertex_buffers(waterVBO);
 		gfx_api::context::get().unbind_index_buffer(*waterIndexVBO);
-		return;
+		return anyDrawn;
 	}
 
-	drawWaterScenePrepassImpl<gfx_api::WaterDepthPrepass>(projection, view);
+	return drawWaterScenePrepassImpl<gfx_api::WaterDepthPrepass>(projection, view);
 }
 
 void drawWaterDepthOnlyPrepass(const glm::mat4& projection, const glm::mat4& view)
