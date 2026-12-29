@@ -27,6 +27,9 @@
 
 #include "lib/framework/wzapp.h"
 
+#include <algorithm>
+#include <vector>
+
 namespace gfx_api
 {
 
@@ -130,7 +133,6 @@ bool anyEffectEnabled(Enabled&& enabled)
 }
 
 // These arrays own the storage viewed by ScenePostEffectDesc::applyReads.
-// Array order is consumed unchanged as the apply shader's texture-binding order.
 static constexpr auto kSsaoApplyReads = std::array{
 	ScenePostEffectRead::incomingColor(),
 	ScenePostEffectRead::passOutput(PassId::SSAOBlurV),
@@ -198,32 +200,79 @@ PrepassNeed prepassNeeds(const SceneEffectSurfaces& cfg)
 	return needs;
 }
 
-void emitApplyPass(BlueprintBuilder& builder, const ScenePostEffectDesc& effect, PassId incomingColor)
+/// Emit the apply pass that the enabled effects in [first, last) share
+static void emitApplyPass(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot,
+	const ScenePostEffectDesc* first, const ScenePostEffectDesc* last, PassId incomingColor)
 {
-	const char* debugName = effect.applyDebugName != nullptr ? effect.applyDebugName : "ScenePostEffect";
-	ASSERT(effect.applyPass != PassId::Count, "emitApplyPass: missing applyPass for %s", debugName);
-	ASSERT(effect.applyOutput != PipelineSurfaceId::Count, "emitApplyPass: missing applyOutput for %s", debugName);
+	const char* debugName = first->applyDebugName != nullptr ? first->applyDebugName : "ScenePostEffect";
+	ASSERT(first->applyOutput != PipelineSurfaceId::Count, "emitApplyPass: missing applyOutput for %s", debugName);
 
-	builder.beginPass(effect.applyPass, debugName)
-		.color(effect.applyOutput, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+	builder.beginPass(first->applyPass, debugName)
+		.color(first->applyOutput, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
 		.viewport(ViewportRule::SceneColorTarget);
 
-	for (const ScenePostEffectRead& read : effect.applyReads)
+	std::vector<ScenePostEffectRead> emitted;
+	for (const ScenePostEffectDesc* effect = first; effect != last; ++effect)
 	{
-		switch (read.source)
+		if (!effectEnabled(snapshot, effect->id))
 		{
-		case ScenePostEffectRead::Source::IncomingColor:
-			builder.readFrom(incomingColor, AttachmentRole::PrimaryColor, 0);
-			break;
-		case ScenePostEffectRead::Source::PassOutput:
-			ASSERT(read.edge.producerPass != PassId::Count,
-				"emitApplyPass: fixed read has no producer (%s)", debugName);
-			ASSERT(read.edge.attachmentIndex == 0 || read.edge.producerRole == AttachmentRole::Color,
-				"emitApplyPass: attachment index is only valid for Color reads (%s)", debugName);
-			builder.readFrom(read.edge.producerPass, read.edge.producerRole, read.edge.attachmentIndex);
-			break;
+			continue;
+		}
+		ASSERT(effect->applyOutput == first->applyOutput, "emitApplyPass: the effects of %s name different outputs", debugName);
+		for (const ScenePostEffectRead& read : effect->applyReads)
+		{
+			if (std::find(emitted.begin(), emitted.end(), read) != emitted.end())
+			{
+				continue;
+			}
+			emitted.push_back(read);
+			switch (read.source)
+			{
+			case ScenePostEffectRead::Source::IncomingColor:
+				builder.readFrom(incomingColor, AttachmentRole::PrimaryColor, 0);
+				break;
+			case ScenePostEffectRead::Source::PassOutput:
+				ASSERT(read.edge.producerPass != PassId::Count,
+					"emitApplyPass: fixed read has no producer (%s)", debugName);
+				ASSERT(read.edge.attachmentIndex == 0 || read.edge.producerRole == AttachmentRole::Color,
+					"emitApplyPass: attachment index is only valid for Color reads (%s)", debugName);
+				builder.readFrom(read.edge.producerPass, read.edge.producerRole, read.edge.attachmentIndex);
+				break;
+			}
 		}
 	}
+}
+
+ScenePostEffectsOutput emitScenePostEffects(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot,
+	PassId opaqueScene, PipelineSurfaceId opaqueSceneSurface)
+{
+	ScenePostEffectsOutput output = {opaqueScene, opaqueSceneSurface};
+	const ScenePostEffectDesc* const end = kScenePostEffects.data() + kScenePostEffects.size();
+	for (const ScenePostEffectDesc* first = kScenePostEffects.data(); first != end;)
+	{
+		// [first, last) will share an apply pass, so all of their prepare passes come before it
+		const ScenePostEffectDesc* last = first;
+		bool anyEnabled = false;
+		for (; last != end && last->applyPass == first->applyPass; ++last)
+		{
+			if (!effectEnabled(snapshot, last->id))
+			{
+				continue;
+			}
+			anyEnabled = true;
+			if (last->emitPreparePasses)
+			{
+				last->emitPreparePasses(builder, snapshot);
+			}
+		}
+		if (anyEnabled && first->applyPass != PassId::Count)
+		{
+			emitApplyPass(builder, snapshot, first, last, output.color);
+			output = {first->applyPass, first->applyOutput};
+		}
+		first = last;
+	}
+	return output;
 }
 
 const std::array<ScenePostEffectDesc, static_cast<size_t>(ScenePostEffectId::Count)> kScenePostEffects = {{
@@ -231,26 +280,26 @@ const std::array<ScenePostEffectDesc, static_cast<size_t>(ScenePostEffectId::Cou
 		.id = ScenePostEffectId::Ssao,
 		.prepassNeed = PrepassNeed::Depth | PrepassNeed::Normals,
 		.emitPreparePasses = emitSsaoPreparePasses,
-		.applyPass = PassId::SSAOCompose,
-		.applyDebugName = "SSAOCompose",
-		.applyOutput = PipelineSurfaceId::SSAOComposedColor,
+		.applyPass = PassId::SceneCompose,
+		.applyDebugName = "SceneCompose",
+		.applyOutput = PipelineSurfaceId::SceneComposedColor,
 		.applyReads = kSsaoApplyReads,
 	},
 	{
 		.id = ScenePostEffectId::Ssr,
 		.prepassNeed = PrepassNeed::Depth | PrepassNeed::Normals,
 		.emitPreparePasses = emitSsrPreparePasses,
-		.applyPass = PassId::SSRCompose,
-		.applyDebugName = "SSRCompose",
-		.applyOutput = PipelineSurfaceId::SsrComposedColor,
+		.applyPass = PassId::SceneCompose,
+		.applyDebugName = "SceneCompose",
+		.applyOutput = PipelineSurfaceId::SceneComposedColor,
 		.applyReads = kSsrApplyReads,
 	},
 	{
 		.id = ScenePostEffectId::Fog,
 		.prepassNeed = PrepassNeed::Depth,
-		.applyPass = PassId::FogApply,
-		.applyDebugName = "FogApply",
-		.applyOutput = PipelineSurfaceId::FogColor,
+		.applyPass = PassId::SceneCompose,
+		.applyDebugName = "SceneCompose",
+		.applyOutput = PipelineSurfaceId::SceneComposedColor,
 		.applyReads = kFogApplyReads,
 	},
 	{

@@ -24,17 +24,17 @@
 	You should have received a copy of the GNU General Public License
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
-/** @file fog_pass.h
- * Deferred distance-fog fullscreen pass.
+/** @file scene_compose.h
+ * Fullscreen pass that applies SSAO, SSR and distance fog to the opaque scene.
  */
 
 #pragma once
 
 #include "lib/ivis_opengl/gfx_api.h"
 
-namespace fog_pass
+namespace scene_compose
 {
 
 void recordApply(const gfx_api::RenderPassContext& passCtx);
 
-} // namespace fog_pass
+} // namespace scene_compose

@@ -44,7 +44,7 @@
 #include "ssr.h"
 #include "contact_shadows.h"
 #include "lib/ivis_opengl/scene_lighting_inputs.h"
-#include "fog_pass.h"
+#include "scene_compose.h"
 #include "tonemap_pass.h"
 #include "bloom_pass.h"
 #include "range_rings.h"
@@ -370,17 +370,15 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 	one(gfx_api::PassId::SSAODownsample, &gfx_api::BilinearResamplePSO::prewarm);
 	one(gfx_api::PassId::SSAOBlurH, &gfx_api::SSAOBlurPSO::prewarm);
 	one(gfx_api::PassId::SSAOBlurV, &gfx_api::SSAOBlurPSO::prewarm);
-	one(gfx_api::PassId::SSAOCompose, &gfx_api::SceneComposeSSAOPSO::prewarm);
 	one(gfx_api::PassId::SSRGenerate, &gfx_api::SSRGeneratePSO::prewarm);
 	one(gfx_api::PassId::SSRDownsample, &gfx_api::BilinearResamplePSO::prewarm);
 	one(gfx_api::PassId::SSRBlurH, &gfx_api::SSRBlurPSO::prewarm);
 	one(gfx_api::PassId::SSRBlurV, &gfx_api::SSRBlurPSO::prewarm);
-	one(gfx_api::PassId::SSRCompose, &gfx_api::SceneComposeSSRPSO::prewarm);
 	one(gfx_api::PassId::ContactShadowGenerate, &gfx_api::ContactShadowGeneratePSO::prewarm);
 	one(gfx_api::PassId::ContactShadowDownsample, &gfx_api::BilinearResamplePSO::prewarm);
 	one(gfx_api::PassId::ContactShadowBlurH, &gfx_api::ContactShadowBlurPSO::prewarm);
 	one(gfx_api::PassId::ContactShadowBlurV, &gfx_api::ContactShadowBlurPSO::prewarm);
-	one(gfx_api::PassId::FogApply, &gfx_api::SceneFogPSO::prewarm);
+	one(gfx_api::PassId::SceneCompose, &gfx_api::SceneComposePSO::prewarm);
 	one(gfx_api::PassId::RangeRingSdfSensor, &gfx_api::RangeRingSdfSensorPSO::prewarm);
 	one(gfx_api::PassId::RangeRingSdfWeapon, &gfx_api::RangeRingSdfWeaponPSO::prewarm);
 	one(gfx_api::PassId::RangeRingSdfMin, &gfx_api::RangeRingSdfMinPSO::prewarm);
@@ -422,17 +420,15 @@ void registerInGame3DRecordFuncs(gfx_api::RecordFuncTable& table)
 	table.set(gfx_api::PassId::SSAODownsample, ssao::recordDownsample);
 	table.set(gfx_api::PassId::SSAOBlurH, ssao::recordBlurH);
 	table.set(gfx_api::PassId::SSAOBlurV, ssao::recordBlurV);
-	table.set(gfx_api::PassId::SSAOCompose, ssao::recordCompose);
 	table.set(gfx_api::PassId::SSRGenerate, ssr::recordGenerate);
 	table.set(gfx_api::PassId::SSRDownsample, ssr::recordDownsample);
 	table.set(gfx_api::PassId::SSRBlurH, ssr::recordBlurH);
 	table.set(gfx_api::PassId::SSRBlurV, ssr::recordBlurV);
-	table.set(gfx_api::PassId::SSRCompose, ssr::recordCompose);
 	table.set(gfx_api::PassId::ContactShadowGenerate, contact_shadows::recordGenerate);
 	table.set(gfx_api::PassId::ContactShadowDownsample, contact_shadows::recordDownsample);
 	table.set(gfx_api::PassId::ContactShadowBlurH, contact_shadows::recordBlurH);
 	table.set(gfx_api::PassId::ContactShadowBlurV, contact_shadows::recordBlurV);
-	table.set(gfx_api::PassId::FogApply, fog_pass::recordApply);
+	table.set(gfx_api::PassId::SceneCompose, scene_compose::recordApply);
 	for (gfx_api::PassId id : {gfx_api::PassId::BloomDownsample0, gfx_api::PassId::BloomDownsample1, gfx_api::PassId::BloomDownsample2,
 		gfx_api::PassId::BloomDownsample3, gfx_api::PassId::BloomDownsample4, gfx_api::PassId::BloomDownsample5})
 	{

@@ -974,29 +974,44 @@ namespace gfx_api
 	>, SHADER_BILINEAR_RESAMPLE>;
 
 	template<>
-	struct constant_buffer_type<SHADER_SCENE_COMPOSE_SSAO>
+	struct constant_buffer_type<SHADER_SCENE_COMPOSE>
 	{
-		float ssaoIntensity;
-		/// 1 when linear lighting is on
-		float linearLighting;
-		float padding1;
-		float padding2;
+		glm::mat4 invProjectionMatrix;
 		glm::vec4 sceneUvScaleClamp;
-		glm::vec4 aoUvScaleClamp;
+		glm::vec4 depthUvScaleClamp;
+		glm::vec4 normalsUvScaleClamp;
+		glm::vec4 ssaoUvScaleClamp;
+		glm::vec4 ssrUvScaleClamp;
+		glm::vec4 fogColor;
+		float fogBegin = 0.f;
+		float fogEnd = 0.f;
+		float fogEnabled = 0.f;
+		/// 0 when SSAO is off
+		float ssaoIntensity = 0.f;
+		/// 0 when SSR is off
+		float ssrIntensity = 0.f;
+		float ssrF0 = 0.f;
+		/// 1 when linear lighting is on
+		float linearLighting = 0.f;
+		float padding1 = 0.f;
 	};
+	static_assert(sizeof(constant_buffer_type<SHADER_SCENE_COMPOSE>) == 192, "Scene compose cbuffer must match std140");
+	static_assert(offsetof(constant_buffer_type<SHADER_SCENE_COMPOSE>, fogColor) == 144, "The vec4s must follow the matrix with no gap");
 
-	using SceneComposeSSAOPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
-	std::tuple<constant_buffer_type<SHADER_SCENE_COMPOSE_SSAO>>,
+	using SceneComposePSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_SCENE_COMPOSE>>,
 	std::tuple<
 		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
 			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
 		>
 	>,
 	std::tuple<
-		texture_description<0, sampler_type::bilinear, kSampler_sceneTexture, pixel_format_target::texture_2d>, // scene
-		texture_description<1, sampler_type::bilinear, kSampler_ssaoTexture, pixel_format_target::texture_2d>, // ao
-		texture_description<2, sampler_type::bilinear, kSampler_prepassNormals, pixel_format_target::texture_2d>  // prepassNormals
-	>, SHADER_SCENE_COMPOSE_SSAO>;
+		texture_description<0, sampler_type::bilinear, kSampler_sceneTexture, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::nearest_depth, kSampler_prepassDepth, pixel_format_target::texture_2d>,
+		texture_description<2, sampler_type::nearest_clamped, kSampler_prepassNormals, pixel_format_target::texture_2d>,
+		texture_description<3, sampler_type::bilinear, kSampler_ssaoTexture, pixel_format_target::texture_2d>,
+		texture_description<4, sampler_type::bilinear, kSampler_ssrTexture, pixel_format_target::texture_2d>
+	>, SHADER_SCENE_COMPOSE>;
 
 	template<>
 	struct constant_buffer_type<SHADER_SSR_GENERATE>
@@ -1093,58 +1108,6 @@ namespace gfx_api
 		texture_description<0, sampler_type::bilinear, kSampler_occlusionTexture, pixel_format_target::texture_2d>,
 		texture_description<1, sampler_type::nearest_depth, kSampler_depthTexture, pixel_format_target::texture_2d>
 	>, SHADER_CONTACT_SHADOW_BLUR>;
-
-	template<>
-	struct constant_buffer_type<SHADER_SCENE_COMPOSE_SSR>
-	{
-		glm::mat4 invProjectionMatrix;
-		glm::vec4 sceneUvScaleClamp;
-		glm::vec4 ssrUvScaleClamp;
-		glm::vec4 normalsUvScaleClamp;
-		glm::vec4 depthUvScaleClamp;
-		float intensity;
-		float F0;
-		/// 1 when linear lighting is on
-		float linearLighting = 0.f;
-		float padding1 = 0.f;
-	};
-
-	using SceneComposeSSRPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
-	std::tuple<constant_buffer_type<SHADER_SCENE_COMPOSE_SSR>>,
-	std::tuple<
-		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
-			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>>
-	>,
-	std::tuple<
-		texture_description<0, sampler_type::bilinear, kSampler_sceneTexture, pixel_format_target::texture_2d>,
-		texture_description<1, sampler_type::bilinear, kSampler_ssrTexture, pixel_format_target::texture_2d>,
-		texture_description<2, sampler_type::nearest_clamped, kSampler_prepassNormals, pixel_format_target::texture_2d>,
-		texture_description<3, sampler_type::nearest_depth, kSampler_prepassDepth, pixel_format_target::texture_2d>
-	>, SHADER_SCENE_COMPOSE_SSR>;
-
-	template<>
-	struct constant_buffer_type<SHADER_SCENE_FOG>
-	{
-		glm::vec4 fogColor;
-		glm::mat4 invProjectionMatrix;
-		glm::vec4 uvScaleClamp;
-		float fogBegin;
-		float fogEnd;
-		float linearLighting;
-		float padding1;
-	};
-
-	using SceneFogPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
-	std::tuple<constant_buffer_type<SHADER_SCENE_FOG>>,
-	std::tuple<
-		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
-			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
-		>
-	>,
-	std::tuple<
-		texture_description<0, sampler_type::bilinear, kSampler_sceneTexture, pixel_format_target::texture_2d>, // scene
-		texture_description<1, sampler_type::nearest_depth, kSampler_prepassDepth, pixel_format_target::texture_2d> // prepassDepth
-	>, SHADER_SCENE_FOG>;
 
 	template<>
 	struct constant_buffer_type<SHADER_SCENE_TONEMAP>

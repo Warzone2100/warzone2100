@@ -273,36 +273,19 @@ PassGraphTopologyBlueprint buildInGameBlueprint(const RenderTopologySnapshot& sn
 	addScenePassToBuilder(builder, PassId::ScenePass, snapshot.sceneMsaa, snapshot.numShadowCascades,
 		snapshot.sceneEffects.contactShadows);
 
-	PassId incomingColor = PassId::ScenePass;
-	PipelineSurfaceId incomingColorSurface = PipelineSurfaceId::SceneColor;
-	for (const ScenePostEffectDesc& effect : kScenePostEffects)
-	{
-		if (!effectEnabled(snapshot, effect.id))
-		{
-			continue;
-		}
-		if (effect.emitPreparePasses)
-		{
-			effect.emitPreparePasses(builder, snapshot);
-		}
-		if (effect.applyPass != PassId::Count)
-		{
-			emitApplyPass(builder, effect, incomingColor);
-			incomingColor = effect.applyPass;
-			incomingColorSurface = effect.applyOutput;
-		}
-	}
+	const ScenePostEffectsOutput effects = emitScenePostEffects(builder, snapshot, PassId::ScenePass, PipelineSurfaceId::SceneColor);
+	PassId incomingColor = effects.color;
 
 	// The transparents only need their own pass when a post-effect sits between them and the opaque scene.
 	// With every effect off, we instead fuse them back into ScenePass (see recordScenePass): no prepass, no extra pass roundtrip,
 	// and scene MSAA covers the transparents again.
 	if (anyScenePostEffectEnabled(snapshot))
 	{
-		addSceneTransparentPassToBuilder(builder, incomingColorSurface, snapshot.numShadowCascades);
+		addSceneTransparentPassToBuilder(builder, effects.surface, snapshot.numShadowCascades);
 		incomingColor = PassId::SceneTransparent;
 	}
 
-	const SceneReferredPasses sceneReferred = appendSceneReferredPasses(builder, snapshot, incomingColor, incomingColorSurface);
+	const SceneReferredPasses sceneReferred = appendSceneReferredPasses(builder, snapshot, incomingColor, effects.surface);
 	incomingColor = sceneReferred.color;
 
 	// Everything above is scene referred, and the tonemap brings it to display range before presentation

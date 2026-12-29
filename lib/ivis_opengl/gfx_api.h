@@ -1716,7 +1716,7 @@ namespace gfx_api
 	//		 they must match std140 layout rules (see: the Vulkan shaders)
 
 	/// How a forward transparent shader composes atmospheric fog into its source value.
-	/// Opaque draws keep this disabled because the fullscreen FogApply pass owns their fog.
+	/// Opaque draws keep this disabled because the fullscreen SceneCompose pass owns their fog.
 	enum class ForwardFogOutput : int32_t
 	{
 		Disabled = 0,

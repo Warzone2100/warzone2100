@@ -210,6 +210,11 @@ void drawSSAOGenerate(
 
 } // namespace
 
+float intensity()
+{
+	return s_tuning.intensity;
+}
+
 void init()
 {
 	initKernel();
@@ -261,26 +266,6 @@ void recordBlurV(const gfx_api::RenderPassContext& passCtx)
 	post_effect_blur::recordDepthAwareBlur<SHADER_SSAO_BLUR, gfx_api::SSAOBlurPSO>(
 		passCtx, post_effect_blur::Axis::Vertical, s_tuning.blurDepthSigma,
 		activeSettings().blurTapPairs, "SSAO blur");
-}
-
-void recordCompose(const gfx_api::RenderPassContext& passCtx)
-{
-	ASSERT(passCtx.readCount() == 3, "SSAO compose: 0 scene, 1 AO, 2 normals");
-	gfx_api::abstract_texture* scene = passCtx.getRead(0);
-	gfx_api::abstract_texture* ao = passCtx.getRead(1);
-	gfx_api::abstract_texture* prepassNormals = passCtx.getRead(2);
-	if (scene == nullptr || ao == nullptr || prepassNormals == nullptr
-		|| !pie_IsInGame3DFrameContextReady())
-	{
-		return;
-	}
-
-	gfx_api::constant_buffer_type<SHADER_SCENE_COMPOSE_SSAO> constants {};
-	constants.ssaoIntensity = s_tuning.intensity;
-	constants.linearLighting = gfx_api::context::get().linearLightingEnabled() ? 1.f : 0.f;
-	display3d_fillPassReadUvScaleClamp(passCtx, 0, constants.sceneUvScaleClamp);
-	display3d_fillPassReadUvScaleClamp(passCtx, 1, constants.aoUvScaleClamp);
-	display3d_drawFullscreenTriangle<gfx_api::SceneComposeSSAOPSO>(constants, scene, ao, prepassNormals);
 }
 
 } // namespace ssao
