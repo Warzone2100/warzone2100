@@ -32,6 +32,7 @@
 #include "lib/framework/wzstring_json.h"
 #include "lib/framework/crc.h"
 #include "lib/framework/json_ext.h"
+#include "lib/framework/legalnotices.h"
 #include "src/urlrequest.h"
 #include "src/version.h"
 
@@ -1092,6 +1093,12 @@ static nlohmann::ordered_json identitySignaturesJSON(const Identity& identity, c
 	return sigs;
 }
 
+static std::vector<uint8_t> lobbyNoticesAnswer(const IdentityMessage& message)
+{
+	const Sha256 key = sha256Sum(message.bytes().data(), message.bytes().size());
+	return legalNoticesAnswer(LegalNoticesPurpose::Lobby, std::vector<uint8_t>(key.bytes, key.bytes + Sha256::Bytes));
+}
+
 #define LOBBY_MAX_PREVIOUS_IDS 4
 
 /// The previous IDs of \p identity that the lobby can check against its keys (its old ID)
@@ -1123,6 +1130,7 @@ public:
 	std::string secondsSinceEpoch;
 	std::string lobbyAddress;
 	optional<std::string> gameId;
+	std::string noticesAnswerB64;
 	nlohmann::ordered_json signatures;
 };
 
@@ -1140,9 +1148,13 @@ RequestAttestation::RequestAttestation(const WzString& playerName, const Identit
 	nonceB64 = base64Encode(nonce);
 	secondsSinceEpoch = secondsSinceEpochString();
 
-	// Every key signs "WZ:lobby-attest:2", then the ID, nonce, time, name, lobby address and game ID (empty when absent)
+	// Every key signs "WZ:lobby-attest:2", then the ID, nonce, time, name, lobby address and game ID (empty when absent),
+	// then the license text answer (keyed with everything before it)
 	IdentityMessage message("WZ:lobby-attest:2");
 	message.add(playerIdentity.id()).add(nonce).add(secondsSinceEpoch).add(playerNameUtf8).add(lobbyAddress).add(gameId.value_or(std::string()));
+	const auto noticesAnswer = lobbyNoticesAnswer(message);
+	noticesAnswerB64 = base64Encode(noticesAnswer);
+	message.add(noticesAnswer);
 	signatures = identitySignaturesJSON(playerIdentity, message);
 }
 
@@ -1161,6 +1173,7 @@ void to_json(nlohmann::ordered_json& j, const RequestAttestation& v)
 		j["gid"] = v.gameId.value();
 	}
 	j["at"] = v.secondsSinceEpoch;
+	j["notices"] = v.noticesAnswerB64;
 	j["sigs"] = v.signatures;
 }
 
@@ -1211,6 +1224,7 @@ public:
 	std::string secondsSinceEpoch;
 	nlohmann::ordered_json signatures;
 	optional<nlohmann::ordered_json> hashResponse;
+	std::string noticesAnswerB64;
 };
 
 struct SignedHashResponse
@@ -1293,10 +1307,13 @@ LobbyConnectCheckResponse::LobbyConnectCheckResponse(const std::string& gameId, 
 	}
 
 	// Every key signs "WZ:lobby-connect-check:2", then the ID, the lobby's challenge, time, name and game ID, then the hash
-	// response's request ID, status and answers (each empty when there's no hash response)
+	// response's request ID, status and answers (each empty when there's no hash response), then the license text answer
 	IdentityMessage message("WZ:lobby-connect-check:2");
 	message.add(playerIdentity.id()).add(challenge).add(secondsSinceEpoch).add(playerNameUtf8).add(gameId);
 	message.add(signedHash.requestId).add(signedHash.status).add(signedHash.answers);
+	const auto noticesAnswer = lobbyNoticesAnswer(message);
+	noticesAnswerB64 = base64Encode(noticesAnswer);
+	message.add(noticesAnswer);
 	signatures = identitySignaturesJSON(playerIdentity, message);
 }
 
@@ -1309,6 +1326,7 @@ void to_json(nlohmann::ordered_json& j, const LobbyConnectCheckResponse& v)
 	j["keys"] = v.keys;
 	j["name"] = v.playerNameB64;
 	j["at"] = v.secondsSinceEpoch;
+	j["notices"] = v.noticesAnswerB64;
 	j["sigs"] = v.signatures;
 	if (v.hashResponse.has_value())
 	{
