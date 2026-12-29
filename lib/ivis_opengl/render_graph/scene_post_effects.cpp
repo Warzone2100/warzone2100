@@ -33,7 +33,7 @@ namespace gfx_api
 namespace
 {
 
-void emitSsaoPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot, PassId)
+void emitSsaoPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot)
 {
 	const ClearValue ssaoUnoccludedClear = ClearValue::colorClear(1.f, 1.f, 1.f, 1.f);
 
@@ -51,7 +51,7 @@ void emitSsaoPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapsh
 	});
 }
 
-void emitSsrPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot, PassId incomingColor)
+void emitSsrPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot)
 {
 	const ClearValue noReflection = ClearValue::colorClear(0.f, 0.f, 0.f, 0.f);
 
@@ -60,7 +60,7 @@ void emitSsrPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapsho
 		.viewport(ViewportRule::ColorTarget)
 		.readFrom(PassId::ScenePrepass, AttachmentRole::Depth) // 0: prepass depth
 		.readFrom(PassId::ScenePrepass, AttachmentRole::Color, /*attachmentIndex=*/0) // 1: prepass normals
-		.readFrom(incomingColor, AttachmentRole::PrimaryColor); // 2: current opaque scene
+		.readFrom(PassId::ScenePass, AttachmentRole::PrimaryColor); // 2: opaque scene
 
 	emitSeparableBlurPasses(builder, snapshot, {
 		PassId::SSRGenerate, PassId::SSRDownsample, PassId::SSRBlurH, PassId::SSRBlurV,
@@ -71,7 +71,7 @@ void emitSsrPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapsho
 	});
 }
 
-void emitRangeRingPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot&, PassId)
+void emitRangeRingPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot&)
 {
 	static constexpr ClearValue SDF_UNCOVERED = ClearValue::colorClear(1.f, 1.f, 1.f, 1.f);
 

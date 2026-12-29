@@ -109,7 +109,7 @@ struct ScenePostEffectDesc
 
 	/// Optional subgraph after opaque ScenePass and before this effect's apply pass.
 	/// Writes intermediate surfaces the apply pass samples; does not write scene color.
-	void (*emitPreparePasses)(BlueprintBuilder&, const RenderTopologySnapshot&, PassId incomingColor) = nullptr;
+	void (*emitPreparePasses)(BlueprintBuilder&, const RenderTopologySnapshot&) = nullptr;
 
 	/// Fullscreen pass that applies the effect to incoming scene color. `PassId::Count` = none.
 	PassId applyPass = PassId::Count;

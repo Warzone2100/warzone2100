@@ -1249,6 +1249,13 @@ int main()
 			PassId::ScenePrepass, PassId::ScenePass,
 			PassId::SSRGenerate, PassId::SSRBlurH, PassId::SSRBlurV, PassId::SSRCompose,
 			PassId::SceneTransparent, PassId::SceneBlit});
+
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectReads("ssr", blueprint, PassId::SSRGenerate, {
+			{PassId::ScenePrepass, gfx_api::AttachmentRole::Depth},
+			{PassId::ScenePrepass, gfx_api::AttachmentRole::Color, 0},
+			{PassId::ScenePass},
+		});
 	}
 
 	{
@@ -1270,6 +1277,14 @@ int main()
 			PassId::SSAOGenerate, PassId::SSAOBlurH, PassId::SSAOBlurV, PassId::SSAOCompose,
 			PassId::SSRGenerate, PassId::SSRBlurH, PassId::SSRBlurV, PassId::SSRCompose,
 			PassId::SceneTransparent, PassId::SceneBlit});
+
+		// SSR samples the scene before SSAO is applied
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectReads("ssao-ssr", blueprint, PassId::SSRGenerate, {
+			{PassId::ScenePrepass, gfx_api::AttachmentRole::Depth},
+			{PassId::ScenePrepass, gfx_api::AttachmentRole::Color, 0},
+			{PassId::ScenePass},
+		});
 	}
 
 	{
