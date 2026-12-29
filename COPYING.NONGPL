@@ -44,6 +44,8 @@ data/base/keyboards/accents.json
 	- Boost Software License 1.0, Copyright (c) 2014-2018 Martin Moene (https://github.com/martinmoene/optional-lite)
 3rdparty/quickjs/*
 	- MIT, Copyright (c) 2017-2020 Fabrice Bellard, Copyright (c) 2017-2020 Charlie Gordon (https://bellard.org/quickjs/)
+3rdparty/quickjs-wz/detmath/v8/*
+	- fdlibm license (permissive), Copyright (C) 1993-2004 by Sun Microsystems, Inc., and BSD 3-Clause License, Copyright 2016 the V8 project authors (https://github.com/v8/v8)
 3rdparty/re2/*
 	- BSD-style license, Copyright (c) 2009 The RE2 Authors (https://github.com/google/re2)
 3rdparty/thorvg/*
