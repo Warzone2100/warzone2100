@@ -33,6 +33,7 @@
 
 #include "contact_shadows.h"
 #include "display3d_render_graph.h"
+#include "ssr.h"
 #include "terrain.h"
 
 #include "lib/ivis_opengl/piedraw.h"
@@ -58,7 +59,8 @@ void recordScenePrepass(const gfx_api::RenderPassContext& passCtx)
 	{
 		drawTerrainDepthNormalPrepass(fc.perspectiveViewMatrix, fc.viewMatrix);
 		const bool writeSsrWaterNormals = gfx_api::context::get().storedSceneEffectSurfaces().ssr;
-		drawWaterDepthNormalPrepass(fc.perspectiveMatrix, fc.viewMatrix, writeSsrWaterNormals);
+		const bool waterInView = drawWaterDepthNormalPrepass(fc.perspectiveMatrix, fc.viewMatrix, writeSsrWaterNormals);
+		ssr::setReflectorsInView(waterInView);
 	}
 	else
 	{
