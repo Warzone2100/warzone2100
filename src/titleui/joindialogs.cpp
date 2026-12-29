@@ -722,7 +722,7 @@ static WzString quoted(const WzString &text)
 static JoinDialogView versionView(const JoinDialogGame &game, const std::function<void ()> &onClose)
 {
 	WzString versions;
-	if (!game.hostVersion.isEmpty())
+	if (!game.hostVersion.isEmpty() && game.hostVersion != WzString::fromUtf8(version_getVersionString()))
 	{
 		// TRANSLATORS: the host's game version and ours, ex. "Host: 4.6.3 · You: 4.6.2"
 		versions = WzString::fromUtf8(astringf(_("Host: %s · You: %s"), game.hostVersion.toUtf8().c_str(), version_getVersionString()));
@@ -765,7 +765,7 @@ static JoinDialogView failureView(const JoinDialogGame &game, const JoinFailure 
 	case JoinFailureKind::WrongVersion:
 	{
 		auto view = versionView(game, onClose);
-		if (game.hostVersion.isEmpty() && !failure.message.isEmpty())
+		if (game.hostVersion.isEmpty() && failure.message != view.headline)
 		{
 			view.detail = failure.message;
 		}
