@@ -21,6 +21,7 @@
 #include "lib/framework/math_ext.h"
 #include "lib/framework/wzapp.h"
 #include "lib/framework/visitor_helper.h"
+#include "lib/framework/legalnotices.h"
 #include "joiningscreen.h"
 #include "lib/widget/widgint.h"
 #include "lib/widget/label.h"
@@ -2231,6 +2232,7 @@ void WzJoiningGameScreen_HandlerRoot::processJoining()
 			uint8_t blindModeVal = 0;
 			std::vector<uint8_t> joinReply;
 			std::vector<uint8_t> joinReplySignature;
+			std::vector<uint8_t> noticesAnswer;
 
 			auto r = NETbeginDecode(tmpJoiningQUEUE, NET_ACCEPTED);
 			// Retrieve the player ID the game host arranged for us
@@ -2239,6 +2241,7 @@ void WzJoiningGameScreen_HandlerRoot::processJoining()
 			NETuint8_t(r, blindModeVal);
 			NETbytes(r, joinReply, 1024);
 			NETbytes(r, joinReplySignature, ROOM_SIGNATURE_MAX_BYTES);
+			NETbytes(r, noticesAnswer, LEGAL_NOTICES_ANSWER_BYTES);
 			NETend(r);
 			NETpop(tmpJoiningQUEUE);
 
@@ -2263,6 +2266,14 @@ void WzJoiningGameScreen_HandlerRoot::processJoining()
 			{
 				closeConnectionAttempt();
 				handleFailure(FailureDetails::makeFromInternalError(_("Invalid host response")));
+				return;
+			}
+
+			if (!checkLegalNoticesAnswer(LegalNoticesPurpose::JoinReply, joinKeys->handshakeHash, noticesAnswer))
+			{
+				debug(LOG_INFO, "The host has different or missing license texts");
+				closeConnectionAttempt();
+				handleFailure(FailureDetails::makeFromLobbyError(ERROR_WRONGVERSION));
 				return;
 			}
 
@@ -2489,6 +2500,7 @@ void WzJoiningGameScreen_HandlerRoot::processJoining()
 				joinToken = connectionList[currentConnectionIdx].joinToken;
 			}
 			NETstring(w, joinToken);
+			NETbytes(w, legalNoticesAnswer(LegalNoticesPurpose::Join, joinHandshake->handshakeHash()), LEGAL_NOTICES_ANSWER_BYTES);
 			NETend(w); // because of QUEUE_TRANSIENT_JOIN type, this won't trigger a NETsend() - we must write ourselves
 			joiningSocketNETsend();
 			// and now we wait for the host to respond with a further message
