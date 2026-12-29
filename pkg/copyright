@@ -558,6 +558,7 @@ Files: data/base/menuscene/*
        lib/framework/gamepad_input.h
        lib/framework/hash_combine.h
        lib/framework/identity.*
+       lib/framework/legalnotices.*
        lib/framework/memory_pool.*
        lib/framework/object_list_iteration.h
        lib/framework/paged_entity_container.h

@@ -27,6 +27,7 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/string_ext.h"
 #include "lib/framework/wzapp.h"
+#include "lib/framework/legalnotices.h"
 #include "lib/ivis_opengl/screen.h"
 #include "lib/netplay/netplay.h"
 #include "lib/netplay/sync_debug.h"
@@ -380,6 +381,7 @@ typedef enum
 	CLI_LOADREPLAY,
 	CLI_WINDOW,
 	CLI_VERSION,
+	CLI_LICENSE,
 	CLI_GAMESTATE_SELFTEST,
 	CLI_GAMESTATE_ROUNDTRIP,
 	CLI_GAMESTATE_CRCTRACE,
@@ -521,6 +523,7 @@ static const struct poptOption *getOptionsTable()
 		{ "loadreplay", POPT_ARG_STRING, CLI_LOADREPLAY, N_("Load a replay"),     N_("replay file") },
 		{ "window", POPT_ARG_NONE, CLI_WINDOW,     N_("Play in windowed mode"),             nullptr },
 		{ "version", POPT_ARG_NONE, CLI_VERSION,    N_("Show version information and exit"), nullptr },
+		{ "license", POPT_ARG_NONE, CLI_LICENSE,    N_("Show the license texts and exit"), nullptr },
 		// The GameState test harness (tests/gamestate/README.md)
 		{ "gamestate-selftest", POPT_ARG_NONE, CLI_GAMESTATE_SELFTEST, "Run the GameState serialization determinism self-test and exit", nullptr, true },
 		{ "gamestate-roundtrip", POPT_ARG_STRING, CLI_GAMESTATE_ROUNDTRIP, "Run the GameState reconstruct round-trip test at the given game tick and exit", "game tick", true },
@@ -826,7 +829,16 @@ ParseCLIEarlyResult ParseCommandLineEarly(int argc, const char * const *argv)
 			printf("https://wz2100.net\n\n");
 			printf("This program comes with ABSOLUTELY NO WARRANTY.\n");
 			printf("This is free software, and you are welcome to redistribute it under certain conditions;\n");
-			printf("see COPYING and COPYING.SECTION7 for details.\n");
+			printf("see COPYING and COPYING.SECTION7 for details (or run with --license).\n");
+			return ParseCLIEarlyResult::HANDLED_QUIT_EARLY_COMMAND;
+
+		case CLI_LICENSE:
+			for (const auto &notice : legalNotices())
+			{
+				printf("==> %s <==\n\n", notice.name);
+				fwrite(notice.text, 1, notice.size, stdout);
+				printf("\n");
+			}
 			return ParseCLIEarlyResult::HANDLED_QUIT_EARLY_COMMAND;
 
 		case CLI_GAMESTATE_SELFTEST:
@@ -964,6 +976,7 @@ bool ParseCommandLine(int argc, const char * const *argv)
 		case CLI_HELP:
 		case CLI_HELP_DEV:
 		case CLI_VERSION:
+		case CLI_LICENSE:
 		case CLI_GAMESTATE_SELFTEST:
 #if defined(WZ_OS_WIN)
 		case CLI_WIN_ENABLE_CONSOLE:
