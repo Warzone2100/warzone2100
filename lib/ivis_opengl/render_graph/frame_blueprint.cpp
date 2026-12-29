@@ -283,7 +283,7 @@ PassGraphTopologyBlueprint buildInGameBlueprint(const RenderTopologySnapshot& sn
 		}
 		if (effect.emitPreparePasses)
 		{
-			effect.emitPreparePasses(builder, snapshot, incomingColor);
+			effect.emitPreparePasses(builder, snapshot);
 		}
 		if (effect.applyPass != PassId::Count)
 		{
