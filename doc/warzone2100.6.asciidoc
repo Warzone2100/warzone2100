@@ -64,6 +64,9 @@ work anymore.
 *--version*::
       Output version info and exit.
 
+*--license*::
+      Output the license texts and exit.
+
 *--resolution*='WIDTHxHEIGHT'::
       Run  at 'WIDTH' times 'HEIGHT' screen resolution. This needs to be a
       resolution supported by your X server.
