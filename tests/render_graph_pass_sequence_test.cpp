@@ -206,13 +206,11 @@ static const char* passIdName(PassId id)
 	case PassId::SSAODownsample: return "SSAODownsample";
 	case PassId::SSAOBlurH: return "SSAOBlurH";
 	case PassId::SSAOBlurV: return "SSAOBlurV";
-	case PassId::SSAOCompose: return "SSAOCompose";
 	case PassId::SSRGenerate: return "SSRGenerate";
 	case PassId::SSRDownsample: return "SSRDownsample";
 	case PassId::SSRBlurH: return "SSRBlurH";
 	case PassId::SSRBlurV: return "SSRBlurV";
-	case PassId::SSRCompose: return "SSRCompose";
-	case PassId::FogApply: return "FogApply";
+	case PassId::SceneCompose: return "SceneCompose";
 	case PassId::RangeRingSdfSensor: return "RangeRingSdfSensor";
 	case PassId::RangeRingSdfWeapon: return "RangeRingSdfWeapon";
 	case PassId::RangeRingSdfMin: return "RangeRingSdfMin";
@@ -283,12 +281,10 @@ static const char* surfaceName(gfx_api::PipelineSurfaceId id)
 	case gfx_api::PipelineSurfaceId::SSAORaw: return "SSAORaw";
 	case gfx_api::PipelineSurfaceId::SSAOBlurH: return "SSAOBlurH";
 	case gfx_api::PipelineSurfaceId::SSAOBlurred: return "SSAOBlurred";
-	case gfx_api::PipelineSurfaceId::SSAOComposedColor: return "SSAOComposedColor";
 	case gfx_api::PipelineSurfaceId::SsrRaw: return "SsrRaw";
 	case gfx_api::PipelineSurfaceId::SsrBlurH: return "SsrBlurH";
 	case gfx_api::PipelineSurfaceId::SsrBlurred: return "SsrBlurred";
-	case gfx_api::PipelineSurfaceId::SsrComposedColor: return "SsrComposedColor";
-	case gfx_api::PipelineSurfaceId::FogColor: return "FogColor";
+	case gfx_api::PipelineSurfaceId::SceneComposedColor: return "SceneComposedColor";
 	case gfx_api::PipelineSurfaceId::RangeRingSdf: return "RangeRingSdf";
 	case gfx_api::PipelineSurfaceId::RangeRingSdfDepth: return "RangeRingSdfDepth";
 	case gfx_api::PipelineSurfaceId::RangeRingColor: return "RangeRingColor";
@@ -1097,8 +1093,15 @@ int main()
 		RenderTopologySnapshot snapshot = inGameBase();
 		snapshot.sceneEffects.fog = true;
 		expectInGame("fog-only", snapshot, {
-			PassId::ScenePrepass, PassId::ScenePass, PassId::FogApply,
+			PassId::ScenePrepass, PassId::ScenePass, PassId::SceneCompose,
 			PassId::SceneTransparent, PassId::SceneBlit});
+
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectColor("fog-only", blueprint, PassId::SceneCompose, gfx_api::PipelineSurfaceId::SceneComposedColor);
+		expectReads("fog-only", blueprint, PassId::SceneCompose, {
+			{PassId::ScenePass},
+			{PassId::ScenePrepass, gfx_api::AttachmentRole::Depth},
+		});
 	}
 
 	{
@@ -1113,7 +1116,7 @@ int main()
 		snapshot.sceneEffects.fog = true;
 		snapshot.features |= RenderFeatures::HdrScene;
 		expectInGame("hdr-fog", snapshot, {
-			PassId::ScenePrepass, PassId::ScenePass, PassId::FogApply,
+			PassId::ScenePrepass, PassId::ScenePass, PassId::SceneCompose,
 			PassId::SceneTransparent, PassId::SceneTonemap, PassId::SceneBlit});
 	}
 
@@ -1151,7 +1154,7 @@ int main()
 		snapshot.sceneEffects.fog = true;
 		snapshot.sceneEffects.bloom = true;
 		snapshot.features |= RenderFeatures::HdrScene;
-		expectInGame("hdr-fog-bloom", snapshot, withBloom({PassId::ScenePrepass, PassId::ScenePass, PassId::FogApply,
+		expectInGame("hdr-fog-bloom", snapshot, withBloom({PassId::ScenePrepass, PassId::ScenePass, PassId::SceneCompose,
 			PassId::SceneTransparent}, {PassId::SceneTonemap, PassId::SceneBlit}));
 
 		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
@@ -1195,7 +1198,7 @@ int main()
 		snapshot.sceneEffects.particles = true;
 		snapshot.features |= RenderFeatures::HdrScene;
 		expectInGame("hdr-fog-particles", snapshot, {
-			PassId::ScenePrepass, PassId::ScenePass, PassId::FogApply,
+			PassId::ScenePrepass, PassId::ScenePass, PassId::SceneCompose,
 			PassId::SceneTransparent, PassId::ParticleFullRes, PassId::SceneTonemap, PassId::SceneBlit});
 	}
 
@@ -1228,8 +1231,15 @@ int main()
 		snapshot.sceneEffects.ssao = true;
 		expectInGame("ssao", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
-			PassId::SSAOGenerate, PassId::SSAOBlurH, PassId::SSAOBlurV, PassId::SSAOCompose,
+			PassId::SSAOGenerate, PassId::SSAOBlurH, PassId::SSAOBlurV, PassId::SceneCompose,
 			PassId::SceneTransparent, PassId::SceneBlit});
+
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectReads("ssao", blueprint, PassId::SceneCompose, {
+			{PassId::ScenePass},
+			{PassId::SSAOBlurV},
+			{PassId::ScenePrepass, gfx_api::AttachmentRole::Color, 0},
+		});
 	}
 
 	{
@@ -1239,7 +1249,7 @@ int main()
 		expectInGame("ssao-downsample", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
 			PassId::SSAOGenerate, PassId::SSAODownsample, PassId::SSAOBlurH, PassId::SSAOBlurV,
-			PassId::SSAOCompose, PassId::SceneTransparent, PassId::SceneBlit});
+			PassId::SceneCompose, PassId::SceneTransparent, PassId::SceneBlit});
 	}
 
 	{
@@ -1247,7 +1257,7 @@ int main()
 		snapshot.sceneEffects.ssr = true;
 		expectInGame("ssr", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
-			PassId::SSRGenerate, PassId::SSRBlurH, PassId::SSRBlurV, PassId::SSRCompose,
+			PassId::SSRGenerate, PassId::SSRBlurH, PassId::SSRBlurV, PassId::SceneCompose,
 			PassId::SceneTransparent, PassId::SceneBlit});
 
 		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
@@ -1265,7 +1275,7 @@ int main()
 		expectInGame("ssr-downsample", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
 			PassId::SSRGenerate, PassId::SSRDownsample, PassId::SSRBlurH, PassId::SSRBlurV,
-			PassId::SSRCompose, PassId::SceneTransparent, PassId::SceneBlit});
+			PassId::SceneCompose, PassId::SceneTransparent, PassId::SceneBlit});
 	}
 
 	{
@@ -1274,8 +1284,8 @@ int main()
 		snapshot.sceneEffects.ssr = true;
 		expectInGame("ssao-ssr", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
-			PassId::SSAOGenerate, PassId::SSAOBlurH, PassId::SSAOBlurV, PassId::SSAOCompose,
-			PassId::SSRGenerate, PassId::SSRBlurH, PassId::SSRBlurV, PassId::SSRCompose,
+			PassId::SSAOGenerate, PassId::SSAOBlurH, PassId::SSAOBlurV,
+			PassId::SSRGenerate, PassId::SSRBlurH, PassId::SSRBlurV, PassId::SceneCompose,
 			PassId::SceneTransparent, PassId::SceneBlit});
 
 		// SSR samples the scene before SSAO is applied
@@ -1294,8 +1304,7 @@ int main()
 		snapshot.sceneEffects.rangeRings = true;
 		expectInGame("ssao-fog-rings", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
-			PassId::SSAOGenerate, PassId::SSAOBlurH, PassId::SSAOBlurV, PassId::SSAOCompose,
-			PassId::FogApply,
+			PassId::SSAOGenerate, PassId::SSAOBlurH, PassId::SSAOBlurV, PassId::SceneCompose,
 			PassId::RangeRingSdfSensor, PassId::RangeRingSdfWeapon, PassId::RangeRingSdfMin,
 			PassId::RangeRingComposite, PassId::SceneTransparent, PassId::SceneBlit});
 	}
@@ -1310,11 +1319,25 @@ int main()
 		expectInGame("all-scene-effects-downsampled", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
 			PassId::SSAOGenerate, PassId::SSAODownsample, PassId::SSAOBlurH, PassId::SSAOBlurV,
-			PassId::SSAOCompose,
 			PassId::SSRGenerate, PassId::SSRDownsample, PassId::SSRBlurH, PassId::SSRBlurV,
-			PassId::SSRCompose, PassId::FogApply,
+			PassId::SceneCompose,
 			PassId::RangeRingSdfSensor, PassId::RangeRingSdfWeapon, PassId::RangeRingSdfMin,
 			PassId::RangeRingComposite, PassId::SceneTransparent, PassId::SceneBlit});
+
+		// Effects that share the apply pass also share its reads
+		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
+		expectReads("all-scene-effects-downsampled", blueprint, PassId::SceneCompose, {
+			{PassId::ScenePass},
+			{PassId::SSAOBlurV},
+			{PassId::ScenePrepass, gfx_api::AttachmentRole::Color, 0},
+			{PassId::SSRBlurV},
+			{PassId::ScenePrepass, gfx_api::AttachmentRole::Depth},
+		});
+		expectReads("all-scene-effects-downsampled", blueprint, PassId::RangeRingComposite, {
+			{PassId::SceneCompose},
+			{PassId::ScenePrepass, gfx_api::AttachmentRole::Depth},
+			{PassId::RangeRingSdfMin},
+		});
 	}
 
 	{
@@ -1378,7 +1401,7 @@ int main()
 		expectInGame("contact-fog", snapshot, {
 			PassId::ScenePrepass,
 			PassId::ContactShadowGenerate, PassId::ContactShadowBlurH, PassId::ContactShadowBlurV,
-			PassId::ScenePass, PassId::FogApply, PassId::SceneTransparent, PassId::SceneBlit});
+			PassId::ScenePass, PassId::SceneCompose, PassId::SceneTransparent, PassId::SceneBlit});
 
 		const auto blueprint = gfx_api::PassGraphTopologyBlueprint::fromSnapshot(snapshot);
 		expectReads("contact-fog", blueprint, PassId::ScenePass, {{PassId::ContactShadowBlurV}});
@@ -1393,7 +1416,7 @@ int main()
 			PassId::ScenePrepass,
 			PassId::ContactShadowGenerate, PassId::ContactShadowBlurH, PassId::ContactShadowBlurV,
 			PassId::ScenePass,
-			PassId::SSAOGenerate, PassId::SSAOBlurH, PassId::SSAOBlurV, PassId::SSAOCompose,
+			PassId::SSAOGenerate, PassId::SSAOBlurH, PassId::SSAOBlurV, PassId::SceneCompose,
 			PassId::SceneTransparent, PassId::SceneBlit});
 	}
 

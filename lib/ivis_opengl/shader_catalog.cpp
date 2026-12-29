@@ -97,13 +97,11 @@ constexpr std::array<shader_program_desc, SHADER_MAX> make_catalog_table()
 	t[SHADER_SSAO_GENERATE] = make_program("SSAO generate program", "postprocess_fullscreen.vert", "ssao_generate.frag");
 	t[SHADER_SSAO_BLUR] = make_program("SSAO blur program", "postprocess_fullscreen.vert", "ssao_blur.frag");
 	t[SHADER_BILINEAR_RESAMPLE] = make_program("bilinear resample program", "postprocess_fullscreen.vert", "bilinear_resample.frag");
-	t[SHADER_SCENE_COMPOSE_SSAO] = make_program("Scene compose SSAO program", "postprocess_fullscreen.vert", "scene_compose_ssao.frag");
+	t[SHADER_SCENE_COMPOSE] = make_program("Scene compose program", "postprocess_fullscreen.vert", "scene_compose.frag");
 	t[SHADER_SSR_GENERATE] = make_program("SSR generate program", "postprocess_fullscreen.vert", "ssr_generate.frag");
 	t[SHADER_SSR_BLUR] = make_program("SSR blur program", "postprocess_fullscreen.vert", "ssr_blur.frag");
 	t[SHADER_CONTACT_SHADOW_GENERATE] = make_program("Contact shadow generate program", "postprocess_fullscreen.vert", "contact_shadow_generate.frag");
 	t[SHADER_CONTACT_SHADOW_BLUR] = make_program("Contact shadow blur program", "postprocess_fullscreen.vert", "ssao_blur.frag");
-	t[SHADER_SCENE_COMPOSE_SSR] = make_program("Scene compose SSR program", "postprocess_fullscreen.vert", "scene_compose_ssr.frag");
-	t[SHADER_SCENE_FOG] = make_program("Scene fog program", "postprocess_fullscreen.vert", "scene_fog.frag");
 	t[SHADER_SCENE_TONEMAP] = make_program("Scene tonemap program", "postprocess_fullscreen.vert", "scene_tonemap.frag");
 	t[SHADER_CHIP] = make_program("Chip program", "chip.vert", "tcmask_instanced.frag", nullptr, nullptr, SPEC_SHADOW_AND_LIGHTS);
 	t[SHADER_CHIP_DEPTH_PREPASS] = make_program("Chip depth prepass program", "chip_depth_prepass.vert", "chip_depth_prepass.frag");

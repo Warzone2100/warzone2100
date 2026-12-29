@@ -670,7 +670,6 @@ Files: data/base/menuscene/*
        src/effects_destruction.*
        src/effects_weather.*
        src/emscripten_helpers.*
-       src/fog_pass.*
        src/fragment_mesh.*
        src/frame_render_init.*
        src/game_pipeline_prewarm.*
@@ -765,6 +764,7 @@ Files: data/base/menuscene/*
        src/researchlogviewer.*
        src/researchtree/*
        src/resource_loading_dispatch.*
+       src/scene_compose.*
        src/scene_effect_surfaces.*
        src/scene_prepass.*
        src/screens/aboutscreen.*

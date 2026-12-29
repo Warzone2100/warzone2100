@@ -255,18 +255,14 @@ enum class PipelineSurfaceId : uint8_t
 	SSAOBlurH,
 	/// Blur-resolution dest when blur is coarser than generate (downsample + blurV).
 	SSAOBlurred,
-	/// Scene-sized lit scene with AO applied; feeds fog / SMAA / blit / FSR.
-	SSAOComposedColor,
 	/// Premultiplied SSR generate / shared-size blur (rgb * confidence, confidence).
 	SsrRaw,
 	/// Horizontal SSR blur intermediate (same premul contract as SsrRaw).
 	SsrBlurH,
 	/// Blur-resolution dest when blur is coarser than generate (downsample + blurV).
 	SsrBlurred,
-	/// Scene-sized lit(+AO) scene with SSR applied; feeds fog / SMAA / blit / FSR.
-	SsrComposedColor,
-	/// Scene-sized lit(+AO) scene with distance fog applied; feeds SMAA/blit/FSR.
-	FogColor,
+	/// Scene-sized lit scene with SSAO, SSR and distance fog applied; feeds SMAA/blit/FSR.
+	SceneComposedColor,
 	/// Packed per-type range-ring union field (RGB = sensor / weapon / min-range).
 	RangeRingSdf,
 	/// Scratch depth for the range-ring cone Z-test (not sampled).
@@ -482,6 +478,8 @@ enum class SurfaceEnablePolicy : uint8_t
 	HdrSceneActive,
 	/// Catalog row owned by a `ScenePostEffectId` (`sceneEffect`).
 	ScenePostEffect,
+	/// SSAO, SSR or fog is on.
+	SceneComposeActive,
 	/// Extra buffer when blur resolves smaller than generate (`blurOwner`).
 	SeparateBlurBuffers,
 	/// Contact-shadow lighting-prepare surfaces (`effects.contactShadows`).
@@ -574,7 +572,7 @@ struct PipelineSurfaceCatalogEntry
 	SurfaceLifetimePolicy lifetimePolicy = SurfaceLifetimePolicy::SwapchainBound;
 	PipelineSurfaceId formatCompanion = PipelineSurfaceId::Count; // MatchCompanion only
 	BlurResolutionStage blurResolutionStage = BlurResolutionStage::None;
-	/// Owner used by ScenePostEffect enable policy (SSAO/SSR/Fog/Rings).
+	/// Owner used by ScenePostEffect enable policy (SSAO/SSR/Rings).
 	ScenePostEffectId sceneEffect = ScenePostEffectId::Count;
 	/// Owner used by SeparateBlurBuffers and divided blur extents.
 	BlurOwnerId blurOwner = BlurOwnerId::None;

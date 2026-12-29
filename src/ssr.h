@@ -50,6 +50,8 @@ struct SsrSettings
 SsrSettings settingsFor(SSR_MODE mode);
 /// settingsFor(war_getSsrMode()), then disabled unless Normal Mapping terrain has water.
 SsrSettings activeSettings();
+float composeIntensity();
+float composeF0();
 
 void init();
 void shutdown();
@@ -58,6 +60,5 @@ void recordGenerate(const gfx_api::RenderPassContext& passCtx);
 void recordDownsample(const gfx_api::RenderPassContext& passCtx);
 void recordBlurH(const gfx_api::RenderPassContext& passCtx);
 void recordBlurV(const gfx_api::RenderPassContext& passCtx);
-void recordCompose(const gfx_api::RenderPassContext& passCtx);
 
 } // namespace ssr

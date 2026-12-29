@@ -350,21 +350,6 @@ constexpr PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 		BlurResolutionStage::Blur,
 		ScenePostEffectId::Ssao,
 		BlurOwnerId::Ssao),
-	// SSAOComposedColor - lit scene with AO applied
-	makeCatalogEntry(
-		PipelineSurfaceUsage::ColorResolve,
-		SurfaceExtentPolicy::MatchScene,
-		SurfaceSamplePolicy::One,
-		SurfaceFormatClass::SceneColor,
-		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
-		SurfaceArrayLayerPolicy::One,
-		SurfaceEnablePolicy::ScenePostEffect,
-		SurfaceProvisionMode::Allocate,
-		SurfaceStorageKind::SampledColor2D,
-		SurfaceLifetimePolicy::SwapchainBound,
-		PipelineSurfaceId::Count,
-		BlurResolutionStage::None,
-		ScenePostEffectId::Ssao),
 	// SsrRaw - generate output / final blurred SSR when generate and blur share a size.
 	// Premultiplied (rgb * confidence, confidence). Alpha is a classifier, so this
 	// must not follow caps.sceneColorFormat (2-bit or missing A).
@@ -415,7 +400,7 @@ constexpr PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 		BlurResolutionStage::Blur,
 		ScenePostEffectId::Ssr,
 		BlurOwnerId::Ssr),
-	// SsrComposedColor - lit(+AO) scene with SSR applied
+	// SceneComposedColor - lit scene with SSAO, SSR and distance fog applied
 	makeCatalogEntry(
 		PipelineSurfaceUsage::ColorResolve,
 		SurfaceExtentPolicy::MatchScene,
@@ -423,28 +408,10 @@ constexpr PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 		SurfaceFormatClass::SceneColor,
 		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
 		SurfaceArrayLayerPolicy::One,
-		SurfaceEnablePolicy::ScenePostEffect,
+		SurfaceEnablePolicy::SceneComposeActive,
 		SurfaceProvisionMode::Allocate,
 		SurfaceStorageKind::SampledColor2D,
-		SurfaceLifetimePolicy::SwapchainBound,
-		PipelineSurfaceId::Count,
-		BlurResolutionStage::None,
-		ScenePostEffectId::Ssr),
-	// FogColor - lit(+AO) scene with distance fog applied
-	makeCatalogEntry(
-		PipelineSurfaceUsage::ColorResolve,
-		SurfaceExtentPolicy::MatchScene,
-		SurfaceSamplePolicy::One,
-		SurfaceFormatClass::SceneColor,
-		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
-		SurfaceArrayLayerPolicy::One,
-		SurfaceEnablePolicy::ScenePostEffect,
-		SurfaceProvisionMode::Allocate,
-		SurfaceStorageKind::SampledColor2D,
-		SurfaceLifetimePolicy::SwapchainBound,
-		PipelineSurfaceId::Count,
-		BlurResolutionStage::None,
-		ScenePostEffectId::Fog),
+		SurfaceLifetimePolicy::SwapchainBound),
 	// RangeRingSdf - packed per-type union field (RGB)
 	makeCatalogEntry(
 		PipelineSurfaceUsage::ColorResolve,
@@ -1038,6 +1005,8 @@ bool evalEnablePolicy(const PipelineSurfaceCatalogEntry& cat, const PipelineSurf
 				|| inputs.sceneDynamicResolution);
 	case SurfaceEnablePolicy::ScenePostEffect:
 		return inputs.effects.enabled(cat.sceneEffect);
+	case SurfaceEnablePolicy::SceneComposeActive:
+		return inputs.effects.ssao || inputs.effects.ssr || inputs.effects.fog;
 	case SurfaceEnablePolicy::SeparateBlurBuffers:
 		return blurOwnerEnabled(inputs.effects, cat.blurOwner)
 			&& blurIsCoarser(inputs.sceneW, inputs.sceneH, blurResolution(inputs.effects, cat.blurOwner));

@@ -65,6 +65,14 @@ struct ScenePostEffectRead
 		read.edge.attachmentIndex = attachmentIndex;
 		return read;
 	}
+
+	bool operator==(const ScenePostEffectRead& other) const
+	{
+		return source == other.source
+			&& edge.producerPass == other.edge.producerPass
+			&& edge.producerRole == other.edge.producerRole
+			&& edge.attachmentIndex == other.edge.attachmentIndex;
+	}
 };
 
 /// C++17-compatible immutable view over an exact-sized read declaration.
@@ -92,7 +100,7 @@ private:
 
 /// One screen-space effect after opaque ScenePass and before forward transparents.
 /// Table order of `applyPass` is the apply chain (SSAO -> SSR -> fog -> rings).
-/// FogApply intentionally belongs here: its sampled prepass depth identifies the
+/// Fog intentionally belongs here: its sampled prepass depth identifies the
 /// visible opaque surface only. Transparent layers use their own fragment distance
 /// and must apply fog before blending; a later fullscreen pass cannot recover them.
 ///
@@ -100,6 +108,8 @@ private:
 /// - emitPreparePasses: offscreen subgraph that writes intermediates (AO, packed SDF).
 ///   Does not write scene color. Fog leaves this null.
 /// - applyPass: fullscreen pass that samples IncomingColor plus extras.
+///   Neighbors in the table that name the same pass share it, so their prepare passes
+///   can't sample each other's result.
 struct ScenePostEffectDesc
 {
 	ScenePostEffectId id = ScenePostEffectId::Count;
@@ -118,7 +128,8 @@ struct ScenePostEffectDesc
 	/// Color attachment the apply pass writes; becomes the next incoming scene color.
 	PipelineSurfaceId applyOutput = PipelineSurfaceId::Count;
 
-	/// Ordered reads of `applyPass`; span index is the shader binding.
+	/// Ordered reads of `applyPass`. A shared pass gets the reads of its enabled effects without duplicates,
+	/// so it has to find them by surface.
 	/// Non-owning: backing storage must remain valid for the descriptor's lifetime.
 	ScenePostEffectReadView applyReads {};
 };
@@ -131,7 +142,14 @@ bool anyScenePostEffectEnabled(const SceneEffectSurfaces& cfg);
 PrepassNeed prepassNeeds(const RenderTopologySnapshot& snapshot);
 PrepassNeed prepassNeeds(const SceneEffectSurfaces& cfg);
 
-void emitApplyPass(BlueprintBuilder& builder, const ScenePostEffectDesc& effect, PassId incomingColor);
+/// The pass that wrote the last scene color, and its surface
+struct ScenePostEffectsOutput
+{
+	PassId color;
+	PipelineSurfaceId surface;
+};
+ScenePostEffectsOutput emitScenePostEffects(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot,
+	PassId opaqueScene, PipelineSurfaceId opaqueSceneSurface);
 
 extern const std::array<ScenePostEffectDesc, static_cast<size_t>(ScenePostEffectId::Count)> kScenePostEffects;
 

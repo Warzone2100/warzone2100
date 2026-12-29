@@ -1,8 +1,8 @@
 // Shared distance-fog math for deferred opaque and forward transparent rendering.
 //
-// Opaque pixels have one authoritative prepass depth and are fogged by FogApply.
+// Opaque pixels have one authoritative prepass depth and are fogged by SceneCompose.
 // Transparent layers do not: each layer must use its own fragment distance before
-// blending. Moving FogApply after transparency would use the opaque background
+// blending. Moving SceneCompose after transparency would use the opaque background
 // depth and lose the individual alpha/additive contributions.
 
 const int WZ_FOG_OUTPUT_DISABLED = 0;

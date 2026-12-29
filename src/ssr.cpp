@@ -174,6 +174,16 @@ void drawSSRGenerate(
 
 } // namespace
 
+float composeIntensity()
+{
+	return s_tuning.intensity * s_tuning.overWaterMix;
+}
+
+float composeF0()
+{
+	return s_tuning.F0;
+}
+
 void init()
 {
 }
@@ -221,32 +231,6 @@ void recordBlurV(const gfx_api::RenderPassContext& passCtx)
 	post_effect_blur::recordDepthAwareBlur<SHADER_SSR_BLUR, gfx_api::SSRBlurPSO>(
 		passCtx, post_effect_blur::Axis::Vertical, s_tuning.blurDepthSigma,
 		activeSettings().blurTapPairs, "SSR blur");
-}
-
-void recordCompose(const gfx_api::RenderPassContext& passCtx)
-{
-	ASSERT(passCtx.readCount() == 4, "SSR compose: 0 scene, 1 ssr, 2 normals, 3 depth");
-	gfx_api::abstract_texture* scene = passCtx.getRead(0);
-	gfx_api::abstract_texture* ssrTex = passCtx.getRead(1);
-	gfx_api::abstract_texture* prepassNormals = passCtx.getRead(2);
-	gfx_api::abstract_texture* prepassDepth = passCtx.getRead(3);
-	if (scene == nullptr || ssrTex == nullptr || prepassNormals == nullptr || prepassDepth == nullptr
-		|| !pie_IsInGame3DFrameContextReady())
-	{
-		return;
-	}
-
-	const auto& fc = pie_GetInGame3DFrameContext();
-	gfx_api::constant_buffer_type<SHADER_SCENE_COMPOSE_SSR> constants {};
-	constants.invProjectionMatrix = glm::inverse(fc.perspectiveMatrix);
-	constants.intensity = s_tuning.intensity * s_tuning.overWaterMix;
-	constants.F0 = s_tuning.F0;
-	constants.linearLighting = gfx_api::context::get().linearLightingEnabled() ? 1.f : 0.f;
-	display3d_fillPassReadUvScaleClamp(passCtx, 0, constants.sceneUvScaleClamp);
-	display3d_fillPassReadUvScaleClamp(passCtx, 1, constants.ssrUvScaleClamp);
-	display3d_fillPassReadUvScaleClamp(passCtx, 2, constants.normalsUvScaleClamp);
-	display3d_fillPassReadUvScaleClamp(passCtx, 3, constants.depthUvScaleClamp);
-	display3d_drawFullscreenTriangle<gfx_api::SceneComposeSSRPSO>(constants, scene, ssrTex, prepassNormals, prepassDepth);
 }
 
 } // namespace ssr
