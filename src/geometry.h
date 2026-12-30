@@ -58,20 +58,8 @@ static inline FEATURE *getTileFeature(WorldMapState& mapState, UDWORD x, UDWORD 
 	return nullptr;
 }
 
-/// WARNING: Returns NULL if tile not visible to selectedPlayer.
+/// WARNING: Returns NULL if the tile or the object on it is hidden from selectedPlayer.
 /// Must *NOT* be used for anything game-state/simulation-calculation related
-static inline BASE_OBJECT *getTileOccupier(WorldMapState& mapState, UDWORD x, UDWORD y)
-{
-	MAPTILE *psTile = mapTile(mapState, x, y);
-
-	if (TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(psTile))
-	{
-		return mapTile(mapState, x, y)->psObject;
-	}
-	else
-	{
-		return nullptr;
-	}
-}
+BASE_OBJECT *getTileOccupier(WorldMapState& mapState, UDWORD x, UDWORD y);
 
 #endif // __INCLUDED_SRC_GEOMETRY_H__
