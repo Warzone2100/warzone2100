@@ -1830,7 +1830,7 @@ static void readLimits(const nlohmann::ordered_json &j, uint32_t version)
 }
 
 // MARK: - Section: droid templates
-// Reuses the engine's own per-template JSON (saveTemplateCommon/loadTemplateCommon),
+// Reuses the engine's own per-template JSON (saveTemplateWithDefaultParts/loadTemplateCommon),
 // which lowers components to stat ids, plus the per-template bookkeeping fields.
 
 constexpr uint32_t TEMPLATES_SECTION_VERSION = 1;
@@ -1839,8 +1839,8 @@ constexpr uint32_t TEMPLATES_SECTION_VERSION = 1;
 // template the player has since replaced.
 static nlohmann::ordered_json writeTemplateRecord(const DROID_TEMPLATE *psTempl)
 {
-	// saveTemplateCommon's keys (in its std::map order, as converting it would give), then ours.
-	nlohmann::json common = saveTemplateCommon(psTempl);
+	// saveTemplateWithDefaultParts' keys (in its std::map order, as converting it would give), then ours.
+	nlohmann::json common = saveTemplateWithDefaultParts(psTempl);
 	nlohmann::ordered_json jt = nlohmann::ordered_json::object();
 	auto &entries = jt.get_ref<nlohmann::ordered_json::object_t &>();
 	entries.reserve(common.size() + 6);
