@@ -135,9 +135,19 @@ struct OverlayScreen
 	std::shared_ptr<W_SCREEN> psScreen;
 	uint16_t zOrder;
 };
-static std::vector<OverlayScreen> overlays;
+static std::shared_ptr<std::vector<OverlayScreen>> overlayList = std::make_shared<std::vector<OverlayScreen>>(); // changed through changeOverlays()
 static std::unordered_set<std::shared_ptr<W_SCREEN>> overlaySet; // for quick lookup
 static std::unordered_set<std::shared_ptr<W_SCREEN>> overlaysToDelete;
+
+// Copies the list first if an enumeration is using it
+static std::vector<OverlayScreen>& changeOverlays()
+{
+	if (overlayList.use_count() > 1)
+	{
+		overlayList = std::make_shared<std::vector<OverlayScreen>>(*overlayList);
+	}
+	return *overlayList;
+}
 
 static void runScheduledTasks()
 {
@@ -202,7 +212,7 @@ void widgShutDown(void)
 		state.reset();
 	}
 	tipShutdown();
-	overlays.clear();
+	changeOverlays().clear();
 	overlaySet.clear();
 	overlaysToDelete.clear();
 	deleteOldWidgets();
@@ -229,6 +239,7 @@ void widgScheduleTask(std::function<void ()> task)
 void widgRegisterOverlayScreen(const std::shared_ptr<W_SCREEN> &psScreen, uint16_t zOrder)
 {
 	OverlayScreenAssert(psScreen, zOrder);
+	auto &overlays = changeOverlays();
 	OverlayScreen newOverlay {psScreen, zOrder};
 	auto it = std::find_if(overlays.begin(), overlays.end(), [psScreen](const OverlayScreen& overlay) -> bool {
 		return overlay.psScreen == psScreen;
@@ -265,6 +276,7 @@ void widgRegisterOverlayScreen(const std::shared_ptr<W_SCREEN> &psScreen, uint16
 // Note: If priorScreen is not the "regular" screen (i.e. if priorScreen is an overlay screen) it should already be registered
 void widgRegisterOverlayScreenOnTopOfScreen(const std::shared_ptr<W_SCREEN> &psScreen, const std::shared_ptr<W_SCREEN> &priorScreen)
 {
+	auto &overlays = changeOverlays();
 	auto it = std::find_if(overlays.begin(), overlays.end(), [priorScreen](const OverlayScreen& overlay) -> bool {
 		return overlay.psScreen == priorScreen;
 	});
@@ -300,6 +312,7 @@ void widgRegisterOverlayScreenOnTopOfScreen(const std::shared_ptr<W_SCREEN> &psS
 
 void widgRemoveOverlayScreen(const std::shared_ptr<W_SCREEN> &psScreen)
 {
+	const auto &overlays = *overlayList;
 	auto it = std::find_if(overlays.begin(), overlays.end(), [psScreen](const OverlayScreen& overlay) -> bool {
 		return overlay.psScreen == psScreen;
 	});
@@ -311,7 +324,7 @@ void widgRemoveOverlayScreen(const std::shared_ptr<W_SCREEN> &psScreen)
 
 bool isRegisteredOverlayScreen(const std::shared_ptr<W_SCREEN> &psScreen)
 {
-	return std::any_of(overlays.begin(), overlays.end(), [psScreen](const OverlayScreen& overlay) -> bool {
+	return std::any_of(overlayList->begin(), overlayList->end(), [psScreen](const OverlayScreen& overlay) -> bool {
 		return overlay.psScreen == psScreen;
 	});
 }
@@ -319,6 +332,7 @@ bool isRegisteredOverlayScreen(const std::shared_ptr<W_SCREEN> &psScreen)
 static void cleanupDeletedOverlays()
 {
 	if (overlaysToDelete.empty()) { return; }
+	auto &overlays = changeOverlays();
 	overlays.erase(
 		std::remove_if(
 			overlays.begin(), overlays.end(),
@@ -392,7 +406,8 @@ static inline void iterateOverlayScreens(Iterator iter, Iterator end, const std:
 static inline void forEachOverlayScreen(const std::function<bool (const OverlayScreen& overlay)>& func)
 {
 	// the screens are stored in decreasing z-order
-	iterateOverlayScreens(overlays.cbegin(), overlays.cend(), func);
+	const auto screens = overlayList;
+	iterateOverlayScreens(screens->cbegin(), screens->cend(), func);
 }
 
 void widgForEachOverlayScreen(const std::function<bool (const std::shared_ptr<W_SCREEN>& psScreen, uint16_t zOrder)>& func)
@@ -406,7 +421,8 @@ void widgForEachOverlayScreen(const std::function<bool (const std::shared_ptr<W_
 // enumerate the overlay screens in increasing z-order (i.e. "bottom-up")
 static inline void forEachOverlayScreenBottomUp(const std::function<bool (const OverlayScreen& overlay)>& func)
 {
-	iterateOverlayScreens(overlays.crbegin(), overlays.crend(), func);
+	const auto screens = overlayList;
+	iterateOverlayScreens(screens->crbegin(), screens->crend(), func);
 }
 
 void widgOverlaysScreenSizeDidChange(int oldWidth, int oldHeight, int newWidth, int newHeight)
@@ -535,7 +551,7 @@ optional<WidgetMagnetTarget> widgFindGamepadCursorMagnetTarget(const std::shared
 		findMagnetTargetRecursive(onlyScreen->psForm, unclipped, screenPos, moveDir, moveMagnitude, searchRange, minAlongMotion, excludeContainingPoint, best, bestScore);
 		return best;
 	}
-	for (const auto& overlay : overlays)
+	for (const auto& overlay : *overlayList)
 	{
 		findMagnetTargetRecursive(overlay.psScreen->psForm, unclipped, screenPos, moveDir, moveMagnitude, searchRange, minAlongMotion, excludeContainingPoint, best, bestScore);
 	}
