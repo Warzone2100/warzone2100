@@ -228,11 +228,14 @@ static inline bool TileHasFeature(const MAPTILE *tile)
 /** Check if tile contains a wall structure. Function is NOT thread-safe. */
 static inline bool TileHasWall(const MAPTILE *tile)
 {
-	const auto *psStruct = (STRUCTURE *)tile->psObject;
-	return TileHasStructure(tile)
-	       && (psStruct->pStructureType->type == REF_WALL
-	           || psStruct->pStructureType->type == REF_GATE
-	           || psStruct->pStructureType->type == REF_WALLCORNER);
+	if (!TileHasStructure(tile))
+	{
+		return false;
+	}
+	const auto *psStruct = (const STRUCTURE *)tile->psObject;
+	return psStruct->pStructureType->type == REF_WALL
+	       || psStruct->pStructureType->type == REF_GATE
+	       || psStruct->pStructureType->type == REF_WALLCORNER;
 }
 
 /** Check if tile contains a wall structure. Function is NOT thread-safe.
@@ -242,13 +245,16 @@ static inline bool TileHasWall(const MAPTILE *tile)
 */
 static inline bool TileHasWall_raycast(const MAPTILE *tile)
 {
-	const auto *psStruct = (STRUCTURE *)tile->psObject;
-	return TileHasStructure(tile)
-	       && (psStruct->pStructureType->type == REF_WALL
-	           || psStruct->pStructureType->type == REF_GATE
-	           // hadrcrete towers are technically a WALL + weapon, so count them as walls too
-	           || psStruct->pStructureType->combinesWithWall
-	           || psStruct->pStructureType->type == REF_WALLCORNER);
+	if (!TileHasStructure(tile))
+	{
+		return false;
+	}
+	const auto *psStruct = (const STRUCTURE *)tile->psObject;
+	return psStruct->pStructureType->type == REF_WALL
+	       || psStruct->pStructureType->type == REF_GATE
+	       // hadrcrete towers are technically a WALL + weapon, so count them as walls too
+	       || psStruct->pStructureType->combinesWithWall
+	       || psStruct->pStructureType->type == REF_WALLCORNER;
 }
 
 /** Check if tile is burning. */
