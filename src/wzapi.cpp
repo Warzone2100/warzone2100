@@ -1065,6 +1065,16 @@ wzapi::no_return_value wzapi::hackRemoveMessage(WZAPI_PARAMS(std::string message
 	VIEWDATA *psViewData = getViewData(WzString::fromUtf8(message));
 	SCRIPT_ASSERT({}, context, psViewData, "Viewdata not found");
 	MESSAGE *psMessage = findMessage(psViewData, msgType, player);
+	if (psMessage && msgType != MSG_PROXIMITY && static_cast<unsigned>(player) == selectedPlayer && intIntelMapIsOpen())
+	{
+		// The screen keeps pointers to its messages, and closing it may remove this one
+		intResetScreen(true);
+		psMessage = findMessage(psViewData, msgType, player);
+		if (!psMessage)
+		{
+			return {};
+		}
+	}
 	if (psMessage)
 	{
 		debug(LOG_MSG, "Removing %s", psViewData->name.toUtf8().c_str());

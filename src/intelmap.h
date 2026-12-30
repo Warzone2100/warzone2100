@@ -47,6 +47,8 @@ void intRemoveIntelMap();
 
 /* Remove the Intelligence Map widgets from the screen without animation*/
 void intRemoveIntelMapNoAnim();
+/// Whether the intelligence screen is open
+bool intIntelMapIsOpen();
 /// Opens the screen again when it is open in the skin it no longer belongs to
 void intRebuildIntelMap();
 
