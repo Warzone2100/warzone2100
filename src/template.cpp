@@ -672,6 +672,24 @@ nlohmann::json saveTemplateCommon(const DROID_TEMPLATE *psCurr)
 	return templateObj;
 }
 
+nlohmann::json saveTemplateWithDefaultParts(const DROID_TEMPLATE *psCurr)
+{
+	nlohmann::json templateObj = saveTemplateCommon(psCurr);
+	if (psCurr->asParts[COMP_REPAIRUNIT] != 0 && psCurr->getRepairStats()->location != LOC_TURRET)
+	{
+		templateObj["repair"] = psCurr->getRepairStats()->id;
+	}
+	if (psCurr->asParts[COMP_ECM] != 0 && psCurr->getECMStats()->location != LOC_TURRET)
+	{
+		templateObj["ecm"] = psCurr->getECMStats()->id;
+	}
+	if (psCurr->asParts[COMP_SENSOR] != 0 && psCurr->getSensorStats()->location != LOC_TURRET)
+	{
+		templateObj["sensor"] = psCurr->getSensorStats()->id;
+	}
+	return templateObj;
+}
+
 bool storeTemplates()
 {
 	return templateStoreFlush();

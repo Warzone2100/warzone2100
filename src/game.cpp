@@ -7650,7 +7650,7 @@ bool loadSaveTemplate(const char *pFileName)
 
 static nlohmann::json convGameTemplateToJSON(DROID_TEMPLATE *psCurr)
 {
-	nlohmann::json templateObj = saveTemplateCommon(psCurr);
+	nlohmann::json templateObj = saveTemplateWithDefaultParts(psCurr);
 	templateObj["id"] = psCurr->id;
 	templateObj["ref"] = psCurr->ref;
 	templateObj["multiPlayerID"] = psCurr->multiPlayerID;

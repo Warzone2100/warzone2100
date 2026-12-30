@@ -95,6 +95,8 @@ bool researchedTemplate(const DROID_TEMPLATE *psCurr, int player, bool allowRedu
 void listTemplates();
 
 nlohmann::json saveTemplateCommon(const DROID_TEMPLATE *psCurr);
+/// saveTemplateCommon(), plus the non-turret repair, ECM and sensor parts that it leaves out
+nlohmann::json saveTemplateWithDefaultParts(const DROID_TEMPLATE *psCurr);
 bool loadTemplateCommon(WzConfig &ini, DROID_TEMPLATE &outputTemplate);
 bool loadTemplateCommon(const nlohmann::json& obj, DROID_TEMPLATE &outputTemplate);
 
