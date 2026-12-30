@@ -1046,6 +1046,13 @@ IPathfindingBackend& fpathActiveBackend()
 	                                   : static_cast<IPathfindingBackend&>(legacyBackend);
 }
 
+void fpathWorldAboutToBeReplaced()
+{
+	IPathfindingBackend &backend = fpathActiveBackend();
+	backend.waitForIdle();
+	backend.hardReset();
+}
+
 // Find a route for an DROID to a location in world coordinates
 FPATH_RETVAL fpathDroidRoute(DROID *psDroid, const WorldMapState& mapState, SDWORD tX, SDWORD tY, FPATH_MOVETYPE moveType)
 {

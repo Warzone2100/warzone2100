@@ -2720,6 +2720,7 @@ LoadingTask<> loadGameCleanupOnFailure(ResourceLoadingController& controller, co
 	freeAllStructs(gameWorld);
 	freeAllFeatures(gameWorld);
 	droidTemplateShutDown();
+	fpathWorldAboutToBeReplaced();
 	gwShutDown(gameWorld.map);
 	gameWorld.map = {};
 	gameWorld.corridorFlow = {};
@@ -3202,6 +3203,7 @@ LoadingTask<> loadGame(ResourceLoadingController& controller, const GameLoadDeta
 	//if Campaign Expand then don't load in another map
 	if (gameType != GTYPE_SCENARIO_EXPAND)
 	{
+		fpathWorldAboutToBeReplaced();
 		gwShutDown(gameWorld.map);
 		gameWorld.map = {};
 		gameWorld.corridorFlow = {};

@@ -1549,7 +1549,7 @@ bool mapSaveToWzMapData(WzMap::MapData& output, const WorldMapState& mapState)
 bool mapShutdown()
 {
 	stopDangerThread();
-	fpathActiveBackend().waitForIdle();
+	fpathWorldAboutToBeReplaced();
 
 	mapDecals = nullptr;
 	free(floodbucket);

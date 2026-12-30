@@ -385,6 +385,8 @@ struct PathBlockingMap
 	}
 
 	PathBlockingType type;
+	int32_t width = 0;	///< width of the map it was built from
+	int32_t height = 0;	///< height of the map it was built from
 	/// One byte per tile, each holding 0 or 1, which the checksum below relies on.
 	std::vector<uint8_t> map;
 	std::vector<uint8_t> dangerMap;	// using threatBits
@@ -1519,6 +1521,17 @@ ASR_RETVAL fpathAStarRoute(const std::shared_ptr<FPathExecuteContext>& ctx, MOVE
 {
 	WZ_PERF_SCOPE(T_fpathAStarRoute);
 
+	// The job's blocking map and overlay are indexed with the live map's size
+	const int32_t liveWidth = gameWorld.map.width;
+	const int32_t liveHeight = gameWorld.map.height;
+	if (psJob->blockingMap->width != liveWidth || psJob->blockingMap->height != liveHeight
+	    || (psJob->overlay != nullptr && (psJob->overlay->width != liveWidth || psJob->overlay->height != liveHeight)))
+	{
+		ASSERT(false, "Path job for droid %u was queued for a %dx%d map, but the map is now %dx%d",
+		       psJob->droidID, (int)psJob->blockingMap->width, (int)psJob->blockingMap->height, (int)liveWidth, (int)liveHeight);
+		return ASR_FAILED;
+	}
+
 	auto ctxImpl = std::static_pointer_cast<FPathExecuteContextImpl>(ctx);
 	ctxImpl->resetForNewGameTimeIfNeeded(*psJob);
 	auto &fpathContexts = ctxImpl->fpathContexts;
@@ -1675,6 +1688,8 @@ void fpathSetBlockingMap(PATHJOB *psJob)
 
 		// blockMap now points to an empty map with no data. Fill the map.
 		blockMap->type = type;
+		blockMap->width = gameWorld.map.width;
+		blockMap->height = gameWorld.map.height;
 		std::vector<uint8_t> &map = blockMap->map;
 		uint32_t checksumMap = 0, checksumDangerMap = 0;
 
