@@ -1960,7 +1960,14 @@ bool coldLoadRestoreWorld()
 	// and before the first post-load tick. Disk-only, harmless if missing.
 	if (g_coldLoadPendingResumeDoc)
 	{
-		applyPendingResume(*g_coldLoadPendingResumeDoc);
+		try
+		{
+			applyPendingResume(*g_coldLoadPendingResumeDoc);
+		}
+		catch (const std::exception &e)
+		{
+			debug(LOG_ERROR, "Ignoring invalid pending orders: %s", e.what());
+		}
 		g_coldLoadPendingResumeDoc.reset();
 	}
 
