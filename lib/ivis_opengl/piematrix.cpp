@@ -59,6 +59,7 @@ struct PerspectiveCache {
 	float _height = 0.f;
 	int _rendSurface_xcentre = 0;
 	int _rendSurface_ycentre = 0;
+	float _znear = 0.f;
 	float _zfar = 0.f;
 };
 // Since computing the perspective matrix is a semi-costly operation, store a cache here
@@ -118,7 +119,7 @@ static const glm::mat4& pie_PerspectiveGetCache(PerspectiveModes mode, float zNe
 
 	PerspectiveCache& perspectiveCache = perspectiveCaches[static_cast<size_t>(mode)];
 
-	if (width != perspectiveCache._width || height != perspectiveCache._height || rendSurface.xcentre != perspectiveCache._rendSurface_xcentre || rendSurface.ycentre != perspectiveCache._rendSurface_ycentre || zFar != perspectiveCache._zfar)
+	if (width != perspectiveCache._width || height != perspectiveCache._height || rendSurface.xcentre != perspectiveCache._rendSurface_xcentre || rendSurface.ycentre != perspectiveCache._rendSurface_ycentre || zNear != perspectiveCache._znear || zFar != perspectiveCache._zfar)
 	{
 		// update the current perspective matrix (can be a semi-costly operation)
 		perspectiveCache.currentPerspectiveMatrix = pie_PerspectiveGetConstrained(zNear, zFar);
@@ -130,7 +131,8 @@ static const glm::mat4& pie_PerspectiveGetCache(PerspectiveModes mode, float zNe
 		perspectiveCache._height = height;
 		perspectiveCache._rendSurface_xcentre = rendSurface.xcentre;
 		perspectiveCache._rendSurface_ycentre = rendSurface.ycentre;
-		perspectiveCache._zfar = perspectiveZFar;
+		perspectiveCache._znear = zNear;
+		perspectiveCache._zfar = zFar;
 	}
 
 	return perspectiveCache.currentPerspectiveMatrix;
