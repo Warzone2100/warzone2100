@@ -750,7 +750,7 @@ bool wzapi::setHealth(WZAPI_PARAMS(BASE_OBJECT* psObject, int health)) MULTIPLAY
 	SCRIPT_ASSERT(false, context, objectType == OBJ_DROID || objectType == OBJ_STRUCTURE || objectType == OBJ_FEATURE, "Bad object type");
 	const auto percentOf = [health](uint32_t maxBody) -> UDWORD
 	{
-		return static_cast<UDWORD>(static_cast<uint64_t>(maxBody) * static_cast<uint64_t>(health) / 100);
+		return std::max<UDWORD>(1, static_cast<UDWORD>(static_cast<uint64_t>(maxBody) * static_cast<uint64_t>(health) / 100));
 	};
 	if (objectType == OBJ_DROID)
 	{
