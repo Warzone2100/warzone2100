@@ -13,8 +13,9 @@ Describes a research item. The following properties are defined:
 * ```points``` Number of research points needed to complete the research.
 * ```started``` A boolean saying whether or not this research has been started by current player or any of its allies.
 * ```done``` A boolean saying whether or not this research has been completed.
-* ```name``` A string containing the full name of the research.
-* ```id``` A string containing the index name of the research.
+* ```id``` The ID of the research, as defined in "research.json".
+* ```name``` The same as ```id```.
+* ```fullname``` The untranslated name of the research.
 * ```type``` The type will always be ```RESEARCH_DATA```.
 * ```results``` An array of objects of research upgrades (defined in "research.json").
 
@@ -108,7 +109,7 @@ the action directly, but it may be interesting to look at what it currently is.
 * ```range``` Maximum range of its weapons. (3.2+ only)
 * ```body``` The body component of the droid. (3.2+ only)
 * ```propulsion``` The propulsion component of the droid. (3.2+ only)
-* ```weapons``` The weapon components of the droid, as an array. Contains 'name', 'id', 'armed' percentage and 'lastFired' properties. (3.2+ only)
+* ```weapons``` The weapon components of the droid, as an array. Contains 'id', 'name' (the same as 'id'), 'fullname' (the untranslated name), 'armed' percentage and 'lastFired' properties. (3.2+ only)
 * ```cargoCapacity``` Defined for transporters only: Total cargo capacity (number of items that will fit may depend on their size). (3.2+ only)
 * ```cargoSpace``` Defined for transporters only: Cargo capacity left. (3.2+ only)
 * ```cargoCount``` Defined for transporters only: Number of individual \emph{items} in the cargo hold. (3.2+ only)
@@ -141,13 +142,14 @@ Describes a template type. Templates are droid designs that a player has created
 The following properties are defined:
 
 * ```id``` The ID of this object.
-* ```name``` Name of the template.
+* ```name``` The same as ```id```.
+* ```fullname``` Name of the template.
 * ```cost``` The power cost of the template if put into production.
 * ```droidType``` The type of droid that would be created.
-* ```body``` The name of the body type.
-* ```propulsion``` The name of the propulsion type.
-* ```brain``` The name of the brain type.
-* ```repair``` The name of the repair type.
-* ```ecm``` The name of the ECM (electronic counter-measure) type.
-* ```construct``` The name of the construction type.
-* ```weapons``` An array of weapon names attached to this template.
+* ```body``` The ID of the body.
+* ```propulsion``` The ID of the propulsion.
+* ```brain``` The ID of the brain.
+* ```repair``` The ID of the repair turret.
+* ```ecm``` The ID of the ECM (electronic counter-measure) turret.
+* ```construct``` The ID of the construction turret.
+* ```weapons``` An array of the IDs of the weapons attached to this template.

@@ -1793,8 +1793,9 @@ static void addBaseObjectProperties(ScriptObjectBuilder &value, const BASE_OBJEC
 //;; * ```points``` Number of research points needed to complete the research.
 //;; * ```started``` A boolean saying whether or not this research has been started by current player or any of its allies.
 //;; * ```done``` A boolean saying whether or not this research has been completed.
-//;; * ```name``` A string containing the full name of the research.
-//;; * ```id``` A string containing the index name of the research.
+//;; * ```id``` The ID of the research, as defined in "research.json".
+//;; * ```name``` The same as ```id```.
+//;; * ```fullname``` The untranslated name of the research.
 //;; * ```type``` The type will always be ```RESEARCH_DATA```.
 //;; * ```results``` An array of objects of research upgrades (defined in "research.json").
 //;;
@@ -1818,8 +1819,8 @@ JSValue convResearch(const RESEARCH *psResearch, JSContext *ctx, int player)
 	}
 	QuickJS_DefinePropertyValue(ctx, value, "started", JS_NewBool(ctx, started), JS_PROP_ENUMERABLE); // including whether an ally has started it
 	QuickJS_DefinePropertyValue(ctx, value, "done", JS_NewBool(ctx, IsResearchCompleted(&asPlayerResList[player][psResearch->index])), JS_PROP_ENUMERABLE);
-	QuickJS_DefinePropertyValue(ctx, value, "fullname", JS_NewString(ctx, psResearch->name.toUtf8().c_str()), JS_PROP_ENUMERABLE); // temporary
-	QuickJS_DefinePropertyValue(ctx, value, "name", JS_NewString(ctx, psResearch->id.toUtf8().c_str()), JS_PROP_ENUMERABLE); // will be changed to contain fullname
+	QuickJS_DefinePropertyValue(ctx, value, "fullname", JS_NewString(ctx, psResearch->name.toUtf8().c_str()), JS_PROP_ENUMERABLE);
+	QuickJS_DefinePropertyValue(ctx, value, "name", JS_NewString(ctx, psResearch->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
 	QuickJS_DefinePropertyValue(ctx, value, "id", JS_NewString(ctx, psResearch->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
 	QuickJS_DefinePropertyValue(ctx, value, "type", JS_NewInt32(ctx, SCRIPT_RESEARCH), JS_PROP_ENUMERABLE);
 	QuickJS_DefinePropertyValue(ctx, value, "results", mapJsonToQuickJSValue(ctx, psResearch->results, JS_PROP_ENUMERABLE), JS_PROP_ENUMERABLE);
@@ -1909,7 +1910,7 @@ JSValue convStructure(const STRUCTURE *psStruct, JSContext *ctx)
 		ScriptObjectBuilder weapon(ctx);
 		const WEAPON_STATS *psStats = psStruct->getWeaponStats(j);
 		QuickJS_AddProperty(weapon, "fullname", JS_NewString(ctx, psStats->name.toUtf8().c_str()), JS_PROP_ENUMERABLE);
-		QuickJS_AddProperty(weapon, "name", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE); // will be changed to contain full name
+		QuickJS_AddProperty(weapon, "name", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
 		QuickJS_AddProperty(weapon, "id", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
 		QuickJS_AddProperty(weapon, "lastFired", JS_NewUint32(ctx, psStruct->asWeaps[j].lastFired), JS_PROP_ENUMERABLE);
 		JS_DefinePropertyValueUint32(ctx, weaponlist, j, weapon.build(), JS_PROP_ENUMERABLE);
@@ -1996,7 +1997,7 @@ JSValue convFeature(const FEATURE *psFeature, JSContext *ctx)
 //;; * ```range``` Maximum range of its weapons. (3.2+ only)
 //;; * ```body``` The body component of the droid. (3.2+ only)
 //;; * ```propulsion``` The propulsion component of the droid. (3.2+ only)
-//;; * ```weapons``` The weapon components of the droid, as an array. Contains 'name', 'id', 'armed' percentage and 'lastFired' properties. (3.2+ only)
+//;; * ```weapons``` The weapon components of the droid, as an array. Contains 'id', 'name' (the same as 'id'), 'fullname' (the untranslated name), 'armed' percentage and 'lastFired' properties. (3.2+ only)
 //;; * ```cargoCapacity``` Defined for transporters only: Total cargo capacity (number of items that will fit may depend on their size). (3.2+ only)
 //;; * ```cargoSpace``` Defined for transporters only: Cargo capacity left. (3.2+ only)
 //;; * ```cargoCount``` Defined for transporters only: Number of individual \emph{items} in the cargo hold. (3.2+ only)
@@ -2073,7 +2074,7 @@ JSValue convDroid(const DROID *psDroid, JSContext *ctx)
 		ScriptObjectBuilder weapon(ctx);
 		const WEAPON_STATS *psStats = psDroid->getWeaponStats(j);
 		QuickJS_AddProperty(weapon, "fullname", JS_NewString(ctx, psStats->name.toUtf8().c_str()), JS_PROP_ENUMERABLE);
-		QuickJS_AddProperty(weapon, "name", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE); // will be changed to contain full name
+		QuickJS_AddProperty(weapon, "name", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
 		QuickJS_AddProperty(weapon, "id", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
 		QuickJS_AddProperty(weapon, "lastFired", JS_NewUint32(ctx, psDroid->asWeaps[j].lastFired), JS_PROP_ENUMERABLE);
 		QuickJS_AddProperty(weapon, "armed", JS_NewInt32(ctx, armed), JS_PROP_ENUMERABLE);
@@ -2118,16 +2119,17 @@ JSValue convObj(const BASE_OBJECT *psObj, JSContext *ctx)
 //;; The following properties are defined:
 //;;
 //;; * ```id``` The ID of this object.
-//;; * ```name``` Name of the template.
+//;; * ```name``` The same as ```id```.
+//;; * ```fullname``` Name of the template.
 //;; * ```cost``` The power cost of the template if put into production.
 //;; * ```droidType``` The type of droid that would be created.
-//;; * ```body``` The name of the body type.
-//;; * ```propulsion``` The name of the propulsion type.
-//;; * ```brain``` The name of the brain type.
-//;; * ```repair``` The name of the repair type.
-//;; * ```ecm``` The name of the ECM (electronic counter-measure) type.
-//;; * ```construct``` The name of the construction type.
-//;; * ```weapons``` An array of weapon names attached to this template.
+//;; * ```body``` The ID of the body.
+//;; * ```propulsion``` The ID of the propulsion.
+//;; * ```brain``` The ID of the brain.
+//;; * ```repair``` The ID of the repair turret.
+//;; * ```ecm``` The ID of the ECM (electronic counter-measure) turret.
+//;; * ```construct``` The ID of the construction turret.
+//;; * ```weapons``` An array of the IDs of the weapons attached to this template.
 JSValue convTemplate(const DROID_TEMPLATE *psTempl, JSContext *ctx)
 {
 	JSValue value = JS_NewObject(ctx);
