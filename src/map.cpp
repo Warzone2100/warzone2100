@@ -2525,6 +2525,9 @@ void mapInit(GameWorld& world)
 				auxMapRestore(world.map, player, AUX_DANGERMAP, AUXBITS_DANGER | AUXBITS_THREAT | AUXBITS_AATHREAT);
 			}
 			lastDangerPlayer = 0;
+			// The danger thread's first flood is for lastDangerPlayer, on the working copy
+			auxMapStore(world.map, lastDangerPlayer, AUX_DANGERMAP);
+			threatUpdate(world, lastDangerPlayer);
 		}
 		dangerSemaphore = wzSemaphoreCreate(0);
 		dangerDoneSemaphore = wzSemaphoreCreate(0);
