@@ -646,6 +646,11 @@ void resetSyncDebug()
 	targetDebugSyncTmpBufSize = kDefaultDebugSyncBufferSize;
 }
 
+void closeDebugSyncLogs()
+{
+	playerDesyncLogOutput.clear();
+}
+
 GameCrcType nextDebugSync()
 {
 	uint32_t ret = syncDebugLog[syncDebugNext].getCrc();
