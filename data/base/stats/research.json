@@ -6766,7 +6766,7 @@
 		"iconID": "IMAGE_RES_DEFENCE",
 		"id": "R-Defense-HvyArtMissile",
 		"msgName": "RES_EMP_HvAM",
-		"name": "Archangel Missile Battery",
+		"name": "Archangel Missile Emplacement",
 		"redStructures": [
 			"Emplacement-MdART-pit"
 		],
