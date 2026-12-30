@@ -2344,6 +2344,7 @@ static int dangerFloodFill(WorldMapState& mapState, int player)
 		return 0;
 	}
 
+	bool tileTaken = false;
 	do
 	{
 		// Add accessible neighbouring tiles to the open list
@@ -2382,14 +2383,15 @@ static int dangerFloodFill(WorldMapState& mapState, int player)
 		auxClear(mapState, pos.x, pos.y, MAX_PLAYERS + AUX_DANGERMAP, AUXBITS_DANGER);
 
 		// Pop the last open node off the bucket list for the next iteration
-		if (bucketcounter)
+		tileTaken = bucketcounter > 0;
+		if (tileTaken)
 		{
 			bucketcounter--;
 			pos.x = floodbucket[bucketcounter].x;
 			pos.y = floodbucket[bucketcounter].y;
 		}
 	}
-	while (bucketcounter);
+	while (tileTaken);
 	return 0;
 }
 
