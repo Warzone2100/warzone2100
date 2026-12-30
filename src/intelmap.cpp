@@ -984,6 +984,11 @@ void intRemoveIntelMapNoAnim()
 	intCleanUpIntelMap();
 }
 
+bool intIntelMapIsOpen()
+{
+	return intelligenceOverlayScreen != nullptr || hudIntelScreenIsOpen();
+}
+
 void intRebuildIntelMap()
 {
 	const bool hudOpen = hudIntelScreenIsOpen();
