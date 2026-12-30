@@ -377,13 +377,13 @@ static void doWaveTerrain(BASE_OBJECT *psObj, WorldMapState& mapState)
 		}
 		lastAngle = tiles[i].angEnd;
 
-		while (angles[readList][readListPos + 1] <= tiles[i].angBegin && readListPos < readListSize)
+		while (readListPos < readListSize && angles[readList][readListPos + 1] <= tiles[i].angBegin)
 		{
 			++readListPos;  // Skip, not relevant.
 		}
 
 		bool seen = false;
-		while (angles[readList][readListPos] < tiles[i].angEnd && readListPos < readListSize)
+		while (readListPos < readListSize && angles[readList][readListPos] < tiles[i].angEnd)
 		{
 			int oldHeight = heights[readList][readListPos];
 			int newHeight = MAX(oldHeight, perspectiveHeight);
@@ -456,7 +456,7 @@ void visRemoveVisibility(BASE_OBJECT *psObj, WorldMapState& mapState)
 			{
 				continue;
 			}
-			ASSERT(visionType[psObj->player] > 0, "No %s on watched tile (%d, %d)", pos.type ? "radar" : "vision", (int)pos.x, (int)pos.y);
+			ASSERT(visionType[psObj->player] > 0, "No %s on watched tile (%d, %d)", pos.type ? "vision" : "radar", (int)pos.x, (int)pos.y);
 			visionType[psObj->player]--;
 			if (psObj->flags.test(OBJECT_FLAG_JAMMED_TILES))  // we are a jammer object — we cannot check objJammerPower(psObj) > 0 directly here, we may be in the BASE_OBJECT destructor).
 			{
