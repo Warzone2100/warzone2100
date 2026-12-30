@@ -505,7 +505,7 @@ protected:
 private:
 	WzText wzText;
 	WzText wzStatusText;
-	MixedCheckState currentChecked;
+	MixedCheckState currentChecked = MixedCheckState::Unchecked;
 };
 
 class WzQuickChatPlayerButton : public W_BUTTON
