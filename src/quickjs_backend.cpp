@@ -1837,6 +1837,7 @@ JSValue convResearch(const RESEARCH *psResearch, JSContext *ctx, int player)
 //;; * ```stattype``` The stattype defines the type of structure. It will be one of ```HQ```, ```FACTORY```, ```POWER_GEN```,
 //;; ```RESOURCE_EXTRACTOR```, ```LASSAT```, ```DEFENSE```, ```WALL```, ```RESEARCH_LAB```, ```REPAIR_FACILITY```,
 //;; ```CYBORG_FACTORY```, ```VTOL_FACTORY```, ```REARM_PAD```, ```SAT_UPLINK```, ```GATE```, ```STRUCT_GENERIC```, and ```COMMAND_CONTROL```.
+//;; * ```statId``` The ID of this type of structure, as defined in "structure.json". (4.8+ only)
 //;; * ```modules``` If the stattype is set to one of the factories, ```POWER_GEN``` or ```RESEARCH_LAB```, then this property is set to the
 //;; number of module upgrades it has.
 //;; * ```canHitAir``` True if the structure has anti-air capabilities. (3.2+ only)
@@ -1895,6 +1896,7 @@ JSValue convStructure(const STRUCTURE *psStruct, JSContext *ctx)
 		break;
 	}
 	QuickJS_AddProperty(value, "stattype", JS_NewInt32(ctx, stattype), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "statId", JS_NewString(ctx, psStruct->pStructureType->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
 	const bool hasModules = psStruct->pStructureType->type == REF_FACTORY || psStruct->pStructureType->type == REF_CYBORG_FACTORY
 	    || psStruct->pStructureType->type == REF_VTOL_FACTORY
 	    || psStruct->pStructureType->type == REF_RESEARCH
@@ -1921,6 +1923,7 @@ JSValue convStructure(const STRUCTURE *psStruct, JSContext *ctx)
 //;; In addition, the following properties are defined:
 //;; * ```type``` It will always be ```FEATURE```.
 //;; * ```stattype``` The type of feature. Defined types are ```OIL_RESOURCE```, ```OIL_DRUM``` and ```ARTIFACT```.
+//;; * ```statId``` The ID of this type of feature, as defined in "features.json". (4.8+ only)
 //;; * ```damageable``` Can this feature be damaged?
 //;; * ```health``` Percentage that this feature is damaged (where 100 means not damaged at all).
 //;;
@@ -1932,6 +1935,7 @@ JSValue convFeature(const FEATURE *psFeature, JSContext *ctx)
 	QuickJS_AddProperty(value, "health", JS_NewUint32(ctx, 100 * psStats->body / MAX(1, psFeature->body)), JS_PROP_ENUMERABLE);
 	QuickJS_AddProperty(value, "damageable", JS_NewBool(ctx, psStats->damageable), JS_PROP_ENUMERABLE);
 	QuickJS_AddProperty(value, "stattype", JS_NewInt32(ctx, psStats->subType), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "statId", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
 	return value.build();
 }
 

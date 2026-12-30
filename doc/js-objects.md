@@ -30,6 +30,7 @@ In addition, the following properties are defined:
 * ```stattype``` The stattype defines the type of structure. It will be one of ```HQ```, ```FACTORY```, ```POWER_GEN```,
 ```RESOURCE_EXTRACTOR```, ```LASSAT```, ```DEFENSE```, ```WALL```, ```RESEARCH_LAB```, ```REPAIR_FACILITY```,
 ```CYBORG_FACTORY```, ```VTOL_FACTORY```, ```REARM_PAD```, ```SAT_UPLINK```, ```GATE```, ```STRUCT_GENERIC```, and ```COMMAND_CONTROL```.
+* ```statId``` The ID of this type of structure, as defined in "structure.json". (4.8+ only)
 * ```modules``` If the stattype is set to one of the factories, ```POWER_GEN``` or ```RESEARCH_LAB```, then this property is set to the
 number of module upgrades it has.
 * ```canHitAir``` True if the structure has anti-air capabilities. (3.2+ only)
@@ -47,6 +48,7 @@ Describes a feature (a **game object** not owned by any player). It inherits all
 In addition, the following properties are defined:
 * ```type``` It will always be ```FEATURE```.
 * ```stattype``` The type of feature. Defined types are ```OIL_RESOURCE```, ```OIL_DRUM``` and ```ARTIFACT```.
+* ```statId``` The ID of this type of feature, as defined in "features.json". (4.8+ only)
 * ```damageable``` Can this feature be damaged?
 * ```health``` Percentage that this feature is damaged (where 100 means not damaged at all).
 
