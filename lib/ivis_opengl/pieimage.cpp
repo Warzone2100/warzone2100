@@ -558,7 +558,7 @@ bool iV_Image::blit_image(const iV_Image& src, unsigned int xOffset, unsigned in
 	for (unsigned int y = 0; y < rowsToCopy; ++y)
 	{
 		// Copy the source image row
-		size_t copyOffset = (((m_width * (yOffset + y)) + xOffset) * 4);
+		size_t copyOffset = (((m_width * (yOffset + y)) + xOffset) * m_channels);
 		memcpy(&m_bmp[copyOffset], &src.m_bmp[sourceImageWidth * y * m_channels], (m_channels * rowWidthToCopy));
 	}
 
