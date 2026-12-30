@@ -204,7 +204,7 @@ struct ResearchUpgradeBookkeeping
 	std::map<std::string, uint32_t> numBodyClassArmourUpgrades;
 	std::map<std::string, uint32_t> numBodyClassThermalUpgrades;
 	std::map<std::string, uint32_t> numWeaponImpactClassUpgrades;
-	/// Cumulative scaled changes per component and parameter (ResearchUpgradeCalculationMode::Improved)
+	/// Cumulative scaled changes per stats ID and parameter (ResearchUpgradeCalculationMode::Improved)
 	std::map<std::string, std::map<std::string, int64_t>> rawUpgradeChange;
 };
 ResearchUpgradeBookkeeping getResearchUpgradeBookkeeping(unsigned player);

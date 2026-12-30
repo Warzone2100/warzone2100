@@ -459,6 +459,7 @@ class quickjs_scripting_instance;
 static void QuickJS_FreeLiteralAtoms(JSContext *ctx);
 static void QuickJS_FreeObjectLayouts(JSContext *ctx);
 static void QuickJS_FreeUpgradesContext(JSContext *ctx);
+static void addStatsNames(JSContext *ctx, JSValueConst stats, const nlohmann::json &statsJson);
 static bool QuickJS_IsPartOfUpgrades(JSContext *ctx, JSValueConst value);
 static std::map<JSContext*, quickjs_scripting_instance *> engineToInstanceMap;
 
@@ -3838,7 +3839,7 @@ bool quickjs_scripting_instance::saveScriptGlobals(nlohmann::ordered_json &resul
 			{
 				if (QuickJS_IsPartOfUpgrades(ctx, jsVal))
 				{
-					debug(LOG_SCRIPT, "[script: %s] Global \"%s\" is not saved: it refers to Upgrades. Use Upgrades[player][type][name] directly instead.", scriptName().c_str(), nameStr.c_str());
+					debug(LOG_SCRIPT, "[script: %s] Global \"%s\" is not saved: it refers to Upgrades. Use Upgrades[player][type][id] directly instead.", scriptName().c_str(), nameStr.c_str());
 					JS_FreeValue(ctx, jsVal);
 					return;
 				}
@@ -4102,7 +4103,12 @@ void quickjs_scripting_instance::setSpecifiedGlobalVariable(const std::string& n
 	ASSERT(!name.empty(), "Empty key");
 	int propertyFlags = toQuickJSPropertyFlags(flags) | JS_PROP_ENUMERABLE;
 	bool markGlobalAsInternal = (flags & wzapi::GlobalVariableFlags::DoNotSave) == wzapi::GlobalVariableFlags::DoNotSave;
-	JS_DefinePropertyValueStr(ctx, global_obj, name.c_str(), mapJsonToQuickJSValue(ctx, value, propertyFlags), propertyFlags);
+	JSValue jsValue = mapJsonToQuickJSValue(ctx, value, propertyFlags);
+	if (name == "Stats")
+	{
+		addStatsNames(ctx, jsValue, value);
+	}
+	JS_DefinePropertyValueStr(ctx, global_obj, name.c_str(), jsValue, propertyFlags);
 	if (markGlobalAsInternal)
 	{
 		internalNamespace.insert(name);
@@ -4406,7 +4412,7 @@ IMPL_JS_FUNC(getRevealStatus, wzapi::getRevealStatus)
 IMPL_JS_FUNC(setRevealStatus, wzapi::setRevealStatus)
 IMPL_JS_FUNC(setGameStoryLogPlayerDataValue, wzapi::setGameStoryLogPlayerDataValue)
 
-// Upgrades[player][class][name] is an UpgradeRules object, whose exotic methods read and write the upgrade tables.
+// Upgrades[player][class][id] is an UpgradeRules object, whose exotic methods read and write the upgrade tables.
 // Scripts can read, list and assign its rules, but not add, remove or redefine them.
 
 struct UpgradeRule
@@ -4428,6 +4434,8 @@ struct UpgradesContext
 {
 	std::vector<UpgradeClassRules> classes;
 	const void *root = nullptr; ///< the Upgrades array
+	std::unordered_map<std::string, JSValue> namePrototypes; ///< by class (see addStatsNames)
+	bool warnedAboutNames = false;
 };
 
 static JSClassID upgradeRulesClassId = 0;
@@ -4609,8 +4617,75 @@ static void QuickJS_FreeUpgradesContext(JSContext *ctx)
 			JS_FreeAtom(ctx, atom);
 		}
 	}
+	for (const auto &namePrototype : upgradesContext->namePrototypes)
+	{
+		JS_FreeValue(ctx, namePrototype.second);
+	}
 	JS_SetContextOpaque(ctx, nullptr);
 	delete upgradesContext;
+}
+
+/// The prototype that every Upgrades[player][class] shares (not a new reference)
+static JSValueConst getUpgradesNamePrototype(JSContext *ctx, const std::string &statsClass)
+{
+	auto &namePrototypes = static_cast<UpgradesContext *>(JS_GetContextOpaque(ctx))->namePrototypes;
+	auto it = namePrototypes.find(statsClass);
+	if (it == namePrototypes.end())
+	{
+		it = namePrototypes.emplace(statsClass, JS_NewObject(ctx)).first;
+	}
+	return it->second;
+}
+
+static JSValue js_getStatsByName(JSContext *ctx, JSValueConst this_val, int, JSValueConst *, int, JSValue *data)
+{
+	const char *id = JS_ToCString(ctx, data[0]);
+	bool &warned = static_cast<UpgradesContext *>(JS_GetContextOpaque(ctx))->warnedAboutNames;
+	if (!warned)
+	{
+		warned = true;
+		const char *name = JS_ToCString(ctx, data[1]);
+		debug(LOG_INFO, "[script: %s] Stats and Upgrades are keyed by ID since 4.8. Use \"%s\" instead of \"%s\". (Only logged once.)",
+		      engineToInstanceMap.at(ctx)->scriptName().c_str(), id, name);
+		JS_FreeCString(ctx, name);
+	}
+	JSValue result = JS_GetPropertyStr(ctx, this_val, id);
+	JS_FreeCString(ctx, id);
+	return result;
+}
+
+/// Lets scripts still look up Stats and Upgrades by name, without listing the names.
+/// If items share a name, it gives the last one in Stats and the first one in Upgrades (as before 4.8).
+static void addStatsNames(JSContext *ctx, JSValueConst stats, const nlohmann::json &statsJson)
+{
+	for (const auto &statsClass : statsJson.items())
+	{
+		if (!statsClass.value().is_object())
+		{
+			continue;
+		}
+		JSValue statsNames = JS_NewObject(ctx);
+		JSValueConst upgradesNames = getUpgradesNamePrototype(ctx, statsClass.key());
+		for (const auto &entity : statsClass.value().items())
+		{
+			const std::string name = entity.value().at("FullName").get<std::string>();
+			JSValue data[] = {JS_NewString(ctx, entity.key().c_str()), JS_NewString(ctx, name.c_str())};
+			JSAtom atom = JS_NewAtom(ctx, name.c_str());
+			JSValue getter = JS_NewCFunctionData(ctx, js_getStatsByName, 0, 0, 2, data);
+			if (JS_HasProperty(ctx, upgradesNames, atom) == 0)
+			{
+				JS_DefinePropertyGetSet(ctx, upgradesNames, atom, JS_DupValue(ctx, getter), JS_UNDEFINED, JS_PROP_CONFIGURABLE);
+			}
+			JS_DefinePropertyGetSet(ctx, statsNames, atom, getter, JS_UNDEFINED, JS_PROP_CONFIGURABLE);
+			JS_FreeAtom(ctx, atom);
+			JS_FreeValue(ctx, data[0]);
+			JS_FreeValue(ctx, data[1]);
+		}
+		JSValue classObj = JS_GetPropertyStr(ctx, stats, statsClass.key().c_str());
+		JS_SetPrototype(ctx, classObj, statsNames);
+		JS_FreeValue(ctx, classObj);
+		JS_FreeValue(ctx, statsNames);
+	}
 }
 
 JSValue constructUpgradesQuickJSValue(JSContext *ctx)
@@ -4648,7 +4723,7 @@ JSValue constructUpgradesQuickJSValue(JSContext *ctx)
 			}
 			auto &classRules = classes[classNumber];
 
-			JSValue entityBase = JS_NewObjectProtoClass(ctx, objectPrototype, upgradesNodeClassId);
+			JSValue entityBase = JS_NewObjectProtoClass(ctx, getUpgradesNamePrototype(ctx, gameEntityClass.first), upgradesNodeClassId);
 			for (const auto &gameEntity : gameEntityClass.second)
 			{
 				const auto &gameEntityRules = gameEntity.second;
@@ -5083,7 +5158,7 @@ nlohmann::ordered_json wz_qjs_to_json(JSToJsonContext &c, JSValue value)
 
 		if (c.tag_class_instances && QuickJS_IsPartOfUpgrades(c.ctx, value))
 		{
-			debug(LOG_SCRIPT, "A script global contains a reference to Upgrades, which is saved as null. Use Upgrades[player][type][name] directly instead.");
+			debug(LOG_SCRIPT, "A script global contains a reference to Upgrades, which is saved as null. Use Upgrades[player][type][id] directly instead.");
 			return nlohmann::ordered_json();
 		}
 

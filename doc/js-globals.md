@@ -38,6 +38,7 @@ be undefined.
 * ```Upgrades``` A special array containing per-player rules information for game entity types,
 which can be written to in order to implement upgrades and other dynamic rules changes. Each item in the
 array contains a subset of the sparse array of rules information in the ```Stats``` global.
+Each type is keyed by ID, ex. ```Upgrades[player].Body["Body1REC"].Armour```. (By name before 4.8, which is deprecated.)
 These values are defined:
   * ```Body``` Droid bodies
   * ```Sensor``` Sensor turrets
@@ -55,6 +56,8 @@ set the entire array at once. Setting each item in the array will not work at th
 * ```Stats``` A sparse, read-only array containing rules information for game entity types.
 (For now only the highest level member attributes are documented here. Use the 'jsdebug' cheat
 to see them all.)
+Each type is keyed by ID, ex. ```Stats.Body["Body1REC"].Armour```. (By name before 4.8, which is deprecated.)
+```FullName``` is the untranslated name. Use ```_(FullName)``` to show it to the player. (4.8+ only)
 These values are defined:
   * ```Body``` Droid bodies
   * ```Sensor``` Sensor turrets
