@@ -39,6 +39,9 @@
 static float perspectiveZClose = 330.f;
 static float perspectiveZFar = 45000.f;
 
+/// The camera's target is this far below the top of the scene's layout (see PIE_SCENE_LAYOUT_HEIGHT)
+constexpr float SCENE_LAYOUT_TARGET_Y = 192.f;
+
 /***************************************************************************/
 /*
  *	Local Definitions
@@ -99,20 +102,38 @@ int32_t pie_RotateProjectWithPerspective(const Vector3i *v3d, const glm::mat4 &p
 	return static_cast<int32_t>(v.w);
 }
 
-glm::mat4 pie_PerspectiveGetConstrained(float zNear, float zFar)
+/// The field of view depends on the size: a bigger one is wider
+static glm::mat4 frustumForSize(float width, float height, float zNear, float zFar)
 {
-	const float width = std::max(pie_GetVideoBufferWidth(), 1);  // Require width > 0 && height > 0, to avoid glScalef(1, 1, -1) crashing in some graphics drivers.
-	const float height = std::max(pie_GetVideoBufferHeight(), 1);
-
 	// can be a semi-costly operation
 	const float xangle = width / 6.0f;
 	const float yangle = height / 6.0f;
-	return
-//	glm::translate(glm::vec3((2.f * rendSurface.xcentre - width) / width, (height - 2.f * rendSurface.ycentre) / height, 0.f)) *
-	glm::frustum(-xangle, xangle, -yangle, yangle, zNear, zFar) * glm::scale(glm::vec3(1.f, 1.f, -1.f));
+	return glm::frustum(-xangle, xangle, -yangle, yangle, zNear, zFar) * glm::scale(glm::vec3(1.f, 1.f, -1.f));
 }
 
-static const glm::mat4& pie_PerspectiveGetCache(PerspectiveModes mode, float zNear, float zFar, const std::function<void (glm::mat4&, float width, float height)>& modifyGeneratedMatrix = nullptr)
+/// The scene's layout has the shape of the window
+static float sceneLayoutWidth()
+{
+	return PIE_SCENE_LAYOUT_HEIGHT * std::max(pie_GetVideoBufferWidth(), 1) / std::max(pie_GetVideoBufferHeight(), 1);
+}
+
+glm::mat4 pie_PerspectiveGetConstrained(float zNear, float zFar)
+{
+	return frustumForSize(sceneLayoutWidth(), PIE_SCENE_LAYOUT_HEIGHT, zNear, zFar);
+}
+
+float pie_GetSceneScale()
+{
+	// Windows narrower than 5:4 show the same width instead
+	return std::min(PIE_SCENE_LAYOUT_HEIGHT * 5.f / 4.f, sceneLayoutWidth()) / 600.f;
+}
+
+float pie_GetSceneSizeOnScreen(float worldSize, float depth)
+{
+	return worldSize * pie_GetSceneScale() * 1000.f / depth * pie_GetVideoBufferHeight() / PIE_SCENE_LAYOUT_HEIGHT;
+}
+
+static const glm::mat4& pie_PerspectiveGetCache(PerspectiveModes mode, float zNear, float zFar, const std::function<glm::mat4 (float width, float height)>& generateMatrix)
 {
 	const float width = std::max(pie_GetVideoBufferWidth(), 1);  // Require width > 0 && height > 0, to avoid glScalef(1, 1, -1) crashing in some graphics drivers.
 	const float height = std::max(pie_GetVideoBufferHeight(), 1);
@@ -122,11 +143,7 @@ static const glm::mat4& pie_PerspectiveGetCache(PerspectiveModes mode, float zNe
 	if (width != perspectiveCache._width || height != perspectiveCache._height || rendSurface.xcentre != perspectiveCache._rendSurface_xcentre || rendSurface.ycentre != perspectiveCache._rendSurface_ycentre || zNear != perspectiveCache._znear || zFar != perspectiveCache._zfar)
 	{
 		// update the current perspective matrix (can be a semi-costly operation)
-		perspectiveCache.currentPerspectiveMatrix = pie_PerspectiveGetConstrained(zNear, zFar);
-		if (modifyGeneratedMatrix)
-		{
-			modifyGeneratedMatrix(perspectiveCache.currentPerspectiveMatrix, width, height);
-		}
+		perspectiveCache.currentPerspectiveMatrix = generateMatrix(width, height);
 		perspectiveCache._width = width;
 		perspectiveCache._height = height;
 		perspectiveCache._rendSurface_xcentre = rendSurface.xcentre;
@@ -138,24 +155,32 @@ static const glm::mat4& pie_PerspectiveGetCache(PerspectiveModes mode, float zNe
 	return perspectiveCache.currentPerspectiveMatrix;
 }
 
+static glm::mat4 scenePerspective(float zNear, float zFar)
+{
+	const float targetY = 1.f - 2.f * SCENE_LAYOUT_TARGET_Y / PIE_SCENE_LAYOUT_HEIGHT;
+	return glm::translate(glm::vec3(0.f, targetY, 0.f)) * pie_PerspectiveGetConstrained(zNear, zFar);
+}
+
 const glm::mat4& pie_SkyboxPerspectiveGet()
 {
-	return pie_PerspectiveGetCache(PerspectiveModes::Skybox, 330.f, 100000.f, [](glm::mat4& matrix, float width, float height) {
-		matrix = glm::translate(glm::vec3((2.f * rendSurface.xcentre - width) / width, (height - 2.f * rendSurface.ycentre) / height, 0.f)) * matrix;
+	return pie_PerspectiveGetCache(PerspectiveModes::Skybox, 330.f, 100000.f, [](float, float) {
+		return scenePerspective(330.f, 100000.f);
 	});
 }
 
 const glm::mat4& pie_PerspectiveGet()
 {
-	return pie_PerspectiveGetCache(PerspectiveModes::Camera, perspectiveZClose, perspectiveZFar, [](glm::mat4& matrix, float width, float height) {
-		matrix = glm::translate(glm::vec3((2.f * rendSurface.xcentre - width) / width, (height - 2.f * rendSurface.ycentre) / height, 0.f)) * matrix;
+	return pie_PerspectiveGetCache(PerspectiveModes::Camera, perspectiveZClose, perspectiveZFar, [](float, float) {
+		return scenePerspective(perspectiveZClose, perspectiveZFar);
 	});
 }
 
 const glm::mat4& pie_UIPerspectiveGet()
 {
-	return pie_PerspectiveGetCache(PerspectiveModes::ScreenUI, 330.f, 100000.f, [](glm::mat4& matrix, float width, float height) {
-		matrix = glm::translate(glm::vec3((2.f * rendSurface.xcentre - width) / width, (height - 2.f * rendSurface.ycentre) / height, 0.f)) * matrix;
+	// The models in the interface keep their size in the interface's pixels, so their frustum follows the window's size
+	return pie_PerspectiveGetCache(PerspectiveModes::ScreenUI, 330.f, 100000.f, [](float width, float height) {
+		return glm::translate(glm::vec3((2.f * rendSurface.xcentre - width) / width, (height - 2.f * rendSurface.ycentre) / height, 0.f))
+			* frustumForSize(width, height, 330.f, 100000.f);
 	});
 }
 

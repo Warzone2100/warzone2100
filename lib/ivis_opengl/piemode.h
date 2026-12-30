@@ -55,7 +55,6 @@ void pie_ScreenFrameRenderBegin();
 void pie_ScreenFrameRenderEnd();
 bool pie_IsScreenFrameRendering();
 void pie_UpdateSurfaceGeometry();
-UDWORD pie_GetResScalingFactor();
 
 namespace gfx_api
 {

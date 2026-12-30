@@ -168,7 +168,9 @@ void pie_TransColouredTriangle(const std::array<Vector3f, 3> &vrt, PIELIGHT c, c
 
 	gfx_api::TransColouredTrianglePSO::get().bind();
 	gfx_api::TransColouredTrianglePSO::get().bind_constants({
-		pie_UIPerspectiveGet() * modelViewMatrix,
+		// The skybox's far plane is farther than the scene's. This puts a construction beam's depth a bit in front of
+		// where it is, so that the structure it ends in hides less of it.
+		pie_SkyboxPerspectiveGet() * modelViewMatrix,
 		modelViewMatrix,
 		color,
 		pie_SceneColourToVec4(pie_GetFogColour()),
