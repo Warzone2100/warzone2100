@@ -267,8 +267,10 @@ void displayKickReasonPopup(const std::string &reason);
 struct Sha256;
 class ResourceLoadingController;
 
-LoadingTask<> mapPreviewLoadTask(ResourceLoadingController &controller, bool hideInterface);
-LoadingTask<> mapPreviewLoadTask(ResourceLoadingController &controller, bool hideInterface, std::string mapName, Sha256 mapHash);
+/// Loads the lobby's preview of the game's map on a background task
+void multiLobbyRequestMapPreview();
+/// Drops the requests made so far (their previews won't be shown)
+void multiLobbyCancelMapPreview();
 
 bool changeReadyStatus(UBYTE player, bool bReady);
 WzString formatGameName(WzString name);

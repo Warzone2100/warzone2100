@@ -1582,27 +1582,6 @@ void mainLoop()
 #endif
 }
 
-void requestMapPreviewLoad(bool hideInterface)
-{
-	submitResourceLoadingTask(
-		[hideInterface](ResourceLoadingController &c) { return mapPreviewLoadTask(c, hideInterface); },
-		false,
-		false,
-		ResourceLoadingController::FrameProcessingMode::ContinueMainLoop);
-}
-
-void requestMapPreviewLoad(bool hideInterface, std::string mapName, const Sha256& mapHash)
-{
-	submitResourceLoadingTask(
-		[hideInterface, mapName, mapHash](ResourceLoadingController &c)
-		{
-			return mapPreviewLoadTask(c, hideInterface, std::move(mapName), mapHash);
-		},
-		false,
-		false,
-		ResourceLoadingController::FrameProcessingMode::ContinueMainLoop);
-}
-
 bool getUTF8CmdLine(int *const _utfargc WZ_DECL_UNUSED, char *** const _utfargv WZ_DECL_UNUSED) // explicitely pass by reference
 {
 #ifdef WZ_OS_WIN

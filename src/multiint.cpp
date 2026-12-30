@@ -28,6 +28,7 @@
  */
 
 #include "lib/framework/wzapp.h"
+#include "lib/framework/background_tasks.h"
 #include "lib/framework/wzconfig.h"
 #include "lib/framework/wzpaths.h"
 
@@ -38,7 +39,10 @@
 #include "lib/framework/stdio_ext.h"
 #include "lib/framework/physfs_ext.h"
 
+#include <wzmaplib/map.h>
+#include <wzmaplib/map_package.h>
 #include <wzmaplib/map_preview.h>
+#include <ZipIOProvider.h>
 
 /* Includes direct access to render library */
 #include "lib/ivis_opengl/bitimage.h"
@@ -121,6 +125,7 @@
 #include "titleui/campaign/challengebrowser.h"
 #include "titleui/multiplayerhub.h"
 #include "mapbrowserinstalled.h"	// guessMapTilesetType
+#include "wzphysfszipioprovider.h"
 
 #include "warzoneconfig.h"
 
@@ -141,8 +146,10 @@
 
 #include "activity.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <deque>
+#include <optional>
 #include <set>
 #include "3rdparty/gsl_finally.h"
 
@@ -658,55 +665,106 @@ static inline WzMap::MapPreviewColor PIELIGHT_to_MapPreviewColor(PIELIGHT color)
 	return previewColor;
 }
 
+// MARK: - The lobby's map preview
+
+/// The map a lobby preview is of
+struct LobbyPreviewMap
+{
+	std::string packagePath;			///< PHYSFS path of the map's package (empty for a level in a folder)
+	std::string levelFolderPath;		///< the level's folder (empty for a map in a package)
+	Sha256 fileHash;					///< hash of the package
+	WzMap::MapType mapType = WzMap::MapType::SKIRMISH;
+	uint32_t mapMaxPlayers = 0;
+	uint32_t mapSeed = 0;				///< drawn once per map choice (used by script-generated maps)
+
+	bool sameMap(const LobbyPreviewMap &other) const // ignores mapSeed
+	{
+		return packagePath == other.packagePath && levelFolderPath == other.levelFolderPath && fileHash == other.fileHash
+			&& mapType == other.mapType && mapMaxPlayers == other.mapMaxPlayers;
+	}
+	bool operator==(const LobbyPreviewMap &other) const
+	{
+		return sameMap(other) && mapSeed == other.mapSeed;
+	}
+};
+
+/// Everything the preview task reads (it must not touch the level list, game or NetPlay)
+struct LobbyMapPreviewJob
+{
+	LobbyPreviewMap map;
+	std::string levelName;
+	std::string levelFilePath;			///< the level's game file
+	MAP_TILESET tileset = MAP_TILESET::ARIZONA;
+	unsigned scavengerSlot = 0;
+	WzMap::MapPreviewColor hqColor = {};
+	WzMap::MapPreviewColor oilResourceColor = {};
+	WzMap::MapPreviewColor oilBarrelColor = {};
+	std::array<WzMap::MapPreviewColor, MAX_PLAYERS> playerColors = {};	///< by position on the map
+	std::array<bool, MAX_PLAYERS> positionTaken = {};					///< whether a player has that position
+	uint32_t epoch = 0;					///< LobbyMapPreviewLoader::epoch when the job was made
+};
+
+struct LobbyMapPreviewResult
+{
+	bool stopped = false;								///< the task was told to stop
+	bool mapLoaded = false;
+	std::unique_ptr<WzMap::MapPreviewImage> preview;	///< null if the map or its preview failed
+};
+
 class WzLobbyPreviewPlayerColorProvider : public WzMap::MapPlayerColorProvider
 {
 public:
+	explicit WzLobbyPreviewPlayerColorProvider(const LobbyMapPreviewJob &job) : job(job) { }
 	~WzLobbyPreviewPlayerColorProvider() { }
 
 	// -1 = scavs
 	virtual WzMap::MapPreviewColor getPlayerColor(int8_t mapPlayer) override
 	{
-		unsigned player = mapPlayer == -1? scavengerSlot() : mapPlayer;
+		unsigned player = mapPlayer == -1? job.scavengerSlot : mapPlayer;
 		if (player >= MAX_PLAYERS)
 		{
 			debug(LOG_ERROR, "Bad player");
 			return MapPlayerColorProvider::getPlayerColor(mapPlayer);
 		}
-		unsigned playerid = getPlayerColour(RemapPlayerNumber(player));
-		// kludge to fix black, so you can see it on some maps.
-		PIELIGHT color = playerid == 3? WZCOL_GREY : radarClanColour(playerid);
-		return PIELIGHT_to_MapPreviewColor(color);
+		ASSERT(job.positionTaken[player], "Found no player position for player %d", (int)player);
+		return job.playerColors[player];
 	}
 private:
-	// -----------------------------------------------------------------------------------------
-	// Remaps old player number based on position on map to new owner
-	UDWORD RemapPlayerNumber(UDWORD OldNumber)
-	{
-		int i;
-
-		if (game.type == LEVEL_TYPE::CAMPAIGN)		// don't remap for SP games
-		{
-			return OldNumber;
-		}
-
-		for (i = 0; i < MAX_PLAYERS; i++)
-		{
-			if (OldNumber == NetPlay.players[i].position)
-			{
-				return i;
-			}
-		}
-		ASSERT(false, "Found no player position for player %d", (int)OldNumber);
-		return 0;
-	}
+	const LobbyMapPreviewJob &job;
 };
 
-/// Loads the entire map just to show a picture of it
-static void loadMapPreview(bool hideInterface, std::string mapName, const Sha256& mapHash)
+static void takeLobbyPlayerColors(LobbyMapPreviewJob &job)
 {
-	std::string		aFileName;
-	Vector2i playerpos[MAX_PLAYERS];	// Will hold player positions
+	for (UDWORD position = 0; position < MAX_PLAYERS; ++position)
+	{
+		// Remaps old player number based on position on map to new owner
+		UDWORD player = position;
+		bool taken = true;
+		if (game.type != LEVEL_TYPE::CAMPAIGN)		// don't remap for SP games
+		{
+			player = 0;
+			taken = false;
+			for (UDWORD i = 0; i < MAX_PLAYERS; i++)
+			{
+				if (position == NetPlay.players[i].position)
+				{
+					player = i;
+					taken = true;
+					break;
+				}
+			}
+		}
+		unsigned playerid = getPlayerColour(player);
+		// kludge to fix black, so you can see it on some maps.
+		PIELIGHT color = playerid == 3? WZCOL_GREY : radarClanColour(playerid);
+		job.playerColors[position] = PIELIGHT_to_MapPreviewColor(color);
+		job.positionTaken[position] = taken;
+	}
+}
 
+/// Returns nullopt (and shows the empty preview) if there's no map to load
+static std::optional<LobbyMapPreviewJob> prepareLobbyMapPreview(const std::string &mapName, const Sha256 &mapHash)
+{
 	// absurd hack, since there is a problem with updating this crap piece of info, we're setting it to
 	// true by default for now, like it used to be
 	// TODO: Is this still needed at all?
@@ -715,7 +773,7 @@ static void loadMapPreview(bool hideInterface, std::string mapName, const Sha256
 	if (isBlindSimpleLobby(game.blindMode) && !NetPlay.isHost)
 	{
 		loadEmptyMapPreview(false);
-		return;
+		return std::nullopt;
 	}
 
 	// load the terrain types
@@ -724,13 +782,13 @@ static void loadMapPreview(bool hideInterface, std::string mapName, const Sha256
 	{
 		debug(LOG_INFO, "Could not find level dataset \"%s\" %s. We %s waiting for a download.", mapName.c_str(), mapHash.toString().c_str(), !NET_getDownloadingWzFiles().empty() ? "are" : "aren't");
 		loadEmptyMapPreview();
-		return;
+		return std::nullopt;
 	}
 	if (psLevel->game < 0 || psLevel->game >= LEVEL_MAXFILES)
 	{
 		debug(LOG_ERROR, "apDataFiles index (%" PRIi16 ") is out of bounds for: \"%s\" %s.", psLevel->game, mapName.c_str(), mapHash.toString().c_str());
 		loadEmptyMapPreview();
-		return;
+		return std::nullopt;
 	}
 	if (psLevel->realFileName == nullptr)
 	{
@@ -740,32 +798,82 @@ static void loadMapPreview(bool hideInterface, std::string mapName, const Sha256
 	{
 		debug(LOG_WZ, "Loading map preview: \"%s\" in (%s)\"%s\"  %s t%d", psLevel->pName.c_str(), WZ_PHYSFS_getRealDir_String(psLevel->realFileName).c_str(), psLevel->realFileName, psLevel->realFileHash.toString().c_str(), psLevel->dataDir);
 	}
-	rebuildSearchPath(psLevel->dataDir, false);
+	rebuildSearchPath(psLevel->dataDir, false); // (if this rebuilds it, it first waits for a running preview task)
 	if (psLevel->apDataFiles[psLevel->game].empty())
 	{
 		debug(LOG_ERROR, "No path for level \"%s\"? (%s)", psLevel->pName.c_str(), (psLevel->realFileName) ? psLevel->realFileName : "null");
 		loadEmptyMapPreview();
-		return;
+		return std::nullopt;
 	}
-	aFileName = psLevel->apDataFiles[psLevel->game];
 
-	auto gameLoadDetails = (psLevel->realFileName) ? GameLoadDetails::makeMapPackageLoad(psLevel->realFileName) : GameLoadDetails::makeLevelFileLoad(aFileName);
+	LobbyMapPreviewJob job;
+	job.levelName = psLevel->pName;
+	job.levelFilePath = psLevel->apDataFiles[psLevel->game];
+	if (psLevel->realFileName)
+	{
+		job.map.packagePath = psLevel->realFileName;
+		job.map.fileHash = psLevel->realFileHash;
+	}
+	else
+	{
+		job.map.levelFolderPath = GameLoadDetails::makeLevelFileLoad(job.levelFilePath).getMapFolderPath();
+	}
+	job.map.mapType = (game.type == LEVEL_TYPE::CAMPAIGN) ? WzMap::MapType::CAMPAIGN : WzMap::MapType::SKIRMISH;
+	job.map.mapMaxPlayers = game.maxPlayers;
+	job.tileset = guessMapTilesetType(psLevel);
+	job.scavengerSlot = scavengerSlot();
+	job.hqColor = PIELIGHT_to_MapPreviewColor(WZCOL_MAP_PREVIEW_HQ);
+	job.oilResourceColor = PIELIGHT_to_MapPreviewColor(WZCOL_MAP_PREVIEW_OIL);
+	job.oilBarrelColor = PIELIGHT_to_MapPreviewColor(WZCOL_MAP_PREVIEW_BARREL);
+	takeLobbyPlayerColors(job);
+	return job;
+}
+
+/// Loads the entire map just to show a picture of it (on a background thread)
+static LobbyMapPreviewResult makeLobbyMapPreview(const LobbyMapPreviewJob &job, const std::atomic<bool> &stop)
+{
+	LobbyMapPreviewResult result;
+	std::shared_ptr<WzMap::LoggingProtocol> logger = std::make_shared<WzMapDebugLogger>();
+	const WzMap::StopCheck shouldStop = [&stop]() { return stop.load(); };
 
 	// load the map data
-	auto data = gameLoadDetails.getMap(rand());
+	std::shared_ptr<WzMap::Map> data;
+	if (!job.map.packagePath.empty())
+	{
+		auto zipReadSource = WzZipIOPHYSFSSourceReadProvider::make(job.map.packagePath);
+		auto mapZipIO = WzMapZipIO::openZipArchiveReadIOProvider(zipReadSource);
+		if (!mapZipIO)
+		{
+			debug(LOG_ERROR, "Failed to open map package: %s", job.map.packagePath.c_str());
+			return result;
+		}
+		auto package = WzMap::MapPackage::loadPackage("", logger, mapZipIO);
+		if (package)
+		{
+			data = package->loadMap(job.map.mapSeed, logger, shouldStop);
+		}
+	}
+	else
+	{
+		data = WzMap::Map::loadFromPath(job.map.levelFolderPath, job.map.mapType, job.map.mapMaxPlayers, job.map.mapSeed, logger, std::make_shared<WzMapPhysFSIO>(), shouldStop);
+	}
+	if (stop.load())
+	{
+		result.stopped = true;
+		return result;
+	}
 	if (!data)
 	{
-		debug(LOG_ERROR, "Failed to load map from path: %s", aFileName.c_str());
-		loadEmptyMapPreview();
-		return;
+		return result;
 	}
+	result.mapLoaded = true;
 
 	WzMap::MapPreviewColorScheme previewColorScheme;
-	previewColorScheme.hqColor = PIELIGHT_to_MapPreviewColor(WZCOL_MAP_PREVIEW_HQ);
-	previewColorScheme.oilResourceColor = PIELIGHT_to_MapPreviewColor(WZCOL_MAP_PREVIEW_OIL);
-	previewColorScheme.oilBarrelColor = PIELIGHT_to_MapPreviewColor(WZCOL_MAP_PREVIEW_BARREL);
-	previewColorScheme.playerColorProvider = std::make_unique<WzLobbyPreviewPlayerColorProvider>();
-	switch (guessMapTilesetType(psLevel))
+	previewColorScheme.hqColor = job.hqColor;
+	previewColorScheme.oilResourceColor = job.oilResourceColor;
+	previewColorScheme.oilBarrelColor = job.oilBarrelColor;
+	previewColorScheme.playerColorProvider = std::make_unique<WzLobbyPreviewPlayerColorProvider>(job);
+	switch (job.tileset)
 	{
 	case MAP_TILESET::ARIZONA:
 		previewColorScheme.tilesetColors = WzMap::TilesetColorScheme::TilesetArizona();
@@ -783,20 +891,33 @@ static void loadMapPreview(bool hideInterface, std::string mapName, const Sha256
 //		return;
 	}
 
-	// Slight hack to init array with a special value used to determine how many players on map
-	for (size_t i = 0; i < MAX_PLAYERS; ++i)
-	{
-		playerpos[i] = Vector2i(0x77777777, 0x77777777);
-	}
+	result.preview = WzMap::generate2DMapPreview(*data, previewColorScheme, WzMap::MapStatsConfiguration(WzMap::MapType::SKIRMISH), logger.get());
+	return result;
+}
 
-	std::unique_ptr<WzMap::LoggingProtocol> generatePreviewLogger(new WzMapDebugLogger());
-	auto mapPreviewResult = WzMap::generate2DMapPreview(*data, previewColorScheme, WzMap::MapStatsConfiguration(WzMap::MapType::SKIRMISH), generatePreviewLogger.get());
+/// Returns false if it showed the empty preview instead
+static bool showLobbyMapPreview(const LobbyMapPreviewJob &job, const LobbyMapPreviewResult &result)
+{
+	if (!result.mapLoaded)
+	{
+		debug(LOG_ERROR, "Failed to load map from path: %s", job.levelFilePath.c_str());
+		loadEmptyMapPreview();
+		return false;
+	}
+	const auto &mapPreviewResult = result.preview;
 	if (!mapPreviewResult || mapPreviewResult->width == 0 || mapPreviewResult->height == 0)
 	{
 		// Failed to generate map preview
-		debug(LOG_ERROR, "Failed to generate map preview for: %s", psLevel->pName.c_str());
+		debug(LOG_ERROR, "Failed to generate map preview for: %s", job.levelName.c_str());
 		loadEmptyMapPreview();
-		return;
+		return false;
+	}
+
+	// Slight hack to init array with a special value used to determine how many players on map
+	Vector2i playerpos[MAX_PLAYERS];	// Will hold player positions
+	for (size_t i = 0; i < MAX_PLAYERS; ++i)
+	{
+		playerpos[i] = Vector2i(0x77777777, 0x77777777);
 	}
 
 	// for the backdrop, we currently need to copy this to the top-left of an image that's BACKDROP_HACK_WIDTH x BACKDROP_HACK_HEIGHT
@@ -805,21 +926,21 @@ static void loadMapPreview(bool hideInterface, std::string mapName, const Sha256
 	{
 		debug(LOG_FATAL, "Failed to allocate memory for map preview");
 		abort();	// should be a fatal error ?
-		return;
+		return false;
 	}
 	unsigned char *backdropData = bckImage.bmp_w();
 	if (!backdropData)
 	{
 		debug(LOG_FATAL, "Out of memory for texture!");
 		abort();	// should be a fatal error ?
-		return;
+		return false;
 	}
 	ASSERT(mapPreviewResult->width <= BACKDROP_HACK_WIDTH, "mapData width somehow exceeds backdrop width?");
 	memset(backdropData, 0, sizeof(char) * BACKDROP_HACK_WIDTH * BACKDROP_HACK_HEIGHT * 3); //dunno about background color
-	unsigned char *imageData = mapPreviewResult->imageData.data();
-	for (int y = 0; y < mapPreviewResult->height; ++y)
+	const unsigned char *imageData = mapPreviewResult->imageData.data();
+	for (uint32_t y = 0; y < mapPreviewResult->height; ++y)
 	{
-		unsigned char *pSrc = imageData + (3 * (y * mapPreviewResult->width));
+		const unsigned char *pSrc = imageData + (3 * (y * mapPreviewResult->width));
 		unsigned char *pDst = backdropData + (3 * (y * BACKDROP_HACK_WIDTH));
 		memcpy(pDst, pSrc, std::min<size_t>(mapPreviewResult->width, BACKDROP_HACK_WIDTH) * 3);
 	}
@@ -827,7 +948,7 @@ static void loadMapPreview(bool hideInterface, std::string mapName, const Sha256
 	for (auto kv : mapPreviewResult->playerHQPosition)
 	{
 		int8_t mapPlayer = kv.first;
-		unsigned player = mapPlayer == -1? scavengerSlot() : mapPlayer;
+		unsigned player = mapPlayer == -1? job.scavengerSlot : mapPlayer;
 		if (player >= MAX_PLAYERS)
 		{
 			debug(LOG_ERROR, "Bad player");
@@ -838,47 +959,229 @@ static void loadMapPreview(bool hideInterface, std::string mapName, const Sha256
 
 	storeLobbyMapPreview(bckImage, static_cast<int>(std::min<size_t>(mapPreviewResult->width, BACKDROP_HACK_WIDTH)), static_cast<int>(std::min<size_t>(mapPreviewResult->height, BACKDROP_HACK_HEIGHT)), playerpos, true);
 	lobbyMapPreview.mapSize = Vector2i(static_cast<int>(mapPreviewResult->width), static_cast<int>(mapPreviewResult->height));
-	lobbyMapPreview.tileset = static_cast<int>(guessMapTilesetType(psLevel));
+	lobbyMapPreview.tileset = static_cast<int>(job.tileset);
 	if (previewOffBackdrop)
 	{
-		return;
+		return true;
 	}
 
 	screen_enableMapPreview(mapPreviewResult->width, mapPreviewResult->height, playerpos);
 
 	screen_Upload(std::move(bckImage));
+	return true;
 }
 
-static void loadMapPreview(bool hideInterface)
+/// Makes the lobby's map card draw its placeholder
+static void clearLobbyMapPreviewPicture()
 {
-	loadMapPreview(hideInterface, game.map, game.hash);
+	Vector2i playerpos[MAX_PLAYERS];
+	for (size_t i = 0; i < MAX_PLAYERS; ++i)
+	{
+		playerpos[i] = Vector2i(0x77777777, 0x77777777);
+	}
+	storeLobbyMapPreview(iV_Image(), 0, 0, playerpos, false);
 }
 
-namespace
-{
+/// How long another map's picture stays up while the chosen map loads
+static const uint32_t LOBBY_PREVIEW_OLD_PICTURE_MS = 200;
 
-LoadingTask<> mapPreviewLoadTaskImpl(bool hideInterface)
+/// The lobby's map preview requests (main thread only).
+/// One task runs at a time. It's only told to stop when another map is chosen or the requests are cancelled.
+struct LobbyMapPreviewLoader
 {
-	loadMapPreview(hideInterface);
-	co_return load_ok();
+	bool requested = false;							///< a request waits for beginLobbyMapPreview()
+	bool beginQueued = false;						///< beginLobbyMapPreview() is queued on the main thread
+	uint32_t epoch = 0;								///< incremented by multiLobbyCancelMapPreview()
+	std::optional<LobbyPreviewMap> map;				///< the chosen map, with its seed
+	std::optional<LobbyPreviewMap> pictureOf;		///< the map whose picture is shown
+	uint32_t mapChosenAt = 0;						///< wzGetTicks() when map was chosen while another map's picture was shown
+	bool oldPictureCheckQueued = false;				///< dropOldLobbyMapPicture() is queued on the main thread
+	std::shared_ptr<wz::BackgroundTask> task;		///< the running task
+	std::shared_ptr<std::atomic<bool>> taskStop;	///< the running task's stop flag
+	std::optional<LobbyMapPreviewJob> waiting;		///< the newest request's job (it starts when task ends)
+
+	bool anotherMapsPictureShown() const
+	{
+		return map.has_value() && pictureOf.has_value() && !(pictureOf.value() == map.value());
+	}
+};
+static LobbyMapPreviewLoader lobbyMapPreviewLoader;
+
+static void lobbyMapPreviewTaskEnded(const LobbyMapPreviewJob &job, const LobbyMapPreviewResult &result);
+
+static void startLobbyMapPreviewTask(LobbyMapPreviewJob &&jobToRun)
+{
+	LobbyMapPreviewLoader &loader = lobbyMapPreviewLoader;
+	ASSERT(loader.task == nullptr, "A map preview task is already running");
+	auto job = std::make_shared<const LobbyMapPreviewJob>(std::move(jobToRun));
+	auto result = std::make_shared<LobbyMapPreviewResult>();
+	auto stop = std::make_shared<std::atomic<bool>>(false);
+	loader.taskStop = stop;
+	loader.task = wz::deferToBackground([job, result, stop]() {
+		try
+		{
+			*result = makeLobbyMapPreview(*job, *stop);
+		}
+		catch (const std::exception &e)
+		{
+			debug(LOG_ERROR, "Loading the map preview for \"%s\" failed: %s", job->levelName.c_str(), e.what());
+			*result = LobbyMapPreviewResult();
+		}
+		catch (...)
+		{
+			debug(LOG_ERROR, "Loading the map preview for \"%s\" failed", job->levelName.c_str());
+			*result = LobbyMapPreviewResult();
+		}
+		wzAsyncExecOnMainThread([job, result]() {
+			lobbyMapPreviewTaskEnded(*job, *result);
+		});
+	});
+	if (wz::backgroundWorkerCount() == 0)
+	{
+		loader.task->wait(); // without workers, a task only runs when it's waited for
+	}
 }
 
-LoadingTask<> mapPreviewLoadTaskImpl(bool hideInterface, std::string mapName, Sha256 mapHash)
+static void lobbyMapPreviewTaskEnded(const LobbyMapPreviewJob &job, const LobbyMapPreviewResult &result)
 {
-	loadMapPreview(hideInterface, std::move(mapName), mapHash);
-	co_return load_ok();
+	LobbyMapPreviewLoader &loader = lobbyMapPreviewLoader;
+	loader.task.reset();
+	loader.taskStop.reset();
+	if (!result.stopped && job.epoch == loader.epoch && loader.map.has_value() && job.map == loader.map.value())
+	{
+		if (showLobbyMapPreview(job, result))
+		{
+			loader.pictureOf = job.map;
+		}
+		else
+		{
+			loader.pictureOf.reset();
+		}
+	}
+	if (loader.waiting.has_value())
+	{
+		LobbyMapPreviewJob next = std::move(loader.waiting.value());
+		loader.waiting.reset();
+		startLobbyMapPreviewTask(std::move(next));
+	}
 }
 
-} // anonymous namespace
-
-LoadingTask<> mapPreviewLoadTask(ResourceLoadingController &, bool hideInterface)
+static void forgetLobbyPreviewMap()
 {
-	return mapPreviewLoadTaskImpl(hideInterface);
+	LobbyMapPreviewLoader &loader = lobbyMapPreviewLoader;
+	loader.map.reset();
+	loader.waiting.reset();
+	if (loader.taskStop)
+	{
+		loader.taskStop->store(true);
+	}
 }
 
-LoadingTask<> mapPreviewLoadTask(ResourceLoadingController &, bool hideInterface, std::string mapName, Sha256 mapHash)
+/// Takes another map's picture down once the chosen map has been loading for LOBBY_PREVIEW_OLD_PICTURE_MS
+static void dropOldLobbyMapPicture()
 {
-	return mapPreviewLoadTaskImpl(hideInterface, std::move(mapName), mapHash);
+	LobbyMapPreviewLoader &loader = lobbyMapPreviewLoader;
+	if (!loader.anotherMapsPictureShown())
+	{
+		loader.oldPictureCheckQueued = false;
+		return;
+	}
+	if (wzGetTicks() - loader.mapChosenAt < LOBBY_PREVIEW_OLD_PICTURE_MS || (loader.task && loader.task->done()))
+	{
+		// look again next frame (a finished task's picture is on its way)
+		wzAsyncExecOnMainThread([]() {
+			dropOldLobbyMapPicture();
+		});
+		return;
+	}
+	loader.oldPictureCheckQueued = false;
+	clearLobbyMapPreviewPicture();
+	loader.pictureOf.reset();
+}
+
+static void queueOldLobbyMapPictureCheck()
+{
+	LobbyMapPreviewLoader &loader = lobbyMapPreviewLoader;
+	if (loader.oldPictureCheckQueued || !loader.anotherMapsPictureShown())
+	{
+		return;
+	}
+	loader.oldPictureCheckQueued = true;
+	wzAsyncExecOnMainThread([]() {
+		dropOldLobbyMapPicture();
+	});
+}
+
+/// Starts loading the preview that was requested during the last frame
+static void beginLobbyMapPreview()
+{
+	LobbyMapPreviewLoader &loader = lobbyMapPreviewLoader;
+	loader.beginQueued = false;
+	if (!loader.requested)
+	{
+		return; // cancelled
+	}
+	loader.requested = false;
+
+	std::optional<LobbyMapPreviewJob> job = prepareLobbyMapPreview(game.map, game.hash);
+	if (!job.has_value())
+	{
+		forgetLobbyPreviewMap();
+		loader.pictureOf.reset();
+		return;
+	}
+	if (loader.map.has_value() && loader.map->sameMap(job->map))
+	{
+		job->map.mapSeed = loader.map->mapSeed;
+	}
+	else
+	{
+		const bool pictureAlreadyOutdated = loader.anotherMapsPictureShown();
+		forgetLobbyPreviewMap();
+		job->map.mapSeed = rand();
+		loader.map = job->map;
+		if (!pictureAlreadyOutdated)
+		{
+			loader.mapChosenAt = wzGetTicks();
+		}
+	}
+	queueOldLobbyMapPictureCheck();
+	job->epoch = loader.epoch;
+	if (loader.task)
+	{
+		loader.waiting = std::move(job);
+	}
+	else
+	{
+		startLobbyMapPreviewTask(std::move(job.value()));
+	}
+}
+
+void multiLobbyRequestMapPreview()
+{
+	LobbyMapPreviewLoader &loader = lobbyMapPreviewLoader;
+	loader.requested = true;
+	if (!loader.beginQueued)
+	{
+		// The lobby may request the preview before it has finished changing the players, so the load starts next frame
+		loader.beginQueued = true;
+		wzAsyncExecOnMainThread([]() {
+			beginLobbyMapPreview();
+		});
+	}
+}
+
+void multiLobbyCancelMapPreview()
+{
+	LobbyMapPreviewLoader &loader = lobbyMapPreviewLoader;
+	loader.requested = false;
+	++loader.epoch;
+	loader.waiting.reset();
+	if (loader.taskStop)
+	{
+		loader.taskStop->store(true);
+	}
+	// loader.map is kept, so the same seed is used when the lobby asks again
 }
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -1665,7 +1968,7 @@ bool WzMultiplayerOptionsTitleUI::applySelectedMap(LEVEL_DATASET *mapData)
 	uint8_t oldMaxPlayers = game.maxPlayers;
 	updateMapSettings(mapData);
 
-	requestMapPreviewLoad(false);
+	multiLobbyRequestMapPreview();
 	loadMapChallengeAndPlayerSettings();
 	debug(LOG_INFO, "Switching map: %s (builtin: %d)", (!mapData->pName.empty()) ? mapData->pName.c_str() : "n/a", (int)builtInMap);
 
@@ -5005,7 +5308,7 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 		lastrefresh = gameTime;
 		if ((NetPlay.isHost || ingame.localJoiningInProgress) && !isHeadless)
 		{
-			requestMapPreviewLoad(false);
+			multiLobbyRequestMapPreview();
 			updatePlayers();
 		}
 	}
@@ -5263,7 +5566,7 @@ void WzMultiplayerOptionsTitleUI::start()
 		}
 	}
 
-	requestMapPreviewLoad(false);
+	multiLobbyRequestMapPreview();
 
 	const bool hostOrSingle = ingame.side == InGameSide::HOST_OR_SINGLEPLAYER;
 	/* Re-entering or entering without a challenge */
@@ -5429,6 +5732,7 @@ void WzMultiplayerOptionsTitleUI::makeLobbyScreen(bool bReenter)
 
 void WzMultiplayerOptionsTitleUI::dropLobbyScreen()
 {
+	multiLobbyCancelMapPreview(); // a picture arriving after this would go to the backdrop
 	if (!lobbyScreen)
 	{
 		return;

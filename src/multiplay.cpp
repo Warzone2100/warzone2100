@@ -2767,7 +2767,7 @@ bool recvMapFileData(NETQUEUE queue)
 			game.isRandom = true;
 		}
 
-		requestMapPreviewLoad(false);
+		multiLobbyRequestMapPreview();
 		return true;
 	}
 

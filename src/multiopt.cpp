@@ -501,7 +501,7 @@ bool recvOptions(NETQUEUE queue)
 
 	if (mapData)
 	{
-		requestMapPreviewLoad(false);
+		multiLobbyRequestMapPreview();
 	}
 
 	ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
