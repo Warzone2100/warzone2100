@@ -152,7 +152,7 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 	}
 	{
 		auto weakOptionsForm = std::weak_ptr<OptionsForm>(result);
-		auto optionInfo = OptionInfo("interface.displayscale", N_("Display Scale"), N_("Scale the size of the interface. Useful on larger or higher-pixel-density displays."));
+		auto optionInfo = OptionInfo("interface.displayscale", N_("UI Scale"), N_("Scale the size of the interface. Useful on larger or higher-pixel-density displays."));
 		auto valueChanger = OptionsPicker<unsigned int>::make(OptionsPickerWidget::Style::Stepper,
 			[]() {
 				std::vector<unsigned int> displayScales = availableDisplayScalesSorted();

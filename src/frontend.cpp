@@ -955,15 +955,15 @@ void frontendScreenSizeDidChange(int oldWidth, int oldHeight, int newWidth, int 
 
 			WZ_Notification notification;
 			notification.duration = 0;
-			notification.contentTitle = _("Increase Game Display Scale?");
+			notification.contentTitle = _("Increase UI Scale?");
 			std::string contextText = "\n";
-			contextText += _("With your current resolution & display scale settings, the game's user interface may appear small, and the game perspective may appear distorted.");
+			contextText += _("With your current resolution & UI Scale settings, the game's user interface may appear small.");
 			contextText += "\n\n";
-			contextText += _("You can fix this by increasing the game's Display Scale setting.");
+			contextText += _("You can fix this by increasing the UI Scale setting.");
 			contextText += "\n\n";
-			contextText += astringf(_("Would you like to increase the game's Display Scale to: %u%%?"), suggestedDisplayScale);
+			contextText += astringf(_("Would you like to increase the UI Scale to: %u%%?"), suggestedDisplayScale);
 			notification.contentText = contextText;
-			notification.action = WZ_Notification_Action(_("Increase Display Scale"), [](const WZ_Notification&) {
+			notification.action = WZ_Notification_Action(_("Increase UI Scale"), [](const WZ_Notification&) {
 				// Determine maximum display scale for current window size
 				unsigned int desiredDisplayScale = wzGetSuggestedDisplayScaleForCurrentWindowSize(WZ_SUGGESTED_MAX_LOGICAL_SCREEN_SIZE_DIMENSION);
 				if (desiredDisplayScale == wzGetCurrentDisplayScale())
@@ -980,8 +980,8 @@ void frontendScreenSizeDidChange(int oldWidth, int oldHeight, int newWidth, int 
 				{
 					WZ_Notification completed_notification;
 					completed_notification.duration = 6 * GAME_TICKS_PER_SEC;
-					completed_notification.contentTitle = astringf(_("Display Scale Increased to: %u%%"), desiredDisplayScale);
-					std::string contextText = _("You can adjust the Display Scale at any time in the Video Options menu.");
+					completed_notification.contentTitle = astringf(_("UI Scale Increased to: %u%%"), desiredDisplayScale);
+					std::string contextText = _("You can adjust the UI Scale at any time in the Interface options.");
 					completed_notification.contentText = contextText;
 					completed_notification.tag = DISPLAY_SCALE_PROMPT_TAG_PREFIX "completed";
 					addNotification(completed_notification, WZ_Notification_Trigger::Immediate());
@@ -996,8 +996,8 @@ void frontendScreenSizeDidChange(int oldWidth, int oldHeight, int newWidth, int 
 				if (reason != WZ_Notification_Dismissal_Reason::USER_DISMISSED) { return; }
 				WZ_Notification dismissed_notification;
 				dismissed_notification.duration = 0;
-				dismissed_notification.contentTitle = _("Tip: Adjusting Display Scale");
-				std::string contextText = _("You can adjust the Display Scale at any time in the Video Options menu.");
+				dismissed_notification.contentTitle = _("Tip: Adjusting UI Scale");
+				std::string contextText = _("You can adjust the UI Scale at any time in the Interface options.");
 				dismissed_notification.contentText = contextText;
 				dismissed_notification.tag = DISPLAY_SCALE_PROMPT_TAG_PREFIX "dismissed_info";
 				dismissed_notification.displayOptions = WZ_Notification_Display_Options::makeOneTime("displayscale::tip");

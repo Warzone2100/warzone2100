@@ -85,7 +85,7 @@ MenuLayout MenuLayout::forScreen(int width, int height, const WzScreenInsets &sc
 	else
 	{
 		// Regular where its sizes need at most 90% of the screen, and Small below that. (One size on every larger
-		// screen too: a larger screen shows more, and the Display Scale option makes the menus larger)
+		// screen too: a larger screen shows more, and the UI Scale option makes the menus larger)
 		layout.menuSize = (fit < 0.9f * menuSizeScale(MenuSize::Regular)) ? MenuSize::Small : MenuSize::Regular;
 		const float k = menuSizeScale(layout.menuSize);
 		auto scaled = [k](int value) { return static_cast<int>(std::lround(static_cast<float>(value) * k)); };
