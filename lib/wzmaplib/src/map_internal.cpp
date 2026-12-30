@@ -38,7 +38,7 @@ namespace WzMap {
 void _printLog(WzMap::LoggingProtocol* logger, int line, WzMap::LoggingProtocol::LogLevel level, const char *function, const char *str, ...)
 {
 	va_list ap;
-	static char outputBuffer[2048];
+	char outputBuffer[2048];
 	va_start(ap, str);
 	vssprintf(outputBuffer, str, ap);
 	va_end(ap);
