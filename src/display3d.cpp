@@ -348,9 +348,6 @@ bool CauseCrash = false;
 */
 char DROIDDOING[512];
 
-/// Geometric offset which will be passed to pie_SetGeometricOffset
-static const int geoOffset = 192;
-
 /// The average terrain height for the center of the area the camera is looking at
 static float averageCentreTerrainHeight;
 
@@ -1191,8 +1188,6 @@ void draw3DScene()
 	}
 
 	pie_Begin3DScene();
-	/* Set 3D world origins */
-	pie_SetGeometricOffset(rendSurface.width / 2, geoOffset);
 
 	updateFogDistance(distance);
 
@@ -1373,7 +1368,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 
 	const glm::mat4 baseViewMatrix =
 		glm::translate(glm::vec3(0.f, 0.f, distance)) *
-		glm::scale(glm::vec3(pie_GetResScalingFactor() / 100.f)) *
+		glm::scale(glm::vec3(pie_GetSceneScale())) *
 		glm::rotate(UNDEG(player->r.z), glm::vec3(0.f, 0.f, 1.f)) *
 		glm::rotate(UNDEG(player->r.x), glm::vec3(1.f, 0.f, 0.f)) *
 		glm::rotate(UNDEG(player->r.y), glm::vec3(0.f, 1.f, 0.f)) *
@@ -1399,10 +1394,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	actualCameraPosition = Vector3i(0, 0, 0);
 
 	/* Set the camera position */
-	actualCameraPosition.z -= static_cast<int>(distance);
-
-	// Now, scale the world according to what resolution we're running in
-	actualCameraPosition.z /= std::max<int>(static_cast<int>(pie_GetResScalingFactor() / 100.f), 1);
+	actualCameraPosition.z -= static_cast<int>(distance / pie_GetSceneScale());
 
 	/* Rotate for the player */
 	rotateSomething(actualCameraPosition.x, actualCameraPosition.y, -player->r.z);
@@ -1813,12 +1805,12 @@ bool clipShapeOnScreen(const iIMDShape *pIMD, const glm::mat4 &perspectiveViewMo
 	origin = Vector3i(0, wsRadius, 0); // take the center of the object
 
 	/* get the screen coordinates */
-	const float cZ = pie_RotateProjectWithPerspective(&origin, perspectiveViewModelMatrix, &center) * 0.1f;
+	const float cZ = static_cast<float>(pie_RotateProjectWithPerspective(&origin, perspectiveViewModelMatrix, &center));
 
 	// avoid division by zero
 	if (cZ > 0)
 	{
-		radius = wsRadius / cZ * pie_GetResScalingFactor();
+		radius = pie_GetSceneSizeOnScreen(static_cast<float>(wsRadius), cZ);
 	}
 	else
 	{
@@ -4080,12 +4072,12 @@ void calcScreenCoords(DROID *psDroid, const glm::mat4 &perspectiveViewMatrix)
 	origin = Vector3i(0, wsRadius, 0); // take the center of the object
 
 	/* get the screen coordinates */
-	const float cZ = pie_RotateProjectWithPerspective(&origin, perspectiveViewMatrix, &center) * 0.1f;
+	const float cZ = static_cast<float>(pie_RotateProjectWithPerspective(&origin, perspectiveViewMatrix, &center));
 
 	// avoid division by zero
 	if (cZ > 0)
 	{
-		radius = wsRadius / cZ * pie_GetResScalingFactor();
+		radius = pie_GetSceneSizeOnScreen(static_cast<float>(wsRadius), cZ);
 	}
 	else
 	{

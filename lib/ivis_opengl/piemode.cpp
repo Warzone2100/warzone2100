@@ -184,19 +184,3 @@ void pie_ScreenFrameRenderEnd()
 	renderingFrame = false;
 	wzPerfFrame();
 }
-
-/***************************************************************************/
-UDWORD	pie_GetResScalingFactor()
-{
-	UDWORD result = 0;
-	if (pie_GetVideoBufferWidth() * 4 > pie_GetVideoBufferHeight() * 5)
-	{
-		result = pie_GetVideoBufferHeight() * 5 / 4 / 6;
-	}
-	else
-	{
-		result = pie_GetVideoBufferWidth() / 6;
-	}
-	return std::max<UDWORD>(result, 1);
-}
-

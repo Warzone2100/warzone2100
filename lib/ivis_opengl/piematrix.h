@@ -24,11 +24,22 @@
 #include "lib/ivis_opengl/piedef.h"
 #include <glm/fwd.hpp>
 
+/// The 3D scene is laid out for a window of this height, then scaled to the real one.
+/// Every window shows the same view from top to bottom, and a wider one shows more at the sides.
+constexpr float PIE_SCENE_LAYOUT_HEIGHT = 720.f;
+
 int32_t pie_RotateProjectWithPerspective(const Vector3i *v3d, const glm::mat4 &perspectiveViewMatrix, Vector2i *v2d);
 const glm::mat4& pie_PerspectiveGet();
 const glm::mat4& pie_SkyboxPerspectiveGet();
 const glm::mat4& pie_UIPerspectiveGet();
 glm::mat4 pie_PerspectiveGetConstrained(float zNear, float zFar);
+/// How much the camera scales the world up, before it moves back by its distance
+float pie_GetSceneScale();
+/// The size on screen, in the interface's pixels, of something in the 3D scene.
+/// \param worldSize  its size in world units
+/// \param depth      the projected z component, from pie_RotateProjectWithPerspective
+float pie_GetSceneSizeOnScreen(float worldSize, float depth);
+/// Sets the point that the models in the interface are drawn around
 void pie_SetGeometricOffset(int x, int y);
 void pie_Begin3DScene();
 void pie_BeginInterface();
