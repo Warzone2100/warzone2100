@@ -297,10 +297,10 @@ static utf_16_char *encode_utf16_char(const utf_32_char unicode_char, utf_16_cha
 	}
 	else if (unicode_char < 0x110000)
 	{
-		const utf_16_char v = static_cast<utf_16_char>(unicode_char - 0x10000);
+		const utf_32_char v = unicode_char - 0x10000;
 
-		*(next_char++) = 0xD800 | (v >> 10);
-		*(next_char++) = 0xDC00 | (v & 0x3ff);
+		*(next_char++) = static_cast<utf_16_char>(0xD800 | (v >> 10));
+		*(next_char++) = static_cast<utf_16_char>(0xDC00 | (v & 0x3ff));
 
 		ASSERT_START_HEXADECT(out_char[0]);
 		ASSERT_FINAL_HEXADECT(out_char[1]);
