@@ -539,6 +539,19 @@ static void debugDisplayFatalErrorMsgBox(const char* outputLogLine)
 #endif
 }
 
+static void showFatalErrorMsgBox(const char* outputLogLine)
+{
+	if (wz::isBackgroundWorkerThread())
+	{
+		// Dialogs (and the window mode change) belong to the main thread
+		wzAsyncExecOnMainThread([outputLogLine = std::string(outputLogLine)]() {
+			debugDisplayFatalErrorMsgBox(outputLogLine.c_str());
+		});
+		return;
+	}
+	debugDisplayFatalErrorMsgBox(outputLogLine);
+}
+
 struct DebugGfxCallbackPersistentData
 {
 	char lastGfxCallbackMsg[MAX_LEN_LOG_LINE] = {'\0'};
@@ -637,17 +650,7 @@ void _debugFromGfxCallback(int line, code_part part, const char *function, const
 	{
 		if (part == LOG_FATAL)
 		{
-			if (wz::isBackgroundWorkerThread())
-			{
-				// Dialogs (and the window mode change) belong to the main thread
-				wzAsyncExecOnMainThread([outputLogLine = std::string(pStartOutputLineContents)]() {
-					debugDisplayFatalErrorMsgBox(outputLogLine.c_str());
-				});
-			}
-			else
-			{
-				debugDisplayFatalErrorMsgBox(pStartOutputLineContents);
-			}
+			showFatalErrorMsgBox(pStartOutputLineContents);
 		}
 	}
 }
@@ -756,7 +759,7 @@ void _debug(int line, code_part part, const char *function, const char *str, ...
 		// Throw up a dialog box for users since most don't have a clue to check the dump file for information. Use for (duh) Fatal errors, that force us to terminate the game.
 		if (part == LOG_FATAL)
 		{
-			debugDisplayFatalErrorMsgBox(currInputBuffer.data());
+			showFatalErrorMsgBox(currInputBuffer.data());
 		}
 
 		// Throw up a dialog box for windows users since most don't have a clue to check the stderr.txt file for information
