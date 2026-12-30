@@ -69,6 +69,12 @@ LoadResult<T> runBlockingResourceLoad(
 	}
 
 	ResourceLoadingController& controller = ResourceLoadingController::instance();
+	// runTaskToCompletion() needs an idle controller, and a submission made earlier this frame may still be active
+	while (controller.active() && !controller.isExecutingLoadingCoroutine())
+	{
+		controller.step();
+		pumpResourceLoadingHousekeeping(policy);
+	}
 	LoadResult<T> result = controller.runTaskToCompletion(
 	    std::move(task), policy, pumpResourceLoadingHousekeeping);
 
