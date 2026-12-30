@@ -405,12 +405,13 @@ ProcessResult WzUpdateManager::processUpdateJSONFile(const json& updateData, boo
 		wzAsyncExecOnMainThread([]{ debug(LOG_WARNING, "Update data is not an object"); });
 		return ProcessResult::INVALID_JSON;
 	}
-	const auto& channels = updateData["channels"];
-	if (!channels.is_array())
+	const auto channelsIt = updateData.find("channels");
+	if (channelsIt == updateData.end() || !channelsIt->is_array())
 	{
 		wzAsyncExecOnMainThread([]{ debug(LOG_WARNING, "Channels should be an array"); });
 		return ProcessResult::INVALID_JSON;
 	}
+	const auto& channels = *channelsIt;
 	auto buildPropProvider = std::make_shared<BuildPropertyProvider>();
 	CombinedPropertyProvider propProvider({buildPropProvider, std::make_shared<EnvironmentPropertyProvider>()});
 	for (const auto& channel : channels)
@@ -563,12 +564,13 @@ ProcessResult WzCompatCheckManager::processCompatCheckJSONFile(const json& updat
 		wzAsyncExecOnMainThread([]{ debug(LOG_WARNING, "Update data is not an object"); });
 		return ProcessResult::INVALID_JSON;
 	}
-	const auto& channels = updateData["channels"];
-	if (!channels.is_array())
+	const auto channelsIt = updateData.find("channels");
+	if (channelsIt == updateData.end() || !channelsIt->is_array())
 	{
 		wzAsyncExecOnMainThread([]{ debug(LOG_WARNING, "Channels should be an array"); });
 		return ProcessResult::INVALID_JSON;
 	}
+	const auto& channels = *channelsIt;
 	auto buildPropProvider = std::make_shared<BuildPropertyProvider>();
 	CombinedPropertyProvider propProvider({buildPropProvider, std::make_shared<EnvironmentPropertyProvider>()});
 	for (const auto& channel : channels)
