@@ -153,3 +153,20 @@ bool objectOnScreen(const BASE_OBJECT *object, SDWORD tolerance)
 	}
 	return false;
 }
+
+BASE_OBJECT *getTileOccupier(WorldMapState& mapState, UDWORD x, UDWORD y)
+{
+	MAPTILE *psTile = mapTile(mapState, x, y);
+	BASE_OBJECT *psObj = psTile->psObject;
+
+	if (psObj == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(psTile))
+	{
+		return nullptr;
+	}
+	// (features can be drawn before they have been seen)
+	if (!psObj->visibleForLocalDisplay() && !DrawnInLastFrame(psObj->sDisplay.frameNumber))
+	{
+		return nullptr;
+	}
+	return psObj;
+}
