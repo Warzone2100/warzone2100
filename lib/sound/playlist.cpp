@@ -159,6 +159,10 @@ WZ_Playlist_Preferences::WZ_Playlist_Preferences(const std::string &fileName)
 			}
 			ASSERT(!mRoot.is_null(), "JSON document from %s is null", fileName.c_str());
 			ASSERT(mRoot.is_object(), "JSON document from %s is not an object. Read: \n%s", fileName.c_str(), data);
+			if (!mRoot.is_object())
+			{
+				mRoot = nlohmann::json::object();
+			}
 			free(data);
 		}
 		else
