@@ -213,9 +213,9 @@ void removeSpotters()
 
 static void updateSpotters()
 {
-	for (unsigned i = 0; i < apsInvisibleViewers.size(); i++)
+	for (size_t i = 0; i < apsInvisibleViewers.size(); )
 	{
-		SPOTTER *psSpot = apsInvisibleViewers.at(i);
+		SPOTTER *psSpot = apsInvisibleViewers[i];
 		if (psSpot->expiryTime != 0 && psSpot->expiryTime < gameTime)
 		{
 			delete psSpot;
@@ -228,6 +228,7 @@ static void updateSpotters()
 			// Tell system that this side can see this object
 			setSeenBy(psObj, psSpot->player, UBYTE_MAX);
 		}
+		++i;
 	}
 }
 
