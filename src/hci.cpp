@@ -232,8 +232,7 @@ std::list<DROID_TEMPLATE>       localTemplates;
 static FEATURE_STATS	**apsFeatureStatsList;
 
 /* Store a list of component stats pointers for the design screen */
-UDWORD			numComponent;
-COMPONENT_STATS	**apsComponentList;
+std::vector<COMPONENT_STATS *> apsComponentList;
 UDWORD			numExtraSys;
 COMPONENT_STATS	**apsExtraSysList;
 
@@ -657,7 +656,7 @@ bool intInitialise()
 	apsFeatureStatsList = (FEATURE_STATS **)malloc(sizeof(FEATURE_STATS *) * MAXFEATURES);
 
 	/* Create storage for the component list */
-	apsComponentList = (COMPONENT_STATS **)malloc(sizeof(COMPONENT_STATS *) * MAXCOMPONENT);
+	apsComponentList.clear();
 
 	/* Create storage for the extra systems list */
 	apsExtraSysList = (COMPONENT_STATS **)malloc(sizeof(COMPONENT_STATS *) * MAXEXTRASYS);
@@ -754,14 +753,13 @@ void interfaceShutDown()
 	free(apsStructStatsList);
 	apsTemplateList.clear();
 	free(apsFeatureStatsList);
-	free(apsComponentList);
+	apsComponentList.clear();
 	free(apsExtraSysList);
 	psSelectedBuilder = nullptr;
 
 	psWScreen = nullptr;
 	apsStructStatsList = nullptr;
 	apsFeatureStatsList = nullptr;
-	apsComponentList = nullptr;
 	apsExtraSysList = nullptr;
 
 	//obviously!
