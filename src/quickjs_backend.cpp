@@ -2558,7 +2558,7 @@ static JSValue callFunction(JSContext *ctx, const std::string &function, std::ve
 		{
 			wzapi::game_object_identifier operator()(size_t& idx, JSContext *ctx, int argc, JSValueConst *argv, const char *function)
 			{
-				if (argc < idx)
+				if (argc <= idx)
 					return {};
 				JSValue objVal = argv[idx++];
 				wzapi::game_object_identifier result;
