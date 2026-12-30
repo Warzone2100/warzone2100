@@ -409,7 +409,7 @@ void resToLower(char *pStr)
 {
 	while (*pStr != 0)
 	{
-		if (isupper(*pStr))
+		if (isupper(static_cast<unsigned char>(*pStr)))
 		{
 			*pStr = (char)(*pStr - (char)('A' - 'a'));
 		}

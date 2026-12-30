@@ -89,7 +89,7 @@ std::string LevelDetails::gamFilePath() const
 void trimTechLevelFromMapName(std::string& mapName)
 {
 	size_t len = mapName.length();
-	if (len > 2 && mapName[len - 3] == '-' && mapName[len - 2] == 'T' && isdigit(mapName[len - 1]))
+	if (len > 2 && mapName[len - 3] == '-' && mapName[len - 2] == 'T' && isdigit(static_cast<unsigned char>(mapName[len - 1])))
 	{
 		mapName.resize(len - 3);
 	}
@@ -97,10 +97,10 @@ void trimTechLevelFromMapName(std::string& mapName)
 
 static inline void trim_whitespace(std::string& str)
 {
-	str.erase(str.begin(), std::find_if(str.begin(), str.end(), [](int c) {
+	str.erase(str.begin(), std::find_if(str.begin(), str.end(), [](unsigned char c) {
 		return !std::isspace(c);
 	}));
-	str.erase(std::find_if(str.rbegin(), str.rend(), [](int c) {
+	str.erase(std::find_if(str.rbegin(), str.rend(), [](unsigned char c) {
 		return !std::isspace(c);
 	}).base(), str.end());
 }
