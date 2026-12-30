@@ -551,7 +551,7 @@ bool missionShutDown()
 		// freeAll*() above flushed gameWorld's pending visibility removals
 		// nothing should be left to strand when this world is overwritten by the swap
 		ASSERT(gameWorld.objects.pendingVisRemoval.empty(), "pending visibility removals lost on world swap");
-		fpathActiveBackend().waitForIdle();
+		fpathWorldAboutToBeReplaced();
 		gameWorld = std::move(mission.gameWorld);
 		mission.gameWorld = {};
 	}
@@ -1047,7 +1047,7 @@ static void saveMissionData()
 	//   mission.gameWorld being overwritten must have its own queue flushed first so nothing is
 	//   stranded
 	flushPendingVisRemoval(mission.gameWorld);
-	fpathActiveBackend().waitForIdle();
+	fpathWorldAboutToBeReplaced();
 	removeSpotters();
 	mission.gameWorld = std::move(gameWorld);
 	gameWorld = {};
@@ -1108,7 +1108,7 @@ void restoreMissionData()
 	// freeAllXXX above flushed gameWorld's pending visibility removals; nothing should be
 	// left to strand when this world is overwritten by the swap.
 	ASSERT(gameWorld.objects.pendingVisRemoval.empty(), "pending visibility removals lost on world swap");
-	fpathActiveBackend().waitForIdle();
+	fpathWorldAboutToBeReplaced();
 	gameWorld = std::move(mission.gameWorld);
 	mission.gameWorld = {};
 	gridMarkDirty();  // The grid holds the objects of the world that just left

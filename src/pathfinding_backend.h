@@ -179,3 +179,7 @@ public:
 
 /// The backend this game is running. All clients must be running the same one.
 IPathfindingBackend& fpathActiveBackend();
+
+/// Waits for the path workers, then drops the caches built from the live map (hardReset()).
+/// Call on the main thread before gameWorld's map is replaced or torn down.
+void fpathWorldAboutToBeReplaced();
