@@ -738,7 +738,7 @@ function camGetRankThreshold(rankName, command, player)
 	{
 		player = CAM_HUMAN_PLAYER;
 	}
-	const __BRAIN_TYPE = (command) ? "Command Turret" : "Z NULL BRAIN";
+	const __BRAIN_TYPE = (command) ? "CommandBrain01" : "ZNULLBRAIN";
 	let rank = 0;
 	if (typeof rankName === "string")
 	{

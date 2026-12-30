@@ -603,9 +603,9 @@ function targetRegularRich(target, victim)
 	if (victim != false && victim.droidType === DROID_WEAPON)
 	{
 		// debugMsg("Check weapon for "+victim.name, "army");
-		if (Stats.Weapon[victim.weapons[0].fullname].ImpactType === "HEAT")
+		if (Stats.Weapon[victim.weapons[0].id].ImpactType === "HEAT")
 		{
-			enumRange(victim.x, victim.y, 7, ALLIES).filter((obj) => (obj.type === DROID && obj.droidType == DROID_WEAPON && Stats.Weapon[obj.weapons[0].fullname].ImpactType === "HEAT")).forEach((d) => {
+			enumRange(victim.x, victim.y, 7, ALLIES).filter((obj) => (obj.type === DROID && obj.droidType == DROID_WEAPON && Stats.Weapon[obj.weapons[0].id].ImpactType === "HEAT")).forEach((d) => {
 				groupAdd(armyPartisans, d);
 			});
 		}
