@@ -37,13 +37,7 @@
 # include "debug.h"
 #endif
 
-// Assert that non-starting octets are of the form 10xxxxxx
-#define ASSERT_NON_START_OCTET(octet) \
-	assert((octet & 0xC0) == 0x80 && "invalid non-start UTF-8 octet")
-
-// Assert that starting octets are either of the form 0xxxxxxx (ASCII) or 11xxxxxx
-#define ASSERT_START_OCTECT(octet) \
-	assert((octet & 0x80) == 0x00 || (octet & 0xC0) == 0xC0 || !"invalid starting UTF-8 octet")
+#define REPLACEMENT_CHARACTER 0xFFFD
 
 // Assert that hexadect (16bit sequence) 1 of UTF-16 surrogate pair sequences are of the form 110110XXXXXXXXXX
 #define ASSERT_START_HEXADECT(hexadect) \
@@ -56,58 +50,54 @@
 utf_32_char UTF8DecodeChar(const char *utf8_char, const char **next_char)
 {
 	utf_32_char decoded = '\0';
-	*next_char = utf8_char;
-
-	ASSERT_START_OCTECT(*utf8_char);
+	int continuationOctets = 0;
 
 	// first octect: 0xxxxxxx: 7 bit (ASCII)
 	if ((*utf8_char & 0x80) == 0x00)
 	{
 		// 1 byte long encoding
-		decoded = *((*next_char)++);
+		decoded = *utf8_char;
 	}
 	// first octect: 110xxxxx: 11 bit
 	else if ((*utf8_char & 0xe0) == 0xc0)
 	{
 		// 2 byte long encoding
-		ASSERT_NON_START_OCTET(utf8_char[1]);
-
-		decoded  = (*((*next_char)++) & 0x1f) << 6;
-		decoded |= (*((*next_char)++) & 0x3f) << 0;
+		decoded = *utf8_char & 0x1f;
+		continuationOctets = 1;
 	}
 	// first octect: 1110xxxx: 16 bit
 	else if ((*utf8_char & 0xf0) == 0xe0)
 	{
 		// 3 byte long encoding
-		ASSERT_NON_START_OCTET(utf8_char[1]);
-		ASSERT_NON_START_OCTET(utf8_char[2]);
-
-		decoded  = (*((*next_char)++) & 0x0f) << 12;
-		decoded |= (*((*next_char)++) & 0x3f) << 6;
-		decoded |= (*((*next_char)++) & 0x3f) << 0;
+		decoded = *utf8_char & 0x0f;
+		continuationOctets = 2;
 	}
 	// first octect: 11110xxx: 21 bit
 	else if ((*utf8_char & 0xf8) == 0xf0)
 	{
 		// 4 byte long encoding
-		ASSERT_NON_START_OCTET(utf8_char[1]);
-		ASSERT_NON_START_OCTET(utf8_char[2]);
-		ASSERT_NON_START_OCTET(utf8_char[3]);
-
-		decoded  = (*((*next_char)++) & 0x07) << 18;
-		decoded |= (*((*next_char)++) & 0x3f) << 12;
-		decoded |= (*((*next_char)++) & 0x3f) << 6;
-		decoded |= (*((*next_char)++) & 0x3f) << 0;
+		decoded = *utf8_char & 0x07;
+		continuationOctets = 3;
 	}
 	else
 	{
-		// apparently this character uses more than 21 bit
-		// this decoder is not developed to cope with those
-		// characters so error out
-		ASSERT(!"out-of-range UTF-8 character", "this UTF-8 character is too large (> 21bits) for this UTF-8 decoder and too large to be a valid Unicode codepoint");
+		// invalid first octet
+		decoded = REPLACEMENT_CHARACTER;
 	}
 
-	return decoded;
+	*next_char = utf8_char + 1;
+	for (; continuationOctets > 0; --continuationOctets)
+	{
+		// Non-starting octets are of the form 10xxxxxx
+		if ((**next_char & 0xC0) != 0x80)
+		{
+			// Don't skip this octet, it may be the terminator
+			return REPLACEMENT_CHARACTER;
+		}
+		decoded = (decoded << 6) | (*((*next_char)++) & 0x3f);
+	}
+
+	return (decoded < 0x110000) ? decoded : REPLACEMENT_CHARACTER;
 }
 
 size_t UTF8CharacterCount(const char *utf8_string)
@@ -263,8 +253,12 @@ utf_32_char UTF16DecodeChar(const utf_16_char *utf16_char, const utf_16_char **n
 	if (*utf16_char >= 0xD800
 	    && *utf16_char <= 0xDFFF)
 	{
-		ASSERT_START_HEXADECT(utf16_char[0]);
-		ASSERT_FINAL_HEXADECT(utf16_char[1]);
+		if ((utf16_char[0] & 0xFC00) != 0xD800 || (utf16_char[1] & 0xFC00) != 0xDC00)
+		{
+			// Half of a pair: the next hexadect may be the terminator
+			++(*next_char);
+			return REPLACEMENT_CHARACTER;
+		}
 
 		decoded  = (*((*next_char)++) & 0x3ff) << 10;
 		decoded |= *((*next_char)++) & 0x3ff;
