@@ -31,6 +31,7 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/endian_hack.h"
 #include "lib/framework/file.h"
+#include "lib/framework/math_ext.h"
 #include "lib/framework/physfs_ext.h"
 #include "lib/ivis_opengl/tex.h"
 #include "lib/netplay/sync_debug.h"
@@ -2278,8 +2279,9 @@ void mapFloodFillContinents(WorldMapState& mapState)
 
 void tileSetFire(WorldMapState& mapState, int32_t x, int32_t y, uint32_t duration)
 {
-	const int posX = map_coord(x);
-	const int posY = map_coord(y);
+	// A projectile can hit just off the map
+	const int posX = clip<int>(map_coord(x), 0, mapState.width - 1);
+	const int posY = clip<int>(map_coord(y), 0, mapState.height - 1);
 	MAPTILE *const tile = mapTile(mapState, posX, posY);
 
 	uint16_t currentTime =  gameTime             / GAME_TICKS_PER_UPDATE;
