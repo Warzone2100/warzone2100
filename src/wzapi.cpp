@@ -4840,6 +4840,7 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 	//== * ```Upgrades``` A special array containing per-player rules information for game entity types,
 	//== which can be written to in order to implement upgrades and other dynamic rules changes. Each item in the
 	//== array contains a subset of the sparse array of rules information in the ```Stats``` global.
+	//== Each type is keyed by ID, ex. ```Upgrades[player].Body["Body1REC"].Armour```. (By name before 4.8, which is deprecated.)
 	//== These values are defined:
 	std::vector<PerPlayerUpgrades> upgrades;
 	upgrades.reserve(MAX_PLAYERS);
@@ -4861,7 +4862,7 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 				{"Thermal", COMP_BODY},
 				{"Resistance", COMP_BODY},
 			});
-			bodybase.addRules(psStats->name.toUtf8(), std::move(body));
+			bodybase.addRules(psStats->id.toUtf8(), std::move(body));
 		}
 		node.addGameEntity("Body", std::move(bodybase));
 
@@ -4875,7 +4876,7 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 				{"HitPointPct", COMP_SENSOR},
 				{"Range", COMP_SENSOR},
 			});
-			sensorbase.addRules(psStats->name.toUtf8(), std::move(sensor));
+			sensorbase.addRules(psStats->id.toUtf8(), std::move(sensor));
 		}
 		node.addGameEntity("Sensor", std::move(sensorbase));
 
@@ -4889,7 +4890,7 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 				{"HitPointPct", COMP_PROPULSION},
 				{"HitPointPctOfBody", COMP_PROPULSION},
 			});
-			propbase.addRules(psStats->name.toUtf8(), std::move(v));
+			propbase.addRules(psStats->id.toUtf8(), std::move(v));
 		}
 		node.addGameEntity("Propulsion", std::move(propbase));
 
@@ -4903,7 +4904,7 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 				{"HitPoints", COMP_ECM},
 				{"HitPointPct", COMP_ECM},
 			});
-			ecmbase.addRules(psStats->name.toUtf8(), std::move(ecm));
+			ecmbase.addRules(psStats->id.toUtf8(), std::move(ecm));
 		}
 		node.addGameEntity("ECM", std::move(ecmbase));
 
@@ -4917,7 +4918,7 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 				{"HitPoints", COMP_REPAIRUNIT},
 				{"HitPointPct", COMP_REPAIRUNIT},
 			});
-			repairbase.addRules(psStats->name.toUtf8(), std::move(repair));
+			repairbase.addRules(psStats->id.toUtf8(), std::move(repair));
 		}
 		node.addGameEntity("Repair", std::move(repairbase));
 
@@ -4931,7 +4932,7 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 				{"HitPoints", COMP_CONSTRUCT},
 				{"HitPointPct", COMP_CONSTRUCT},
 			});
-			conbase.addRules(psStats->name.toUtf8(), std::move(con));
+			conbase.addRules(psStats->id.toUtf8(), std::move(con));
 		}
 		node.addGameEntity("Construct", std::move(conbase));
 
@@ -4951,7 +4952,7 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 				{"HitPoints", COMP_BRAIN},
 				{"HitPointPct", COMP_BRAIN},
 			});
-			brainbase.addRules(psStats->name.toUtf8(), std::move(br));
+			brainbase.addRules(psStats->id.toUtf8(), std::move(br));
 		}
 		node.addGameEntity("Brain", std::move(brainbase));
 
@@ -4983,7 +4984,7 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 				{"MoveHitPct", COMP_WEAPON},
 				{"MoveFirePausePct", COMP_WEAPON},
 			});
-			wbase.addRules(psStats->name.toUtf8(), std::move(weap));
+			wbase.addRules(psStats->id.toUtf8(), std::move(weap));
 		}
 		node.addGameEntity("Weapon", std::move(wbase));
 
@@ -5007,7 +5008,7 @@ std::vector<wzapi::PerPlayerUpgrades> wzapi::getUpgradesObject()
 				{"HitPoints", SCRCB_HIT},
 				{"Limit", SCRCB_LIMIT},
 			});
-			structbase.addRules(psStats->name.toUtf8(), std::move(strct));
+			structbase.addRules(psStats->id.toUtf8(), std::move(strct));
 		}
 		node.addGameEntity("Building", std::move(structbase));
 	}
@@ -5018,6 +5019,7 @@ nlohmann::json register_common(COMPONENT_STATS *psStats)
 {
 	nlohmann::json v = nlohmann::json::object();
 	v["Id"] = psStats->id;
+	v["FullName"] = psStats->name;
 	v["Weight"] = psStats->weight;
 	v["BuildPower"] = psStats->buildPower;
 	v["BuildTime"] = psStats->buildPoints;
@@ -5032,6 +5034,8 @@ nlohmann::json wzapi::constructStatsObject()
 	//== * ```Stats``` A sparse, read-only array containing rules information for game entity types.
 	//== (For now only the highest level member attributes are documented here. Use the 'jsdebug' cheat
 	//== to see them all.)
+	//== Each type is keyed by ID, ex. ```Stats.Body["Body1REC"].Armour```. (By name before 4.8, which is deprecated.)
+	//== ```FullName``` is the untranslated name. Use ```_(FullName)``` to show it to the player. (4.8+ only)
 	//== These values are defined:
 	nlohmann::json stats = nlohmann::json::object();
 	{
@@ -5048,7 +5052,7 @@ nlohmann::json wzapi::constructStatsObject()
 			body["Size"] = psStats->size;
 			body["WeaponSlots"] = psStats->weaponSlots;
 			body["BodyClass"] = psStats->bodyClass;
-			bodybase[psStats->name.toUtf8()] = std::move(body);
+			bodybase[psStats->id.toUtf8()] = std::move(body);
 		}
 		stats["Body"] = std::move(bodybase);
 
@@ -5059,7 +5063,7 @@ nlohmann::json wzapi::constructStatsObject()
 			SENSOR_STATS *psStats = &asSensorStats[j];
 			nlohmann::json sensor = register_common(psStats);
 			sensor["Range"] = psStats->base.range;
-			sensorbase[psStats->name.toUtf8()] = std::move(sensor);
+			sensorbase[psStats->id.toUtf8()] = std::move(sensor);
 		}
 		stats["Sensor"] = std::move(sensorbase);
 
@@ -5070,7 +5074,7 @@ nlohmann::json wzapi::constructStatsObject()
 			ECM_STATS *psStats = &asECMStats[j];
 			nlohmann::json ecm = register_common(psStats);
 			ecm["Range"] = psStats->base.range;
-			ecmbase[psStats->name.toUtf8()] = std::move(ecm);
+			ecmbase[psStats->id.toUtf8()] = std::move(ecm);
 		}
 		stats["ECM"] = std::move(ecmbase);
 
@@ -5088,7 +5092,7 @@ nlohmann::json wzapi::constructStatsObject()
 			v["SkidDeceleration"] = psStats->skidDeceleration;
 			v["Acceleration"] = psStats->acceleration;
 			v["Deceleration"] = psStats->deceleration;
-			propbase[psStats->name.toUtf8()] = std::move(v);
+			propbase[psStats->id.toUtf8()] = std::move(v);
 		}
 		stats["Propulsion"] = std::move(propbase);
 
@@ -5099,7 +5103,7 @@ nlohmann::json wzapi::constructStatsObject()
 			REPAIR_STATS *psStats = &asRepairStats[j];
 			nlohmann::json repair = register_common(psStats);
 			repair["RepairPoints"] = psStats->base.repairPoints;
-			repairbase[psStats->name.toUtf8()] = std::move(repair);
+			repairbase[psStats->id.toUtf8()] = std::move(repair);
 		}
 		stats["Repair"] = std::move(repairbase);
 
@@ -5110,7 +5114,7 @@ nlohmann::json wzapi::constructStatsObject()
 			CONSTRUCT_STATS *psStats = &asConstructStats[j];
 			nlohmann::json con = register_common(psStats);
 			con["ConstructorPoints"] = psStats->base.constructPoints;
-			conbase[psStats->name.toUtf8()] = std::move(con);
+			conbase[psStats->id.toUtf8()] = std::move(con);
 		}
 		stats["Construct"] = std::move(conbase);
 
@@ -5134,7 +5138,7 @@ nlohmann::json wzapi::constructStatsObject()
 				ranks.push_back(psStats->rankNames.at(x));
 			}
 			br["RankNames"] = ranks;
-			brainbase[psStats->name.toUtf8()] = std::move(br);
+			brainbase[psStats->id.toUtf8()] = std::move(br);
 		}
 		stats["Brain"] = std::move(brainbase);
 
@@ -5184,7 +5188,7 @@ nlohmann::json wzapi::constructStatsObject()
 			weap["MaxElevation"] = psStats->maxElevation;
 			weap["Recoil"] = psStats->recoilValue;
 			weap["Penetrate"] = psStats->penetrate;
-			wbase[psStats->name.toUtf8()] = std::move(weap);
+			wbase[psStats->id.toUtf8()] = std::move(weap);
 		}
 		stats["Weapon"] = std::move(wbase);
 
@@ -5203,6 +5207,7 @@ nlohmann::json wzapi::constructStatsObject()
 			STRUCTURE_STATS *psStats = asStructureStats + j;
 			nlohmann::json strct = nlohmann::json::object();
 			strct["Id"] = psStats->id;
+			strct["FullName"] = psStats->name;
 			if (psStats->type == REF_DEFENSE || psStats->type == REF_WALL || psStats->type == REF_WALLCORNER
 			    || psStats->type == REF_GATE || psStats->type == REF_FORTRESS)
 			{
@@ -5239,7 +5244,7 @@ nlohmann::json wzapi::constructStatsObject()
 				}
 			}
 			strct["Weapons"] = weaps;
-			structbase[psStats->name.toUtf8()] = std::move(strct);
+			structbase[psStats->id.toUtf8()] = std::move(strct);
 		}
 		stats["Building"] = std::move(structbase);
 
@@ -5250,6 +5255,7 @@ nlohmann::json wzapi::constructStatsObject()
 			RESEARCH *psStats = &asResearch[j];
 			nlohmann::json res = nlohmann::json::object();
 			res["Id"] = psStats->id;
+			res["FullName"] = psStats->name;
 			nlohmann::json reqs = nlohmann::json::array();
 			for (int k = 0; k < psStats->pPRList.size(); k++)
 			{
@@ -5268,7 +5274,7 @@ nlohmann::json wzapi::constructStatsObject()
 				rescomps.push_back(psStats->componentResults[k]->id);
 			}
 			res["ResultComponents"] = rescomps;
-			researchbase[psStats->name.toUtf8()] = std::move(res);
+			researchbase[psStats->id.toUtf8()] = std::move(res);
 		}
 		stats["Research"] = std::move(researchbase);
 	}
