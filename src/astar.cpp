@@ -374,14 +374,26 @@ struct PathBlockingType
 	int owner;
 	FPATH_MOVETYPE moveType;
 };
+/// Whether a route for this owner and move type uses the owner's danger map
+static bool fpathUsesDangerMap(int owner, FPATH_MOVETYPE moveType)
+{
+	return !isHumanPlayer(owner) && moveType == FMT_MOVE;
+}
+
 /// Pathfinding blocking map
 struct PathBlockingMap
 {
 	bool operator ==(PathBlockingType const &z) const
 	{
-		return type.gameTime == z.gameTime &&
-		       fpathIsEquivalentBlocking(type.propulsion, type.owner, type.moveType,
-		                                 z.propulsion,    z.owner,    z.moveType);
+		if (type.gameTime != z.gameTime ||
+		    !fpathIsEquivalentBlocking(type.propulsion, type.owner, type.moveType,
+		                               z.propulsion,    z.owner,    z.moveType))
+		{
+			return false;
+		}
+		// The danger map kept with the blocking tiles is the owner's own
+		const bool danger = fpathUsesDangerMap(type.owner, type.moveType);
+		return danger == fpathUsesDangerMap(z.owner, z.moveType) && (!danger || type.owner == z.owner);
 	}
 
 	PathBlockingType type;
@@ -1694,7 +1706,7 @@ void fpathSetBlockingMap(PATHJOB *psJob)
 		uint32_t checksumMap = 0, checksumDangerMap = 0;
 
 		const size_t cells = static_cast<size_t>(gameWorld.map.width) * static_cast<size_t>(gameWorld.map.height);
-		const bool withDanger = !isHumanPlayer(type.owner) && type.moveType == FMT_MOVE;
+		const bool withDanger = fpathUsesDangerMap(type.owner, type.moveType);
 		const int auxLayer = type.owner;
 		const int blockSlot = MAX(0, type.owner - MAX_PLAYERS);  // as fpathBaseBlockingTile() reads it
 		const bool canCache = auxLayer >= 0 && auxLayer < MAX_PLAYERS + AUX_MAX && gameWorld.map.auxMap[auxLayer] && gameWorld.map.blockMap[blockSlot];
