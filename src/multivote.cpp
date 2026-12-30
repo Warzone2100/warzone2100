@@ -1368,7 +1368,15 @@ void processPendingKickVotes()
 bool startKickVote(uint32_t targetPlayer, optional<uint32_t> requester_player_id /*= nullopt*/)
 {
 	ASSERT_HOST_ONLY(return false);
+	ASSERT_OR_RETURN(false, targetPlayer < NetPlay.players.size(), "Invalid player: %" PRIu32, targetPlayer);
 	static uint32_t last_vote_id = 0;
+
+	if (targetPlayer >= MAX_PLAYERS)
+	{
+		// Only player slots can be voted on
+		kickPlayer(targetPlayer, _("The host has kicked you from the game."), ERROR_KICKED, false);
+		return true;
+	}
 
 	auto pendingVote = PendingVoteKick(last_vote_id++, requester_player_id.value_or(selectedPlayer), targetPlayer);
 	auto currentStatus = pendingVote.getKickVoteResult();
