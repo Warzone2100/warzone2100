@@ -2373,7 +2373,7 @@ int realmain(int argc, char *argv[])
 			if (metaData.filetype != PHYSFS_FILETYPE_REGULAR)
 			{
 				debug(LOG_ERROR, "The global mod \"%s\" you have specified doesn't exist!", iterator->c_str());
-				global_mods.erase(iterator);
+				iterator = global_mods.erase(iterator);
 				rebuildSearchPath(mod_multiplay, true);
 			}
 			else
@@ -2391,7 +2391,7 @@ int realmain(int argc, char *argv[])
 			if (metaData.filetype != PHYSFS_FILETYPE_REGULAR)
 			{
 				debug(LOG_ERROR, "The campaign mod \"%s\" you have specified doesn't exist!", iterator->c_str());
-				campaign_mods.erase(iterator);
+				iterator = campaign_mods.erase(iterator);
 				rebuildSearchPath(mod_multiplay, true); // readAIs() needs the multiplayer search path
 			}
 			else
@@ -2409,7 +2409,7 @@ int realmain(int argc, char *argv[])
 			if (metaData.filetype != PHYSFS_FILETYPE_REGULAR)
 			{
 				debug(LOG_ERROR, "The multiplay mod \"%s\" you have specified doesn't exist!", iterator->c_str());
-				multiplay_mods.erase(iterator);
+				iterator = multiplay_mods.erase(iterator);
 				rebuildSearchPath(mod_multiplay, true);
 			}
 			else
