@@ -793,28 +793,23 @@ void _debugBacktrace(code_part part)
 	unsigned num = backtrace(btv, sizeof(btv) / sizeof(*btv));
 	char **btc = backtrace_symbols(btv, num);
 	unsigned i;
-	auto trim = [](const char *in, char *out) {
+	if (btc == nullptr)
+	{
+		return;
+	}
+	auto mangledName = [](const char *in) -> std::string {
 		const char *begin = strchr(in, '_');
-		if (begin)
-		{
-			const char *end = strchr(begin, '+');
-			if (end)
-			{
-				memcpy(out, begin, end - begin);
-				out[end - begin] = '\0';
-			}
-		}
+		const char *end = (begin) ? strchr(begin, '+') : nullptr;
+		return (end) ? std::string(begin, end) : std::string();
 	};
 	for (i = 1; i + 2 < num; ++i)
 	{
 		int status = -1;
-		char buf[1024];
-		const char *p = btc[i];
-		trim(p, buf);
-		char *readableName = abi::__cxa_demangle(buf, NULL, NULL, &status);
+		char *readableName = abi::__cxa_demangle(mangledName(btc[i]).c_str(), NULL, NULL, &status);
 		if (status == 0)
 		{
 			_debug(0, part, "BT", "%s", readableName);
+			free(readableName);
 		}
 		else
 		{
