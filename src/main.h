@@ -69,9 +69,6 @@ GS_GAMEMODE GetGameMode() WZ_DECL_PURE;
 void SetGameMode(GS_GAMEMODE status);
 void mainLoop();
 
-void requestMapPreviewLoad(bool hideInterface);
-void requestMapPreviewLoad(bool hideInterface, std::string mapName, const Sha256& mapHash);
-
 extern char SaveGamePath[PATH_MAX];
 extern char ReplayPath[PATH_MAX];
 extern char datadir[PATH_MAX];
