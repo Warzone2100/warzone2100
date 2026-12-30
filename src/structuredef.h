@@ -290,10 +290,10 @@ struct STRUCTURE : public BASE_OBJECT
 	bool isBlueprint() const;
 
 	STRUCTURE_STATS     *pStructureType;            /* pointer to the structure stats for this type of building */
-	STRUCT_STATES       status;                     /* defines whether the structure is being built, doing nothing or performing a function */
-	uint32_t            currentBuildPts;            /* the build points currently assigned to this structure */
-	int                 resistance;                 /* current resistance points, 0 = cannot be attacked electrically */
-	UDWORD              lastResistance;             /* time the resistance was last increased*/
+	STRUCT_STATES       status = SS_BEING_BUILT;                     /* defines whether the structure is being built, doing nothing or performing a function */
+	uint32_t            currentBuildPts = 0;        /* the build points currently assigned to this structure */
+	int                 resistance = 0;             /* current resistance points, 0 = cannot be attacked electrically */
+	UDWORD              lastResistance = 0;            /* time the resistance was last increased*/
 	FUNCTIONALITY       *pFunctionality;            /* pointer to structure that contains fields necessary for functionality */
 	int                 buildRate;                  ///< Rate that this structure is being built, calculated each tick. Only meaningful if status == SS_BEING_BUILT. If construction hasn't started and build rate is 0, remove the structure.
 	int                 lastBuildRate;              ///< Needed if wanting the buildRate between buildRate being reset to 0 each tick and the trucks calculating it.
@@ -304,13 +304,13 @@ struct STRUCTURE : public BASE_OBJECT
 	int targetLine[MAX_WEAPONS];
 #endif
 
-	UDWORD expectedDamage;           ///< Expected damage to be caused by all currently incoming projectiles. This info is shared between all players,
+	UDWORD expectedDamage = 0;       ///< Expected damage to be caused by all currently incoming projectiles. This info is shared between all players,
 	///< but shouldn't make a difference unless 3 mutual enemies happen to be fighting each other at the same time.
-	uint32_t prevTime;               ///< Time of structure's previous tick.
-	float foundationDepth;           ///< Depth of structure's foundation		// DISPLAY-ONLY
+	uint32_t prevTime = 0;           ///< Time of structure's previous tick.
+	float foundationDepth = 0;       ///< Depth of structure's foundation		// DISPLAY-ONLY
 	uint8_t capacity;                ///< Lame name: current number of module upgrades (*not* maximum nb of upgrades)
-	STRUCT_ANIM_STATES	state;
-	UDWORD lastStateTime;
+	STRUCT_ANIM_STATES	state = SAS_NORMAL;
+	UDWORD lastStateTime = 0;
 	iIMDBaseShape *prebuiltImd;
 	UBYTE productToGroup = UBYTE_MAX;
 

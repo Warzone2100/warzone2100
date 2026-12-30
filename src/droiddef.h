@@ -149,14 +149,14 @@ struct DROID : public BASE_OBJECT
 	/* The other droid data.  These are all derived from the components
 	 * but stored here for easy access
 	 */
-	UDWORD          weight;
-	UDWORD          baseSpeed;                      ///< the base speed dependent on propulsion type
-	UDWORD          originalBody;                   ///< the original body points
-	uint32_t        experience;
-	SDWORD          shieldPoints;                   ///< Shield points of droid, which will be drained instead of health (default: -1 if no shields)
-	UDWORD          shieldRegenTime;                ///< How long should it be before the next regeneration step
-	UDWORD          shieldInterruptRegenTime;       ///< Standby time in case the shield was destroyed to begin regenerating again
-	uint32_t        kills;
+	UDWORD          weight = 0;
+	UDWORD          baseSpeed = 0;                      ///< the base speed dependent on propulsion type
+	UDWORD          originalBody = 0;               ///< the original body points
+	uint32_t        experience = 0;
+	SDWORD          shieldPoints = -1;              ///< Shield points of droid, which will be drained instead of health (default: -1 if no shields)
+	UDWORD          shieldRegenTime = 0;            ///< How long should it be before the next regeneration step
+	UDWORD          shieldInterruptRegenTime = 0;    ///< Standby time in case the shield was destroyed to begin regenerating again
+	uint32_t        kills = 0;
 	UDWORD          lastFrustratedTime;             ///< Set when eg being stuck; used for eg firing indiscriminately at map features to clear the way
 	SWORD           resistance;                     ///< used in Electronic Warfare
 	// The group the droid belongs to
@@ -189,16 +189,16 @@ struct DROID : public BASE_OBJECT
 	Vector2i        actionPos;
 	BASE_OBJECT    *psActionTarget[MAX_WEAPONS] = {}; ///< Action target object. NOTE: Set a non-null target through setDroidActionTarget() (see gridNoTargetCandidates()).
 	UDWORD			lastCheckNearestTargetFailed[MAX_WEAPONS] = {};	///< Set to the last gameTime that aiBestNearestTarget was called on for each weapon slot for this droid (and failed) - compare only == / != gameTime
-	UDWORD          actionStarted;                  ///< Game time action started
-	UDWORD          actionPoints;                   ///< number of points done by action since start
-	UDWORD          expectedDamageDirect;                 ///< Expected damage to be caused by all currently incoming direct projectiles. This info is shared between all players,
-	UDWORD          expectedDamageIndirect;                 ///< Expected damage to be caused by all currently incoming indirect projectiles. This info is shared between all players,
+	UDWORD          actionStarted = 0;              ///< Game time action started
+	UDWORD          actionPoints = 0;               ///< number of points done by action since start
+	UDWORD          expectedDamageDirect = 0;             ///< Expected damage to be caused by all currently incoming direct projectiles. This info is shared between all players,
+	UDWORD          expectedDamageIndirect = 0;             ///< Expected damage to be caused by all currently incoming indirect projectiles. This info is shared between all players,
 	///< but shouldn't make a difference unless 3 mutual enemies happen to be fighting each other at the same time.
 	UBYTE           illumination;
 	/* Movement control data */
 	MOVE_CONTROL    sMove;
 	Spacetime       prevSpacetime;                  ///< Location of droid in previous tick.
-	uint8_t         blockedBits;                    ///< Bit set telling which tiles block this type of droid (TODO)
+	uint8_t         blockedBits = 0;                ///< Bit set telling which tiles block this type of droid (TODO)
 	/* anim data */
 	SDWORD          iAudioID;
 	int32_t			heightAboveMap;					///< Current calculated height above the terrain (set for VTOL-propulsion units)

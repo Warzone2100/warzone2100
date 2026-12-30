@@ -47,20 +47,20 @@ struct PROJECTILE : public SIMPLE_OBJECT
 	// The newly-created projectile needs to be manually added to `psProjectileList`.
 	PROJECTILE* update();
 
-	UBYTE           state;                  ///< current projectile state
-	UBYTE           bVisible;               ///< whether the selected player should see the projectile
-	WEAPON_STATS   *psWStats;               ///< firing weapon stats
-	BASE_OBJECT    *psSource;               ///< what fired the projectile
-	BASE_OBJECT    *psDest;                 ///< target of this projectile
+	UBYTE           state = PROJ_INFLIGHT;           ///< current projectile state
+	UBYTE           bVisible = false;        ///< whether the selected player should see the projectile
+	WEAPON_STATS   *psWStats = nullptr;        ///< firing weapon stats
+	BASE_OBJECT    *psSource = nullptr;        ///< what fired the projectile
+	BASE_OBJECT    *psDest = nullptr;        ///< target of this projectile
 	std::vector<BASE_OBJECT *> psDamaged;   ///< the targets that have already been dealt damage to (don't damage the same target twice)
 
 	Vector3i        src = Vector3i(0, 0, 0); ///< Where projectile started
 	Vector3i        dst = Vector3i(0, 0, 0); ///< The target coordinates
 	SDWORD          vXY = 0, vZ = 0;        ///< axis velocities (only set, and only read, for indirect weapons)
 	Spacetime       prevSpacetime;          ///< Location of projectile in previous tick.
-	UDWORD          expectedDamageCaused;   ///< Expected damage that this projectile will cause to the target.
+	UDWORD          expectedDamageCaused = 0; ///< Expected damage that this projectile will cause to the target.
 	int             partVisible = 0;        ///< how much of target was visible on shooting (important for homing), 0 for a shot with no target
-	bool            penetratingProjectile;  ///< If the projectile is the post-impact spawned one
+	bool            penetratingProjectile = false; ///< If the projectile is the post-impact spawned one
 };
 
 typedef std::vector<PROJECTILE *>::const_iterator ProjectileIterator;

@@ -112,7 +112,7 @@ struct BASE_OBJECT : public SIMPLE_OBJECT
 	UDWORD              lastEmission;               ///< When did it last puff out smoke? Only rate-limits the smoke itself
 	//
 
-	unsigned            numWeaps;
+	unsigned            numWeaps = 0;
 	WEAPON              asWeaps[MAX_WEAPONS];
 
 	std::bitset<OBJECT_FLAG_COUNT> flags;
