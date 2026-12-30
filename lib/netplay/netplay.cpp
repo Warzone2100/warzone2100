@@ -1559,6 +1559,7 @@ int NETclose()
 
 	NEThaltJoining(false);
 	NETsessionsEndRoom();
+	closeDebugSyncLogs();
 
 	debug(LOG_NET, "Terminating sockets.");
 
