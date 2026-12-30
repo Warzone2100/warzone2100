@@ -37,7 +37,7 @@ class CaseInsensitiveHash
 public:
 	size_t operator() (std::string key) const
 	{
-		std::transform(key.begin(), key.end(), key.begin(), [](char c) { return std::tolower(c); });
+		std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 		return std::hash<std::string>{}(key);
 	}
 };
@@ -46,8 +46,8 @@ class CaseInsensitiveEqualFunc
 public:
 	bool operator() (std::string lhs, std::string rhs) const
 	{
-		std::transform(lhs.begin(), lhs.end(), lhs.begin(), [](char c) { return std::tolower(c); });
-		std::transform(rhs.begin(), rhs.end(), rhs.begin(), [](char c) { return std::tolower(c); });
+		std::transform(lhs.begin(), lhs.end(), lhs.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		std::transform(rhs.begin(), rhs.end(), rhs.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 		return lhs == rhs;
 	}
 };
@@ -64,10 +64,10 @@ public:
 
 inline void trim_str(std::string& str)
 {
-	str.erase(str.begin(), std::find_if(str.begin(), str.end(), [](int c) {
+	str.erase(str.begin(), std::find_if(str.begin(), str.end(), [](unsigned char c) {
 		return !std::isspace(c);
 	}));
-	str.erase(std::find_if(str.rbegin(), str.rend(), [](int c) {
+	str.erase(std::find_if(str.rbegin(), str.rend(), [](unsigned char c) {
 		return !std::isspace(c);
 	}).base(), str.end());
 }

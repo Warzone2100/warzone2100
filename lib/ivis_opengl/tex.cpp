@@ -178,7 +178,7 @@ std::string pie_MakeTexPageTCMaskName(const std::string& filename)
 	{
 		// filename starts with "page-"
 		size_t i;
-		for (i = 5; i < filename.size() - 1 && isdigit(filename[i]); i++) {}
+		for (i = 5; i < filename.size() - 1 && isdigit(static_cast<unsigned char>(filename[i])); i++) {}
 		result = filename.substr(0, i);
 		result += iV_TEXNAME_TCSUFFIX;
 	}

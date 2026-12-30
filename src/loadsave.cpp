@@ -613,7 +613,7 @@ void removeWildcards(char *pStr)
 	// a-z A-Z 0-9 - + ! , = ^ @ # $ % & ' ( ) [ ] (and space and unicode characters ≥ 0x80)
 	for (i = 0; i < strlen(pStr); i++)
 	{
-		if (!isalnum(pStr[i])
+		if (!isalnum(static_cast<unsigned char>(pStr[i]))
 		    && (pStr[i] != ' ' || i == 0 || pStr[i - 1] == ' ')
 		    // We allow spaces as long as they aren't the first char, or two spaces in a row
 		    && pStr[i] != '-'
