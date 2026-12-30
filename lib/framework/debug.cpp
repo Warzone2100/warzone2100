@@ -128,7 +128,6 @@ static const char *code_part_names[] =
 	"last"
 };
 
-static bool useInputBuffer1 = false;
 static bool debug_flush_stderr = false;
 
 static std::map<std::string, int> warning_list;	// only used for LOG_WARNING
@@ -656,6 +655,7 @@ void _debugFromGfxCallback(int line, code_part part, const char *function, const
 void _debug(int line, code_part part, const char *function, const char *str, ...)
 {
 	char outputBuffer[MAX_LEN_LOG_LINE];
+	thread_local bool useInputBuffer1 = false;
 	thread_local std::array<std::vector<char>, 2> inputBuffer = {std::vector<char>(MAX_LEN_LOG_LINE, 0), std::vector<char>(MAX_LEN_LOG_LINE, 0)};
 	thread_local unsigned int repeated = 0; /* times current message repeated */
 	thread_local unsigned int next = 2;     /* next total to print update */
