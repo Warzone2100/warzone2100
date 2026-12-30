@@ -213,7 +213,6 @@ enum  				  // Reticule button indecies.
 #define	MAXSTRUCTURES	65535	//bumped up from 80.  NOTE: was used for max # in build menus.
 #define	MAXRESEARCH		65535	//was 80 topic displayed   "           "
 #define	MAXFEATURES		200		//was 80.
-#define	MAXCOMPONENT	200
 #define	MAXEXTRASYS		80
 
 enum INTMODE

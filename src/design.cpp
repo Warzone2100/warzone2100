@@ -348,9 +348,7 @@ static void updateStoreButton(bool isStored);
 static char			aCurrName[MAX_STR_LENGTH];
 
 /* Store a list of component stats pointers for the design screen */
-extern UDWORD			maxComponent;
-extern UDWORD			numComponent;
-extern COMPONENT_STATS	**apsComponentList;
+extern std::vector<COMPONENT_STATS *> apsComponentList;
 extern UDWORD			maxExtraSys;
 extern UDWORD			numExtraSys;
 extern COMPONENT_STATS	**apsExtraSysList;
@@ -2134,11 +2132,11 @@ static bool intAddComponentButtons(ListTabWidget *compList, ComponentIterator co
 
 	/* Add each button */
 	desCompID = 0;
-	numComponent = 0;
+	apsComponentList.clear();
 
 	componentIterator([&](COMPONENT_STATS &currStats, size_t index) {
 		/* If we are out of space in the list - stop */
-		if (numComponent >= maxComponents)
+		if (apsComponentList.size() >= maxComponents)
 		{
 			return false;
 		}
@@ -2164,7 +2162,7 @@ static bool intAddComponentButtons(ListTabWidget *compList, ComponentIterator co
 		compList->addWidgetToLayout(button);
 
 		/* Store the stat pointer in the list */
-		apsComponentList[numComponent++] = &currStats;
+		apsComponentList.push_back(&currStats);
 
 		/* If this matches the component ID lock the button */
 		if (index == compID)
@@ -3761,7 +3759,7 @@ void intRunDesign()
 	else if (statID >= IDDES_COMPSTART && statID <= IDDES_COMPEND)
 	{
 		unsigned compIndex = statID - IDDES_COMPSTART;
-		ASSERT_OR_RETURN(, compIndex < numComponent, "Invalid range referenced for numComponent, %d > %d", compIndex, numComponent);
+		ASSERT_OR_RETURN(, compIndex < apsComponentList.size(), "Invalid range referenced for apsComponentList, %u >= %zu", compIndex, apsComponentList.size());
 		psStats = apsComponentList[compIndex];
 	}
 	else if (statID >= IDDES_EXTRASYSSTART && statID <= IDDES_EXTRASYSEND)
