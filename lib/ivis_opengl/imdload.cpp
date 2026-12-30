@@ -1255,8 +1255,14 @@ LoadingTask<> imdLoadLevelTexturesTask(
 		co_return load_ok();
 	}
 
+	// s and output belong to a model, which modelShutdown() may free while a texture loads
+	const size_t cacheGeneration = modelCacheGenerationCounter;
 	const WzString &filename = s.modelName;
 	const auto texpageResult = co_await iV_GetTextureTask(controller, resolved.diffuseFile.c_str(), gfx_api::texture_type::game_texture);
+	if (modelCacheGenerationCounter != cacheGeneration)
+	{
+		co_return load_fail();
+	}
 	CORO_ASSERT_OR_RETURN(load_fail(), texpageResult.has_value() && texpageResult->has_value(), "%s could not load tex page %s", filename.toUtf8().c_str(), resolved.diffuseFile.c_str());
 	optional<size_t> texpage = texpageResult.value();
 	optional<size_t> tcmaskpage;
@@ -1267,6 +1273,10 @@ LoadingTask<> imdLoadLevelTexturesTask(
 	{
 		debug(LOG_TEXTURE, "Loading tcmask %s for %s", resolved.tcmaskFile->c_str(), filename.toUtf8().c_str());
 		const auto tcmaskpageResult = co_await iV_GetTextureTask(controller, resolved.tcmaskFile->c_str(), gfx_api::texture_type::alpha_mask);
+		if (modelCacheGenerationCounter != cacheGeneration)
+		{
+			co_return load_fail();
+		}
 		CORO_ASSERT_OR_RETURN(load_fail(), tcmaskpageResult.has_value() && tcmaskpageResult->has_value(), "%s could not load tcmask %s", filename.toUtf8().c_str(), resolved.tcmaskFile->c_str());
 		tcmaskpage = tcmaskpageResult.value();
 	}
@@ -1275,6 +1285,10 @@ LoadingTask<> imdLoadLevelTexturesTask(
 	{
 		debug(LOG_TEXTURE, "Loading normal map %s for %s", resolved.normalFile->c_str(), filename.toUtf8().c_str());
 		const auto normalpageResult = co_await iV_GetTextureTask(controller, resolved.normalFile->c_str(), gfx_api::texture_type::normal_map);
+		if (modelCacheGenerationCounter != cacheGeneration)
+		{
+			co_return load_fail();
+		}
 		CORO_ASSERT_OR_RETURN(load_fail(), normalpageResult.has_value() && normalpageResult->has_value(), "%s could not load tex page %s", filename.toUtf8().c_str(), resolved.normalFile->c_str());
 		normalpage = normalpageResult.value();
 	}
@@ -1283,6 +1297,10 @@ LoadingTask<> imdLoadLevelTexturesTask(
 	{
 		debug(LOG_TEXTURE, "Loading specular map %s for %s", resolved.specularFile->c_str(), filename.toUtf8().c_str());
 		const auto specpageResult = co_await iV_GetTextureTask(controller, resolved.specularFile->c_str(), gfx_api::texture_type::specular_map);
+		if (modelCacheGenerationCounter != cacheGeneration)
+		{
+			co_return load_fail();
+		}
 		CORO_ASSERT_OR_RETURN(load_fail(), specpageResult.has_value() && specpageResult->has_value(), "%s could not load tex page %s", filename.toUtf8().c_str(), resolved.specularFile->c_str());
 		specpage = specpageResult.value();
 	}
@@ -1356,17 +1374,31 @@ LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller)
 		~EndPrefetch() { modelEndTexturePrefetch(); }
 	} endPrefetch;
 
+	// A model loaded while this task is suspended may rehash models, so iterate a copy of the pointers
+	std::vector<iIMDBaseShape *> baseModels;
+	baseModels.reserve(models.size());
 	for (auto& keyvaluepair : models)
 	{
-		iIMDBaseShape& baseModel = *keyvaluepair.second.get();
-		for (iIMDShape *pDisplayShape = baseModel.mutableDisplayModel(); pDisplayShape != nullptr; pDisplayShape = pDisplayShape->next.get())
+		baseModels.push_back(keyvaluepair.second.get());
+	}
+	const size_t cacheGeneration = modelCacheGenerationCounter;
+
+	for (iIMDBaseShape *pBaseModel : baseModels)
+	{
+		for (iIMDShape *pDisplayShape = pBaseModel->mutableDisplayModel(); pDisplayShape != nullptr; pDisplayShape = pDisplayShape->next.get())
 		{
 			if (pDisplayShape->m_textures->initialized)
 			{
 				continue;
 			}
 
-			if (!(co_await imdLoadLevelTexturesTask(controller, *pDisplayShape, currentTilesetIdx, *pDisplayShape->m_textures)))
+			const bool loaded = static_cast<bool>(co_await imdLoadLevelTexturesTask(controller, *pDisplayShape, currentTilesetIdx, *pDisplayShape->m_textures));
+			if (modelCacheGenerationCounter != cacheGeneration)
+			{
+				debug(LOG_ERROR, "The models were released while their textures were loading");
+				co_return load_fail();
+			}
+			if (!loaded)
 			{
 				++modelTextureLoadingFailures;
 				continue;
@@ -1375,6 +1407,11 @@ LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller)
 		}
 
 		co_await controller.yieldFrame();
+		if (modelCacheGenerationCounter != cacheGeneration)
+		{
+			debug(LOG_ERROR, "The models were released while their textures were loading");
+			co_return load_fail();
+		}
 	}
 
 	if (modelTextureLoadingFailures > 0)
