@@ -1229,7 +1229,17 @@ public:
 	virtual void resetWriteMemory() override
 	{
 		// Reopen the file for writing (from the start, unless continuing a partial file)
-		openFileForWriting(request.resumePartialFile && !restartFromScratch);
+		try {
+			openFileForWriting(request.resumePartialFile && !restartFromScratch);
+		}
+		catch (const std::exception &e)
+		{
+			// Without a file, the next attempt fails in writeMemoryCallback()
+			std::string errorMessage = e.what();
+			wzAsyncExecOnMainThread([errorMessage]{
+				debug(LOG_NET, "cURL: Failed to retry a file download: %s", errorMessage.c_str());
+			});
+		}
 	}
 
 	virtual bool onProgressUpdate(int64_t dltotal, int64_t dlnow, int64_t ultotal, int64_t ulnow) override
