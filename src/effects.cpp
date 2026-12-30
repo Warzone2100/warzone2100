@@ -2437,6 +2437,35 @@ static bool readEffectVector3i(const nlohmann::ordered_json &j, const char *key,
 	return true;
 }
 
+/// Returns false if the effect can't be used
+static bool checkRestoredEffect(EFFECT &e)
+{
+	// Everything except these is drawn from its imd (the same requirement addEffect() asserts),
+	// so an entry that lost its model would be a null dereference at render time.
+	const bool needsModel = (e.group != EFFECT_DESTRUCTION && e.group != EFFECT_FIRE && e.group != EFFECT_SAT_LASER)
+		|| (e.group == EFFECT_DESTRUCTION && e.type == DESTRUCTION_TYPE_SKYSCRAPER);
+	if (e.imd == nullptr && needsModel)
+	{
+		return false;
+	}
+
+	// updateFire() scatters its spawns with rand() % radius, so a zero radius would divide by zero.
+	if (e.group == EFFECT_FIRE && e.radius == 0)
+	{
+		e.radius = 1;
+	}
+
+	// With 0, the update of a cyclic effect never ends.
+	e.frameDelay = std::max<uint16_t>(e.frameDelay, 1);
+
+	// The age is divided by the life span.
+	if (e.group == EFFECT_DESTRUCTION || e.group == EFFECT_CONSTRUCTION)
+	{
+		e.lifeSpan = std::max<uint16_t>(e.lifeSpan, 1);
+	}
+	return true;
+}
+
 std::vector<nlohmann::ordered_json> serializeActiveEffects()
 {
 	std::vector<nlohmann::ordered_json> out;
@@ -2533,17 +2562,9 @@ void restoreActiveEffects(const std::vector<nlohmann::ordered_json> &effects)
 			e.imd = (baseImd) ? baseImd->displayModel() : nullptr;
 		}
 
-		// Same requirement addEffect() asserts: everything except these groups is drawn from its imd,
-		// so an entry that lost its model would be a null dereference at render time.
-		if (e.imd == nullptr && e.group != EFFECT_DESTRUCTION && e.group != EFFECT_FIRE && e.group != EFFECT_SAT_LASER)
+		if (!checkRestoredEffect(e))
 		{
 			continue;
-		}
-
-		// updateFire() scatters its spawns with rand() % radius, so a zero radius would divide by zero.
-		if (e.group == EFFECT_FIRE && e.radius == 0)
-		{
-			e.radius = 1;
 		}
 
 		gActiveEffects.emplace(std::move(e));
@@ -2654,15 +2675,11 @@ bool readFXData(const char *fileName, WorldMapState& mapState)
 		{
 			curEffect.imd = nullptr;
 		}
-		if (curEffect.imd == nullptr && curEffect.group != EFFECT_DESTRUCTION && curEffect.group != EFFECT_FIRE && curEffect.group != EFFECT_SAT_LASER)
+		if (!checkRestoredEffect(curEffect))
 		{
 			debug(LOG_ERROR, "Effect without a model in %s", fileName);
 			ini.endGroup();
 			continue;
-		}
-		if (curEffect.group == EFFECT_FIRE && curEffect.radius == 0)
-		{
-			curEffect.radius = 1;
 		}
 
 		// For fire effects, set the tile as being on fire so that (e.g.) burning oil resources can't
