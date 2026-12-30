@@ -1226,6 +1226,7 @@ static void stopGameLoop(bool onWzShutdown)
 				// them if there was a level to release, so a failed load leaves them set
 				restoreMenuModsAndLevelList();
 			}
+			clearSpecialInMemoryMap();
 			for (auto& player : NetPlay.players)
 			{
 				player.resetAll();
