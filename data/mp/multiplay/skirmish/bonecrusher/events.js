@@ -520,7 +520,7 @@ function bc_eventAttacked(victim, attacker)
 		if (myHP < (enemyHP / 2))
 		{
 			myDroids.forEach((o) => {
-				if (Stats.Weapon[o.weapons[0].fullname].ImpactType !== "HEAT")
+				if (Stats.Weapon[o.weapons[0].id].ImpactType !== "HEAT")
 				{
 					fleetDroid(o);
 				}
@@ -556,7 +556,7 @@ function bc_eventAttacked(victim, attacker)
 		}
 
 		// Если атакуют огнемётные войска, атакуем ими ближайшего врага
-		if (Stats.Weapon[victim.weapons[0].fullname].ImpactType === "HEAT")
+		if (Stats.Weapon[victim.weapons[0].id].ImpactType === "HEAT")
 		{
 			let enemies = enumRange(victim.x, victim.y, 3, ENEMIES).filter((e) => (e.type === DROID));
 

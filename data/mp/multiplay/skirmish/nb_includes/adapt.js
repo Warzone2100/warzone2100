@@ -320,7 +320,7 @@ function classifyObject(obj)
 
 	for (let i = 0; i < obj.weapons.length; ++i)
 	{
-		if (Stats.Weapon[obj.weapons[i].fullname].ImpactType === "KINETIC")
+		if (Stats.Weapon[obj.weapons[i].id].ImpactType === "KINETIC")
 		{
 			ret.kweapon += 1;
 		}
