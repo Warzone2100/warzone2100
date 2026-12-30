@@ -277,7 +277,7 @@ void effectSetSize(UDWORD size)
 	specifiedSize = size;
 }
 
-void addMultiEffect(const Vector3i *basePos, Vector3i *scatter, EFFECT_GROUP group,
+void addMultiEffect(const Vector3i *basePos, const Vector3i *scatter, EFFECT_GROUP group,
                     EFFECT_TYPE type, bool specified, const iIMDShape *imd, unsigned int number, bool lit, unsigned int size, unsigned effectTime)
 {
 	if (number == 0 || headlessGameMode())
@@ -298,15 +298,15 @@ void addMultiEffect(const Vector3i *basePos, Vector3i *scatter, EFFECT_GROUP gro
 		unsigned int i;
 
 		/* Fix for jim */
-		*scatter = *scatter / 10;
+		const Vector3i spread = *scatter / 10;
 
 		/* There are multiple effects - so scatter them around according to parameter */
 		for (i = 0; i < number; i++)
 		{
 			// This scatters in a cube - is there a good reason for that, or just legacy?
-			Vector3i scatPos = *basePos + *scatter - Vector3i(rand() % (scatter->x * 2 + 1),
-			                   rand() % (scatter->y * 2 + 1),
-			                   rand() % (scatter->z * 2 + 1)
+			Vector3i scatPos = *basePos + spread - Vector3i(rand() % (spread.x * 2 + 1),
+			                   rand() % (spread.y * 2 + 1),
+			                   rand() % (spread.z * 2 + 1)
 			                                                 );
 			addEffect(&scatPos, group, type, specified, imd, lit, effectTime);
 		}
