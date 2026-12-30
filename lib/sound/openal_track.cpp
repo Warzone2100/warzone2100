@@ -1002,10 +1002,11 @@ void sound_RemoveActiveSample(AUDIO_SAMPLE *psSample)
 		}
 		debug(LOG_MEMORY, "Removing object 0x%p from active_samples list\n", static_cast<void*>(psSample->psObj));
 
+		// It could start another sound for the object
+		currSample->pCallback = nullptr;
+
 		// Buginator: should we wait for it to finish, or just stop it?
 		sound_StopSample(currSample);
-
-		sound_FinishedCallback(currSample);	//tell the callback it is finished.
 
 		sound_DestroyIteratedSample(sampleIt);
 
