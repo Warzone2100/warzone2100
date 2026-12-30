@@ -4207,7 +4207,7 @@ void structureUpdate(STRUCTURE *psBuilding, GameWorld& world)
 				realY = static_cast<SDWORD>(structHeightScale(psBuilding) * point->y);
 				position.y = psBuilding->pos.z + realY;
 				position.z = static_cast<int>(psBuilding->pos.y - point->z);
-				const auto psTile = mapTile(world.map, map_coord({position.x, position.y}));
+				const auto psTile = mapTile(world.map, map_coord({position.x, position.z}));
 				if (tileIsClearlyVisible(psTile))
 				{
 					effectSetSize(30);
