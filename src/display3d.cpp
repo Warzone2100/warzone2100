@@ -1741,8 +1741,9 @@ bool clipXY(SDWORD x, SDWORD y)
 	    std::abs(y - playerPos.p.z) < world_coord(visibleTiles.y / 2 + 2))
 	{
 		// additional check using the tileScreenVisible matrix
-		int mapX = map_coord(x - playerPos.p.x) + visibleTiles.x / 2;
-		int mapY = map_coord(y - playerPos.p.z) + visibleTiles.y / 2;
+		// (its cell [visibleTiles.y / 2][visibleTiles.x / 2] is the tile at playerXTile, playerZTile)
+		int mapX = map_coord(x) - playerXTile + visibleTiles.x / 2;
+		int mapY = map_coord(y) - playerZTile + visibleTiles.y / 2;
 		if (mapX < 0 || mapY < 0)
 		{
 			return false;
@@ -1762,8 +1763,8 @@ bool clipXY(SDWORD x, SDWORD y)
 /// Are the current world coordinates on a tile visible on screen, or within `margin` tiles of one?
 bool clipXYNear(SDWORD x, SDWORD y, int margin)
 {
-	const int mapX = map_coord(x - playerPos.p.x) + visibleTiles.x / 2;
-	const int mapY = map_coord(y - playerPos.p.z) + visibleTiles.y / 2;
+	const int mapX = map_coord(x) - playerXTile + visibleTiles.x / 2;
+	const int mapY = map_coord(y) - playerZTile + visibleTiles.y / 2;
 	for (int row = std::max(0, mapY - margin); row <= std::min(visibleTiles.y - 1, mapY + margin); ++row)
 	{
 		for (int column = std::max(0, mapX - margin); column <= std::min(visibleTiles.x - 1, mapX + margin); ++column)
