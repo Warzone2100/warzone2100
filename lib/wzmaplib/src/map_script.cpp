@@ -810,7 +810,7 @@ static int runMapScript_InterruptHandler(JSRuntime *rt, void *opaque)
 	return (secondsElapsed >= MAX_MAPSCRIPT_RUNTIME_SECONDS);
 }
 
-static LoggingProtocol* pRuntimeFree_CustomLogger = nullptr;
+static thread_local LoggingProtocol* pRuntimeFree_CustomLogger = nullptr;
 static void QJSRuntimeFree_LeakHandler_Warning(const char* msg)
 {
 	debug(pRuntimeFree_CustomLogger, LOG_WARNING, "QuickJS FreeRuntime leak: %s", msg);
