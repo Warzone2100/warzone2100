@@ -25,6 +25,7 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <future>
 #include <thread>
 #include <unordered_map>
@@ -49,7 +50,7 @@
 #include "perfcounters.h"
 
 // If the path finding system is shutdown or not
-static volatile bool fpathQuit = false;
+static std::atomic<bool> fpathQuit{false};
 
 /* Beware: Enabling this will cause significant slow-down. */
 #undef DEBUG_MAP
