@@ -176,5 +176,5 @@ const WavecastTile *getWavecastTable(unsigned radius, size_t *size)
 	}
 
 	*size = table.size();
-	return &table[0];
+	return table.data();
 }
