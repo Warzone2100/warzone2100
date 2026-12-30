@@ -284,7 +284,6 @@ static INIReaderWriter loadConfigIniFile(const char* inputFile)
 			fileContentsBuffer.clear();
 
 			debug(LOG_ERROR, "Reading %s short: %s", inputFile, WZ_PHYSFS_getLastError());
-			PHYSFS_close(file);
 			return INIReaderWriter();
 		}
 	}
