@@ -1943,6 +1943,7 @@ bool enableResearch(RESEARCH *psResearch, UDWORD player)
 void researchReward(UBYTE losingPlayer, UBYTE rewardPlayer)
 {
 	UDWORD topicIndex = 0, researchPoints = 0, rewardID = 0;
+	bool found = false;
 
 	//look through the losing players structures to find a research facility
 	for (const STRUCTURE *psStruct : gameWorld.objects.structures[losingPlayer])
@@ -1953,12 +1954,13 @@ void researchReward(UBYTE losingPlayer, UBYTE rewardPlayer)
 			if (psFacility->psBestTopic)
 			{
 				topicIndex = ((RESEARCH *)psFacility->psBestTopic)->ref - STAT_RESEARCH;
-				if (topicIndex && !IsResearchCompleted(&asPlayerResList[rewardPlayer][topicIndex]))
+				if (!IsResearchCompleted(&asPlayerResList[rewardPlayer][topicIndex]))
 				{
 					//if it cost more - it is better (or should be)
-					if (researchPoints < asResearch[topicIndex].researchPoints)
+					if (!found || researchPoints < asResearch[topicIndex].researchPoints)
 					{
 						//store the 'best' topic
+						found = true;
 						researchPoints = asResearch[topicIndex].researchPoints;
 						rewardID = topicIndex;
 					}
@@ -1968,7 +1970,7 @@ void researchReward(UBYTE losingPlayer, UBYTE rewardPlayer)
 	}
 
 	//if a topic was found give the reward player the results of that research
-	if (rewardID)
+	if (found)
 	{
 		researchResult(rewardID, rewardPlayer, true, nullptr, true);
 		if (rewardPlayer == selectedPlayer)
