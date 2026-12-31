@@ -129,7 +129,9 @@ add_subdirectory(quickjs-wz EXCLUDE_FROM_ALL)
 set_property(TARGET qjs PROPERTY FOLDER "3rdparty")
 
 # ThorVG (vector images, lib/ivis_opengl/vectorimage.cpp): only the CPU raster engine and the SVG loader (plus the raw
-# image loader, which the core always uses), without threads, file access, logging, SIMD or partial rendering
+# image loader, which the core always uses), without threads, file access, logging, SIMD or partial rendering.
+# tvgAllocator.cpp is left out: all it has is ThorVG's optional global operator new and delete
+# (THORVG_ALLOCATOR_SUPPORT), which would replace them for the whole game.
 set(THORVG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/thorvg")
 set(THORVG_SOURCES
 	thorvg/src/common/tvgArray.cpp
@@ -166,6 +168,7 @@ set(THORVG_SOURCES
 	thorvg/src/modules/svg/tvgSvgBuilder.cpp
 	thorvg/src/modules/svg/tvgSvgCssStyle.cpp
 	thorvg/src/modules/svg/tvgSvgLoader.cpp
+	thorvg/src/modules/svg/tvgSvgParser.cpp
 	thorvg/src/modules/svg/tvgSvgPath.cpp
 	thorvg/src/modules/svg/tvgSvgUtil.cpp
 	thorvg/src/modules/svg/tvgXmlParser.cpp
@@ -173,38 +176,11 @@ set(THORVG_SOURCES
 # (ThorVG's meson build generates config.h from its options)
 set(THORVG_CONFIG_DIR "${CMAKE_CURRENT_BINARY_DIR}/thorvg-config")
 file(WRITE "${THORVG_CONFIG_DIR}/config.h.in"
-	"#define THORVG_VERSION_STRING \"1.1.4\"\n"
+	"#define THORVG_VERSION_STRING \"1.2.0\"\n"
 	"#define THORVG_CPU_ENGINE_SUPPORT 1\n"
 	"#define THORVG_SVG_LOADER_SUPPORT 1\n"
 )
 configure_file("${THORVG_CONFIG_DIR}/config.h.in" "${THORVG_CONFIG_DIR}/config.h" COPYONLY)
-# tvgInitializer.cpp defines the global operator new, new[], delete and delete[] (as tvg::malloc and tvg::free),
-# which replaces them for the whole game, and makes a failed new return null instead of throwing.
-# It's built from a copy without them.
-set(THORVG_INITIALIZER "${THORVG_DIR}/src/renderer/tvgInitializer.cpp")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${THORVG_INITIALIZER}")
-file(READ "${THORVG_INITIALIZER}" _thorvg_initializer)
-string(FIND "${_thorvg_initializer}" "void* operator new(std::size_t size)" _thorvg_operators_at)
-if(_thorvg_operators_at EQUAL -1)
-	message(FATAL_ERROR "No global operator new to leave out of ${THORVG_INITIALIZER}")
-endif()
-string(SUBSTRING "${_thorvg_initializer}" ${_thorvg_operators_at} -1 _thorvg_operators)
-string(SUBSTRING "${_thorvg_initializer}" 0 ${_thorvg_operators_at} _thorvg_initializer)
-# Only the four operators may follow, so that nothing else is left out
-string(REGEX REPLACE "[ \t\r\n]" "" _thorvg_operators "${_thorvg_operators}")
-if(NOT _thorvg_operators STREQUAL "void*operatornew(std::size_tsize){returntvg::malloc(size);}voidoperatordelete(void*ptr)noexcept{tvg::free(ptr);}void*operatornew[](std::size_tsize){returntvg::malloc(size);}voidoperatordelete[](void*ptr)noexcept{tvg::free(ptr);}")
-	message(FATAL_ERROR "${THORVG_INITIALIZER} doesn't end with the four global operators, as in ThorVG 1.1.4")
-endif()
-set(THORVG_INITIALIZER_COPY "${THORVG_CONFIG_DIR}/tvgInitializer.cpp")
-set(_thorvg_initializer_copied "")
-if(EXISTS "${THORVG_INITIALIZER_COPY}")
-	file(READ "${THORVG_INITIALIZER_COPY}" _thorvg_initializer_copied)
-endif()
-if(NOT _thorvg_initializer_copied STREQUAL _thorvg_initializer)
-	file(WRITE "${THORVG_INITIALIZER_COPY}" "${_thorvg_initializer}")
-endif()
-list(REMOVE_ITEM THORVG_SOURCES thorvg/src/renderer/tvgInitializer.cpp)
-list(APPEND THORVG_SOURCES "${THORVG_INITIALIZER_COPY}")
 add_library(thorvg STATIC ${THORVG_SOURCES})
 set_property(TARGET thorvg PROPERTY FOLDER "3rdparty")
 target_include_directories(thorvg BEFORE PRIVATE
