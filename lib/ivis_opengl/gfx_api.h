@@ -1099,6 +1099,8 @@ namespace gfx_api
 	inline constexpr char kSampler_smokeNoiseTexture[] = "smokeNoiseTexture";
 	inline constexpr char kSampler_smokeSlicesTexture[] = "smokeSlicesTexture";
 	inline constexpr char kSampler_smokeTintTexture[] = "smokeTintTexture";
+	inline constexpr char kSampler_groundAirTexture[] = "groundAirTexture";
+	inline constexpr char kSampler_hazeLightTexture[] = "hazeLightTexture";
 	inline constexpr char kSampler_atmosphereTexture[] = "atmosphereTexture";
 
 	template<std::size_t texture_unit, sampler_type sampler, const char* glsl_name,

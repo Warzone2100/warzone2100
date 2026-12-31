@@ -382,6 +382,7 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 	one(gfx_api::PassId::SceneCompose, &gfx_api::SceneComposePSO::prewarm);
 	one(gfx_api::PassId::SmokeSlices, &gfx_api::SmokeSlicesPSO::prewarm);
 	one(gfx_api::PassId::SmokeTint, &gfx_api::SmokeTintPSO::prewarm);
+	one(gfx_api::PassId::HazeLight, &gfx_api::SmokeHazeLightPSO::prewarm);
 	table.set(gfx_api::PassId::AtmosphereShade, [](const Context&, Out& out) {
 		out.push_back(&gfx_api::SmokeResolvePSO::prewarm);
 		out.push_back(&gfx_api::SmokeTrailPSO::prewarm);
@@ -439,6 +440,7 @@ void registerInGame3DRecordFuncs(gfx_api::RecordFuncTable& table)
 	table.set(gfx_api::PassId::SceneCompose, scene_compose::recordApply);
 	table.set(gfx_api::PassId::SmokeSlices, atmosphere_pass::recordSmokeSlices);
 	table.set(gfx_api::PassId::SmokeTint, atmosphere_pass::recordSmokeTint);
+	table.set(gfx_api::PassId::HazeLight, atmosphere_pass::recordHazeLight);
 	table.set(gfx_api::PassId::AtmosphereShade, atmosphere_pass::recordShade);
 	table.set(gfx_api::PassId::AtmosphereApply, atmosphere_pass::recordApply);
 	for (gfx_api::PassId id : {gfx_api::PassId::BloomDownsample0, gfx_api::PassId::BloomDownsample1, gfx_api::PassId::BloomDownsample2,

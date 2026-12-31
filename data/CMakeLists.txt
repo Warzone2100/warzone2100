@@ -225,6 +225,7 @@ file(GLOB VK_SHADERS
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_tint.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_slices.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_tint.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_haze_light.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_resolve.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/atmosphere_apply.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/range_ring_sdf.vert"

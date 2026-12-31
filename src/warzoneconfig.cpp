@@ -146,6 +146,7 @@ struct WARZONE_GLOBALS
 	DESTRUCTION_STYLE destructionStyle = DESTRUCTION_STYLE::CLASSIC;
 	WEATHER_STYLE weatherStyle = WEATHER_STYLE::CLASSIC;
 	SMOKE_STYLE smokeStyle = SMOKE_STYLE::CLASSIC;
+	bool battleHaze = true;
 	EFFECTS_QUALITY effectsQuality = EFFECTS_QUALITY::HIGH;
 	// UI config
 	bool groupsMenuEnabled = true;
@@ -1231,6 +1232,16 @@ SMOKE_STYLE war_getSmokeStyle()
 void war_setSmokeStyle(SMOKE_STYLE style)
 {
 	warGlobs.smokeStyle = style;
+}
+
+bool war_getBattleHaze()
+{
+	return warGlobs.battleHaze;
+}
+
+void war_setBattleHaze(bool enabled)
+{
+	warGlobs.battleHaze = enabled;
 }
 
 EFFECTS_QUALITY war_getEffectsQuality()

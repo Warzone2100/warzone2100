@@ -25,13 +25,14 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 /** \file
- *  Draws smoke in separate passes at a fraction of the scene's resolution.
+ *  Draws smoke and haze in separate passes at a fraction of the scene's resolution.
  *
  *  The CPU writes one instance for each puff and each piece of a trail. The vertex shaders build and light the geometry.
  */
 
 #include "atmosphere_pass.h"
 #include "atmosphere.h"
+#include "hazefield.h"
 #include "smoketrails.h"
 #include "terrain.h"
 
@@ -68,7 +69,7 @@
 namespace atmosphere_pass
 {
 
-/// Limits the opacity of all smoke together
+/// Limits the opacity of all smoke and haze together
 static constexpr float MAX_OPACITY = 0.7f;
 /// Smoke is thinner when the camera is high up, by its distance
 static constexpr float THIN_FROM_DISTANCE = 3200.f;
@@ -97,8 +98,15 @@ static constexpr float ROCKET_GLOW = 0.42f;
 /// Must match SMOKE_GLOW_RADIUS in smoke_trail_vertex_common.glsl
 static constexpr float GLOW_RADIUS = 30.f;
 
-/// Thinner puffs than this are invisible, so they aren't drawn
+static constexpr float HAZE_HEIGHT = 120.f;
+static constexpr float HAZE_THICKNESS = 1.f / 110.f;
+static constexpr float HAZE_MAX_OPACITY = 0.42f;
+static constexpr glm::vec3 HAZE_ALBEDO(0.62f, 0.60f, 0.57f);
+/// Thinner haze and puffs than these are invisible, so they aren't drawn
+static constexpr float LEAST_HAZE = 0.008f;
 static constexpr float LEAST_THICKNESS = 0.012f;
+/// The ground texture stores heights out of this
+static constexpr float GROUND_MAX_HEIGHT = static_cast<float>(TILE_MAX_HEIGHT);
 
 /// A buffer that is refilled each frame
 class FrameBuffer
@@ -153,7 +161,7 @@ static std::vector<gfx_api::SmokeTrailInstance> s_sortedPieces;    ///< back to 
 static FrameBuffer s_puffBuffer(gfx_api::buffer::usage::vertex_buffer, "Smoke puffs");
 static FrameBuffer s_trailBuffer(gfx_api::buffer::usage::vertex_buffer, "Smoke trails");
 
-/// The parts of the screen that have smoke. Only those are shaded and blended.
+/// The parts of the screen that have smoke or haze. Only those are shaded and blended.
 class Coverage
 {
 public:
@@ -193,8 +201,8 @@ public:
 private:
 	std::array<uint64_t, DOWN> m_rows {};
 };
-static Coverage s_smokeCoverage;                   ///< of puffs
-static Coverage s_coverage;                        ///< of puffs and trails
+static Coverage s_smokeCoverage;                   ///< of puffs and haze
+static Coverage s_coverage;                        ///< of puffs, haze and trails
 static std::vector<glm::vec2> s_smokeCorners;      ///< triangles over s_smokeCoverage
 static std::vector<glm::vec2> s_coveredCorners;    ///< triangles over s_coverage
 static FrameBuffer s_smokeCornerBuffer(gfx_api::buffer::usage::vertex_buffer, "Smoke corners");
@@ -231,6 +239,18 @@ static Mesh s_pieceMesh;
 
 static gfx_api::texture* s_noiseTexture = nullptr;
 
+/// Heights and haze densities around the view (see groundHaze() in smoke_resolve_common.glsl)
+static gfx_api::texture* s_groundTexture = nullptr;
+static iV_Image s_groundImage;
+static bool s_hazeShows = false;
+/// World space bounds of visible haze
+struct HazeBox
+{
+	glm::vec3 least;
+	glm::vec3 most;
+};
+static std::vector<HazeBox> s_hazeBoxes;
+
 /// The frame's constants, without those that depend on the pass
 static gfx_api::SmokeFrameConstants s_constants;
 /// The depth range of the slices
@@ -260,6 +280,28 @@ static float thinning(const InGame3DFrameContext& frame)
 	const float farShare = glm::smoothstep(THIN_FROM_DISTANCE, THIN_AT_DISTANCE, static_cast<float>(getViewDistance()));
 	const float lowShare = 1.f - glm::smoothstep(THIN_AT_PITCH, THIN_FROM_PITCH, pitch);
 	return glm::mix(1.f, THIN_WHEN_FAR, farShare) * glm::mix(1.f, THIN_WHEN_LOW, lowShare);
+}
+
+static void coverHaze(const glm::mat4& viewProjection)
+{
+	for (const HazeBox& box : s_hazeBoxes)
+	{
+		glm::vec2 least(std::numeric_limits<float>::max());
+		glm::vec2 most(std::numeric_limits<float>::lowest());
+		for (int corner = 0; corner < 8; ++corner)
+		{
+			const glm::vec4 clip = viewProjection * glm::vec4((corner & 1) ? box.most.x : box.least.x, (corner & 2) ? box.most.y : box.least.y, (corner & 4) ? box.most.z : box.least.z, 1.f);
+			if (clip.w <= s_constants.cameraPos.w)
+			{
+				s_smokeCoverage.addAll();
+				return;
+			}
+			const glm::vec2 at(clip.x / clip.w, clip.y / clip.w * s_constants.fogRange.z);
+			least = glm::min(least, at);
+			most = glm::max(most, at);
+		}
+		s_smokeCoverage.add(least - s_coverageMargin, most + s_coverageMargin);
+	}
 }
 
 /// Lists triangles over the covered cells, with runs of cells and identical rows merged
@@ -518,6 +560,165 @@ static void buildTrails(const InGame3DFrameContext& frame)
 	sortPieces();
 }
 
+/// The shortest time between updates of the ground texture
+static constexpr uint32_t GROUND_UPDATE_MS = 30;
+static uint32_t s_groundUpdated = 0;
+
+/// Finds the bounds of visible haze in the ground texture
+static void boxHaze(const glm::ivec2& origin, const glm::ivec2& size)
+{
+	constexpr int BOX_TILES = 2; // along each side of a box
+	constexpr float TILE = static_cast<float>(TILE_UNITS);
+	s_hazeBoxes.clear();
+	const uint8_t* texels = s_groundImage.bmp();
+	const auto texel = [&](int x, int y) { return texels + (static_cast<size_t>(y) * size.x + x) * 4; };
+	for (int top = 0; top < size.y; top += BOX_TILES)
+	{
+		for (int left = 0; left < size.x; left += BOX_TILES)
+		{
+			glm::ivec2 first(std::numeric_limits<int>::max());
+			glm::ivec2 last(-1);
+			int lowest = 255;
+			int highest = 0;
+			for (int y = top; y < std::min(top + BOX_TILES, size.y); ++y)
+			{
+				for (int x = left; x < std::min(left + BOX_TILES, size.x); ++x)
+				{
+					if (texel(x, y)[1] == 0)
+					{
+						continue;
+					}
+					first = glm::min(first, glm::ivec2(x, y));
+					last = glm::max(last, glm::ivec2(x, y));
+					// Filtering blends in the heights of the tiles around it
+					for (int ny = std::max(y - 1, 0); ny <= std::min(y + 1, size.y - 1); ++ny)
+					{
+						for (int nx = std::max(x - 1, 0); nx <= std::min(x + 1, size.x - 1); ++nx)
+						{
+							const uint8_t* beside = texel(nx, ny);
+							lowest = std::min<int>(lowest, beside[0]);
+							highest = std::max<int>(highest, beside[0]);
+						}
+					}
+				}
+			}
+			if (last.x < 0)
+			{
+				continue;
+			}
+			const glm::vec2 least = (glm::vec2(origin + first) - 0.5f) * TILE;
+			const glm::vec2 most = (glm::vec2(origin + last) + 1.5f) * TILE;
+			constexpr float HEIGHT_STEP = GROUND_MAX_HEIGHT / 255.f;
+			s_hazeBoxes.push_back({
+				glm::vec3(least.x, static_cast<float>(lowest - 1) * HEIGHT_STEP, -most.y),
+				glm::vec3(most.x, static_cast<float>(highest + 1) * HEIGHT_STEP + HAZE_HEIGHT, -least.y)});
+		}
+	}
+}
+
+static void updateGroundTexture()
+{
+	const HazeField& haze = atmosphere::hazeField();
+	if (!haze.any())
+	{
+		s_hazeShows = false;
+		s_hazeBoxes.clear();
+		return;
+	}
+	const uint32_t now = wzGetTicks();
+	if (s_groundTexture != nullptr && now - s_groundUpdated < GROUND_UPDATE_MS)
+	{
+		return; // `groundWindow` stays the same too
+	}
+	s_groundUpdated = now;
+	s_hazeShows = false;
+
+	const glm::ivec2 size(atmosphere::viewTiles());
+	const glm::ivec2 origin = glm::ivec2(playerPos.p.x, playerPos.p.z) / TILE_UNITS - size / 2;
+	if (s_groundTexture != nullptr && s_groundImage.width() != static_cast<unsigned>(size.x))
+	{
+		delete s_groundTexture;
+		s_groundTexture = nullptr;
+	}
+	if (s_groundTexture == nullptr)
+	{
+		if (!s_groundImage.allocate(static_cast<unsigned>(size.x), static_cast<unsigned>(size.y), 4))
+		{
+			return;
+		}
+		s_groundTexture = gfx_api::context::get().create_texture(1, s_groundImage.width(), s_groundImage.height(), s_groundImage.pixel_format(), "mem::groundAir");
+		if (s_groundTexture == nullptr)
+		{
+			return;
+		}
+	}
+
+	std::fill_n(s_groundImage.bmp_w(), static_cast<size_t>(size.x) * size.y * 4, static_cast<uint8_t>(0));
+	const glm::ivec2 mapEnd(gameWorld.map.width - 1, gameWorld.map.height - 1);
+	for (int y = 0; y < size.y; ++y)
+	{
+		// Filtering also reads the heights of the tiles around the haze
+		HazeField::Span columns = haze.columns(origin.y + y);
+		columns.include(haze.columns(origin.y + y - 1));
+		columns.include(haze.columns(origin.y + y + 1));
+		if (columns.empty())
+		{
+			continue;
+		}
+		const int first = std::max(columns.first - 1 - origin.x, 0);
+		const int last = std::min(columns.last + 1 - origin.x, size.x - 1);
+		uint8_t* ground = s_groundImage.bmp_w() + (static_cast<size_t>(y) * size.x + first) * 4;
+		for (int x = first; x <= last; ++x, ground += 4)
+		{
+			const glm::ivec2 tile = origin + glm::ivec2(x, y);
+			// The middle of a tile is about half way between two of its corners
+			const glm::ivec2 corner = glm::clamp(tile, glm::ivec2(0), mapEnd);
+			const glm::ivec2 opposite = glm::clamp(tile + 1, glm::ivec2(0), mapEnd);
+			const MAPTILE* psTile = mapTile(gameWorld.map, corner.x, corner.y);
+			const float height = static_cast<float>(psTile->height + mapTile(gameWorld.map, opposite.x, opposite.y)->height) * 0.5f;
+			ground[0] = unorm(height / GROUND_MAX_HEIGHT);
+			ground[3] = 255; // the height is known
+			const HazeField::Tile here = haze.at(tile.x, tile.y);
+			const float density = here.density();
+			if (density <= 0.f)
+			{
+				continue;
+			}
+			// No more than the player sees of the ground (`level` is the brightness of the tile)
+			const float shown = density * glm::smoothstep(20.f, 90.f, psTile->level) - LEAST_HAZE;
+			if (shown <= 0.f)
+			{
+				continue;
+			}
+			ground[1] = unorm(shown / (1.f - LEAST_HAZE));
+			ground[2] = unorm(here.dust / density);
+			s_hazeShows = s_hazeShows || ground[1] > 0;
+		}
+	}
+	if (!s_hazeShows)
+	{
+		return;
+	}
+	boxHaze(origin, size);
+	s_groundTexture->upload(0, s_groundImage);
+	const float tile = static_cast<float>(TILE_UNITS);
+	s_constants.groundWindow = glm::vec4(glm::vec2(origin) * tile, 1.f / (glm::vec2(size) * tile));
+}
+
+/// The size of a haze light texel in world units. The texture covers the same area as the ground texture.
+static float hazeLightPixel()
+{
+	const int tiles = static_cast<int>(s_groundImage.width());
+	const int size = static_cast<int>(gfx_api::HAZE_LIGHT_SIZE);
+	// Doubled as needed, so that texels keep their place in the world as the view moves by whole tiles
+	float pixel = static_cast<float>(TILE_UNITS) / 4.f;
+	while (static_cast<float>(size) * pixel < static_cast<float>(tiles * TILE_UNITS))
+	{
+		pixel *= 2.f;
+	}
+	return pixel;
+}
+
 /// Tileable noise with several octaves, scaled to 0 to 1
 static std::vector<float> tilingNoise(int size, int coarsestCells, uint32_t seed)
 {
@@ -612,6 +813,7 @@ static void fillFrameConstants(const InGame3DFrameContext& frame, float shown)
 	const RENDER_STATE renderState = getCurrentRenderState();
 	const glm::mat4& viewProjection = frame.perspectiveViewMatrix;
 	s_constants.viewProjectionMatrix = viewProjection;
+	s_constants.invViewProjectionMatrix = glm::inverse(viewProjection);
 	s_constants.modelUVLightmapMatrix = getModelUVLightmapMatrix();
 	s_constants.cameraPos = glm::vec4(frame.cameraPos, glm::length(glm::vec3(glm::row(viewProjection, 3))));
 	s_constants.cameraRight = glm::vec4(glm::normalize(glm::vec3(glm::row(frame.viewMatrix, 0))), std::fmod(static_cast<float>(graphicsTime) / GAME_TICKS_PER_SEC, 4096.f));
@@ -623,7 +825,11 @@ static void fillFrameConstants(const InGame3DFrameContext& frame, float shown)
 	s_constants.fogColor = glm::vec4(glm::vec3(pie_SceneColourToVec4(pie_GetFogColour())), pie_GetFogEnabled() ? 1.f : 0.f);
 	s_constants.fogRange = glm::vec4(renderState.fogBegin, renderState.fogEnd, gfx_api::context::get().isYAxisInverted() ? -1.f : 1.f, 0.f);
 	s_constants.depthParams = glm::vec4(frame.perspectiveMatrix[2][2], frame.perspectiveMatrix[3][2], 1.f, 1.f);
-	s_constants.drawParams = glm::vec4(shown, 0.f, 0.f, 0.f);
+	const atmosphere::WindTexture wind = atmosphere::windTexture();
+	s_constants.windWindow = wind.window;
+	s_constants.drawParams = glm::vec4(shown, 0.f, wind.maxSpeed * wind.age, 0.f);
+	s_constants.hazeColor = glm::vec4(sceneColor(HAZE_ALBEDO), wind.maxShift);
+	s_constants.dustColor = glm::vec4(sceneColor(atmosphere::dustAlbedo()), 0.f);
 }
 
 /// Adds the constants that depend on the pass
@@ -670,7 +876,7 @@ static bool readyToRecord()
 
 static bool nothingToShow()
 {
-	return s_puffInstances.empty() && s_sortedPieces.empty();
+	return s_puffInstances.empty() && s_sortedPieces.empty() && !s_hazeShows;
 }
 
 bool active()
@@ -705,7 +911,8 @@ void prepareFrame(const InGame3DFrameContext& frame)
 		createMeshes();
 	}
 
-	fillFrameConstants(frame, thinning(frame));
+	const float shown = thinning(frame);
+	fillFrameConstants(frame, shown);
 	s_screenReach = glm::abs(glm::vec2(frame.perspectiveMatrix[0][0], frame.perspectiveMatrix[1][1])) * s_constants.cameraPos.w;
 	const std::pair<uint32_t, uint32_t> size = gfx_api::context::get().usedPipelineSurfaceExtent(gfx_api::PipelineSurfaceId::AtmosphereColor);
 	s_coverageMargin = 4.f / glm::max(glm::vec2(size.first, size.second), glm::vec2(1.f));
@@ -716,10 +923,17 @@ void prepareFrame(const InGame3DFrameContext& frame)
 	WZ_PERF_COUNT(C_smokePuffs, s_puffInstances.size());
 	s_puffs.clear();
 	buildTrails(frame);
+	updateGroundTexture();
 
 	const float spacing = std::max((s_sliceRange.y - s_sliceRange.x) / 3.f, 64.f * s_constants.cameraPos.w);
 	s_constants.sliceParams = glm::vec4(s_sliceRange.x, 1.f / spacing, spacing, 0.f);
+	s_constants.hazeParams = glm::vec4(HAZE_HEIGHT, HAZE_THICKNESS, s_hazeShows ? HAZE_MAX_OPACITY * shown : 0.f, GROUND_MAX_HEIGHT);
+	s_constants.drawParams.w = hazeLightPixel();
 
+	if (s_hazeShows)
+	{
+		coverHaze(frame.perspectiveViewMatrix);
+	}
 	s_coverage.add(s_smokeCoverage);
 	listCorners(s_smokeCoverage, s_smokeCorners);
 	listCorners(s_coverage, s_coveredCorners);
@@ -764,18 +978,35 @@ void recordSmokeTint(const gfx_api::RenderPassContext& passCtx)
 	drawInstances(pso, s_puffMesh, s_puffBuffer, s_puffInstances.size());
 }
 
+void recordHazeLight(const gfx_api::RenderPassContext& passCtx)
+{
+	gfx_api::abstract_texture* lightmap = getTerrainLightmapTexture();
+	gfx_api::buffer* screen = display3d_getScreenTriangleVBO();
+	if (!readyToRecord() || !s_hazeShows || s_groundTexture == nullptr || lightmap == nullptr || screen == nullptr)
+	{
+		return;
+	}
+	auto& pso = gfx_api::SmokeHazeLightPSO::get();
+	bindLit<gfx_api::SmokeHazeLightPSO, SHADER_SMOKE_HAZE_LIGHT>(pso, frameConstants(passCtx, false));
+	pso.bind_textures(s_groundTexture, lightmap);
+	pso.bind_vertex_buffers(screen);
+	pso.draw(3, 0);
+	pso.unbind_vertex_buffers(screen);
+}
+
 void recordShade(const gfx_api::RenderPassContext& passCtx)
 {
 	if (!readyToRecord() || nothingToShow())
 	{
 		return;
 	}
-	ASSERT(passCtx.readCount() == 3, "AtmosphereShade: 0 prepass depth, 1 smoke slices, 2 smoke tint");
+	ASSERT(passCtx.readCount() >= 3, "AtmosphereShade: 0 prepass depth, 1 smoke slices, 2 smoke tint, 3 haze light (with Battle Haze)");
 	gfx_api::abstract_texture* depth = passCtx.getRead(0);
 	gfx_api::abstract_texture* slices = passCtx.getRead(1);
 	gfx_api::abstract_texture* tint = passCtx.getRead(2);
+	gfx_api::abstract_texture* hazeLight = (passCtx.readCount() > 3) ? passCtx.getRead(3) : s_noiseTexture;
 	gfx_api::abstract_texture* lightmap = getTerrainLightmapTexture();
-	if (depth == nullptr || slices == nullptr || tint == nullptr || lightmap == nullptr)
+	if (depth == nullptr || slices == nullptr || tint == nullptr || hazeLight == nullptr || lightmap == nullptr)
 	{
 		return;
 	}
@@ -785,13 +1016,16 @@ void recordShade(const gfx_api::RenderPassContext& passCtx)
 
 	if (!s_smokeCorners.empty())
 	{
+		// Unused without haze
+		gfx_api::abstract_texture* ground = (s_groundTexture != nullptr) ? s_groundTexture : s_noiseTexture;
+		gfx_api::abstract_texture* wind = atmosphere::windTexture().texture;
 		auto& pso = gfx_api::SmokeResolvePSO::get();
 		gfx_api::constant_buffer_type<SHADER_SMOKE_RESOLVE> resolveConstants {};
 		static_cast<gfx_api::SmokeFrameConstants&>(resolveConstants) = constants;
 		pso.bind();
 		pso.bind_constants(resolveConstants);
 		pso.bind_vertex_buffers(s_smokeCornerBuffer.get());
-		pso.bind_textures(slices, tint);
+		pso.bind_textures(depth, s_noiseTexture, slices, tint, ground, (wind != nullptr) ? wind : s_noiseTexture, hazeLight);
 		pso.draw(s_smokeCorners.size(), 0);
 		pso.unbind_vertex_buffers(s_smokeCornerBuffer.get());
 	}
@@ -849,14 +1083,19 @@ void shutdown()
 	s_pieceMesh.free();
 	delete s_noiseTexture;
 	s_noiseTexture = nullptr;
+	delete s_groundTexture;
+	s_groundTexture = nullptr;
+	s_groundImage.clear();
 	s_puffs.clear();
 	s_puffInstances.clear();
 	s_trailPieces.clear();
 	s_pieceDepths.clear();
 	s_sortedPieces.clear();
+	s_hazeBoxes.clear();
 	s_smokeCorners.clear();
 	s_coveredCorners.clear();
 	s_sliceRange = glm::vec2(0.f);
+	s_hazeShows = false;
 }
 
 } // namespace atmosphere_pass

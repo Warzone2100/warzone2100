@@ -25,10 +25,11 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 /** \file
- *  Draws smoke in separate passes at a fraction of the scene's resolution.
+ *  Draws smoke and haze in separate passes at a fraction of the scene's resolution.
  *
  *  - Puffs (plumes, dust, explosion smoke) accumulate in four depth slices in any order, and are shaded once per pixel.
  *  - Trails are ribbons, drawn from back to front.
+ *  - Haze comes from a small top-down texture.
  *
  *  The result is blended over the scene before the range rings and the interface.
  */
@@ -68,6 +69,7 @@ void prepareFrame(const InGame3DFrameContext& frame);
 
 void recordSmokeSlices(const gfx_api::RenderPassContext& passCtx);
 void recordSmokeTint(const gfx_api::RenderPassContext& passCtx);
+void recordHazeLight(const gfx_api::RenderPassContext& passCtx);
 void recordShade(const gfx_api::RenderPassContext& passCtx);
 void recordApply(const gfx_api::RenderPassContext& passCtx);
 

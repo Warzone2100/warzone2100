@@ -1813,11 +1813,12 @@ namespace gfx_api
 	struct SmokeFrameConstants
 	{
 		glm::mat4 viewProjectionMatrix;
+		glm::mat4 invViewProjectionMatrix;
 		glm::mat4 modelUVLightmapMatrix;
 		glm::vec4 cameraPos;            // w = depth per world unit
 		glm::vec4 cameraRight;          // w = time in seconds
 		glm::vec4 cameraUp;             // w = 1 for linear lighting
-		glm::vec4 sunDirection;         // xyz = toward the sun, w = highest opacity of all smoke
+		glm::vec4 sunDirection;         // xyz = toward the sun, w = highest opacity of all smoke and haze
 		glm::vec4 ambientLight;
 		glm::vec4 sunLight;
 		glm::vec4 trailAlbedo;
@@ -1828,9 +1829,16 @@ namespace gfx_api
 		glm::vec4 sliceParams;          // x = depth of the first slice, y = 1 / z, z = distance between slices
 		glm::vec4 sliceUvScaleClamp;
 		glm::vec4 tintUvScaleClamp;
-		glm::vec4 drawParams;           // x = opacity of all smoke, y = 1 while drawing shadows
+		glm::vec4 groundWindow;         // xy = origin of the ground texture (map x, y), zw = 1 / its size
+		glm::vec4 windWindow;           // same for the wind texture
+		glm::vec4 hazeColor;            // w = longest shift the wind texture can hold
+		glm::vec4 dustColor;            // w is unused
+		glm::vec4 hazeParams;           // x = height, y = density, z = highest opacity, w = scale of the ground texture's heights
+		glm::vec4 drawParams;           // x = opacity of all smoke, y = 1 while drawing shadows,
+		                                // z = distance the wind texture's fastest air moved since it was written,
+		                                // w = world units per texel of the haze light
 	};
-	static_assert(sizeof(SmokeFrameConstants) == 368, "Smoke cbuffer std140 size");
+	static_assert(sizeof(SmokeFrameConstants) == 512, "Smoke cbuffer std140 size");
 
 	/// Adds the light grid, for the stages that light smoke (smoke_light_grid.glsl)
 	struct SmokeLitConstants
@@ -1845,6 +1853,7 @@ namespace gfx_api
 	template<> struct constant_buffer_type<SHADER_SMOKE_SLICES> : SmokeFrameConstants {};
 	template<> struct constant_buffer_type<SHADER_SMOKE_TRAIL> : SmokeLitConstants {};
 	template<> struct constant_buffer_type<SHADER_SMOKE_TINT> : SmokeLitConstants {};
+	template<> struct constant_buffer_type<SHADER_SMOKE_HAZE_LIGHT> : SmokeLitConstants {};
 	template<> struct constant_buffer_type<SHADER_SMOKE_RESOLVE> : SmokeFrameConstants {};
 
 	/// One piece of a trail, or the glow around a projectile
@@ -1915,7 +1924,23 @@ namespace gfx_api
 	using SmokeTintPSO = SmokePuffPSO<SHADER_SMOKE_TINT, std::tuple<constant_buffer_type<SHADER_SMOKE_TINT>>, std::tuple<
 		vertex_texture_description<0, sampler_type::bilinear, kSampler_lightmap_tex>>>;
 
-	/// Shades the slices
+	/// Lights the haze from point lights, seen from above
+	using SmokeHazeLightPSO = typename gfx_api::pipeline_state_helper<
+		rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255,
+			polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>,
+		primitive_type::triangles, index_type::u16,
+		std::tuple<constant_buffer_type<SHADER_SMOKE_HAZE_LIGHT>>,
+		std::tuple<
+			vertex_buffer_description<2 * sizeof(gfxFloat), vertex_attribute_input_rate::vertex,
+				vertex_attribute_description<position, vertex_attribute_type::float2, 0>>
+		>,
+		std::tuple<
+			texture_description<0, sampler_type::bilinear, kSampler_groundAirTexture, pixel_format_target::texture_2d>,
+			texture_description<1, sampler_type::bilinear, kSampler_lightmap_tex, pixel_format_target::texture_2d>
+		>,
+		SHADER_SMOKE_HAZE_LIGHT>;
+
+	/// Shades the slices and the haze
 	using SmokeResolvePSO = typename gfx_api::pipeline_state_helper<
 		rasterizer_state<REND_PREMULTIPLIED, DEPTH_CMP_ALWAYS_WRT_OFF, 255,
 			polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>,
@@ -1926,8 +1951,13 @@ namespace gfx_api
 				vertex_attribute_description<position, vertex_attribute_type::float2, 0>>
 		>,
 		std::tuple<
-			texture_description<0, sampler_type::bilinear, kSampler_smokeSlicesTexture, pixel_format_target::texture_2d>,
-			texture_description<1, sampler_type::bilinear, kSampler_smokeTintTexture, pixel_format_target::texture_2d>
+			texture_description<0, sampler_type::nearest_depth, kSampler_prepassDepth, pixel_format_target::texture_2d>,
+			texture_description<1, sampler_type::bilinear_repeat, kSampler_smokeNoiseTexture, pixel_format_target::texture_2d>,
+			texture_description<2, sampler_type::bilinear, kSampler_smokeSlicesTexture, pixel_format_target::texture_2d>,
+			texture_description<3, sampler_type::bilinear, kSampler_smokeTintTexture, pixel_format_target::texture_2d>,
+			texture_description<4, sampler_type::bilinear, kSampler_groundAirTexture, pixel_format_target::texture_2d>,
+			texture_description<5, sampler_type::bilinear, kSampler_windTexture, pixel_format_target::texture_2d>,
+			texture_description<6, sampler_type::bilinear, kSampler_hazeLightTexture, pixel_format_target::texture_2d>
 		>,
 		SHADER_SMOKE_RESOLVE>;
 
@@ -1940,7 +1970,7 @@ namespace gfx_api
 		glm::vec4 depthParams;      // xy = z coefficients of the projection, z = depth difference within one surface, w = highest opacity
 	};
 
-	/// Blends smoke over the scene
+	/// Blends smoke and haze over the scene
 	using AtmosphereApplyPSO = typename gfx_api::pipeline_state_helper<
 		rasterizer_state<REND_PREMULTIPLIED, DEPTH_CMP_ALWAYS_WRT_OFF, 255,
 			polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>,

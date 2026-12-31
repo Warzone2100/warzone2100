@@ -30,6 +30,7 @@
 
 #include "atmosphere.h"
 #include "atmosphere_pass.h"
+#include "hazefield.h"
 #include "smoketrails.h"
 #include "windgrid.h"
 
@@ -128,6 +129,7 @@ static WindGrid s_grid;
 static glm::ivec2 s_worldSize(0);
 static std::vector<Explosion> s_explosions;
 static SmokeTrails s_trails;
+static HazeField s_haze;
 static std::vector<LoosePuff> s_loosePuffs;
 /// The thickness of what was thrown up over each tile. Wraps around.
 static constexpr int CLOUD_TILES = 64;
@@ -165,6 +167,8 @@ static constexpr float IMPACT_THROUGH_OBJECT = 0.5f;
 static constexpr float SMOKING_FORCE = 0.2f;
 /// Nothing more is thrown up where clouds are this thick
 static constexpr float MOST_CLOUDS = 0.4f;
+/// Explosions don't make the haze denser than this
+static constexpr float EXPLOSIONS_MOST_HAZE = 0.45f;
 
 /// Display only, so it isn't synchronized
 static float randomShare()
@@ -280,6 +284,20 @@ static glm::vec2 airAt(const glm::vec3 &position, float height)
 {
 	const glm::vec2 velocity = s_grid.at(glm::vec2(position.x, position.z)).velocity;
 	return velocity * airShare(height);
+}
+
+static bool hazeOn()
+{
+	return atmosphere_pass::active() && war_getBattleHaze();
+}
+
+/// Adds haze around `position`, in world units (see HazeField::add)
+static void addHaze(glm::vec2 position, float radiusTiles, HazeField::Tile amount, float most = 1.f)
+{
+	if (hazeOn())
+	{
+		s_haze.add(position / static_cast<float>(TILE_UNITS), radiusTiles, amount, most);
+	}
 }
 
 static void addLoosePuff(const LoosePuff &puff)
@@ -565,7 +583,7 @@ static void stirWithDroids(float seconds)
 	}
 }
 
-/// Adds the dust and smoke of an explosion or a hit
+/// Adds the dust, smoke and haze of an explosion or a hit
 static void throwUp(const Explosion &explosion)
 {
 	MAPTILE *psTile = tileAt(explosion.position);
@@ -606,6 +624,9 @@ static void throwUp(const Explosion &explosion)
 			addLoosePuff(puff);
 		}
 	}
+	const bool onWater = terrainType(psTile) == TER_WATER;
+	const float amount = 0.01f + 0.11f * force;
+	addHaze(explosion.position, 1.4f + 2.f * force, {amount, onWater ? 0.f : amount * powderAt(psTile).amount * 0.8f}, EXPLOSIONS_MOST_HAZE);
 }
 
 static void stirWithExplosions()
@@ -670,6 +691,7 @@ void reset()
 	s_grid.clear();
 	s_explosions.clear();
 	s_trails.clear();
+	s_haze.clear();
 	s_loosePuffs.clear();
 }
 
@@ -696,6 +718,7 @@ void update()
 	{
 		s_worldSize = glm::ivec2(worldWidth, worldHeight);
 		s_grid.resize(worldWidth, worldHeight);
+		s_haze.resize(gameWorld.map.width, gameWorld.map.height);
 	}
 
 	const bool weatherFalls = weatherEnhanced() && weatherActive();
@@ -728,10 +751,19 @@ void update()
 			airMovedOn = true;
 		}
 		updateLoosePuffs(seconds);
+		if (hazeOn())
+		{
+			s_haze.update(seconds);
+		}
+		else if (s_haze.any())
+		{
+			s_haze.clear();
+		}
 		updateTrails(seconds);
 	}
-	// Only weather reads the texture. If possible, update it in a frame that doesn't also update the grid.
-	if (weatherFalls && (!airMovedOn || seconds >= AIR_STEP_SECONDS))
+	// Only weather and haze read the texture. If possible, update it in a frame that doesn't also update the grid.
+	const bool windIsRead = weatherFalls || (atmosphere_pass::active() && s_haze.any());
+	if (windIsRead && (!airMovedOn || seconds >= AIR_STEP_SECONDS))
 	{
 		updateWindTexture();
 	}
@@ -782,6 +814,25 @@ const SmokeTrails &smokeTrails()
 	return s_trails;
 }
 
+const HazeField &hazeField()
+{
+	return s_haze;
+}
+
+glm::vec3 dustAlbedo()
+{
+	if (atmosGetWeatherEnabled() && atmosGetWeatherType() == WT_SNOWING)
+	{
+		return SNOW;
+	}
+	if (currentMapTileset == MAP_TILESET::ARIZONA)
+	{
+		// Paler than the sand, on which it couldn't be seen otherwise
+		return glm::vec3(0.76f, 0.66f, 0.57f);
+	}
+	return dryPowder(currentMapTileset, TER_BAKEDEARTH).albedo;
+}
+
 bool hasGlowingTrail(const WEAPON_STATS *psStats)
 {
 	const SmokeTrailStyle *style = trailStyle(psStats);
@@ -807,6 +858,17 @@ void addLoosePuffs()
 		puff.seed = loose.seed;
 		atmosphere_pass::addPuff(puff);
 	}
+}
+
+void noteBurning(const Vector3f &position, float amount)
+{
+	const glm::vec2 place(position.x, position.z);
+	MAPTILE *psTile = tileAt(place);
+	if (!atmosphere_pass::active() || psTile == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(psTile))
+	{
+		return;
+	}
+	addHaze(place, 1.8f, {0.02f * amount * graphicsTimeAdjustedIncrement(1.f), 0.f});
 }
 
 WindTexture windTexture()

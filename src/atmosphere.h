@@ -39,6 +39,7 @@
 
 #include <cstdint>
 
+class HazeField;
 class SmokeTrails;
 
 struct WEAPON_STATS;
@@ -51,7 +52,7 @@ struct texture;
 namespace atmosphere
 {
 
-/// What the scene's size is divided by for the smoke passes
+/// What the scene's size is divided by for the smoke and haze passes
 uint32_t resolutionDivisor(uint32_t sceneHeight);
 
 /// Clears everything (when a level is loaded or left)
@@ -76,6 +77,9 @@ glm::vec2 stirredAirAt(const Vector3f &position);
 void spreadByAir(float pushed, float &radius, float &thickness);
 
 const SmokeTrails &smokeTrails();
+const HazeField &hazeField();
+/// The color of all dust in the haze
+glm::vec3 dustAlbedo();
 /// Whether atmosphere_pass draws the trails of rockets and shells (instead of smoke effects)
 bool drawsTrails();
 /// Whether the weapon's projectiles have a glowing trail
@@ -83,6 +87,9 @@ bool hasGlowingTrail(const WEAPON_STATS *psStats);
 
 /// Passes the frame's dust, snow and spray to atmosphere_pass
 void addLoosePuffs();
+
+/// Reports that something burns at `position` during this frame. `amount` is about 1 for a burning tile.
+void noteBurning(const Vector3f &position, float amount);
 
 /// The air around the view as a texture
 struct WindTexture

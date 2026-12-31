@@ -79,9 +79,11 @@ struct SceneEffectSurfaces
 	BlurResolution ssrResolution;
 	bool fog = false;
 	bool rangeRings = false;
-	/// Smoke (src/atmosphere_pass.cpp), at 1/divisor of the scene's size
+	/// Smoke and haze (src/atmosphere_pass.cpp), at 1/divisor of the scene's size
 	bool atmosphere = false;
 	uint32_t atmosphereDivisor = 1;
+	/// Haze along the ground (only with `atmosphere`)
+	bool battleHaze = false;
 	/// Bloom requested (its passes and surfaces exist only while the scene is HDR)
 	bool bloom = false;
 	bool contactShadows = false;
@@ -136,6 +138,7 @@ struct SceneEffectSurfaces
 			&& rangeRings == other.rangeRings
 			&& atmosphere == other.atmosphere
 			&& atmosphereDivisor == other.atmosphereDivisor
+			&& battleHaze == other.battleHaze
 			&& bloom == other.bloom
 			&& contactShadows == other.contactShadows
 			&& contactShadowsResolution == other.contactShadowsResolution
@@ -280,7 +283,9 @@ enum class PipelineSurfaceId : uint8_t
 	SmokeSlices,
 	/// Lit color of smoke, weighted by its thickness, at half the size of the slices
 	SmokeTint,
-	/// Premultiplied smoke (`effects.atmosphereDivisor`)
+	/// Point lights on the haze, seen from above (`HAZE_LIGHT_SIZE` a side)
+	HazeLight,
+	/// Premultiplied smoke and haze (`effects.atmosphereDivisor`)
 	AtmosphereColor,
 	/// Bloom levels, 1/2 .. 1/64 of the scene
 	BloomMip0,
@@ -372,6 +377,8 @@ enum class SurfaceExtentPolicy : uint8_t
 	MatchSceneDivided,
 	/// sceneW/H divided by `effects.atmosphereDivisor` times the row's `extentDivisor`.
 	MatchSceneAtmosphere,
+	/// `HAZE_LIGHT_SIZE` a side
+	HazeLight,
 	ShadowMapSquare,
 	/// `effects.menuShadowAtlasSize` a side
 	MenuShadowAtlas,
@@ -388,6 +395,9 @@ enum class BlurResolutionStage : uint8_t
 	Generate,
 	Blur,
 };
+
+/// Four texels per tile, for the 64 tiles in view
+constexpr uint32_t HAZE_LIGHT_SIZE = 256;
 
 /// Number of bloom levels (`PipelineSurfaceId::BloomMip0` ..)
 constexpr uint32_t BLOOM_LEVELS = 6;

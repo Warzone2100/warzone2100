@@ -58,6 +58,7 @@ bool applySceneEffectSurfaces()
 	cfg.fog = pie_GetFogEnabled();
 	cfg.rangeRings = rangeOnScreen;
 	cfg.atmosphere = war_getSmokeStyle() == SMOKE_STYLE::ENHANCED;
+	cfg.battleHaze = cfg.atmosphere && war_getBattleHaze();
 	cfg.atmosphereDivisor = atmosphere::resolutionDivisor(gfx_api::context::get().getSceneRenderTargetDimensions().second);
 	cfg.bloom = bloom_pass::intensity() > 0.f;
 	cfg.menuBlur = menuScene_WantsBlurSurfaces();

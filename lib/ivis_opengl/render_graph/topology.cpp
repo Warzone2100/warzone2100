@@ -49,6 +49,7 @@ uint64_t RenderTopologySnapshot::topologyHash() const
 		sceneEffects.fog ? 1u : 0u,
 		sceneEffects.rangeRings ? 1u : 0u,
 		sceneEffects.atmosphere ? 1u : 0u,
+		sceneEffects.battleHaze ? 1u : 0u,
 		sceneEffects.bloom ? 1u : 0u,
 		sceneEffects.contactShadows ? 1u : 0u,
 		sceneEffects.menuBlur ? 1u : 0u,

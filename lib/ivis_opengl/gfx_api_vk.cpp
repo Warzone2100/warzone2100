@@ -3963,6 +3963,7 @@ const char* pipelineSurfaceDebugName(gfx_api::PipelineSurfaceId id)
 	case gfx_api::PipelineSurfaceId::RangeRingColor: return "<range ring color>";
 	case gfx_api::PipelineSurfaceId::SmokeSlices: return "<smoke slices>";
 	case gfx_api::PipelineSurfaceId::SmokeTint: return "<smoke tint>";
+	case gfx_api::PipelineSurfaceId::HazeLight: return "<haze light>";
 	case gfx_api::PipelineSurfaceId::AtmosphereColor: return "<atmosphere color>";
 	default: return "<pipeline surface>";
 	}

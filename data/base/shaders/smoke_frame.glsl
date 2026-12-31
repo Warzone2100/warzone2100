@@ -1,5 +1,6 @@
 	// Members of the uniform block: SmokeFrameConstants (described in gfx_pipelines.h)
 	mat4 viewProjectionMatrix;
+	mat4 invViewProjectionMatrix;
 	mat4 modelUVLightmapMatrix;
 	vec4 cameraPos;
 	vec4 cameraRight;
@@ -15,4 +16,9 @@
 	vec4 sliceParams;
 	vec4 sliceUvScaleClamp;
 	vec4 tintUvScaleClamp;
+	vec4 groundWindow;
+	vec4 windWindow;
+	vec4 hazeColor;
+	vec4 dustColor;
+	vec4 hazeParams;
 	vec4 drawParams;

@@ -1,6 +1,6 @@
 #version 450
 
-// Blends smoke over the scene
+// Blends smoke and haze over the scene
 
 // gfx_pipelines.h describes the members
 layout(std140, set = 0, binding = 0) uniform cbuffer {

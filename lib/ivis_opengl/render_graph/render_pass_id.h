@@ -56,6 +56,7 @@ enum class PassId : uint16_t
 	SceneCompose,
 	SmokeSlices,
 	SmokeTint,
+	HazeLight,
 	AtmosphereShade,
 	AtmosphereApply,
 	RangeRingSdfSensor,

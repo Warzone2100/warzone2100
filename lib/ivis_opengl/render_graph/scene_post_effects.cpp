@@ -74,7 +74,7 @@ void emitSsrPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapsho
 	});
 }
 
-void emitAtmospherePreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot&)
+void emitAtmospherePreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot)
 {
 	const ClearValue nothing = ClearValue::colorClear(0.f, 0.f, 0.f, 0.f);
 
@@ -87,12 +87,23 @@ void emitAtmospherePreparePasses(BlueprintBuilder& builder, const RenderTopology
 		.color(PipelineSurfaceId::SmokeTint, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, nothing)
 		.viewport(ViewportRule::ColorTarget);
 
+	if (snapshot.sceneEffects.battleHaze)
+	{
+		builder.beginPass(PassId::HazeLight, "HazeLight")
+			.color(PipelineSurfaceId::HazeLight, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, nothing)
+			.viewport(ViewportRule::ColorTarget);
+	}
+
 	builder.beginPass(PassId::AtmosphereShade, "AtmosphereShade")
 		.color(PipelineSurfaceId::AtmosphereColor, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, nothing)
 		.viewport(ViewportRule::ColorTarget)
 		.readFrom(PassId::ScenePrepass, AttachmentRole::Depth) // 0: prepass depth
 		.readFrom(PassId::SmokeSlices, AttachmentRole::PrimaryColor) // 1: smoke slices
 		.readFrom(PassId::SmokeTint, AttachmentRole::PrimaryColor); // 2: smoke tint
+	if (snapshot.sceneEffects.battleHaze)
+	{
+		builder.readFrom(PassId::HazeLight, AttachmentRole::PrimaryColor); // 3: haze light
+	}
 }
 
 void emitRangeRingPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot&)

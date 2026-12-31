@@ -165,6 +165,14 @@ static OptionInfo::AvailabilityResult EffectsQualityApplies(const OptionInfo&)
 	return result;
 }
 
+static OptionInfo::AvailabilityResult SmokeEnhanced(const OptionInfo&)
+{
+	OptionInfo::AvailabilityResult result;
+	result.available = war_getSmokeStyle() == SMOKE_STYLE::ENHANCED;
+	result.localizedUnavailabilityReason = _("Applies when Smoke is set to Enhanced.");
+	return result;
+}
+
 enum class EffectsPreset
 {
 	Classic,
@@ -172,8 +180,8 @@ enum class EffectsPreset
 	Custom,
 };
 
-/// Classic or Enhanced when Impact Debris, Destruction Effects, the weather and smoke styles, Fog and (for Enhanced) Effects
-/// Quality match it, otherwise Custom. Whether there is weather at all isn't part of either.
+/// Classic or Enhanced when Impact Debris, Destruction Effects, the weather and smoke styles, Fog and (for Enhanced) Battle Haze
+/// and Effects Quality match it, otherwise Custom. Whether there is weather at all isn't part of either.
 static EffectsPreset currentEffectsPreset()
 {
 	const bool weatherOff = !atmosGetWeatherEnabled();
@@ -186,7 +194,7 @@ static EffectsPreset currentEffectsPreset()
 	}
 	if (war_getImpactDebris() && destruction == DESTRUCTION_STYLE::REMASTERED
 		&& (weatherOff || war_getWeatherStyle() == WEATHER_STYLE::ENHANCED) && fog
-		&& war_getSmokeStyle() == SMOKE_STYLE::ENHANCED
+		&& war_getSmokeStyle() == SMOKE_STYLE::ENHANCED && war_getBattleHaze()
 		&& war_getEffectsQuality() == EFFECTS_QUALITY::HIGH)
 	{
 		return EffectsPreset::Enhanced;
@@ -217,6 +225,7 @@ static void applyEffectsPreset(EffectsPreset preset)
 	war_setSmokeStyle(enhanced ? SMOKE_STYLE::ENHANCED : SMOKE_STYLE::CLASSIC);
 	if (enhanced)
 	{
+		war_setBattleHaze(true);
 		war_setEffectsQuality(EFFECTS_QUALITY::HIGH);
 	}
 	setFogEnabled(enhanced);
@@ -622,7 +631,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	// Effects:
 	result->addSection(OptionsSection(N_("Effects"), ""), true);
 	{
-		auto optionInfo = OptionInfo("gfx.effectsPreset", N_("Effects Preset"), N_("Sets Effects Quality, Impact Debris, Destruction Effects, Smoke, Weather and Fog together. Weather that is off stays off."));
+		auto optionInfo = OptionInfo("gfx.effectsPreset", N_("Effects Preset"), N_("Sets Effects Quality, Impact Debris, Destruction Effects, Smoke, Battle Haze, Weather and Fog together. Weather that is off stays off."));
 		optionInfo.setIsPreset(true);
 		auto valueChanger = OptionsDropdown<EffectsPreset>::make(
 			[]() {
@@ -722,6 +731,27 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 				applySceneEffectSurfaces();
 				return true;
 			}, true
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		auto optionInfo = OptionInfo("gfx.battleHaze", N_("Battle Haze"), N_("Explosions and fires leave haze along the ground, which clears after a while."));
+		optionInfo.addAvailabilityCondition(SmokeEnhanced);
+		auto valueChanger = OptionsToggleSwitch::make(
+			[]() {
+				OptionChoices<bool> result;
+				result.choices = {
+					{ _("Off"), "", false },
+					{ _("On"), "", true },
+				};
+				result.setCurrentIdxForValue(war_getBattleHaze());
+				return result;
+			},
+			[](const auto& newValue) -> bool {
+				war_setBattleHaze(newValue);
+				applySceneEffectSurfaces();
+				return true;
+			}, false
 		);
 		result->addOption(optionInfo, valueChanger, true);
 	}

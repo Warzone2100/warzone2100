@@ -489,7 +489,22 @@ constexpr PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 		ScenePostEffectId::Atmosphere,
 		BlurOwnerId::None,
 		2u),
-	// AtmosphereColor - premultiplied smoke
+	// HazeLight - point lights on the haze
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::HazeLight,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::HalfFloatRGBA,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::ScenePostEffect,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Atmosphere),
+	// AtmosphereColor - premultiplied smoke and haze
 	makeCatalogEntry(
 		PipelineSurfaceUsage::ColorResolve,
 		SurfaceExtentPolicy::MatchSceneAtmosphere,
@@ -1203,6 +1218,10 @@ void resolveExtent(const PipelineSurfaceCatalogEntry& cat, const PipelineSurface
 		height = divideSurfaceExtent(inputs.sceneH, divisor);
 		break;
 	}
+	case SurfaceExtentPolicy::HazeLight:
+		width = HAZE_LIGHT_SIZE;
+		height = HAZE_LIGHT_SIZE;
+		break;
 	case SurfaceExtentPolicy::ShadowMapSquare:
 		width = inputs.shadowMapSize;
 		height = inputs.shadowMapSize;

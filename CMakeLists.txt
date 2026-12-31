@@ -1099,6 +1099,13 @@ if(WZ_BUILD_SMOKETRAILS_TEST)
 	target_include_directories(smoketrails_test PRIVATE "${PROJECT_SOURCE_DIR}")
 endif()
 
+# Battle haze (src/hazefield.cpp)
+option(WZ_BUILD_HAZEFIELD_TEST "Build the battle haze unit test (tests/hazefield_test.cpp)" OFF)
+if(WZ_BUILD_HAZEFIELD_TEST)
+	add_executable(hazefield_test "${PROJECT_SOURCE_DIR}/tests/hazefield_test.cpp" "${PROJECT_SOURCE_DIR}/src/hazefield.cpp")
+	target_include_directories(hazefield_test PRIVATE "${PROJECT_SOURCE_DIR}")
+endif()
+
 # On-screen keyboard layouts and typing logic (lib/widget/kblayout.cpp), against the shipped data files
 option(WZ_BUILD_VIRTUAL_KEYBOARD_TEST "Build the on-screen keyboard unit test (tests/virtual_keyboard_test.cpp)" OFF)
 if(WZ_BUILD_VIRTUAL_KEYBOARD_TEST)

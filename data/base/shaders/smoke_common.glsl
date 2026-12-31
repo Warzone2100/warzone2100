@@ -9,6 +9,19 @@ vec2 smokeScreenUv(vec2 screenUv, vec4 uvScaleClamp)
 	return clamp(screenUv * uvScaleClamp.xy, vec2(0.0), uvScaleClamp.zw);
 }
 
+// World position of a depth buffer sample
+vec3 smokeSurface(vec2 screenUv, float rawDepth)
+{
+	vec4 position = invViewProjectionMatrix * vec4((screenUv * 2.0 - 1.0) * vec2(1.0, fogRange.z), rawDepth * 2.0 - 1.0, 1.0);
+	return position.xyz / position.w;
+}
+
+// Length of the view ray's path through the haze, limited for low views
+float hazePath(vec3 toCamera)
+{
+	return hazeParams.x / max(toCamera.y, 0.3);
+}
+
 // Two channels of tileable noise, the second one finer
 vec2 smokeNoise(sampler2D noise, vec2 uv)
 {

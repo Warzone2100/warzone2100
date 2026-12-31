@@ -410,6 +410,10 @@ enum class SMOKE_STYLE : uint8_t
 SMOKE_STYLE war_getSmokeStyle();
 void war_setSmokeStyle(SMOKE_STYLE style);
 
+/// Whether battles leave haze along the ground (with Enhanced smoke)
+bool war_getBattleHaze();
+void war_setBattleHaze(bool enabled);
+
 /// How much debris and Enhanced weather draw: chip counts and limits, hops, hot flakes, weather density
 enum class EFFECTS_QUALITY : uint8_t
 {
