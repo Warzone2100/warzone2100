@@ -86,6 +86,7 @@
 #include "message.h"
 #include "component.h"
 #include "warcam.h"
+#include "objectpick.h"
 #include "order.h"
 #include "scores.h"
 #include "multiplay.h"
@@ -1344,6 +1345,7 @@ static void updateTilesInView(const glm::mat4 &viewProjection, const Vector2i &c
 	WZ_PROFILE_SCOPE(updateTilesInView);
 	groundView.emplace(viewProjection, cameraPos);
 	lastDrawnTime = graphicsTime;
+	objectPickNewFrame();
 
 	const Vector2i cameraTile = map_coord(cameraPos);
 	const int viewRange = getViewRange();

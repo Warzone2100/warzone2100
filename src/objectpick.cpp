@@ -55,6 +55,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 // All of this works in the space that model matrices place things in: x = world x, y = height, z = -world y.
 
@@ -63,8 +64,8 @@ constexpr float DROID_PADDING = 4.f;        ///< in world units
 constexpr float DROID_PADDING_PIXELS = 3.f;
 /// How far past a droid's body its other models can reach
 constexpr float DROID_PARTS_REACH = 90.f;
-/// Larger than the reach of any droid, and how far it can have moved since it was drawn
-constexpr float DROID_MAX_REACH = 4 * TILE_UNITS;
+/// A model's bounds are rounded
+constexpr float BOUNDS_ROUNDING = 1.f;
 /// How far behind the ground a hit still counts, as models can stand in it
 constexpr float GROUND_TOLERANCE = 8.f;
 
@@ -83,10 +84,10 @@ struct PickRay
 	{
 		return glm::dot(point - origin, dir);
 	}
-	/// How far a point is from the ray
-	float distanceTo(const glm::vec3 &point) const
+	bool passesWithin(float radius, const glm::vec3 &point) const
 	{
-		return glm::length(origin + dir * distanceOf(point) - point);
+		const glm::vec3 away = glm::cross(point - origin, dir);
+		return glm::dot(away, away) <= radius * radius;
 	}
 	/// How large a pixel is at a distance, in world units
 	float pixelSize(float distance) const
@@ -99,7 +100,7 @@ struct PickRay
 /// Where a ray meets an object, as distances along the ray
 struct PickHit
 {
-	float model = NO_HIT;    ///< its nearest triangle
+	float model;             ///< its nearest triangle. It starts as the distance that has to be beaten
 	float padding = NO_HIT;  ///< the nearest box around one of its models, with the padding
 };
 
@@ -113,6 +114,16 @@ struct PickCache
 };
 
 static PickCache pickCache;
+
+struct DrawnDroid
+{
+	DROID *psDroid;
+	glm::vec3 position;
+	float reach;  ///< how far its models can be from there
+};
+
+/// The droids that the last frame shows.
+static std::vector<DrawnDroid> drawnDroids;
 
 static glm::vec3 toModelSpace(const glm::dvec3 &onMap)
 {
@@ -184,9 +195,11 @@ static void testLevel(const PickRay &ray, const iIMDShape &level, const glm::mat
 	const glm::vec3 origin(toLevel * glm::vec4(ray.origin, 1.f));
 	const glm::vec3 dir(toLevel * glm::vec4(ray.dir, 0.f));  // not normalized, to keep the ray's distances
 
-	const float box = rayBox(origin, dir, glm::vec3(level.min) - padding, glm::vec3(level.max) + padding);
+	const glm::vec3 lo(level.min);
+	const glm::vec3 hi(level.max);
+	const float box = rayBox(origin, dir, lo - padding, hi + padding);
 	hit.padding = std::min(hit.padding, box);
-	if (box >= hit.model)
+	if (box >= hit.model || rayBox(origin, dir, lo - BOUNDS_ROUNDING, hi + BOUNDS_ROUNDING) >= hit.model)
 	{
 		return;
 	}
@@ -205,29 +218,15 @@ static void testModel(const PickRay &ray, const iIMDShape *psModel, const glm::m
 	}
 }
 
-/// `farthest` is where the ray can stop
-static PickHit testDroid(const PickRay &ray, const DROID *psDroid, uint32_t time, float farthest)
+/// `distance` is how far away the droid is. Only models that are nearer than `nearest` matter.
+static PickHit testDroid(const PickRay &ray, const DROID *psDroid, uint32_t time, float distance, float nearest)
 {
-	PickHit hit;
-	if (ray.distanceTo(toModelSpace(psDroid->pos)) > DROID_MAX_REACH)
-	{
-		return hit;
-	}
-	const iIMDBaseShape *psBody = BODY_IMD(psDroid, psDroid->player);
-	const float reach = DROID_PARTS_REACH + ((psBody != nullptr) ? psBody->sradius : 0);
-	const Spacetime st = interpolateObjectSpacetime(psDroid, time);
-	const glm::vec3 position = toModelSpace(st.pos);
-	const float distance = ray.distanceOf(position);
-	if (distance < 0.f || distance - reach > farthest || ray.distanceTo(position) > reach)
-	{
-		return hit;
-	}
-
+	PickHit hit{nearest};
 	const float padding = std::max(DROID_PADDING, DROID_PADDING_PIXELS * ray.pixelSize(distance));
 	if (psDroid->visibleForLocalDisplay() != UBYTE_MAX)
 	{
 		// A radar contact
-		testModel(ray, getDisplayImdFromIndex(MI_BLIP), droidDisplayModelMatrix(psDroid, st), padding, hit);
+		testModel(ray, getDisplayImdFromIndex(MI_BLIP), droidDisplayModelMatrix(psDroid, interpolateObjectSpacetime(psDroid, time)), padding, hit);
 		return hit;
 	}
 	for (const DroidPartModel &part : droidPartModels(psDroid, time))
@@ -245,10 +244,10 @@ static PickHit testDroid(const PickRay &ray, const DROID *psDroid, uint32_t time
 }
 
 /// Follows renderStructure()
-static PickHit testStructure(const PickRay &ray, const STRUCTURE *psStructure, uint32_t time)
+static PickHit testStructure(const PickRay &ray, const STRUCTURE *psStructure, uint32_t time, float nearest)
 {
-	PickHit hit;
-	const float padding = 1.f;  // A model's bounds are rounded
+	PickHit hit{nearest};
+	const float padding = BOUNDS_ROUNDING;
 	const STRUCTURE_STATS *psStats = psStructure->pStructureType;
 	if (psStructure->visibleForLocalDisplay() != UBYTE_MAX || psStructure->sDisplay.imd == nullptr)
 	{
@@ -296,9 +295,9 @@ static PickHit testStructure(const PickRay &ray, const STRUCTURE *psStructure, u
 
 /// Follows renderFeature(). Only for features to build on or to collect.
 /// The others would be in the way of what is behind them.
-static PickHit testFeature(const PickRay &ray, const FEATURE *psFeature)
+static PickHit testFeature(const PickRay &ray, const FEATURE *psFeature, float nearest)
 {
-	PickHit hit;
+	PickHit hit{nearest};
 	const FEATURE_TYPE type = psFeature->psStats->subType;
 	if ((type != FEAT_OIL_RESOURCE && type != FEAT_GEN_ARTE && type != FEAT_OIL_DRUM) || psFeature->sDisplay.imd == nullptr)
 	{
@@ -308,7 +307,7 @@ static PickHit testFeature(const PickRay &ray, const FEATURE *psFeature)
 		glm::rotate(UNDEG(-psFeature->rot.direction), glm::vec3(0.f, 1.f, 0.f)) *
 		glm::rotate(UNDEG(psFeature->rot.pitch), glm::vec3(1.f, 0.f, 0.f)) *
 		glm::rotate(UNDEG(psFeature->rot.roll), glm::vec3(0.f, 0.f, 1.f));
-	testModel(ray, psFeature->sDisplay.imd->displayModel(), matrix, 1.f, hit);
+	testModel(ray, psFeature->sDisplay.imd->displayModel(), matrix, BOUNDS_ROUNDING, hit);
 	return hit;
 }
 
@@ -334,25 +333,28 @@ static BASE_OBJECT *pick(const WorldPoint &at)
 	float nearest = farthest;
 	DROID *psNearMiss = nullptr;
 	float nearestMiss = farthest;
-	for (unsigned player = 0; player < MAX_PLAYERS; ++player)
+	for (const DrawnDroid &drawn : drawnDroids)
 	{
-		for (DROID *psDroid : gameWorld.objects.droids[player])
+		const float distance = ray->distanceOf(drawn.position);
+		if (distance < 0.f || distance - drawn.reach > nearest || !ray->passesWithin(drawn.reach, drawn.position))
 		{
-			if (!psDroid->visibleForLocalDisplay() || !DrawnInLastFrame(psDroid->sDisplay.frameNumber))
-			{
-				continue;
-			}
-			const PickHit hit = testDroid(*ray, psDroid, time, nearest);
-			if (hit.model < nearest)
-			{
-				nearest = hit.model;
-				psHit = psDroid;
-			}
-			if (hit.padding < nearestMiss)
-			{
-				nearestMiss = hit.padding;
-				psNearMiss = psDroid;
-			}
+			continue;
+		}
+		DROID *psDroid = drawn.psDroid;
+		if (psDroid->died != 0 || !psDroid->visibleForLocalDisplay() || !DrawnInLastFrame(psDroid->sDisplay.frameNumber))
+		{
+			continue;
+		}
+		const PickHit hit = testDroid(*ray, psDroid, time, distance, nearest);
+		if (hit.model < nearest)
+		{
+			nearest = hit.model;
+			psHit = psDroid;
+		}
+		if (hit.padding < nearestMiss)
+		{
+			nearestMiss = hit.padding;
+			psNearMiss = psDroid;
 		}
 	}
 
@@ -370,14 +372,14 @@ static BASE_OBJECT *pick(const WorldPoint &at)
 			return false;
 		}
 		psLast = psObj;
-		PickHit hit;
+		PickHit hit{nearest};
 		if (psObj->type == OBJ_STRUCTURE)
 		{
-			hit = testStructure(*ray, static_cast<const STRUCTURE *>(psObj), time);
+			hit = testStructure(*ray, static_cast<const STRUCTURE *>(psObj), time, nearest);
 		}
 		else if (psObj->type == OBJ_FEATURE)
 		{
-			hit = testFeature(*ray, static_cast<const FEATURE *>(psObj));
+			hit = testFeature(*ray, static_cast<const FEATURE *>(psObj), nearest);
 		}
 		if (hit.model < nearest)
 		{
@@ -396,6 +398,18 @@ static BASE_OBJECT *pick(const WorldPoint &at)
 		return psNearMiss;
 	}
 	return (tile.has_value()) ? getTileOccupier(gameWorld.map, tile->x, tile->y) : nullptr;
+}
+
+void objectPickNewFrame()
+{
+	drawnDroids.clear();
+}
+
+void objectPickAddDroid(DROID *psDroid, const Position &pos)
+{
+	const iIMDBaseShape *psBody = BODY_IMD(psDroid, psDroid->player);
+	const float reach = DROID_PARTS_REACH + ((psBody != nullptr) ? psBody->sradius : 0);
+	drawnDroids.push_back({psDroid, toModelSpace(pos), reach});
 }
 
 BASE_OBJECT *objectPickAt(const WorldPoint &at)
@@ -418,4 +432,5 @@ void objectPickVisitUiObjectRefs(const UiObjectRefVisitor &visit)
 	{
 		pickCache.valid = false;
 	}
+	drawnDroids.erase(std::remove_if(drawnDroids.begin(), drawnDroids.end(), [&](const DrawnDroid &drawn) { return visit(drawn.psDroid); }), drawnDroids.end());
 }

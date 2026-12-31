@@ -37,8 +37,16 @@
 
 #pragma once
 
+#include "lib/framework/vector.h"
+
 struct BASE_OBJECT;
+struct DROID;
 class WorldPoint;
+
+/// Call before a frame's droids are drawn
+void objectPickNewFrame();
+/// Call for each droid that is drawn, with the position it is drawn at
+void objectPickAddDroid(DROID *psDroid, const Position &pos);
 
 /// The droid, structure or feature at a point in the 3D view, or nullptr.
 /// Blueprints are not included. Computed at most once per frame and point.
