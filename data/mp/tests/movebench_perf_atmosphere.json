@@ -1,0 +1,54 @@
+{
+	"challenge": {
+		"map": "Sk-YinYang",
+		"maxPlayers": 8,
+		"scavengers": "false",
+		"alliances": 0,
+		"powerLevel": 1,
+		"bases": 1,
+		"name": "MoveBench Perf Atmosphere",
+		"version": 2
+	},
+	"scripts": {
+		"rules": "movebench_perf_atmosphere.js"
+	},
+	"player_0": {
+		"team": 0,
+		"position": 0
+	},
+	"player_1": {
+		"team": 1,
+		"position": 1,
+		"ai": "none"
+	},
+	"player_2": {
+		"team": 2,
+		"position": 2,
+		"ai": "none"
+	},
+	"player_3": {
+		"team": 3,
+		"position": 3,
+		"ai": "none"
+	},
+	"player_4": {
+		"team": 4,
+		"position": 4,
+		"ai": "none"
+	},
+	"player_5": {
+		"team": 5,
+		"position": 5,
+		"ai": "none"
+	},
+	"player_6": {
+		"team": 6,
+		"position": 6,
+		"ai": "none"
+	},
+	"player_7": {
+		"team": 7,
+		"position": 7,
+		"ai": "none"
+	}
+}

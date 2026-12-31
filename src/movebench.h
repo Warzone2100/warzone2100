@@ -104,6 +104,11 @@ uint32_t movementBenchSeed();
 /// keeps its window, runs at normal speed, and does not quit at the budget.
 bool movementBenchWatching();
 
+/// The speed of a watched run, in percent of normal speed.
+/// (Slow motion keeps a scene equally busy on machines with long frame times.)
+void movementBenchSetWatchSpeed(uint32_t percent);
+uint32_t movementBenchWatchSpeed();
+
 /// Selects which arrangement of a scenario to run. Scenarios read this through
 /// benchArrangement() to place their spawn blocks, so the small space of
 /// arrangements can be enumerated instead of sampled through an RNG that

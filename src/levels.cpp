@@ -1448,8 +1448,8 @@ static LoadingTask<> levFinalizeLevelLoad(ResourceLoadingController& controller,
 		}
 		else
 		{
-			// Watched bench runs are meant to be followed, so they keep normal speed.
-			gameTimeSetMod(Rational(movementBenchWatching() ? 1 : 500));
+			// Watched bench runs are meant to be followed, so they default to normal speed.
+			gameTimeSetMod(movementBenchWatching() ? Rational(static_cast<int>(movementBenchWatchSpeed()), 100) : Rational(500));
 			if (getLevelLoadType() == GTYPE_SAVE_MIDMISSION)
 			{
 				// A loaded game keeps the AIs (and AI script state) it was saved with: adding a fresh AI for the

@@ -456,6 +456,7 @@ typedef enum
 	CLI_MOVEMENTSEED,
 	CLI_MOVEMENTARRANGE,
 	CLI_MOVEMENTWATCH,
+	CLI_MOVEMENTWATCHSPEED,
 	CLI_PATHBENCH,
 	CLI_PATHBENCHREPEATS,
 	CLI_PATHFINDINGBACKEND,
@@ -609,6 +610,7 @@ static const struct poptOption *getOptionsTable()
 		{ "autohost", POPT_ARG_STRING, CLI_AUTOHOST,   N_("Start host game with given settings file"), N_("autohost") },
 		{ "movementbench", POPT_ARG_STRING, CLI_MOVEMENTBENCH,   N_("Run the named deterministic movement benchmark scenario and quit"), N_("scenario") },
 		{ "movementbenchwatch", POPT_ARG_STRING, CLI_MOVEMENTWATCH,   N_("Run a movement benchmark scenario on screen at normal speed"), N_("scenario") },
+		{ "movementwatchspeed", POPT_ARG_STRING, CLI_MOVEMENTWATCHSPEED,   N_("The speed of a watched movement benchmark scenario, in percent"), N_("percent") },
 		{ "movementseed", POPT_ARG_STRING, CLI_MOVEMENTSEED,   N_("Override the benchmark scenario seed"), N_("seed") },
 		{ "movementarrangement", POPT_ARG_STRING, CLI_MOVEMENTARRANGE,   N_("Which spawn arrangement of the scenario to run"), N_("index") },
 		{ "pathbench", POPT_ARG_STRING, CLI_PATHBENCH,   N_("Time canned pathfinding requests and quit"), N_("name") },
@@ -1736,6 +1738,17 @@ bool ParseCommandLine(int argc, const char * const *argv)
 			setHeadlessGameMode(true);
 			break;
 
+		case CLI_MOVEMENTWATCHSPEED:
+			{
+				token = poptGetOptArg(poptCon);
+				const long percent = (token != nullptr) ? strtol(token, nullptr, 10) : 0;
+				if (percent < 1 || percent > 1000)
+				{
+					qFatal("Bad speed for --movementwatchspeed (1 to 1000)");
+				}
+				movementBenchSetWatchSpeed(static_cast<uint32_t>(percent));
+				break;
+			}
 		case CLI_MOVEMENTWATCH:
 			token = poptGetOptArg(poptCon);
 			if (token == nullptr)
