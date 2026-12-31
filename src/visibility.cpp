@@ -129,6 +129,13 @@ static inline void updateTileVis(MAPTILE *psTile, int player)
 	}
 }
 
+// Limits the radius so that its square fits in an int
+static int spotterValidRadius(int radius)
+{
+	constexpr int MAX_SPOTTER_RADIUS = 46340;
+	return std::min(std::max(radius, 0), MAX_SPOTTER_RADIUS);
+}
+
 // Set up the watched-tile list for a freshly-constructed spotter and register it. Shared by
 // addSpotter (new script spotter) and spotterRestore (GameState reload).
 static void spotterWatchAndRegister(SPOTTER *psSpot, WorldMapState& mapState, int x, int y, int player, int radius, bool radar)
@@ -161,6 +168,7 @@ static void spotterWatchAndRegister(SPOTTER *psSpot, WorldMapState& mapState, in
 uint32_t addSpotter(WorldMapState& mapState, int x, int y, int player, int radius, bool radar, uint32_t expiry)
 {
 	ASSERT_OR_RETURN(0, player >= 0 && player < MAX_PLAYERS, "invalid player: %d", player);
+	radius = spotterValidRadius(radius);
 	SPOTTER *psSpot = new SPOTTER(mapState, x, y, player, radius, (int)radar, expiry);
 	spotterWatchAndRegister(psSpot, mapState, x, y, player, radius, radar);
 	return psSpot->id;
@@ -181,9 +189,10 @@ std::vector<SpotterSaveData> spotterEnumerateForSave()
 void spotterRestore(WorldMapState& mapState, const SpotterSaveData& d)
 {
 	ASSERT_OR_RETURN(, d.player >= 0 && d.player < MAX_PLAYERS, "invalid player: %d", d.player);
-	SPOTTER *psSpot = new SPOTTER(mapState, d.x, d.y, d.player, d.sensorRadius, d.sensorType, d.expiryTime);
+	const int radius = spotterValidRadius(d.sensorRadius);
+	SPOTTER *psSpot = new SPOTTER(mapState, d.x, d.y, d.player, radius, d.sensorType, d.expiryTime);
 	psSpot->id = d.id;  // keep the saved synchronised id; the ctor's id-bump is undone by counters-restored-last
-	spotterWatchAndRegister(psSpot, mapState, d.x, d.y, d.player, d.sensorRadius, d.sensorType != 0);
+	spotterWatchAndRegister(psSpot, mapState, d.x, d.y, d.player, radius, d.sensorType != 0);
 }
 
 bool removeSpotter(uint32_t id)
