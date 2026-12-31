@@ -939,6 +939,11 @@ void	kf_AllAvailable()
 /* Flips the cut of a tile */
 void	kf_TriFlip()
 {
+	if (runningMultiplayer())
+	{
+		return;
+	}
+
 	MAPTILE	*psTile;
 	psTile = mapTile(gameWorld.map, mouseTileX, mouseTileY);
 	TOGGLE_TRIFLIP(psTile);
@@ -990,6 +995,12 @@ void	kf_ToggleCamera()
 
 void kf_RevealMapAtPos()
 {
+	if (runningMultiplayer())
+	{
+		noMPCheatMsg();
+		return;
+	}
+
 	/* not supported if a spectator */
 	SPECTATOR_NO_OP();
 
