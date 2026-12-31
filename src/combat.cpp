@@ -354,7 +354,7 @@ bool combFire(WEAPON *psWeap, BASE_OBJECT *psAttacker, BASE_OBJECT *psTarget, in
 		int num = static_cast<int>(gameRand(100)) + 1;
 		int minOffset = 2 * targetShape.radius();
 
-		int missDist = minOffset + (worstShot * num * num * num) / (100 * 100 * 100);
+		int missDist = minOffset + static_cast<int>(static_cast<int64_t>(worstShot) * num * num * num / (100 * 100 * 100));
 
 		// Determine the angle of the miss in the 270 degrees in "front" of the target.
 		// The 90 degrees behind would most probably cause an unwanted hit when the projectile will be drawn through the hitbox.
