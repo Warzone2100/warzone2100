@@ -7734,6 +7734,11 @@ bool gl_context::PipelineSurfaceAllocator::create(gfx_api::PipelineSurfaceId id,
 			{
 				msaaFormat = root.multiSampledBufferInternalFormat;
 			}
+			else if (gfx_api::is_float_format(createSpec.format))
+			{
+				// HDR scene: OpenGL ES can only resolve to the same format, and 8 bits would lose precision
+				msaaFormat = to_gl_internalformat(createSpec.format, root.gles);
+			}
 			auto msaa = root.create_framebuffer_renderbuffer(msaaFormat, glSamples,
 				createSpec.width, createSpec.height, "<scene msaa color>");
 			ASSERT_OR_RETURN(false, msaa != nullptr, "Failed to create MSAA color renderbuffer");
