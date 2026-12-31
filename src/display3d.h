@@ -107,6 +107,8 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 void renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
 void renderProximityMsg(PROXIMITY_DISPLAY	*psProxDisp, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
 void renderProjectile(PROJECTILE *psCurr, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
+/// Whether a projectile is in flight and visible to the player
+bool projectileIsShowing(const PROJECTILE *psObj);
 void renderDeliveryPoint(FLAG_POSITION *psPosition, bool blueprint, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
 
 void calcScreenCoords(DROID *psDroid, const glm::mat4 &perspectiveViewMatrix);

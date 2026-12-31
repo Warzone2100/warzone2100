@@ -72,6 +72,7 @@
 #include "map.h"
 #include "bucket3d.h"
 
+#include "atmosphere.h"
 #include "effects.h"
 #include "effects_chips.h"
 #include "effects_destruction.h"
@@ -2107,6 +2108,19 @@ void effectSetupExplosion(EFFECT& effect)
 	if (ONEINTWO)
 	{
 		SET_FLIPPED_Y(effect);
+	}
+
+	switch (effect.type)
+	{
+	case EXPLOSION_TYPE_MEDIUM:
+	case EXPLOSION_TYPE_LARGE:
+	case EXPLOSION_TYPE_SPECIFIED:
+	case EXPLOSION_TYPE_NOT_FACING:
+	case EXPLOSION_TYPE_SPECIFIED_SOLID:
+		atmosphere::noteExplosion(effect.position, static_cast<float>(effect.imd->radius) * effect.size / 100.f, effect.birthTime);
+		break;
+	default: // flickering fires, sparks, glows and lights
+		break;
 	}
 }
 

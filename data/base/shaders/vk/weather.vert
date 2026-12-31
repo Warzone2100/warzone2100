@@ -6,6 +6,8 @@
 
 #include "weather.glsl"
 
+layout(set = 1, binding = 0) uniform sampler2D windTexture;
+
 #define INSTANCE_ID gl_InstanceIndex
 
 layout(location = 0) in vec4 vertex; // xy = quad corner (-1..1)
@@ -72,6 +74,11 @@ void main()
 		p.x += shape.w * sin(boxSize.w * rate + phase);
 		p.z += shape.w * cos(boxSize.w * rate * 0.83 + phase * 1.7);
 	}
+
+	// Air that objects have stirred moves drops near the ground
+	vec4 air = (textureLod(windTexture, (vec2(p.x, -p.z) - windWindow.xy) * windWindow.zw, 0.0) * 255.0 - 128.0) / 127.0;
+	vec2 shift = air.ba * wind.x + air.rg * wind.y;
+	p.xz += vec2(shift.x, -shift.y) * (1.0 - smoothstep(0.35 * wind.z, wind.z, p.y - wind.w));
 
 	float fade = clamp((distance(p, eyePosition.xyz) - viewport.z) / (viewport.w - viewport.z), 0.0, 1.0);
 	fade *= clamp(fallen / timing.w, 0.0, 1.0);

@@ -56,6 +56,7 @@
 
 #include "loop.h"
 #include "atmos.h"
+#include "atmosphere.h"
 #include "map.h"
 #include "droid.h"
 #include "group.h"
@@ -1449,6 +1450,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 
 	/* This is done here as effects can light the terrain - pause mode problems though */
 	wzPerfBegin(PERF_EFFECTS, "3D scene - effects");
+	atmosphere::update();
 	processEffects(perspectiveViewMatrix, lightData);
 	destructionUpdate();
 	chipsBeginFrame();
@@ -1575,6 +1577,7 @@ bool init3DView()
 	initConsoleMessages();
 
 	atmosInitSystem();
+	atmosphere::reset();
 
 	// default skybox, will override in script if not satisfactory
 	setSkyBox("texpages/page-25-sky-arizona.png", 0.0f, 10000.0f);
@@ -1658,6 +1661,7 @@ void shutdown3DView_FullReset()
 	ssr::shutdown();
 	contact_shadows::shutdown();
 	range_rings::shutdown();
+	atmosphere::shutdown();
 
 	setLightingManager(nullptr);
 	perPixelLightingManager.reset();
@@ -1850,7 +1854,7 @@ static void	calcFlagPosScreenCoords(SDWORD *pX, SDWORD *pY, SDWORD *pR, const gl
 }
 
 /// A projectile is drawn (and lights the world) only while it is spawned, not yet impacted, and visible to the viewer.
-static bool projectileIsShowing(const PROJECTILE *psObj)
+bool projectileIsShowing(const PROJECTILE *psObj)
 {
 	return graphicsTime >= psObj->prevSpacetime.time && graphicsTime <= psObj->time && gfxVisible(psObj);
 }

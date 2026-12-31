@@ -1789,6 +1789,11 @@ namespace gfx_api
 		/// x = seconds since the weather started, y = since it stopped (-1 while it hasn't),
 		/// z = seconds over which drops join or leave, w = distance below the top over which they fade in
 		glm::vec4 timing;
+		/// The wind texture: xy = its origin (map x, y), zw = 1 / its size
+		glm::vec4 windWindow;
+		/// x = the longest shift the wind texture can hold, y = distance its fastest air moved since it was written,
+		/// z = height above the ground where it has no more effect, w = height of the ground in the middle of the view
+		glm::vec4 wind;
 		/// The cells in view (row * columns + column)
 		glm::ivec4 cells[256];
 	};
@@ -1799,7 +1804,9 @@ namespace gfx_api
 		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
 			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
 		>
-	>, notexture, SHADER_WEATHER>;
+	>, std::tuple<
+		vertex_texture_description<0, sampler_type::bilinear, kSampler_windTexture>
+	>, SHADER_WEATHER>;
 
 	template<>
 	struct constant_buffer_type<SHADER_RANGE_RING_SDF>

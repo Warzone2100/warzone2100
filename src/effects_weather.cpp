@@ -38,6 +38,9 @@
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/pietypes.h"
 #include "atmos.h"
+#include "atmosphere.h"
+#include "game_world.h"
+#include "map.h"
 #include "scene_effect_surfaces.h"
 #include "warzoneconfig.h"
 #include "wrappers.h"
@@ -56,6 +59,7 @@ static constexpr float BOX_HEIGHT = 1100.f;    // drops fall from here (classic 
 static constexpr float TOP_FADE = 150.f;       // drops fade in over this distance below the top
 static constexpr float CELL_SIZE = 512.f;      // only the cells in view are drawn
 static constexpr float DRIFT_LIMIT = 4096.f;   // farthest the wind carries a drop as it falls
+static constexpr float WIND_FADE_HEIGHT = 700.f; // stirred air moves drops below this height above the ground
 static constexpr uint32_t PASS_WRAP = 1u << 16;
 static const char *DATA_FOLDER = "particles";
 
@@ -407,7 +411,8 @@ static size_t findCells(const WeatherKind& kind, const glm::mat4& viewProjection
 void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewMatrix, const glm::uvec2& viewportSize)
 {
 	WeatherState& s = weatherState();
-	if (s.falling == WT_NONE || s.inputs.boxSize.x <= 0.f || s.inputs.boxSize.y <= 0.f)
+	const atmosphere::WindTexture wind = atmosphere::windTexture();
+	if (s.falling == WT_NONE || s.inputs.boxSize.x <= 0.f || s.inputs.boxSize.y <= 0.f || wind.texture == nullptr)
 	{
 		return;
 	}
@@ -450,6 +455,9 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 	const float sinceStart = s.skipRamp ? 1000.f : std::min(static_cast<float>(graphicsTime - s.startTime) / 1000.f, 1000.f);
 	const float sinceStop = s.stopping ? static_cast<float>(graphicsTime - s.stopTime) / 1000.f : -1.f;
 	c.timing = glm::vec4(sinceStart, sinceStop, kind.rampSeconds, TOP_FADE);
+	c.windWindow = wind.window;
+	c.wind = glm::vec4(wind.maxShift, wind.maxSpeed * wind.age, WIND_FADE_HEIGHT,
+		static_cast<float>(map_Height(gameWorld.map, static_cast<int>(center.x), static_cast<int>(center.y))));
 
 	const uint32_t drops = dropsPerCell * static_cast<uint32_t>(findCells(kind, projectionMatrix * viewMatrix, c));
 	if (drops == 0)
@@ -459,6 +467,7 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 	auto& pso = gfx_api::WeatherPSO::get();
 	pso.bind();
 	pso.bind_constants(c);
+	pso.bind_textures(wind.texture);
 	gfx_api::context::get().bind_vertex_buffers(0, {std::make_tuple(s.quad.get(), size_t(0))});
 	pso.draw_instanced(4, 0, drops);
 	pso.unbind_vertex_buffers(s.quad.get());

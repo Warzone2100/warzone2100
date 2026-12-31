@@ -52,11 +52,11 @@ enum Counter : unsigned
 	T_congestionOverlay, T_objmemUpdate, T_checkReferences,
 	// nanoseconds accumulated on the render side, over whatever frames fall between two CSV lines
 	T_displayDynamicObjects, T_display3DProjectiles, T_processEffects, T_bucketSort,
-	T_renderEffects,
+	T_renderEffects, T_atmosphereUpdate,
 	// counts
 	C_gridQueries, C_gridResultsReturned, C_rayCasts, C_fireLineTraces, C_pathJobsQueued, C_pathPollsNotReady,
 	C_pathContextsAllocated, C_blockingMapsBuilt, C_effectsAlive, C_projectilesAlive, C_droidsAlive, C_structuresAlive,
-	C_framesDrawn, C_aiTargetScansSkipped,
+	C_framesDrawn, C_aiTargetScansSkipped, C_windBlocksAwake,
 	NUM_COUNTERS
 };
 

@@ -18,5 +18,8 @@ layout(std140) uniform cbuffer {
 	vec4 timing;      // x = seconds since the weather started, y = since it stopped (-1 while it hasn't),
 	                  // z = seconds over which drops join or leave,
 	                  // w = distance below the top over which they fade in
+	vec4 windWindow;  // the wind texture: xy = its origin (map x, y), zw = 1 / its size
+	vec4 wind;        // x = longest shift the wind texture can hold, y = distance its fastest air moved since it was written,
+	                  // z = height above the ground where it has no more effect, w = height of the ground
 	ivec4 cells[WEATHER_CELLS / 4]; // the cells in view (row * columns + column)
 };
