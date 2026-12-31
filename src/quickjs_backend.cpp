@@ -1934,7 +1934,7 @@ JSValue convFeature(const FEATURE *psFeature, JSContext *ctx)
 	ScriptObjectBuilder value(ctx);
 	addBaseObjectProperties(value, psFeature);
 	const FEATURE_STATS *psStats = psFeature->psStats;
-	QuickJS_AddProperty(value, "health", JS_NewUint32(ctx, 100 * psStats->body / MAX(1, psFeature->body)), JS_PROP_ENUMERABLE);
+	QuickJS_AddProperty(value, "health", JS_NewUint32(ctx, 100 * psFeature->body / MAX(1, psStats->body)), JS_PROP_ENUMERABLE);
 	QuickJS_AddProperty(value, "damageable", JS_NewBool(ctx, psStats->damageable), JS_PROP_ENUMERABLE);
 	QuickJS_AddProperty(value, "stattype", JS_NewInt32(ctx, psStats->subType), JS_PROP_ENUMERABLE);
 	QuickJS_AddProperty(value, "statId", JS_NewString(ctx, psStats->id.toUtf8().c_str()), JS_PROP_ENUMERABLE);
