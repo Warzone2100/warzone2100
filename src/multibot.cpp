@@ -652,6 +652,10 @@ static bool validDroidInfoOrderType(QueuedDroidInfo const &info)
 	case SecondaryOrder:
 	{
 		uint32_t mask = secondaryStateMask(info.secOrder);
+		if (info.secOrder == DSO_ATTACK_RANGE && info.secState == DSS_NONE)
+		{
+			return false;
+		}
 		return mask != 0 && (static_cast<uint32_t>(info.secState) & ~mask) == 0;
 	}
 	default:
