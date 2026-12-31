@@ -3112,7 +3112,8 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 			}
 			else
 			{
-				pieFlag = pie_FORCE_FOG | ecmFlag;
+				// Smoke and other effects go over it
+				pieFlag = pie_FORCE_FOG | pie_GROUND | ecmFlag;
 				pieFlagData = 255;
 			}
 			pie_Draw3DShape(getFactionDisplayIMD(faction, psStructure->pStructureType->pBaseIMD->displayModel()), 0, colour, buildingBrightness, pieFlag | pie_TRANSLUCENT | pie_FORCELIGHT, pieFlagData,

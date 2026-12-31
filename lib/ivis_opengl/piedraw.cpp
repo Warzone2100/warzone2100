@@ -1150,6 +1150,7 @@ private:
 	using InstanceDataVector = std::vector<gfx_api::Draw3DShapePerInstanceInterleavedData, PoolAllocator<gfx_api::Draw3DShapePerInstanceInterleavedData>>;
 	typedef templatedState MeshInstanceKey;
 	std::unordered_map<MeshInstanceKey, InstanceDataVector, std::hash<MeshInstanceKey>, std::equal_to<MeshInstanceKey>, PoolAllocator<std::pair<const MeshInstanceKey, InstanceDataVector>>> instanceMeshes;
+	InsertionOrderMap<MeshInstanceKey, InstanceDataVector> instanceGroundMeshes;
 	InsertionOrderMap<MeshInstanceKey, InstanceDataVector> instanceTranslucentMeshes;
 	InsertionOrderMap<MeshInstanceKey, InstanceDataVector> instanceTranslucentMeshesNoDepthWrite;
 	InsertionOrderMap<MeshInstanceKey, InstanceDataVector> instanceAdditiveMeshes;
@@ -1165,6 +1166,7 @@ private:
 	uint32_t framesSinceBatchCompaction = 0;
 
 	ShapeVector tshapes;
+	ShapeVector groundShapes;
 	ShapeVector shapes;
 
 	std::vector<gfx_api::Draw3DShapePerInstanceInterleavedData> instancesData;
@@ -1188,6 +1190,7 @@ private:
 		{ }
 	};
 	std::vector<InstancedDrawCall> finalizedDrawCalls;
+	size_t startIdxGroundDrawCalls = 0;
 	size_t startIdxTranslucentDrawCalls = 0;
 	size_t startIdxTranslucentNoDepthWriteDrawCalls = 0;
 	size_t startIdxAdditiveDrawCalls = 0;
@@ -1197,10 +1200,12 @@ InstancedMeshRenderer::InstancedMeshRenderer()
 	: poolAllocator(memoryPool),
 	instanceDataPoolAllocator(memoryPool),
 	instanceMeshes(instanceDataPoolAllocator),
+	instanceGroundMeshes(instanceDataPoolAllocator),
 	instanceTranslucentMeshes(instanceDataPoolAllocator),
 	instanceTranslucentMeshesNoDepthWrite(instanceDataPoolAllocator),
 	instanceAdditiveMeshes(instanceDataPoolAllocator),
 	tshapes(poolAllocator),
+	groundShapes(poolAllocator),
 	shapes(poolAllocator)
 {
 }
@@ -1258,6 +1263,7 @@ void InstancedMeshRenderer::clear()
 		}
 
 		// Runs before clearRetainingCapacity(), which resets the used-slot count these read
+		instanceGroundMeshes.compact();
 		instanceTranslucentMeshes.compact();
 		instanceTranslucentMeshesNoDepthWrite.compact();
 		instanceAdditiveMeshes.compact();
@@ -1270,6 +1276,7 @@ void InstancedMeshRenderer::clear()
 		}
 	}
 
+	instanceGroundMeshes.clearRetainingCapacity();
 	instanceTranslucentMeshes.clearRetainingCapacity();
 	instanceTranslucentMeshesNoDepthWrite.clearRetainingCapacity();
 	instanceAdditiveMeshes.clearRetainingCapacity();
@@ -1277,6 +1284,7 @@ void InstancedMeshRenderer::clear()
 	translucentInstancesCount = 0;
 	additiveInstancesCount = 0;
 	tshapes.clear();
+	groundShapes.clear();
 	shapes.clear();
 	lightmapTexture = nullptr;
 	modelUVLightmapMatrix = glm::mat4();
@@ -1286,6 +1294,7 @@ void InstancedMeshRenderer::releaseBatchMemory()
 {
 	instanceMeshes.clear();
 	instanceMeshes.rehash(0);
+	instanceGroundMeshes.releaseMemory();
 	instanceTranslucentMeshes.releaseMemory();
 	instanceTranslucentMeshesNoDepthWrite.releaseMemory();
 	instanceAdditiveMeshes.releaseMemory();
@@ -1294,6 +1303,7 @@ void InstancedMeshRenderer::releaseBatchMemory()
 	additiveInstancesCount = 0;
 	framesSinceBatchCompaction = 0;
 	ShapeVector(poolAllocator).swap(tshapes);
+	ShapeVector(poolAllocator).swap(groundShapes);
 	ShapeVector(poolAllocator).swap(shapes);
 	std::vector<gfx_api::Draw3DShapePerInstanceInterleavedData>().swap(instancesData);
 	std::vector<InstancedDrawCall>().swap(finalizedDrawCalls);
@@ -1389,7 +1399,11 @@ bool InstancedMeshRenderer::Draw3DShape(const iIMDShape *shape, int frame, PIELI
 	{
 		if (useInstancedRendering)
 		{
-			if (pieFlag & pie_NODEPTHWRITE)
+			if (pieFlag & pie_GROUND)
+			{
+				instanceGroundMeshes[currentState].push_back(GenerateInstanceData(frame, colour, teamcolour, pieFlag, pieFlagData, shapeModelMatrix, stretchDepth));
+			}
+			else if (pieFlag & pie_NODEPTHWRITE)
 			{
 				instanceTranslucentMeshesNoDepthWrite[currentState].push_back(GenerateInstanceData(frame, colour, teamcolour, pieFlag, pieFlagData, shapeModelMatrix, stretchDepth));
 			}
@@ -1400,7 +1414,7 @@ bool InstancedMeshRenderer::Draw3DShape(const iIMDShape *shape, int frame, PIELI
 		}
 		else
 		{
-			tshapes.push_back(fallbackShape());
+			((pieFlag & pie_GROUND) ? groundShapes : tshapes).push_back(fallbackShape());
 		}
 		++translucentInstancesCount;
 	}
@@ -1644,7 +1658,8 @@ void InstancedMeshRenderer::DeclarePipelines(int drawParts, MeshDepthPassMode de
 		// unlit unless they are ECM'd
 		if ((drawParts & DrawParts::ShadowCastingShapes) != 0)
 		{
-			add({&gfx_api::Draw3DShapeOpaque::prewarm});
+			// (Alpha: what lies on the ground, which is lit too)
+			add({&gfx_api::Draw3DShapeOpaque::prewarm, &gfx_api::Draw3DShapeAlpha::prewarm});
 		}
 		if ((drawParts & DrawParts::TranslucentShapes) != 0)
 		{
@@ -1661,7 +1676,7 @@ void InstancedMeshRenderer::DeclarePipelines(int drawParts, MeshDepthPassMode de
 		case MeshDepthPassMode::ShadowMap: add({&gfx_api::Draw3DShapeDepthOnly_Instanced::prewarm}); break;
 		case MeshDepthPassMode::ScenePrepass: add({&gfx_api::Draw3DShapeDepthPrepass_Instanced::prewarm}); break;
 		case MeshDepthPassMode::ScenePrepassDepthOnly: add({&gfx_api::Draw3DShapeDepthPrepassDepthOnly_Instanced::prewarm}); break;
-		case MeshDepthPassMode::None: add({&gfx_api::Draw3DShapeOpaque_Instanced::prewarm}); break; // (the opaque bucket is lit)
+		case MeshDepthPassMode::None: add({&gfx_api::Draw3DShapeOpaque_Instanced::prewarm, &gfx_api::Draw3DShapeAlpha_Instanced::prewarm}); break; // (the opaque bucket and what lies on the ground are lit)
 		}
 	}
 	if (depthPassMode != MeshDepthPassMode::None)
@@ -1739,6 +1754,16 @@ bool InstancedMeshRenderer::FinalizeInstances()
 			// A batch retained from an earlier frame that nothing drew into this time
 			continue;
 		}
+		size_t startingIdxInInstancesBuffer = instancesData.size();
+		instancesData.insert(instancesData.end(), meshInstances.begin(), meshInstances.end());
+		finalizedDrawCalls.emplace_back(mesh.first, meshInstances.size(), startingIdxInInstancesBuffer);
+	}
+
+	startIdxGroundDrawCalls = finalizedDrawCalls.size();
+
+	for (const auto& mesh : instanceGroundMeshes)
+	{
+		const auto& meshInstances = mesh.second;
 		size_t startingIdxInInstancesBuffer = instancesData.size();
 		instancesData.insert(instancesData.end(), meshInstances.begin(), meshInstances.end());
 		finalizedDrawCalls.emplace_back(mesh.first, meshInstances.size(), startingIdxInInstancesBuffer);
@@ -2086,7 +2111,7 @@ void InstancedMeshRenderer::Draw3DShapes_Instanced(uint64_t currentGameFrame, Sh
 	{
 		// Draw opaque models
 		gfx_api::context::get().debugStringMarker("Remaining passes - opaque models");
-		for (size_t i = 0; i < startIdxTranslucentDrawCalls; ++i)
+		for (size_t i = 0; i < startIdxGroundDrawCalls; ++i)
 		{
 			const auto& call = finalizedDrawCalls[i];
 			const iIMDShape * shape = call.state.shape;
@@ -2098,10 +2123,10 @@ void InstancedMeshRenderer::Draw3DShapes_Instanced(uint64_t currentGameFrame, Sh
 			size_t instanceBufferOffset = static_cast<size_t>(sizeof(gfx_api::Draw3DShapePerInstanceInterleavedData) * call.startingIdxInInstancesBuffer);
 			pie_Draw3DShape2_Instanced(perFrameUniformsShaderOnce, globalUniforms, shape, call.state.pieFlag, instanceDataBuffers[currInstanceBufferIdx], instanceBufferOffset, call.instance_count, depthPassMode, lighting, lightmapTexture);
 		}
-		if (startIdxTranslucentDrawCalls > 0)
+		if (startIdxGroundDrawCalls > 0)
 		{
 			// unbind last index buffer bound inside pie_Draw3DShape2
-			gfx_api::context::get().unbind_index_buffer(*((finalizedDrawCalls[startIdxTranslucentDrawCalls-1].state.shape)->buffers[VBO_INDEX]));
+			gfx_api::context::get().unbind_index_buffer(*((finalizedDrawCalls[startIdxGroundDrawCalls-1].state.shape)->buffers[VBO_INDEX]));
 		}
 	}
 	// After the opaque meshes and before anything translucent, which the same pass may draw next
@@ -2115,6 +2140,21 @@ void InstancedMeshRenderer::Draw3DShapes_Instanced(uint64_t currentGameFrame, Sh
 		{
 			pie_DrawShadows(currentGameFrame, globalUniforms.ProjectionMatrix);
 		}
+	}
+
+	if (opaque && depthPassMode == MeshDepthPassMode::None && startIdxGroundDrawCalls < startIdxTranslucentDrawCalls)
+	{
+		// Draw translucent models that lie on the ground
+		gfx_api::context::get().debugStringMarker("Remaining passes - ground models");
+		for (size_t i = startIdxGroundDrawCalls; i < startIdxTranslucentDrawCalls; ++i)
+		{
+			const auto& call = finalizedDrawCalls[i];
+			const iIMDShape * shape = call.state.shape;
+			size_t instanceBufferOffset = static_cast<size_t>(sizeof(gfx_api::Draw3DShapePerInstanceInterleavedData) * call.startingIdxInInstancesBuffer);
+			pie_Draw3DShape2_Instanced(perFrameUniformsShaderOnce, globalUniforms, shape, call.state.pieFlag, instanceDataBuffers[currInstanceBufferIdx], instanceBufferOffset, call.instance_count, depthPassMode, transparentLighting, lightmapTexture);
+		}
+		// unbind last index buffer bound inside pie_Draw3DShape2
+		gfx_api::context::get().unbind_index_buffer(*((finalizedDrawCalls[startIdxTranslucentDrawCalls-1].state.shape)->buffers[VBO_INDEX]));
 	}
 
 	if ((drawParts & DrawParts::TranslucentShapes) == DrawParts::TranslucentShapes)
@@ -2205,6 +2245,20 @@ void InstancedMeshRenderer::Draw3DShapes_Old(uint64_t currentGameFrame, ShaderOn
 		{
 			pie_DrawShadows(currentGameFrame, globalUniforms.ProjectionMatrix);
 		}
+	}
+
+	if ((drawParts & DrawParts::ShadowCastingShapes) == DrawParts::ShadowCastingShapes && !groundShapes.empty())
+	{
+		// Draw translucent models that lie on the ground
+		gfx_api::context::get().debugStringMarker("Remaining passes - ground models");
+		lastState = templatedState();
+		for (SHAPE const &shape : groundShapes)
+		{
+			lastState = pie_Draw3DShape2(lastState, perFrameUniformsShaderOnce, globalUniforms, shape.shape, shape.frame, shape.colour, shape.teamcolour, shape.flag, shape.flag_data, shape.modelMatrix, shape.stretch);
+		}
+		gfx_api::context::get().disable_all_vertex_buffers();
+		// unbind last index buffer bound inside pie_Draw3DShape2
+		gfx_api::context::get().unbind_index_buffer(*((groundShapes.back().shape)->buffers[VBO_INDEX]));
 	}
 
 	if ((drawParts & DrawParts::TranslucentShapes) == DrawParts::TranslucentShapes)

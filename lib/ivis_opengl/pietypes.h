@@ -61,6 +61,7 @@ using nonstd::nullopt;
 #define pie_NODEPTHWRITE        0x400
 #define pie_FORCELIGHT          0x800
 #define pie_SHIELD              0x1000
+#define pie_GROUND              0x2000 // With pie_TRANSLUCENT: lies on the ground, so it's drawn before everything that goes over the opaque scene
 
 #define pie_RAISE_SCALE			256
 #define pie_SHIELD_FACTOR		1.125f

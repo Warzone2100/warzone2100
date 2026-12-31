@@ -46,7 +46,7 @@ enum class MeshDepthPassMode
 /// Which lit mesh buckets a normal scene pass draws.
 enum class MeshDrawParts : uint8_t
 {
-	Opaque      = 1u << 0,
+	Opaque      = 1u << 0, ///< and what lies on the ground (pie_GROUND)
 	Translucent = 1u << 1,
 	Additive    = 1u << 2,
 	All         = (1u << 0) | (1u << 1) | (1u << 2),
