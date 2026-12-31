@@ -1,5 +1,5 @@
-#ifndef DATE_H
-#define DATE_H
+#ifndef HOWARD_HINNANT_DATE_H
+#define HOWARD_HINNANT_DATE_H
 
 // The MIT License (MIT)
 //
@@ -9,6 +9,10 @@
 // Copyright (c) 2017 Paul Thompson
 // Copyright (c) 2018, 2019 Tomasz Kamiński
 // Copyright (c) 2019 Jiangang Zhuang
+// Copyright (c) 2026 fhgffy
+// Copyright (c) 2026 wissaaamm
+// Contributor (2026): yuanshane76-lang
+// Contributor (2026): wudi341
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -31,10 +35,6 @@
 // Our apologies.  When the previous paragraph was written, lowercase had not yet
 // been invented (that would involve another several millennia of evolution).
 // We did not mean to shout.
-//
-// WZ Modifications:
-//  - Fix compile-time ambiguity in `from_stream` when building as C++20 against
-//    some std library implementations.
 
 #ifndef HAS_STRING_VIEW
 #  if __cplusplus >= 201703 || (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L)
@@ -160,6 +160,14 @@ namespace date
 #    define HAS_VOID_T 0
 #  endif
 #endif  // HAS_VOID_T
+
+#ifndef HAS_TM_ZONE
+#  if defined(__GLIBC__) || defined(__ANDROID__) || (defined(__GNUC__) && __GNUC__ > 4 && !defined(_WIN32))
+#    define HAS_TM_ZONE 1
+#  else
+#    define HAS_TM_ZONE 0
+#  endif
+#endif  // HAS_TM_ZONE
 
 // Protect from Oracle sun macro
 #ifdef sun
@@ -3964,6 +3972,8 @@ class decimal_format_seconds
         detail::width<CT::period::num, CT::period::den>::value;
 public:
     static unsigned CONSTDATA width = trial_width < 19 ? trial_width : 6u;
+    static unsigned CONSTDATA fractional_digits =
+        width + (std::chrono::treat_as_floating_point<rep>::value ? 6u : 0u);
     using precision = std::chrono::duration<rep,
                                             std::ratio<1, static_pow10<width>::value>>;
 
@@ -4010,10 +4020,15 @@ public:
     {
         date::detail::save_ostream<CharT, Traits> _(os);
         std::chrono::duration<rep> d = s_ + sub_s_;
-        if (d < std::chrono::seconds{10})
-            os << '0';
-        os.precision(width+6);
-        os << std::fixed << d.count();
+        // Splitting a fractional number of hours can leave a tiny negative rest.
+        if (d < d.zero())
+            d = d.zero();
+        // Pad with width since d may be rounded up to 10 when it is formatted.
+        os.fill('0');
+        os.flags(std::ios::dec | std::ios::right | std::ios::fixed);
+        os.precision(fractional_digits);
+        os.width(3 + fractional_digits);
+        os << d.count();
         return os;
     }
 
@@ -4369,7 +4384,7 @@ operator+(const string_literal<CharT1, N1>& x, const string_literal<CharT2, N2>&
 {
     using CT = typename std::conditional<sizeof(CharT2) <= sizeof(CharT1), CharT1, CharT2>::type;
 
-    string_literal<CT, N1 + N2 - 1> r;
+    string_literal<CT, N1 + N2 - 1> r{};
     std::size_t i = 0;
     for (; i < N1-1; ++i)
        r.p_[i] = CT(x.p_[i]);
@@ -4940,6 +4955,21 @@ ampm_names()
     return std::make_pair(nm, nm+sizeof(nm)/sizeof(nm[0]));
 }
 
+}  // namespace detail
+
+#endif  // ONLY_C_LOCALE
+
+namespace detail
+{
+
+template <class CharT>
+inline
+bool
+fits_in_uchar(CharT c)
+{
+    return static_cast<CharT>(static_cast<unsigned char>(c)) == c;
+}
+
 template <class CharT, class Traits, class FwdIter>
 FwdIter
 scan_keyword(std::basic_istream<CharT, Traits>& is, FwdIter kb, FwdIter ke)
@@ -4983,6 +5013,7 @@ scan_keyword(std::basic_istream<CharT, Traits>& is, FwdIter kb, FwdIter ke)
             is.setstate(std::ios::eofbit);
             break;
         }
+        auto ch = Traits::to_char_type(ic);
         auto c = static_cast<char>(toupper(static_cast<unsigned char>(ic)));
         bool consume = false;
         // For each keyword which might match, see if the indx character is c
@@ -4996,7 +5027,10 @@ scan_keyword(std::basic_istream<CharT, Traits>& is, FwdIter kb, FwdIter ke)
         {
             if (*st == might_match)
             {
-                if (c == static_cast<char>(toupper(static_cast<unsigned char>((*ky)[indx]))))
+                auto k = (*ky)[indx];
+                if (fits_in_uchar(ch) && fits_in_uchar(k) ?
+                        c == static_cast<char>(toupper(static_cast<unsigned char>(k))) :
+                        ch == k)
                 {
                     consume = true;
                     if (ky->size() == indx+1)
@@ -5045,8 +5079,6 @@ scan_keyword(std::basic_istream<CharT, Traits>& is, FwdIter kb, FwdIter ke)
 }
 
 }  // namespace detail
-
-#endif  // ONLY_C_LOCALE
 
 template <class CharT, class Traits, class Duration>
 std::basic_ostream<CharT, Traits>&
@@ -5117,6 +5149,8 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                 if (modified == CharT{})
                 {
                     tm.tm_mon = static_cast<int>(extract_month(os, fds)) - 1;
+                    if (os.fail())
+                        return os;
 #if !ONLY_C_LOCALE
                     const CharT f[] = {'%', *fmt};
                     facet.put(os, os, os.fill(), &tm, std::begin(f), std::end(f));
@@ -5163,6 +5197,16 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                     if (os.fail())
                         return os;
                     tm.tm_yday = static_cast<int>((ld - local_days(ymd.year()/1/1)).count());
+                    // Some locales will include the time zone in the combined date-time format.
+                    // POSIX includes an extension to the tm struct we can use to pass that information.
+                    // Some platforms will ignore this, and like non-POSIX platforms, they will likely
+                    // fall back to displaying the system time zone. This will not be correct, but
+                    // short of overriding the system time zone temporarilly, we cannot fix this.
+                    // This is better handled in C++20 std::chrono.
+#  if HAS_TM_ZONE
+                    tm.tm_zone = const_cast<char*>(abbrev != nullptr ? abbrev->c_str() : nullptr);
+                    tm.tm_gmtoff = offset_sec != nullptr ? static_cast<int>(offset_sec->count()) : 0;
+#  endif
                     CharT f[3] = {'%'};
                     auto fe = std::begin(f) + 1;
                     if (modified == CharT{'E'})
@@ -5173,6 +5217,8 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                     if (*fmt == 'c')
                     {
                         auto wd = static_cast<int>(extract_weekday(os, fds));
+                        if (os.fail())
+                            return os;
                         os << weekday_names().first[static_cast<unsigned>(wd)+7]
                            << ' ';
                         os << month_names().first[extract_month(os, fds)-1+12] << ' ';
@@ -5195,7 +5241,7 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                         os.width(2);
                         os << static_cast<unsigned>(ymd.day()) << CharT{'/'};
                         os.width(2);
-                        os << static_cast<int>(ymd.year()) % 100;
+                        os << std::abs(static_cast<int>(ymd.year())) % 100;
                     }
 #endif  // ONLY_C_LOCALE
                 }
@@ -5304,7 +5350,7 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                     os.width(2);
                     os << static_cast<unsigned>(ymd.day()) << CharT{'/'};
                     os.width(2);
-                    os << static_cast<int>(ymd.year()) % 100;
+                    os << std::abs(static_cast<int>(ymd.year())) % 100;
                 }
                 else
                 {
@@ -5327,8 +5373,8 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                     save_ostream<CharT, Traits> _(os);
                     os.imbue(std::locale::classic());
                     os.fill('0');
-                    os.flags(std::ios::dec | std::ios::right);
-                    os.width(4);
+                    os.flags(std::ios::dec | std::ios::internal);
+                    os.width(4 + (ymd.year() < year{0}));
                     os << static_cast<int>(ymd.year()) << CharT{'-'};
                     os.width(2);
                     os << static_cast<unsigned>(ymd.month()) << CharT{'-'};
@@ -5436,7 +5482,12 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                         }
                         else
                         {
-                            doy = duration_cast<days>(fds.tod.to_duration());
+                            if (insert_negative)
+                            {
+                                os << '-';
+                                insert_negative = false;
+                            }
+                            doy = duration_cast<days>(fds.tod.hours());
                         }
                         save_ostream<CharT, Traits> _(os);
                         os.fill('0');
@@ -5584,7 +5635,14 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                     if (*fmt == 'q')
                         os << get_units<CharT>(typename decltype(d)::period::type{});
                     else
-                        os << d.count();
+                    {
+                        if (insert_negative)
+                        {
+                            os << '-';
+                            insert_negative = false;
+                        }
+                        os << (d < decltype(d)::zero() ? -d : d).count();
+                    }
                 }
                 else
                 {
@@ -5603,6 +5661,11 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                 {
                     if (!fds.has_tod)
                         os.setstate(std::ios::failbit);
+                    if (insert_negative)
+                    {
+                        os << '-';
+                        insert_negative = false;
+                    }
 #if !ONLY_C_LOCALE
                     const CharT f[] = {'%', *fmt};
                     tm.tm_hour = static_cast<int>(fds.tod.hours().count());
@@ -5642,6 +5705,11 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                 {
                     if (!fds.has_tod)
                         os.setstate(std::ios::failbit);
+                    if (insert_negative)
+                    {
+                        os << '-';
+                        insert_negative = false;
+                    }
                     if (fds.tod.hours() < hours{10})
                         os << CharT{'0'};
                     os << fds.tod.hours().count() << CharT{':'};
@@ -5716,7 +5784,17 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                 {
                     if (!fds.has_tod)
                         os.setstate(std::ios::failbit);
-                    os << fds.tod;
+                    if (insert_negative)
+                    {
+                        os << '-';
+                        insert_negative = false;
+                    }
+                    if (fds.tod.hours() < hours{10})
+                        os << CharT{'0'};
+                    os << fds.tod.hours().count() << CharT{':'};
+                    if (fds.tod.minutes() < minutes{10})
+                        os << CharT{'0'};
+                    os << fds.tod.minutes().count() << CharT{':'} << fds.tod.s_;
                 }
                 else
                 {
@@ -5936,11 +6014,23 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                 {
                     if (!fds.has_tod)
                         os.setstate(std::ios::failbit);
+                    else
+                    {
+                    if (insert_negative)
+                    {
+                        os << '-';
+                        insert_negative = false;
+                    }
 #if !ONLY_C_LOCALE
                     tm = std::tm{};
                     tm.tm_sec = static_cast<int>(fds.tod.seconds().count());
                     tm.tm_min = static_cast<int>(fds.tod.minutes().count());
                     tm.tm_hour = static_cast<int>(fds.tod.hours().count());
+                    // See comment in %c and %x formats.
+#  if HAS_TM_ZONE
+                    tm.tm_zone = const_cast<char*>(abbrev != nullptr ? abbrev->c_str() : nullptr);
+                    tm.tm_gmtoff = offset_sec != nullptr ? static_cast<int>(offset_sec->count()) : 0;
+#  endif
                     CharT f[3] = {'%'};
                     auto fe = std::begin(f) + 1;
                     if (modified == CharT{'E'})
@@ -5948,8 +6038,14 @@ to_stream(std::basic_ostream<CharT, Traits>& os, const CharT* fmt,
                     *fe++ = *fmt;
                     facet.put(os, os, os.fill(), &tm, std::begin(f), fe);
 #else
-                    os << fds.tod;
+                    if (fds.tod.hours() < hours{10})
+                        os << CharT{'0'};
+                    os << fds.tod.hours().count() << CharT{':'};
+                    if (fds.tod.minutes() < minutes{10})
+                        os << CharT{'0'};
+                    os << fds.tod.minutes().count() << CharT{':'} << fds.tod.s_;
 #endif
+                    }
                 }
                 command = nullptr;
                 modified = CharT{};
@@ -6331,19 +6427,17 @@ read_unsigned(std::basic_istream<CharT, Traits>& is, unsigned m = 1, unsigned M 
 {
     unsigned x = 0;
     unsigned count = 0;
-    while (true)
+    while (count < M)
     {
         auto ic = is.peek();
         if (Traits::eq_int_type(ic, Traits::eof()))
             break;
-        auto c = static_cast<char>(Traits::to_char_type(ic));
+        auto c = Traits::to_char_type(ic);
         if (!('0' <= c && c <= '9'))
             break;
         (void)is.get();
         ++count;
         x = 10*x + static_cast<unsigned>(c - '0');
-        if (count == M)
-            break;
     }
     if (count < m)
         is.setstate(std::ios::failbit);
@@ -6354,10 +6448,16 @@ template <class CharT, class Traits>
 int
 read_signed(std::basic_istream<CharT, Traits>& is, unsigned m = 1, unsigned M = 10)
 {
+    if (M == 0)
+    {
+        if (m > 0)
+            is.setstate(std::ios::failbit);
+        return 0;
+    }
     auto ic = is.peek();
     if (!Traits::eq_int_type(ic, Traits::eof()))
     {
-        auto c = static_cast<char>(Traits::to_char_type(ic));
+        auto c = Traits::to_char_type(ic);
         if (('0' <= c && c <= '9') || c == '-' || c == '+')
         {
             if (c == '-' || c == '+')
@@ -6379,58 +6479,6 @@ read_signed(std::basic_istream<CharT, Traits>& is, unsigned m = 1, unsigned M = 
     return 0;
 }
 
-template <class CharT, class Traits>
-long double
-read_long_double(std::basic_istream<CharT, Traits>& is, unsigned m = 1, unsigned M = 10)
-{
-    unsigned count = 0;
-    unsigned fcount = 0;
-    unsigned long long i = 0;
-    unsigned long long f = 0;
-    bool parsing_fraction = false;
-#if ONLY_C_LOCALE
-    typename Traits::int_type decimal_point = '.';
-#else
-    auto decimal_point = Traits::to_int_type(
-        std::use_facet<std::numpunct<CharT>>(is.getloc()).decimal_point());
-#endif
-    while (true)
-    {
-        auto ic = is.peek();
-        if (Traits::eq_int_type(ic, Traits::eof()))
-            break;
-        if (Traits::eq_int_type(ic, decimal_point))
-        {
-            decimal_point = Traits::eof();
-            parsing_fraction = true;
-        }
-        else
-        {
-            auto c = static_cast<char>(Traits::to_char_type(ic));
-            if (!('0' <= c && c <= '9'))
-                break;
-            if (!parsing_fraction)
-            {
-                i = 10*i + static_cast<unsigned>(c - '0');
-            }
-            else
-            {
-                f = 10*f + static_cast<unsigned>(c - '0');
-                ++fcount;
-            }
-        }
-        (void)is.get();
-        if (++count == M)
-            break;
-    }
-    if (count < m)
-    {
-        is.setstate(std::ios::failbit);
-        return 0;
-    }
-    return static_cast<long double>(i) + static_cast<long double>(f)/std::pow(10.L, fcount);
-}
-
 struct rs
 {
     int& i;
@@ -6441,13 +6489,6 @@ struct rs
 struct ru
 {
     int& i;
-    unsigned m;
-    unsigned M;
-};
-
-struct rld
-{
-    long double& i;
     unsigned m;
     unsigned M;
 };
@@ -6473,10 +6514,6 @@ read(std::basic_istream<CharT, Traits>& is, ru a0, Args&& ...args);
 template <class CharT, class Traits, class ...Args>
 void
 read(std::basic_istream<CharT, Traits>& is, int a0, Args&& ...args);
-
-template <class CharT, class Traits, class ...Args>
-void
-read(std::basic_istream<CharT, Traits>& is, rld a0, Args&& ...args);
 
 template <class CharT, class Traits, class ...Args>
 void
@@ -6552,15 +6589,138 @@ read(std::basic_istream<CharT, Traits>& is, int a0, Args&& ...args)
         read(is, std::forward<Args>(args)...);
 }
 
-template <class CharT, class Traits, class ...Args>
-void
-read(std::basic_istream<CharT, Traits>& is, rld a0, Args&& ...args)
+// Parse a Duration out of the istream of the form sss.ffff where the number
+//    of s decimal digits and the number of f decimal digits can vary from 0
+//    to the limits set by m and M.  Return that Duration if failbit is not
+//    set, else return Duration{}.
+// m is the minimum number number of decimal digits read
+// M is the maximum number of characters read, extended only after a decimal
+//    point for floating-point Durations with no explicit width.
+// Only the digits '0' thru '9' can be parsed, plus exactly 0 or 1 decimal
+//    points as specified by the locale associated with the istream.
+// failbit is set if less than m decimal digits are consumed.
+// More than 18 fractional digits set failbit, except when needed to read
+//    the digits formatted for a floating-point Duration.
+// For integral-based Durations, a finer precision than what Duration can hold
+//    may be parsed, and in this case, the finer precision will be rounded into
+//    Duration.  I.e. Duration may have seconds precision, but if milliseconds
+//    are parsed, that result will be rounded to the nearest second.
+// For floating-point-based Durations, the conversion from the parsed stream to
+//    the requested duration has only potential round-off error, and no
+//    truncation error.
+// The requirements on Duration::rep are homogenous +, -, *, /, and explicit
+//    construction from int using ().
+// The requirements on Duration::period are only that it not overflow intmax_t,
+//    which is already enforced by std::ratio.
+template <class Duration, class CharT, class Traits>
+Duration
+read_seconds(std::basic_istream<CharT, Traits>& is, unsigned const m, int const width = -1)
 {
-    auto x = read_long_double(is, a0.m, a0.M);
-    if (is.fail())
-        return;
-    a0.i = x;
-    read(is, std::forward<Args>(args)...);
+    using Rep = typename Duration::rep;
+    using dfs = decimal_format_seconds<Duration>;
+    auto const M = width == -1 ? (dfs::width == 0 ? 2u : 3u + dfs::width)
+                               : static_cast<unsigned>(width);
+    auto const limit = width == -1 && std::chrono::treat_as_floating_point<Rep>::value
+                     ? 3u + dfs::fractional_digits : M;
+#if ONLY_C_LOCALE
+    typename Traits::int_type const decimal_point = '.';
+#else
+    auto const decimal_point = Traits::to_int_type(
+        std::use_facet<std::numpunct<CharT>>(is.getloc()).decimal_point());
+#endif
+    unsigned icount = 0;
+    unsigned fcount = 0;
+    Rep i(0);
+    Rep f(0);
+    bool parsing_fraction = false;
+    for (unsigned count = 0; count < limit; ++count)
+    {
+        auto const ic = is.peek();
+        if (Traits::eq_int_type(ic, Traits::eof()))
+            break;
+        if (!parsing_fraction && Traits::eq_int_type(ic, decimal_point))
+        {
+            parsing_fraction = true;
+        }
+        else
+        {
+            auto const c = Traits::to_char_type(ic);
+            if (!('0' <= c && c <= '9'))
+                break;
+            if (!parsing_fraction)
+            {
+                if (icount == M)
+                    break;
+                i = Rep(10)*i + Rep(c - '0');
+                ++icount;
+            }
+            else
+            {
+                f = Rep(10)*f + Rep(c - '0');
+                ++fcount;
+            }
+        }
+        (void)is.get();
+    }
+    if (icount + fcount >= m)
+    {
+        // Scale extra floating-point digits without forming a ratio finer than atto.
+        if (limit > M && fcount <= dfs::fractional_digits)
+        {
+            while (fcount > 18)
+            {
+                f = f / Rep(10);
+                --fcount;
+            }
+        }
+        std::chrono::duration<Rep> const di{i};
+        switch (fcount)
+        {
+            using std::chrono::duration;
+            using std::ratio;
+            using D = Duration;
+        case 0:
+            return round_i<D>(di);
+        case 1:
+            return round_i<D>(di + duration<Rep, ratio<1, 10>>{f});
+        case 2:
+            return round_i<D>(di + duration<Rep, ratio<1, 100>>{f});
+        case 3:
+            return round_i<D>(di + duration<Rep, ratio<1, 1000>>{f});
+        case 4:
+            return round_i<D>(di + duration<Rep, ratio<1, 10000>>{f});
+        case 5:
+            return round_i<D>(di + duration<Rep, ratio<1, 100000>>{f});
+        case 6:
+            return round_i<D>(di + duration<Rep, ratio<1, 1000000>>{f});
+        case 7:
+            return round_i<D>(di + duration<Rep, ratio<1, 10000000>>{f});
+        case 8:
+            return round_i<D>(di + duration<Rep, ratio<1, 100000000>>{f});
+        case 9:
+            return round_i<D>(di + duration<Rep, ratio<1, 1000000000>>{f});
+        case 10:
+            return round_i<D>(di + duration<Rep, ratio<1, 10000000000>>{f});
+        case 11:
+            return round_i<D>(di + duration<Rep, ratio<1, 100000000000>>{f});
+        case 12:
+            return round_i<D>(di + duration<Rep, ratio<1, 1000000000000>>{f});
+        case 13:
+            return round_i<D>(di + duration<Rep, ratio<1, 10000000000000>>{f});
+        case 14:
+            return round_i<D>(di + duration<Rep, ratio<1, 100000000000000>>{f});
+        case 15:
+            return round_i<D>(di + duration<Rep, ratio<1, 1000000000000000>>{f});
+        case 16:
+            return round_i<D>(di + duration<Rep, ratio<1, 10000000000000000>>{f});
+        case 17:
+            return round_i<D>(di + duration<Rep, ratio<1, 100000000000000000>>{f});
+        case 18:
+            return round_i<D>(di + duration<Rep, ratio<1, 1000000000000000000>>{f});
+        }
+    }
+    is.setstate(std::ios::failbit);
+    return Duration{};
 }
 
 template <class T, class CharT, class Traits>
@@ -6646,7 +6806,6 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
         using detail::read;
         using detail::rs;
         using detail::ru;
-        using detail::rld;
         using detail::checked_set;
         for (; *fmt != CharT{} && !is.fail(); ++fmt)
         {
@@ -6797,16 +6956,12 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                         read(is, ru{td, 1, 2});
                         checked_set(d, td, not_a_day, is);
                         ws(is);
-                        using dfs = detail::decimal_format_seconds<Duration>;
-                        CONSTDATA auto w = Duration::period::den == 1 ? 2 : 3 + dfs::width;
                         int tH;
                         int tM;
-                        long double S{};
-                        read(is, ru{tH, 1, 2}, CharT{':'}, ru{tM, 1, 2},
-                                               CharT{':'}, rld{S, 1, w});
+                        read(is, ru{tH, 1, 2}, CharT{':'}, ru{tM, 1, 2}, CharT{':'});
                         checked_set(H, tH, not_a_hour, is);
                         checked_set(M, tM, not_a_minute, is);
-                        checked_set(s, round_i<Duration>(duration<long double>{S}),
+                        checked_set(s, detail::read_seconds<Duration>(is, 1),
                                     not_a_second, is);
                         ws(is);
                         int tY = not_a_year;
@@ -6879,16 +7034,12 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                         is.setstate(err);
 #else
                         // "%T"
-                        using dfs = detail::decimal_format_seconds<Duration>;
-                        CONSTDATA auto w = Duration::period::den == 1 ? 2 : 3 + dfs::width;
                         int tH = not_a_hour;
                         int tM = not_a_minute;
-                        long double S{};
-                        read(is, ru{tH, 1, 2}, CharT{':'}, ru{tM, 1, 2},
-                                               CharT{':'}, rld{S, 1, w});
+                        read(is, ru{tH, 1, 2}, CharT{':'}, ru{tM, 1, 2}, CharT{':'});
                         checked_set(H, tH, not_a_hour, is);
                         checked_set(M, tM, not_a_minute, is);
-                        checked_set(s, round_i<Duration>(duration<long double>{S}),
+                        checked_set(s, detail::read_seconds<Duration>(is, 1),
                                     not_a_second, is);
 #endif
                     }
@@ -7158,16 +7309,16 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                     {
                         // %n matches a single white space character
                         // %t matches 0 or 1 white space characters
-                        auto ic = is.peek();
+                        // peek() would set failbit if eofbit is already set
+                        auto ic = is.good() ? is.peek() : Traits::eof();
                         if (Traits::eq_int_type(ic, Traits::eof()))
                         {
                             ios::iostate err = ios::eofbit;
                             if (*fmt == 'n')
                                 err |= ios::failbit;
                             is.setstate(err);
-                            break;
                         }
-                        if (isspace(ic))
+                        else if (isspace(Traits::to_char_type(ic), is.getloc()))
                         {
                             (void)is.get();
                         }
@@ -7190,18 +7341,21 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                     {
                         int tp = not_a_ampm;
 #if !ONLY_C_LOCALE
-                        tm = std::tm{};
-                        tm.tm_isdst = -1;
-                        tm.tm_hour = 1;
-                        ios::iostate err = ios::goodbit;
-                        f.get(is, nullptr, is, err, &tm, command, fmt+1);
-                        is.setstate(err);
-                        if (tm.tm_hour == 1)
-                            tp = 0;
-                        else if (tm.tm_hour == 13)
-                            tp = 1;
+                        const auto& time_put_f = std::use_facet<std::time_put<CharT>>(is.getloc());
+                        std::tm tm_am{}; tm_am.tm_hour = 1;
+                        std::tm tm_pm{}; tm_pm.tm_hour = 13;
+                        std::basic_ostringstream<CharT, Traits> am_os, pm_os;
+                        am_os.imbue(is.getloc());
+                        pm_os.imbue(is.getloc());
+                        const CharT p_fmt[] = {'%', 'p'};
+                        time_put_f.put(am_os, am_os, ' ', &tm_am, p_fmt, p_fmt + 2);
+                        time_put_f.put(pm_os, pm_os, ' ', &tm_pm, p_fmt, p_fmt + 2);
+                        std::basic_string<CharT, Traits, Alloc> am_pm[2] = {am_os.str(), pm_os.str()};
+                        auto i = detail::scan_keyword(is, am_pm, am_pm + 2) - am_pm;
+                        if (i < 2)
+                            tp = static_cast<decltype(tp)>(i);
                         else
-                            is.setstate(err);
+                            is.setstate(ios::failbit);
 #else
                         auto nm = detail::ampm_names();
                         auto i = detail::scan_keyword(is, nm.first, nm.second) - nm.first;
@@ -7237,16 +7391,12 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                         is.setstate(err);
 #else
                         // "%I:%M:%S %p"
-                        using dfs = detail::decimal_format_seconds<Duration>;
-                        CONSTDATA auto w = Duration::period::den == 1 ? 2 : 3 + dfs::width;
-                        long double S{};
                         int tI = not_a_hour_12_value;
                         int tM = not_a_minute;
-                        read(is, ru{tI, 1, 2}, CharT{':'}, ru{tM, 1, 2},
-                                               CharT{':'}, rld{S, 1, w});
+                        read(is, ru{tI, 1, 2}, CharT{':'}, ru{tM, 1, 2}, CharT{':'});
                         checked_set(I, tI, not_a_hour_12_value, is);
                         checked_set(M, tM, not_a_minute, is);
-                        checked_set(s, round_i<Duration>(duration<long double>{S}),
+                        checked_set(s, detail::read_seconds<Duration>(is, 1),
                                     not_a_second, is);
                         ws(is);
                         auto nm = detail::ampm_names();
@@ -7293,11 +7443,7 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                    if (modified != CharT{'E'})
 #endif
                     {
-                        using dfs = detail::decimal_format_seconds<Duration>;
-                        CONSTDATA auto w = Duration::period::den == 1 ? 2 : 3 + dfs::width;
-                        long double S{};
-                        read(is, rld{S, 1, width == -1 ? w : static_cast<unsigned>(width)});
-                        checked_set(s, round_i<Duration>(duration<long double>{S}),
+                        checked_set(s, detail::read_seconds<Duration>(is, 1, width),
                                     not_a_second, is);
                     }
 #if !ONLY_C_LOCALE
@@ -7325,16 +7471,12 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                 {
                     if (modified == CharT{})
                     {
-                        using dfs = detail::decimal_format_seconds<Duration>;
-                        CONSTDATA auto w = Duration::period::den == 1 ? 2 : 3 + dfs::width;
                         int tH = not_a_hour;
                         int tM = not_a_minute;
-                        long double S{};
-                        read(is, ru{tH, 1, 2}, CharT{':'}, ru{tM, 1, 2},
-                                               CharT{':'}, rld{S, 1, w});
+                        read(is, ru{tH, 1, 2}, CharT{':'}, ru{tM, 1, 2}, CharT{':'});
                         checked_set(H, tH, not_a_hour, is);
                         checked_set(M, tM, not_a_minute, is);
-                        checked_set(s, round_i<Duration>(duration<long double>{S}),
+                        checked_set(s, detail::read_seconds<Duration>(is, 1),
                                     not_a_second, is);
                     }
                     else
@@ -7538,7 +7680,7 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                     auto ic = is.peek();
                     if (!Traits::eq_int_type(ic, Traits::eof()))
                     {
-                        auto c = static_cast<char>(Traits::to_char_type(ic));
+                        auto c = Traits::to_char_type(ic);
                         if (c == '-')
                         {
                             neg = true;
@@ -7557,12 +7699,17 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                             ic = is.peek();
                             if (!Traits::eq_int_type(ic, Traits::eof()))
                             {
-                                auto c = static_cast<char>(Traits::to_char_type(ic));
+                                auto c = Traits::to_char_type(ic);
                                 if ('0' <= c && c <= '9')
                                 {
                                     read(is, ru{tM, 2, 2});
                                     if (!is.fail())
-                                        toff += minutes{tM};
+                                    {
+                                        if (tM > 59)
+                                            is.setstate(ios::failbit);
+                                        else
+                                            toff += minutes{tM};
+                                    }
                                 }
                             }
                         }
@@ -7577,13 +7724,18 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                             ic = is.peek();
                             if (!Traits::eq_int_type(ic, Traits::eof()))
                             {
-                                auto c = static_cast<char>(Traits::to_char_type(ic));
+                                auto c = Traits::to_char_type(ic);
                                 if (c == ':')
                                 {
                                     (void)is.get();
                                     read(is, ru{tM, 2, 2});
                                     if (!is.fail())
-                                        toff += minutes{tM};
+                                    {
+                                        if (tM > 59)
+                                            is.setstate(ios::failbit);
+                                        else
+                                            toff += minutes{tM};
+                                    }
                                 }
                             }
                         }
@@ -7640,8 +7792,14 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                     if (width == -1 && modified == CharT{} && '0' <= *fmt && *fmt <= '9')
                     {
                         width = static_cast<char>(*fmt) - '0';
-                        while ('0' <= fmt[1] && fmt[1] <= '9')
+                        if ('0' <= fmt[1] && fmt[1] <= '9')
+                        {
                             width = 10*width + static_cast<char>(*++fmt) - '0';
+                            if ('0' <= fmt[1] && fmt[1] <= '9')
+                            {
+                                is.setstate(ios::failbit);
+                            }
+                        }
                     }
                     else
                     {
@@ -7656,7 +7814,7 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                 }
                 else  // !command
                 {
-                    if (isspace(static_cast<unsigned char>(*fmt)))
+                    if (isspace(*fmt, is.getloc()))
                     {
                         // space matches 0 or more white space characters
                         if (is.good())
@@ -7694,7 +7852,7 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                     }
                     else
                     {
-                        C = (Y >= 0 ? Y : Y-100) / 100;
+                        C = (Y >= 0 ? Y : Y-99) / 100;
                     }
                 }
                 int tY;
@@ -7722,7 +7880,7 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                     }
                     else
                     {
-                        C = (G >= 0 ? G : G-100) / 100;
+                        C = (G >= 0 ? G : G-99) / 100;
                     }
                 }
                 int tG;
@@ -7742,6 +7900,9 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                 year_month_day ymd_trial = sys_days(year{G-1}/December/Thursday[last]) +
                                            (Monday-Thursday) + weeks{V-1} +
                                            (weekday{static_cast<unsigned>(wd)}-Monday);
+                if (V < 1 || sys_days(ymd_trial) >=
+                        sys_days(year{G}/December/Thursday[last]) + (Monday-Thursday))
+                    goto broken;
                 if (Y == not_a_year)
                     Y = static_cast<int>(ymd_trial.year());
                 else if (year{Y} != ymd_trial.year())
@@ -7793,6 +7954,8 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
             if (j != not_a_doy && Y != not_a_year)
             {
                 auto ymd_trial = year_month_day{local_days(year{Y}/1/1) + days{j-1}};
+                if (year{Y} != ymd_trial.year())
+                    goto broken;
                 if (m == not_a_month)
                     m = static_cast<int>(static_cast<unsigned>(ymd_trial.month()));
                 else if (month(static_cast<unsigned>(m)) != ymd_trial.month())
@@ -7878,7 +8041,7 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                             if (H != 0 && H != 12)
                                 goto broken;
                         }
-                        else if (!(I == H || I == H+12))
+                        else if (!(I == H || I+12 == H))
                         {
                             goto broken;
                         }
@@ -7887,6 +8050,8 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt,
                         goto broken;
                 }
             }
+            else if (p != not_a_ampm && 0 <= H && H < 24 && H/12 != p)
+                goto broken;
             if (H != not_a_hour)
             {
                 fds.has_tod = true;
@@ -7994,10 +8159,11 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt, year_month&
     using CT = std::chrono::seconds;
     fields<CT> fds{};
     date::from_stream(is, fmt, fds, abbrev, offset);
-    if (!fds.ymd.month().ok())
+    auto trial_ym = fds.ymd.year()/fds.ymd.month();
+    if (!trial_ym.ok())
         is.setstate(std::ios::failbit);
     if (!is.fail())
-        ym = fds.ymd.year()/fds.ymd.month();
+        ym = trial_ym;
     return is;
 }
 
@@ -8010,10 +8176,11 @@ from_stream(std::basic_istream<CharT, Traits>& is, const CharT* fmt, month_day& 
     using CT = std::chrono::seconds;
     fields<CT> fds{};
     date::from_stream(is, fmt, fds, abbrev, offset);
-    if (!fds.ymd.month().ok() || !fds.ymd.day().ok())
+    auto trial_md = fds.ymd.month()/fds.ymd.day();
+    if (!trial_md.ok())
         is.setstate(std::ios::failbit);
     if (!is.fail())
-        md = fds.ymd.month()/fds.ymd.day();
+        md = trial_md;
     return is;
 }
 
@@ -8140,11 +8307,7 @@ public:
 #endif  // HAS_STRING_VIEW
 };
 
-// WZ Modified: C++20 check is added here since some std library implementations
-// contain https://en.cppreference.com/cpp/chrono/system_clock/from_stream
-// as part of their std::chrono implementation and cause ambiguity during
-// `from_stream` name resolution.
-#if defined(_MSC_VER) || __cplusplus >= 202002L
+#ifdef _MSC_VER
 
 template <class Parsable, class CharT, class Traits, class Alloc>
 std::basic_istream<CharT, Traits>&
@@ -8263,7 +8426,7 @@ template <class Parsable, class CharT, class Traits, class Alloc>
 inline
 auto
 parse(const std::basic_string<CharT, Traits, Alloc>& format, Parsable& tp)
-    -> decltype(from_stream(std::declval<std::basic_istream<CharT, Traits>&>(),
+    -> decltype(date::from_stream(std::declval<std::basic_istream<CharT, Traits>&>(),
                             format.c_str(), tp),
                 parse_manip<Parsable, CharT, Traits, Alloc>{format, tp})
 {
@@ -8275,7 +8438,7 @@ inline
 auto
 parse(const std::basic_string<CharT, Traits, Alloc>& format, Parsable& tp,
       std::basic_string<CharT, Traits, Alloc>& abbrev)
-    -> decltype(from_stream(std::declval<std::basic_istream<CharT, Traits>&>(),
+    -> decltype(date::from_stream(std::declval<std::basic_istream<CharT, Traits>&>(),
                             format.c_str(), tp, &abbrev),
                 parse_manip<Parsable, CharT, Traits, Alloc>{format, tp, &abbrev})
 {
@@ -8287,7 +8450,7 @@ inline
 auto
 parse(const std::basic_string<CharT, Traits, Alloc>& format, Parsable& tp,
       std::chrono::minutes& offset)
-    -> decltype(from_stream(std::declval<std::basic_istream<CharT, Traits>&>(),
+    -> decltype(date::from_stream(std::declval<std::basic_istream<CharT, Traits>&>(),
                             format.c_str(), tp,
                             std::declval<std::basic_string<CharT, Traits, Alloc>*>(),
                             &offset),
@@ -8301,7 +8464,7 @@ inline
 auto
 parse(const std::basic_string<CharT, Traits, Alloc>& format, Parsable& tp,
       std::basic_string<CharT, Traits, Alloc>& abbrev, std::chrono::minutes& offset)
-    -> decltype(from_stream(std::declval<std::basic_istream<CharT, Traits>&>(),
+    -> decltype(date::from_stream(std::declval<std::basic_istream<CharT, Traits>&>(),
                             format.c_str(), tp, &abbrev, &offset),
                 parse_manip<Parsable, CharT, Traits, Alloc>{format, tp, &abbrev, &offset})
 {
@@ -8314,7 +8477,7 @@ template <class Parsable, class CharT>
 inline
 auto
 parse(const CharT* format, Parsable& tp)
-    -> decltype(from_stream(std::declval<std::basic_istream<CharT>&>(), format, tp),
+    -> decltype(date::from_stream(std::declval<std::basic_istream<CharT>&>(), format, tp),
                 parse_manip<Parsable, CharT>{format, tp})
 {
     return {format, tp};
@@ -8324,7 +8487,7 @@ template <class Parsable, class CharT, class Traits, class Alloc>
 inline
 auto
 parse(const CharT* format, Parsable& tp, std::basic_string<CharT, Traits, Alloc>& abbrev)
-    -> decltype(from_stream(std::declval<std::basic_istream<CharT, Traits>&>(), format,
+    -> decltype(date::from_stream(std::declval<std::basic_istream<CharT, Traits>&>(), format,
                             tp, &abbrev),
                 parse_manip<Parsable, CharT, Traits, Alloc>{format, tp, &abbrev})
 {
@@ -8335,7 +8498,7 @@ template <class Parsable, class CharT>
 inline
 auto
 parse(const CharT* format, Parsable& tp, std::chrono::minutes& offset)
-    -> decltype(from_stream(std::declval<std::basic_istream<CharT>&>(), format,
+    -> decltype(date::from_stream(std::declval<std::basic_istream<CharT>&>(), format,
                             tp, std::declval<std::basic_string<CharT>*>(), &offset),
                 parse_manip<Parsable, CharT>{format, tp, nullptr, &offset})
 {
@@ -8347,7 +8510,7 @@ inline
 auto
 parse(const CharT* format, Parsable& tp,
       std::basic_string<CharT, Traits, Alloc>& abbrev, std::chrono::minutes& offset)
-    -> decltype(from_stream(std::declval<std::basic_istream<CharT, Traits>&>(), format,
+    -> decltype(date::from_stream(std::declval<std::basic_istream<CharT, Traits>&>(), format,
                             tp, &abbrev, &offset),
                 parse_manip<Parsable, CharT, Traits, Alloc>{format, tp, &abbrev, &offset})
 {
@@ -8378,4 +8541,4 @@ operator<<(std::basic_ostream<CharT, Traits>& os,
 # pragma GCC diagnostic pop
 #endif
 
-#endif  // DATE_H
+#endif  // HOWARD_HINNANT_DATE_H
