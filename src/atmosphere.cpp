@@ -136,6 +136,7 @@ static std::vector<LoosePuff> s_loosePuffs;
 static constexpr int CLOUD_TILES = 64;
 static std::array<float, CLOUD_TILES * CLOUD_TILES> s_clouds;
 static std::vector<SmokeTrails::Flight> s_flights;
+static std::vector<HotSpot> s_hotSpots;
 static bool s_inUse = false;       ///< something reads the air
 
 /// The part of the grid around the view
@@ -170,7 +171,7 @@ static constexpr float SHELL_CORE = 8.f;
 static constexpr float VTOL_CORE = 45.f;
 /// How much wider smoke gets for each unit that stirred air carries it. It thins accordingly.
 static constexpr float SPREAD_PER_PUSH = 0.5f;
-/// Smaller explosions (ex. of bullets) don't tear trails
+/// Smaller explosions (ex. of bullets) neither tear trails nor melt snow
 static constexpr float MIN_EXPLOSION_SIZE = 30.f;
 /// The energy of a hit is its damage. Hits with less than this (ex. machine guns) throw nothing up,
 /// and heavier ones approach a force of 1.
@@ -182,6 +183,14 @@ static constexpr float IMPACT_THROUGH_OBJECT = 0.5f;
 static constexpr float SMOKING_FORCE = 0.2f;
 /// Nothing more is thrown up where clouds are this thick
 static constexpr float MOST_CLOUDS = 0.4f;
+/// How far explosions and fires melt snow, relative to their size
+static constexpr float EXPLOSION_HEAT = 1.6f;
+static constexpr float EXPLOSION_MAX_HEAT = 350.f;
+static constexpr float FIRE_HEAT = 1.3f;
+static constexpr uint32_t EXPLOSION_HEAT_TIME = 250;
+/// Until snow that they have melted would have reached the ground
+static constexpr uint32_t HEAT_KEPT_TIME = 5000;
+static constexpr size_t MAX_HOT_SPOTS = 64;
 /// Explosions don't make the haze denser than this
 static constexpr float EXPLOSIONS_MOST_HAZE = 0.45f;
 
@@ -313,6 +322,47 @@ static void addHaze(glm::vec2 position, float radiusTiles, HazeField::Tile amoun
 	{
 		s_haze.add(position / static_cast<float>(TILE_UNITS), radiusTiles, amount, most);
 	}
+}
+
+static void addHotSpot(const HotSpot &spot)
+{
+	if (s_hotSpots.size() >= MAX_HOT_SPOTS)
+	{
+		s_hotSpots.erase(s_hotSpots.begin());
+	}
+	s_hotSpots.push_back(spot);
+}
+
+static bool weatherFalls()
+{
+	return weatherEnhanced() && weatherActive();
+}
+
+/// Fires next to each other count as one
+static void noteFire(const glm::vec3 &position, float amount)
+{
+	if (!weatherFalls())
+	{
+		return;
+	}
+	const float radius = amount * TILE_UNITS * FIRE_HEAT;
+	for (HotSpot &spot : s_hotSpots)
+	{
+		if (spot.burning && glm::distance(spot.position, position) < std::max(spot.radius, radius) * 0.4f)
+		{
+			spot.end = graphicsTime;
+			spot.radius = std::max(spot.radius, radius);
+			return;
+		}
+	}
+	addHotSpot({position, radius, graphicsTime, graphicsTime, true});
+}
+
+static void removeColdSpots()
+{
+	s_hotSpots.erase(std::remove_if(s_hotSpots.begin(), s_hotSpots.end(), [](const HotSpot &spot) {
+		return graphicsTime > spot.end + HEAT_KEPT_TIME;
+	}), s_hotSpots.end());
 }
 
 static void addLoosePuff(const LoosePuff &puff)
@@ -746,6 +796,11 @@ static void stirWithExplosions()
 		}
 		throwUp(explosion);
 		tearTrails(explosion);
+		if (explosion.size >= MIN_EXPLOSION_SIZE)
+		{
+			addHotSpot({glm::vec3(explosion.position.x, explosion.height, explosion.position.y), std::min(explosion.size * EXPLOSION_HEAT, EXPLOSION_MAX_HEAT),
+				explosion.time, explosion.time + EXPLOSION_HEAT_TIME, false});
+		}
 		if (explosion.size > 0.f)
 		{
 			s_grid.addBlast(explosion.position, std::min(explosion.size * BLAST_RADIUS, BLAST_MAX_RADIUS), std::min(explosion.size * BLAST_SPEED, BLAST_MAX_SPEED));
@@ -799,6 +854,7 @@ void reset()
 	s_trails.clear();
 	s_haze.clear();
 	s_loosePuffs.clear();
+	s_hotSpots.clear();
 }
 
 uint32_t resolutionDivisor(uint32_t sceneHeight)
@@ -827,8 +883,7 @@ void update()
 		s_haze.resize(gameWorld.map.width, gameWorld.map.height);
 	}
 
-	const bool weatherFalls = weatherEnhanced() && weatherActive();
-	if (!weatherFalls && !atmosphere_pass::active())
+	if (!weatherFalls() && !atmosphere_pass::active())
 	{
 		if (s_inUse)
 		{
@@ -851,6 +906,7 @@ void update()
 			stirWithProjectiles(s_airAge);
 			stirWithDroids(s_airAge);
 			flyThroughTrails();
+			removeColdSpots();
 			stirWithExplosions();
 			s_grid.update(s_airAge, viewArea());
 			s_airAge = 0.f;
@@ -869,7 +925,7 @@ void update()
 		updateTrails(seconds);
 	}
 	// Only weather and haze read the texture. If possible, update it in a frame that doesn't also update the grid.
-	const bool windIsRead = weatherFalls || (atmosphere_pass::active() && s_haze.any());
+	const bool windIsRead = weatherFalls() || (atmosphere_pass::active() && s_haze.any());
 	if (windIsRead && (!airMovedOn || seconds >= AIR_STEP_SECONDS))
 	{
 		updateWindTexture();
@@ -972,11 +1028,17 @@ void noteBurning(const Vector3f &position, float amount)
 {
 	const glm::vec2 place(position.x, position.z);
 	MAPTILE *psTile = tileAt(place);
-	if (!atmosphere_pass::active() || psTile == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(psTile))
+	if (psTile == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(psTile))
 	{
 		return;
 	}
+	noteFire(position, amount);
 	addHaze(place, 1.8f, {0.02f * amount * graphicsTimeAdjustedIncrement(1.f), 0.f});
+}
+
+const std::vector<HotSpot> &hotSpots()
+{
+	return s_hotSpots;
 }
 
 WindTexture windTexture()

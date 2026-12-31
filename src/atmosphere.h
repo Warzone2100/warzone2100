@@ -38,6 +38,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <vector>
 
 class HazeField;
 class SmokeTrails;
@@ -90,6 +91,18 @@ void addLoosePuffs();
 
 /// Reports that something burns at `position` during this frame. `amount` is about 1 for a burning tile.
 void noteBurning(const Vector3f &position, float amount);
+
+/// Something that melts snow, or briefly keeps rain away
+struct HotSpot
+{
+	glm::vec3 position;     ///< x, height, y in map coordinates
+	float radius;
+	uint32_t start;         ///< in graphicsTime
+	uint32_t end;
+	bool burning;           ///< a fire, not an explosion
+};
+/// Those of the last few seconds
+const std::vector<HotSpot> &hotSpots();
 
 /// The air around the view as a texture
 struct WindTexture

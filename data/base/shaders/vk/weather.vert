@@ -43,6 +43,19 @@ float weatherRand(uint key)
 	return float(weatherHash(key) & 0xffffffu) / 16777216.0;
 }
 
+// The share of a drop at `at` that has melted, because it fell through something hot. `falling` is its velocity.
+float weatherMelted(vec3 at, vec3 falling, float resistance)
+{
+	float nearest = 0.0;
+	for (int i = 0; i < WEATHER_HOT_SPOTS && hotSpots[i].w > 0.0; ++i)
+	{
+		// How long ago the drop was closest to it, while it was hot
+		float ago = clamp(dot(at - hotSpots[i].xyz, falling) / dot(falling, falling), hotTimes[i].y, hotTimes[i].x);
+		nearest = max(nearest, 1.0 - distance(at - falling * ago, hotSpots[i].xyz) / hotSpots[i].w);
+	}
+	return smoothstep(0.3 * resistance, 0.3 * resistance + 0.25, nearest);
+}
+
 void main()
 {
 	uint i = uint(INSTANCE_ID);
@@ -82,6 +95,7 @@ void main()
 		p.z += shape.w * cos(boxSize.w * rate * 0.83 + phase * 1.7);
 	}
 
+	vec3 unstirred = p;
 	// Air that objects have stirred moves drops near the ground
 	vec4 air = (textureLod(windTexture, (vec2(p.x, -p.z) - windWindow.xy) * windWindow.zw, 0.0) * 255.0 - 128.0) / 127.0;
 	vec2 shift = air.ba * wind.x + air.rg * wind.y;
@@ -110,7 +124,8 @@ void main()
 
 	// Pixels per world unit at the drop's depth
 	float pixelsPerUnit = projectionMatrix[1][1] * 0.5 * viewport.y / headClip.w;
-	float halfWidth = 0.5 * shape.x * pixelsPerUnit;
+	vec3 falling = velocity.xyz * (speedClass.y / -velocity.y);
+	float halfWidth = 0.5 * shape.x * pixelsPerUnit * (1.0 - weatherMelted(unstirred, falling, weatherRand(key + 4u)));
 	float drawnHalfWidth = max(halfWidth, 0.5 * shape.y);
 	dropAlpha = shape.z * fade * halfWidth / drawnHalfWidth;
 	vec2 toClip = 2.0 / viewport.xy;

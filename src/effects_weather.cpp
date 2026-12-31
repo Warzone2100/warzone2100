@@ -62,6 +62,7 @@ static constexpr float TOP_FADE = 150.f;       // drops fade in over this distan
 static constexpr float CELL_SIZE = 512.f;      // only the cells in view are drawn
 static constexpr float DRIFT_LIMIT = 4096.f;   // farthest the wind carries a drop as it falls
 static constexpr float WIND_FADE_HEIGHT = 700.f; // stirred air moves drops below this height above the ground
+static constexpr float HEAT_SPREAD_SECONDS = 0.15f;
 static constexpr uint32_t PASS_WRAP = 1u << 16;
 static const char *DATA_FOLDER = "particles";
 
@@ -410,6 +411,51 @@ static size_t findCells(const WeatherKind& kind, const glm::mat4& viewProjection
 	return count;
 }
 
+/// Lists the hot spots that keep the most drops away
+static void findHotSpots(const WeatherKind& kind, bool snow, gfx_api::constant_buffer_type<SHADER_WEATHER>& c)
+{
+	struct Found
+	{
+		glm::vec4 place;
+		glm::vec4 times;
+		float weight;
+	};
+	static std::vector<Found> found;
+	found.clear();
+	const float slowest = kind.fallSpeed * speedScale(kind, 0);
+	for (const atmosphere::HotSpot& spot : atmosphere::hotSpots())
+	{
+		if (spot.start > graphicsTime || (spot.burning && !snow))
+		{
+			continue;
+		}
+		const float sinceStart = static_cast<float>(graphicsTime - spot.start) / 1000.f;
+		const float sinceEnd = (graphicsTime > spot.end) ? static_cast<float>(graphicsTime - spot.end) / 1000.f : 0.f;
+		// It spreads quickly. Rain is harder to keep away.
+		const float radius = spot.radius * std::min(sinceStart / HEAT_SPREAD_SECONDS, 1.f) * (snow ? 1.f : 0.6f);
+		// What fell through it leaves a gap that reaches the ground after a while
+		const float left = 1.f - sinceEnd * slowest / (2.f * spot.radius);
+		if (left > 0.f && radius > 0.f)
+		{
+			found.push_back({glm::vec4(spot.position.x, spot.position.y, -spot.position.z, radius), glm::vec4(sinceStart, sinceEnd, 0.f, 0.f), radius * left});
+		}
+	}
+	const size_t most = std::size(c.hotSpots);
+	std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.weight > b.weight; });
+	// Those that are about to be left out shrink, so that drops don't suddenly return
+	const float leftOut = (found.size() > most) ? found[most].weight : 0.f;
+	for (size_t i = 0; i < most; ++i)
+	{
+		c.hotSpots[i] = glm::vec4(0.f);
+		if (i < found.size())
+		{
+			c.hotSpots[i] = found[i].place;
+			c.hotSpots[i].w *= std::min(4.f * (1.f - leftOut / found[i].weight), 1.f);
+			c.hotTimes[i] = found[i].times;
+		}
+	}
+}
+
 void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewMatrix, const glm::uvec2& viewportSize)
 {
 	WeatherState& s = weatherState();
@@ -463,6 +509,7 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 	const float sinceStart = s.skipRamp ? 1000.f : std::min(static_cast<float>(graphicsTime - s.startTime) / 1000.f, 1000.f);
 	const float sinceStop = s.stopping ? static_cast<float>(graphicsTime - s.stopTime) / 1000.f : -1.f;
 	c.timing = glm::vec4(sinceStart, sinceStop, kind.rampSeconds, TOP_FADE);
+	findHotSpots(kind, snow, c);
 	c.windWindow = wind.window;
 	c.wind = glm::vec4(wind.maxShift, wind.maxSpeed * wind.age, WIND_FADE_HEIGHT,
 		static_cast<float>(map_Height(gameWorld.map, static_cast<int>(center.x), static_cast<int>(center.y))));

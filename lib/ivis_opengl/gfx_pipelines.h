@@ -1797,6 +1797,10 @@ namespace gfx_api
 		/// x = the longest shift the wind texture can hold, y = distance its fastest air moved since it was written,
 		/// z = height above the ground where it has no more effect, w = height of the ground in the middle of the view
 		glm::vec4 wind;
+		/// Hot places that melt drops: xyz = center (drawn coordinates), w = radius (0 after the last one)
+		glm::vec4 hotSpots[16];
+		/// x = seconds since it got hot, y = since it cooled down
+		glm::vec4 hotTimes[16];
 		/// The light grid (LightGrid::area() and cellSize())
 		glm::ivec4 lightGridArea;
 		int lightGridCellSize;

@@ -1,6 +1,7 @@
 // Weather constants (must match gfx_api::constant_buffer_type<SHADER_WEATHER>)
 
 #define WEATHER_CELLS 1024
+#define WEATHER_HOT_SPOTS 16
 
 layout(std140, set = 0, binding = 0) uniform cbuffer {
 	mat4 projectionMatrix;
@@ -23,6 +24,8 @@ layout(std140, set = 0, binding = 0) uniform cbuffer {
 	vec4 windWindow;  // the wind texture: xy = its origin (map x, y), zw = 1 / its size
 	vec4 wind;        // x = longest shift the wind texture can hold, y = distance its fastest air moved since it was written,
 	                  // z = height above the ground where it has no more effect, w = height of the ground
+	vec4 hotSpots[WEATHER_HOT_SPOTS]; // xyz = center (drawn coordinates), w = radius (0 after the last one)
+	vec4 hotTimes[WEATHER_HOT_SPOTS]; // x = seconds since it got hot, y = since it cooled down
 #include "../smoke_light_grid.glsl"
 	ivec4 cells[WEATHER_CELLS / 4]; // the cells in view (row * columns + column)
 };
