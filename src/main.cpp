@@ -104,6 +104,7 @@
 #include "multiplay.h"
 #include "multistat.h"
 #include "perfcounters.h"
+#include "passtimings.h"
 #include "cameratrace.h"
 #include "ordersource.h"
 #include "notifications.h"
@@ -2116,6 +2117,7 @@ void mainShutdown()
 	wzCmdInterfaceShutdown();
 	perf::close();
 	camtrace::close();
+	passtimings::close();
 	setSyncCrcTraceFile("");
 	cleanupOldLogFiles();
 	hashRequestShutdown();

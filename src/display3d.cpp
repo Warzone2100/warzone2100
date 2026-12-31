@@ -110,6 +110,7 @@
 #include "game_world.h"
 #include "corridor_map.h"
 #include "perfcounters.h"
+#include "passtimings.h"
 #include "cameratrace.h"
 #include "lightbench.h"
 #include "hud/hudconnection.h"
@@ -1233,6 +1234,7 @@ void draw3DScene()
 
 	camtrace::markStage(camtrace::Stage::SceneEnd);
 	perf::endOfFrame();
+	passtimings::endOfFrame();
 }
 
 
