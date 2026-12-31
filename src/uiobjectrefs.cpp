@@ -56,6 +56,7 @@ void visitUiObjectRefs(const UiObjectRefVisitor &visit)
 	display3dVisitUiObjectRefs(visit);
 	displayVisitUiObjectRefs(visit);
 	selectionVisitUiObjectRefs(visit);
+	objectPickVisitUiObjectRefs(visit);
 }
 
 void uiObjectFreed(const BASE_OBJECT *psObj)
