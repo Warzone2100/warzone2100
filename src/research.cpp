@@ -2122,12 +2122,11 @@ static void switchComponent(DROID *psDroid, UDWORD oldType, UDWORD oldCompInc,
 		}
 		break;
 	case COMP_WEAPON:
-		// Can only be one weapon now
-		if (psDroid->asWeaps[0].nStat > 0)
+		for (int inc = 0; inc < psDroid->numWeaps; ++inc)
 		{
-			if (psDroid->asWeaps[0].nStat == oldCompInc)
+			if (psDroid->asWeaps[inc].nStat > 0 && psDroid->asWeaps[inc].nStat == oldCompInc)
 			{
-				psDroid->asWeaps[0].nStat = newCompInc;
+				psDroid->asWeaps[inc].nStat = newCompInc;
 			}
 		}
 		break;
