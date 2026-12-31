@@ -30,6 +30,7 @@
 
 #include "atmosphere.h"
 #include "atmosphere_pass.h"
+#include "smoketrails.h"
 #include "windgrid.h"
 
 #include "effects_weather.h"
@@ -37,6 +38,7 @@
 #include "display3d.h"
 #include "droid.h"
 #include "game_world.h"
+#include "lighting.h"
 #include "map.h"
 #include "perfcounters.h"
 #include "projectile.h"
@@ -79,6 +81,9 @@ static constexpr float GROUND_WAKE_FORWARD = 0.4f;
 static constexpr float GROUND_WAKE_SIDE = 0.35f;
 static constexpr float GROUND_WAKE_MIN_SPEED = 20.f;
 
+static constexpr SmokeTrailStyle ROCKET_TRAIL = {1.7f, 0.085f, 6.f, 40.f, 0.88f, 1.f};
+static constexpr SmokeTrailStyle SHELL_TRAIL = {0.9f, 0.06f, 4.f, 19.f, 0.5f, 0.f};
+
 struct Explosion
 {
 	glm::vec2 position;
@@ -89,6 +94,7 @@ struct Explosion
 static WindGrid s_grid;
 static glm::ivec2 s_worldSize(0);
 static std::vector<Explosion> s_explosions;
+static SmokeTrails s_trails;
 static bool s_inUse = false;       ///< something reads the air
 
 /// The part of the grid around the view
@@ -108,13 +114,34 @@ static constexpr float BLAST_RADIUS = 1.5f;
 static constexpr float BLAST_MAX_RADIUS = 500.f;
 static constexpr float BLAST_SPEED = 1.5f;
 static constexpr float BLAST_MAX_SPEED = 280.f;
+/// The share of the air's speed that moves trails. It's low because the grid doesn't know how high the air moves.
+static constexpr float AIR_PUSHES_TRAILS = 0.15f;
 /// How much wider smoke gets for each unit that stirred air carries it. It thins accordingly.
 static constexpr float SPREAD_PER_PUSH = 0.5f;
+
+static MAPTILE *tileAt(glm::vec2 position)
+{
+	const int x = map_coord(static_cast<int>(position.x));
+	const int y = map_coord(static_cast<int>(position.y));
+	return tileOnMap(gameWorld.map, x, y) ? mapTile(gameWorld.map, x, y) : nullptr;
+}
+
+static float groundHeight(glm::vec2 position)
+{
+	return static_cast<float>(map_Height(gameWorld.map, static_cast<int>(position.x), static_cast<int>(position.y)));
+}
 
 /// The share of the air's movement that is left at `height` above the ground
 static float airShare(float height)
 {
 	return 1.f - glm::smoothstep(AIR_FADE_START, AIR_FADE_END, height);
+}
+
+/// The air's velocity at `position` (x, height, y in map coordinates), `height` above the ground
+static glm::vec2 airAt(const glm::vec3 &position, float height)
+{
+	const glm::vec2 velocity = s_grid.at(glm::vec2(position.x, position.z)).velocity;
+	return velocity * airShare(height);
 }
 
 void spreadByAir(float pushed, float &radius, float &thickness)
@@ -191,6 +218,76 @@ static void stirWithProjectiles(float seconds)
 		}
 		const Position from = interpolateObjectSpacetime(psProj, std::max(before, psProj->prevSpacetime.time)).pos;
 		stirWake(*wake, groundPosition(from), groundPosition(to), seconds, strength);
+	}
+}
+
+/// Null if the weapon's projectiles leave no trail
+static const SmokeTrailStyle *trailStyle(const WEAPON_STATS *psStats)
+{
+	switch (psStats->weaponSubClass)
+	{
+	case WSC_ROCKET:
+	case WSC_MISSILE:
+	case WSC_SLOWROCKET:
+	case WSC_SLOWMISSILE:
+		return &ROCKET_TRAIL;
+	case WSC_FLAME:
+	case WSC_COMMAND:
+	case WSC_ELECTRONIC:
+	case WSC_EMP:
+		return nullptr;
+	default:
+		return proj_Direct(psStats) ? nullptr : &SHELL_TRAIL;
+	}
+}
+
+/// The sine of the sun's elevation, with a minimum so that shadows end
+static float sunSteepness()
+{
+	return std::max(glm::normalize(-getTheSun()).y, 0.1f);
+}
+
+/// The distance from `position` to the ground along the sunlight
+static float dropToGround(const glm::vec3 &position)
+{
+	const glm::vec3 towardsSun = glm::normalize(-getTheSun()); // x, height, -y
+	const float steepness = sunSteepness();
+	const float straightDown = std::max(position.y - groundHeight(glm::vec2(position.x, position.z)), 0.f);
+	// Refined with the ground's height at that point
+	const float first = straightDown / steepness;
+	const glm::vec2 below(position.x - towardsSun.x * first, position.z + towardsSun.z * first);
+	const MAPTILE *psTile = tileAt(below);
+	return (psTile != nullptr) ? std::max(position.y - groundHeight(below), 0.f) / steepness : first;
+}
+
+static void updateTrails(float seconds)
+{
+	if (!atmosphere_pass::active())
+	{
+		s_trails.clear();
+		return;
+	}
+	const float steepness = sunSteepness();
+	const WindArea view = viewArea();
+	s_trails.update(seconds, view.min, view.max, [steepness](const glm::vec3 &position, float drop) { return airAt(position, drop * steepness) * AIR_PUSHES_TRAILS; }, dropToGround);
+	const uint32_t lastFrame = graphicsTime - std::min(deltaGraphicsTime, graphicsTime);
+	for (PROJECTILE *psProj = proj_GetFirst(); psProj != nullptr; psProj = proj_GetNext())
+	{
+		const SmokeTrailStyle *style = trailStyle(psProj->psWStats);
+		if (style == nullptr || !projectileIsShowing(psProj))
+		{
+			continue;
+		}
+		if (!s_trails.has(psProj->id))
+		{
+			// Start where it was fired
+			const Position start = interpolateObjectSpacetime(psProj, std::max(lastFrame, psProj->prevSpacetime.time)).pos;
+			const glm::vec3 startPosition(start.x, start.z, start.y);
+			s_trails.extend(psProj->id, *style, startPosition, dropToGround(startPosition));
+		}
+		const Position now = interpolateObjectSpacetime(psProj, graphicsTime).pos;
+		const glm::vec3 position(now.x, now.z, now.y);
+		s_trails.extend(psProj->id, *style, position, dropToGround(position));
 	}
 }
 
@@ -294,6 +391,7 @@ void reset()
 {
 	s_grid.clear();
 	s_explosions.clear();
+	s_trails.clear();
 }
 
 uint32_t resolutionDivisor(uint32_t sceneHeight)
@@ -350,6 +448,7 @@ void update()
 			s_windTextureBehind = true;
 			airMovedOn = true;
 		}
+		updateTrails(seconds);
 	}
 	// Only weather reads the texture. If possible, update it in a frame that doesn't also update the grid.
 	if (weatherFalls && (!airMovedOn || seconds >= AIR_STEP_SECONDS))
@@ -371,8 +470,24 @@ glm::vec2 stirredAirAt(const Vector3f &position)
 	{
 		return velocity;
 	}
-	const float height = position.y - static_cast<float>(map_Height(gameWorld.map, static_cast<int>(position.x), static_cast<int>(position.z)));
+	const float height = position.y - groundHeight(glm::vec2(position.x, position.z));
 	return velocity * airShare(height);
+}
+
+const SmokeTrails &smokeTrails()
+{
+	return s_trails;
+}
+
+bool hasGlowingTrail(const WEAPON_STATS *psStats)
+{
+	const SmokeTrailStyle *style = trailStyle(psStats);
+	return style != nullptr && style->glow > 0.f;
+}
+
+bool drawsTrails()
+{
+	return atmosphere_pass::active();
 }
 
 WindTexture windTexture()

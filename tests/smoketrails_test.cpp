@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-WZ2100-GPL-3.0-Section-7-1.0-or-later
+
+/*
+	This file is part of Warzone 2100.
+	Copyright (C) 2026  Warzone 2100 Project (https://github.com/Warzone2100)
+
+	Warzone 2100 is free software: you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	Additional terms under Section 7 of the GNU General Public License
+	version 3 apply to this file: version 1.0 of the Warzone 2100
+	additional terms, or (at your option) any later version, as published
+	by the Warzone 2100 Project. They are provided in COPYING.SECTION7 in
+	the top-level directory of the source distribution. This notice must
+	be kept intact.
+
+	Warzone 2100 is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+// Unit tests for smoke trails (src/smoketrails.cpp).
+// Build with -DWZ_BUILD_SMOKETRAILS_TEST=ON (target: smoketrails_test). Exits nonzero on failure.
+
+#include "src/smoketrails.h"
+
+#include <cmath>
+#include <cstdio>
+
+static int failures = 0;
+static int checks = 0;
+
+static void check(bool ok, const char *what)
+{
+	++checks;
+	if (!ok)
+	{
+		++failures;
+		std::printf("FAIL %s\n", what);
+	}
+}
+
+static const SmokeTrailStyle STYLE = {1.5f, 0.08f, 6.f, 30.f, 1.f};
+static const SmokeTrails::DropToGround ABOVE_GROUND = [](const glm::vec3 &position) { return position.y; };
+static const glm::vec2 EVERYWHERE(1e9f);
+static const SmokeTrails::AirVelocity STILL = [](const glm::vec3 &, float) { return glm::vec2(0.f); };
+
+/// Flies a projectile along +x at 1500 units per second for `flight` seconds, then waits for `after` seconds
+static SmokeTrails fly(float framesPerSecond, float flight, float after, const SmokeTrails::AirVelocity &air = STILL)
+{
+	SmokeTrails trails;
+	const float step = 1.f / framesPerSecond;
+	const int flightFrames = static_cast<int>(std::lround(flight * framesPerSecond));
+	const int afterFrames = static_cast<int>(std::lround(after * framesPerSecond));
+	for (int i = 0; i <= flightFrames + afterFrames; ++i)
+	{
+		trails.update(step, -EVERYWHERE, EVERYWHERE, air, ABOVE_GROUND);
+		if (i <= flightFrames)
+		{
+			trails.extend(7, STYLE, glm::vec3(1500.f * i * step, 200.f, 1000.f), 200.f);
+		}
+	}
+	return trails;
+}
+
+static void testFlight()
+{
+	for (float fps : {10.f, 30.f, 60.f, 240.f})
+	{
+		const SmokeTrails trails = fly(fps, 1.f, 0.f);
+		check(trails.trails().size() == 1, "one projectile has one trail");
+		const SmokeTrails::Trail &trail = trails.trails()[0];
+		check(trail.attached, "a trail is attached while its projectile flies");
+		check(std::abs(trail.newest().position.x - 1500.f) < 1.f, "the newest point is at the projectile");
+		check(trail.points[0].position.x < 60.f, "the oldest point is where the flight began");
+		check(trail.count > 6 && trail.count <= SmokeTrails::Trail::MAX_POINTS, "the number of points matches the spacing");
+		check(std::abs(trail.newest().along - 1500.f) < 30.f, "the length matches the distance flown");
+		bool inOrder = true;
+		for (size_t i = 1; i < trail.count; ++i)
+		{
+			inOrder = inOrder && trail.points[i].age <= trail.points[i - 1].age && trail.points[i].along >= trail.points[i - 1].along;
+		}
+		check(inOrder, "the points are oldest first");
+	}
+}
+
+static void testLongFlight()
+{
+	const SmokeTrails trails = fly(60.f, 6.f, 0.f);
+	const SmokeTrails::Trail &trail = trails.trails()[0];
+	check(trail.count <= SmokeTrails::Trail::MAX_POINTS, "a long flight stays within MAX_POINTS");
+	check(trail.agedBy(trail.points[0]) > 0.95f, "the oldest point of a long flight has reached the end of its life");
+	check(trail.points[0].position.x > 1500.f * 3.f, "a long flight drops old smoke");
+}
+
+static void testFades()
+{
+	const SmokeTrails landed = fly(60.f, 1.f, 0.5f);
+	check(landed.trails().size() == 1 && !landed.trails()[0].attached, "a trail outlives its projectile");
+	const SmokeTrails::Trail &trail = landed.trails()[0];
+	check(trail.agedBy(trail.points[0]) > trail.agedBy(trail.newest()), "the far end is older");
+	bool dropsFollow = true;
+	for (size_t i = 0; i < trail.count; ++i)
+	{
+		dropsFollow = dropsFollow && std::abs(trail.points[i].drop - trail.points[i].position.y) < 4.f;
+	}
+	check(dropsFollow, "each point's distance to the ground stays up to date");
+	check(fly(60.f, 1.f, 1.7f).trails().empty(), "a trail fades out eventually");
+}
+
+static void testWind()
+{
+	const SmokeTrails still = fly(60.f, 1.f, 0.5f);
+	const SmokeTrails windy = fly(60.f, 1.f, 0.5f, [](const glm::vec3 &, float) { return glm::vec2(0.f, 100.f); });
+	const float moved = windy.trails()[0].newest().position.z - still.trails()[0].newest().position.z;
+	check(moved > 40.f && moved < 60.f, "smoke moves with the air");
+}
+
+static void testOutOfView()
+{
+	const auto wind = [](const glm::vec3 &, float) { return glm::vec2(0.f, 100.f); };
+	SmokeTrails trails = fly(60.f, 1.f, 0.f);
+	const SmokeTrails before = trails;
+	// The view ends at half of the trail
+	trails.update(0.1f, glm::vec2(-1e9f), glm::vec2(750.f, 1e9f), wind, ABOVE_GROUND);
+	bool moved = true, aged = true;
+	for (size_t i = 0; i + 1 < trails.trails()[0].count; ++i)
+	{
+		const SmokeTrails::Point &was = before.trails()[0].points[i];
+		const SmokeTrails::Point &is = trails.trails()[0].points[i];
+		moved = moved && (is.position != was.position) == (was.position.x <= 750.f);
+		aged = aged && is.age > was.age;
+	}
+	check(moved, "only smoke in view moves");
+	check(aged, "smoke out of view still ages");
+}
+
+static void testMany()
+{
+	SmokeTrails trails;
+	for (int frame = 0; frame < 400; ++frame)
+	{
+		trails.update(1.f / 60.f, -EVERYWHERE, EVERYWHERE, STILL, ABOVE_GROUND);
+		for (uint32_t i = 0; i < 40; ++i)
+		{
+			// Each flies for a second before another replaces it
+			const uint32_t flight = (frame + i * 7) / 60;
+			trails.extend(i + flight * 1000, STYLE, glm::vec3(frame * 10.f, 100.f, i * 50.f), 100.f);
+		}
+	}
+	trails.update(0.f, -EVERYWHERE, EVERYWHERE, STILL, ABOVE_GROUND); // detaches the ones that ended in the last frame
+	size_t attached = 0;
+	for (const SmokeTrails::Trail &trail : trails.trails())
+	{
+		attached += trail.attached ? 1 : 0;
+		check(trail.count >= 2, "a trail has two ends");
+	}
+	check(attached == 40, "each flight has its own trail");
+	check(trails.trails().size() <= 40 * 4, "finished trails are removed");
+}
+
+int main()
+{
+	testFlight();
+	testLongFlight();
+	testFades();
+	testWind();
+	testOutOfView();
+	testMany();
+	std::printf("%d checks, %d failures\n", checks, failures);
+	return failures == 0 ? 0 : 1;
+}

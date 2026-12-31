@@ -39,6 +39,10 @@
 
 #include <cstdint>
 
+class SmokeTrails;
+
+struct WEAPON_STATS;
+
 namespace gfx_api
 {
 struct texture;
@@ -66,6 +70,12 @@ glm::vec2 stirredAirAt(const Vector3f &position);
 
 /// Spreads and thins a puff of smoke that stirred air carried `pushed` world units
 void spreadByAir(float pushed, float &radius, float &thickness);
+
+const SmokeTrails &smokeTrails();
+/// Whether atmosphere_pass draws the trails of rockets and shells (instead of smoke effects)
+bool drawsTrails();
+/// Whether the weapon's projectiles have a glowing trail
+bool hasGlowingTrail(const WEAPON_STATS *psStats);
 
 /// The air around the view as a texture
 struct WindTexture

@@ -1820,6 +1820,7 @@ namespace gfx_api
 		glm::vec4 sunDirection;         // xyz = toward the sun, w = highest opacity of all smoke
 		glm::vec4 ambientLight;
 		glm::vec4 sunLight;
+		glm::vec4 trailAlbedo;
 		glm::vec4 fogColor;             // a = 1 when there is fog
 		glm::vec4 fogRange;             // xy = begin and end, z = -1 if the framebuffer's y axis points down, else 1
 		glm::vec4 depthUvScaleClamp;    // for the prepass depth
@@ -1827,9 +1828,9 @@ namespace gfx_api
 		glm::vec4 sliceParams;          // x = depth of the first slice, y = 1 / z, z = distance between slices
 		glm::vec4 sliceUvScaleClamp;
 		glm::vec4 tintUvScaleClamp;
-		glm::vec4 drawParams;           // x = opacity of all smoke
+		glm::vec4 drawParams;           // x = opacity of all smoke, y = 1 while drawing shadows
 	};
-	static_assert(sizeof(SmokeFrameConstants) == 352, "Smoke cbuffer std140 size");
+	static_assert(sizeof(SmokeFrameConstants) == 368, "Smoke cbuffer std140 size");
 
 	/// Adds the light grid, for the stages that light smoke (smoke_light_grid.glsl)
 	struct SmokeLitConstants
@@ -1842,8 +1843,19 @@ namespace gfx_api
 	static_assert(offsetof(SmokeLitConstants, lightGridArea) % 16 == 0, "Smoke light grid area must sit where std140 puts it");
 
 	template<> struct constant_buffer_type<SHADER_SMOKE_SLICES> : SmokeFrameConstants {};
+	template<> struct constant_buffer_type<SHADER_SMOKE_TRAIL> : SmokeLitConstants {};
 	template<> struct constant_buffer_type<SHADER_SMOKE_TINT> : SmokeLitConstants {};
 	template<> struct constant_buffer_type<SHADER_SMOKE_RESOLVE> : SmokeFrameConstants {};
+
+	/// One piece of a trail, or the glow around a projectile
+	struct SmokeTrailInstance
+	{
+		glm::mat4 points;               // xyz = the 4 control points of the curve, w = age (0 to 1)
+		glm::vec4 alongAndDrop;         // for the 2 inner points: xy = distance along the trail, zw = distance to the ground along the sunlight
+		std::array<uint8_t, 4> look;    // xy = start and end radius (out of 64), z = opacity, w = seed
+		std::array<uint8_t, 4> part;    // xy = part of the curve, z = round ends (1/3 first, 2/3 last, 1 both), w = 1 for a glow
+	};
+	static_assert(sizeof(SmokeTrailInstance) == 88, "SmokeTrailInstance stride");
 
 	/// One puff of smoke, drawn as a quad that faces the camera
 	struct SmokePuffInstance
@@ -1853,6 +1865,31 @@ namespace gfx_api
 		std::array<uint8_t, 4> seed;    // only x
 	};
 	static_assert(sizeof(SmokePuffInstance) == 24, "SmokePuffInstance stride");
+
+	using SmokeTrailPSO = typename gfx_api::pipeline_state_helper<
+		rasterizer_state<REND_PREMULTIPLIED, DEPTH_CMP_ALWAYS_WRT_OFF, 255,
+			polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>,
+		primitive_type::triangles, index_type::u16,
+		std::tuple<constant_buffer_type<SHADER_SMOKE_TRAIL>>,
+		std::tuple<
+			vertex_buffer_description<sizeof(glm::vec2), vertex_attribute_input_rate::vertex,
+				vertex_attribute_description<position, vertex_attribute_type::float2, 0>>, // x = row along the piece, y = side (-1 or 1)
+			vertex_buffer_description<sizeof(SmokeTrailInstance), vertex_attribute_input_rate::instance,
+				vertex_attribute_description<instance_modelMatrix, vertex_attribute_type::float4, 0>,
+				vertex_attribute_description<instance_modelMatrix + 1, vertex_attribute_type::float4, 16>,
+				vertex_attribute_description<instance_modelMatrix + 2, vertex_attribute_type::float4, 32>,
+				vertex_attribute_description<instance_modelMatrix + 3, vertex_attribute_type::float4, 48>,
+				vertex_attribute_description<instance_packedValues, vertex_attribute_type::float4, 64>,
+				vertex_attribute_description<instance_Colour, vertex_attribute_type::u8x4_norm, 80>,
+				vertex_attribute_description<instance_TeamColour, vertex_attribute_type::u8x4_norm, 84>>
+		>,
+		std::tuple<
+			texture_description<0, sampler_type::nearest_depth, kSampler_prepassDepth, pixel_format_target::texture_2d>,
+			texture_description<1, sampler_type::bilinear_repeat, kSampler_smokeNoiseTexture, pixel_format_target::texture_2d>,
+			texture_description<2, sampler_type::bilinear, kSampler_smokeSlicesTexture, pixel_format_target::texture_2d>,
+			vertex_texture_description<3, sampler_type::bilinear, kSampler_lightmap_tex>
+		>,
+		SHADER_SMOKE_TRAIL>;
 
 	template<SHADER_MODE shader, typename Uniforms, typename Textures>
 	using SmokePuffPSO = typename gfx_api::pipeline_state_helper<

@@ -7,6 +7,7 @@
 	vec4 sunDirection;
 	vec4 ambientLight;
 	vec4 sunLight;
+	vec4 trailAlbedo;
 	vec4 fogColor;
 	vec4 fogRange;
 	vec4 depthUvScaleClamp;

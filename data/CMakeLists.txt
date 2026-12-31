@@ -219,6 +219,8 @@ file(GLOB VK_SHADERS
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/destruction_piece_depth_prepass_depthonly.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/weather.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/weather.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_trail.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_trail.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_slices.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_tint.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_slices.frag"

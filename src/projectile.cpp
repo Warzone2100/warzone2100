@@ -39,6 +39,7 @@
 
 #include "objects.h"
 #include "move.h"
+#include "atmosphere.h"
 #include "action.h"
 #include "combat.h"
 #include "effects.h"
@@ -1113,12 +1114,16 @@ static PROJECTILE* proj_InFlightFunc(PROJECTILE *psProj)
 			case WSC_MISSILE:
 			case WSC_SLOWROCKET:
 			case WSC_SLOWMISSILE:
+				if (atmosphere::drawsTrails())
+				{
+					break; // drawn as ribbons
+				}
 				posFlip.z += 8;  // Why?
 				addEffect(&posFlip, EFFECT_SMOKE, SMOKE_TYPE_TRAIL, false, nullptr, 0, effectTime);
 				break;
 			default:
 				// Add smoke trail to indirect weapons, even if firing directly.
-				if (!proj_Direct(psStats))
+				if (!proj_Direct(psStats) && !atmosphere::drawsTrails())
 				{
 					posFlip.z += 4;  // Why?
 					addEffect(&posFlip, EFFECT_SMOKE, SMOKE_TYPE_TRAIL, false, nullptr, 0, effectTime);

@@ -2091,7 +2091,9 @@ void	renderProjectile(PROJECTILE *psCurr, const glm::mat4 &viewMatrix, const glm
 		}
 		else if (additive)
 		{
-			pie_Draw3DShape(pIMD, 0, 0, WZCOL_WHITE, pie_ADDITIVE, 164, modelMatrix, viewMatrix, 0.f, true);
+			// atmosphere_pass draws the rest of a rocket's glow, which smoke can hide
+			const int glow = (atmosphere_pass::active() && atmosphere::hasGlowingTrail(psStats)) ? 123 : 164;
+			pie_Draw3DShape(pIMD, 0, 0, WZCOL_WHITE, pie_ADDITIVE, glow, modelMatrix, viewMatrix, 0.f, true);
 		}
 		else
 		{

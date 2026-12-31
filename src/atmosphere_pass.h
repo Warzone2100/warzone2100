@@ -27,7 +27,8 @@
 /** \file
  *  Draws smoke in separate passes at a fraction of the scene's resolution.
  *
- *  Puffs of smoke accumulate in four depth slices in any order, and are shaded once per pixel.
+ *  - Puffs accumulate in four depth slices in any order, and are shaded once per pixel.
+ *  - Trails are ribbons, drawn from back to front.
  *
  *  The result is blended over the scene before the range rings and the interface.
  */

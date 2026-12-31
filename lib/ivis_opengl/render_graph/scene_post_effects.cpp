@@ -90,8 +90,9 @@ void emitAtmospherePreparePasses(BlueprintBuilder& builder, const RenderTopology
 	builder.beginPass(PassId::AtmosphereShade, "AtmosphereShade")
 		.color(PipelineSurfaceId::AtmosphereColor, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, nothing)
 		.viewport(ViewportRule::ColorTarget)
-		.readFrom(PassId::SmokeSlices, AttachmentRole::PrimaryColor) // 0: smoke slices
-		.readFrom(PassId::SmokeTint, AttachmentRole::PrimaryColor); // 1: smoke tint
+		.readFrom(PassId::ScenePrepass, AttachmentRole::Depth) // 0: prepass depth
+		.readFrom(PassId::SmokeSlices, AttachmentRole::PrimaryColor) // 1: smoke slices
+		.readFrom(PassId::SmokeTint, AttachmentRole::PrimaryColor); // 2: smoke tint
 }
 
 void emitRangeRingPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot&)

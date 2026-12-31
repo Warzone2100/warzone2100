@@ -27,11 +27,12 @@
 /** \file
  *  Draws smoke in separate passes at a fraction of the scene's resolution.
  *
- *  The CPU writes one instance for each puff. The vertex shaders build and light the geometry.
+ *  The CPU writes one instance for each puff and each piece of a trail. The vertex shaders build and light the geometry.
  */
 
 #include "atmosphere_pass.h"
 #include "atmosphere.h"
+#include "smoketrails.h"
 #include "terrain.h"
 
 #include "display3d.h"
@@ -80,6 +81,21 @@ static constexpr float THIN_WHEN_LOW = 0.55f;
 /// Instances store the thickness of puffs out of this.
 /// Must match SMOKE_PUFF_THICKNESS_SCALE in smoke_puff_vertex_common.glsl.
 static constexpr float PUFF_THICKNESS_SCALE = 4.f;
+
+/// Trail segments are split where their depth changes by more than this (world units), so that crossing trails sort correctly
+static constexpr float PIECE_DEPTH = 45.f;
+static constexpr int MOST_PIECES = 3;
+/// Instances store the radii of trails out of this.
+/// Must match SMOKE_TRAIL_RADIUS_SCALE in smoke_trail_vertex_common.glsl.
+static constexpr float TRAIL_RADIUS_SCALE = 64.f;
+/// Added up for the round ends of a piece. Must match smokeTrailVertex() in smoke_trail_vertex_common.glsl.
+static constexpr uint8_t ROUND_FIRST_END = 85;
+static constexpr uint8_t ROUND_LAST_END = 170;
+static constexpr glm::vec3 TRAIL_ALBEDO(0.74f, 0.72f, 0.69f);
+/// The part of a rocket's glow that smoke can hide (renderProjectile() draws the rest)
+static constexpr float ROCKET_GLOW = 0.42f;
+/// Must match SMOKE_GLOW_RADIUS in smoke_trail_vertex_common.glsl
+static constexpr float GLOW_RADIUS = 30.f;
 
 /// Thinner puffs than this are invisible, so they aren't drawn
 static constexpr float LEAST_THICKNESS = 0.012f;
@@ -130,8 +146,12 @@ private:
 static std::vector<Puff> s_puffs;
 
 static std::vector<gfx_api::SmokePuffInstance> s_puffInstances;
+static std::vector<gfx_api::SmokeTrailInstance> s_trailPieces;
+static std::vector<float> s_pieceDepths;
+static std::vector<gfx_api::SmokeTrailInstance> s_sortedPieces;    ///< back to front
 
 static FrameBuffer s_puffBuffer(gfx_api::buffer::usage::vertex_buffer, "Smoke puffs");
+static FrameBuffer s_trailBuffer(gfx_api::buffer::usage::vertex_buffer, "Smoke trails");
 
 /// The parts of the screen that have smoke. Only those are shaded and blended.
 class Coverage
@@ -141,6 +161,14 @@ public:
 	static constexpr int DOWN = 36;
 
 	void clear() { m_rows.fill(0); }
+	void addAll() { m_rows.fill(~uint64_t(0)); }
+	void add(const Coverage& other)
+	{
+		for (int y = 0; y < DOWN; ++y)
+		{
+			m_rows[y] |= other.m_rows[y];
+		}
+	}
 	/// Adds a rectangle in normalized device coordinates, with y in framebuffer orientation. It may reach outside the screen.
 	void add(const glm::vec2& least, const glm::vec2& most)
 	{
@@ -165,8 +193,11 @@ public:
 private:
 	std::array<uint64_t, DOWN> m_rows {};
 };
-static Coverage s_coverage;
-static std::vector<glm::vec2> s_coveredCorners; ///< triangles over s_coverage
+static Coverage s_smokeCoverage;                   ///< of puffs
+static Coverage s_coverage;                        ///< of puffs and trails
+static std::vector<glm::vec2> s_smokeCorners;      ///< triangles over s_smokeCoverage
+static std::vector<glm::vec2> s_coveredCorners;    ///< triangles over s_coverage
+static FrameBuffer s_smokeCornerBuffer(gfx_api::buffer::usage::vertex_buffer, "Smoke corners");
 static FrameBuffer s_coveredBuffer(gfx_api::buffer::usage::vertex_buffer, "Smoke coverage");
 /// The size of a world unit in normalized device coordinates, at a clip space w of 1
 static glm::vec2 s_screenReach(0.f);
@@ -196,6 +227,7 @@ struct Mesh
 	}
 };
 static Mesh s_puffMesh;
+static Mesh s_pieceMesh;
 
 static gfx_api::texture* s_noiseTexture = nullptr;
 
@@ -204,9 +236,20 @@ static gfx_api::SmokeFrameConstants s_constants;
 /// The depth range of the slices
 static glm::vec2 s_sliceRange(0.f);
 
+static glm::vec3 sceneColor(const glm::vec3& displayed)
+{
+	const bool linearLighting = s_constants.cameraUp.w > 0.5f;
+	return linearLighting ? glm::vec3(srgbChannelToLinear(displayed.r), srgbChannelToLinear(displayed.g), srgbChannelToLinear(displayed.b)) : displayed;
+}
+
 static uint8_t unorm(float value)
 {
 	return static_cast<uint8_t>(glm::clamp(value, 0.f, 1.f) * 255.f + 0.5f);
+}
+
+static glm::vec3 toRendered(const glm::vec3& mapPosition)
+{
+	return glm::vec3(mapPosition.x, mapPosition.y, -mapPosition.z);
 }
 
 /// How much of the smoke to show for this view
@@ -297,7 +340,7 @@ static void buildPuffs(const InGame3DFrameContext& frame)
 		const float nearness = 1.f / depth;
 		const glm::vec2 middle(across * nearness, up * nearness * s_constants.fogRange.z);
 		const glm::vec2 size = s_screenReach * (puff.radius * extents[thickness] * nearness) + s_coverageMargin;
-		s_coverage.add(middle - size, middle + size);
+		s_smokeCoverage.add(middle - size, middle + size);
 		range = glm::vec2(std::min(range.x, depth), std::max(range.y, depth));
 		gfx_api::SmokePuffInstance& instance = s_puffInstances[count++];
 		instance.positionRadius = glm::vec4(glm::vec3(center), puff.radius);
@@ -312,6 +355,167 @@ static void buildPuffs(const InGame3DFrameContext& frame)
 	// Follow the range slowly, so that smoke doesn't jump between slices
 	const float follow = 1.f - std::exp(-realTimeAdjustedIncrement(4.f));
 	s_sliceRange = (s_sliceRange.y <= 0.f) ? range : glm::mix(s_sliceRange, range, follow);
+}
+
+static void addPiece(const gfx_api::SmokeTrailInstance& piece, float depth)
+{
+	s_trailPieces.push_back(piece);
+	s_pieceDepths.push_back(depth);
+}
+
+static void addTrail(const SmokeTrails::Trail& trail, const glm::vec4& depthRow)
+{
+	// The two newest points are at the same place right after a point was added
+	const bool newestIsApart = glm::distance(trail.newest().position, trail.points[trail.count - 2].position) > 1.f;
+	const size_t count = (newestIsApart || trail.count == 2) ? trail.count : trail.count - 1;
+
+	std::array<glm::vec4, SmokeTrails::Trail::MAX_POINTS> points;
+	std::array<float, SmokeTrails::Trail::MAX_POINTS> depths;
+	for (size_t i = 0; i < count; ++i)
+	{
+		points[i] = glm::vec4(toRendered(trail.points[i].position), trail.agedBy(trail.points[i]));
+		depths[i] = glm::dot(depthRow, glm::vec4(glm::vec3(points[i]), 1.f));
+	}
+
+	const SmokeTrailStyle& style = *trail.style;
+	const uint8_t seed = unorm(trail.seed);
+	gfx_api::SmokeTrailInstance piece;
+	piece.look = {unorm(style.startRadius / TRAIL_RADIUS_SCALE), unorm(style.endRadius / TRAIL_RADIUS_SCALE), unorm(style.opacity), seed};
+	const float pieceDepth = PIECE_DEPTH * s_constants.cameraPos.w;
+	for (size_t i = 0; i + 1 < count; ++i)
+	{
+		piece.points = glm::mat4(points[i > 0 ? i - 1 : 0], points[i], points[i + 1], points[std::min(i + 2, count - 1)]);
+		piece.alongAndDrop = glm::vec4(trail.points[i].along, trail.points[i + 1].along, trail.points[i].drop, trail.points[i + 1].drop);
+		const int parts = glm::clamp(static_cast<int>(std::abs(depths[i + 1] - depths[i]) / pieceDepth) + 1, 1, MOST_PIECES);
+		for (int part = 0; part < parts; ++part)
+		{
+			const bool first = i == 0 && part == 0;
+			const bool last = i + 2 == count && part + 1 == parts;
+			const uint8_t roundEnds = static_cast<uint8_t>((first ? ROUND_FIRST_END : 0) + (last ? ROUND_LAST_END : 0));
+			piece.part = {static_cast<uint8_t>(255 * part / parts), static_cast<uint8_t>(255 * (part + 1) / parts), roundEnds, 0};
+			addPiece(piece, glm::mix(depths[i], depths[i + 1], (static_cast<float>(part) + 0.5f) / static_cast<float>(parts)));
+		}
+	}
+
+	if (trail.attached && style.glow > 0.f)
+	{
+		piece.points = glm::mat4(points[count - 1], points[count - 1], points[count - 1], points[count - 1]);
+		piece.look = {0, 0, unorm(ROCKET_GLOW * style.glow), seed};
+		piece.part = {0, 0, 0, 255};
+		addPiece(piece, depths[count - 1] - 1.f); // just in front of its own trail
+	}
+}
+
+/// Returns whether a trail is in view, and marks the cells that it and its shadow cover.
+/// `sunClip` is the clip space offset of one unit toward the sun.
+static bool coverTrail(const SmokeTrails::Trail& trail, const glm::mat4& viewProjection, const glm::vec4& sunClip)
+{
+	// Out of view if all of it is outside the same edge
+	std::array<glm::vec4, SmokeTrails::Trail::MAX_POINTS> clips;
+	glm::vec4 inside(-1.f);
+	float nearest = std::numeric_limits<float>::max();
+	for (size_t i = 0; i < trail.count; ++i)
+	{
+		const glm::vec4 clip = viewProjection * glm::vec4(toRendered(trail.points[i].position), 1.f);
+		clips[i] = clip;
+		nearest = std::min(nearest, clip.w - sunClip.w * trail.points[i].drop);
+		nearest = std::min(nearest, clip.w);
+		const float edge = clip.w * 1.1f;
+		inside = glm::max(inside, glm::vec4(clip.x + edge, edge - clip.x, clip.y + edge, edge - clip.y));
+	}
+	if (!glm::all(glm::greaterThan(inside, glm::vec4(0.f))))
+	{
+		return false;
+	}
+	if (nearest <= s_constants.cameraPos.w * 128.f)
+	{
+		s_coverage.addAll(); // too close to project
+		return true;
+	}
+
+	// Covers a few points at a time. The radii match smoke_trail_vertex_common.glsl, with room for the curve between points.
+	constexpr size_t STRIDE = 2;
+	constexpr float SWING = 0.1f;
+	const glm::vec2 upright(1.f, s_constants.fogRange.z);
+	const glm::vec2 reach = s_screenReach / nearest;
+	const float steepness = s_constants.sunDirection.y;
+	const auto cover = [&](const glm::vec2& least, const glm::vec2& most, float radius) {
+		const glm::vec2 margin = reach * radius + (most - least) * SWING + s_coverageMargin;
+		s_coverage.add(least - margin, most + margin);
+	};
+	const auto screen = [&](const glm::vec4& clip) { return glm::vec2(clip) * upright * (1.f / clip.w); };
+	for (size_t i = 0; i + 1 < trail.count; i += STRIDE)
+	{
+		const size_t end = std::min(i + STRIDE, trail.count - 1);
+		glm::vec2 least(std::numeric_limits<float>::max());
+		glm::vec2 most(std::numeric_limits<float>::lowest());
+		glm::vec2 shadowLeast = least;
+		glm::vec2 shadowMost = most;
+		float drop = 0.f;
+		for (size_t p = i; p <= end; ++p)
+		{
+			const SmokeTrails::Point& point = trail.points[p];
+			const glm::vec2 at = screen(clips[p]);
+			least = glm::min(least, at);
+			most = glm::max(most, at);
+			const glm::vec2 below = screen(clips[p] - sunClip * point.drop);
+			shadowLeast = glm::min(shadowLeast, below);
+			shadowMost = glm::max(shadowMost, below);
+			drop = std::max(drop, point.drop);
+		}
+		const float widest = trail.style->radiusAt(trail.agedBy(trail.points[i]));
+		cover(least, most, (end + 1 == trail.count) ? std::max(widest, GLOW_RADIUS) : widest);
+		if (steepness > 0.1f)
+		{
+			cover(shadowLeast, shadowMost, widest * 1.35f + drop * steepness * 0.05f + 3.f);
+		}
+	}
+	return true;
+}
+
+/// Sorts the pieces from back to front, with a counting sort over depths rounded to a few world units
+static void sortPieces()
+{
+	s_sortedPieces.resize(s_trailPieces.size());
+	if (s_trailPieces.empty())
+	{
+		return;
+	}
+	constexpr size_t STEPS = 4096;
+	const auto range = std::minmax_element(s_pieceDepths.begin(), s_pieceDepths.end());
+	const float farthest = *range.second;
+	const float scale = static_cast<float>(STEPS - 1) / std::max(farthest - *range.first, 1e-3f);
+	const auto step = [&](float depth) { return static_cast<size_t>((farthest - depth) * scale); };
+	std::array<uint32_t, STEPS + 1> starts {};
+	for (float depth : s_pieceDepths)
+	{
+		++starts[step(depth) + 1];
+	}
+	for (size_t i = 1; i <= STEPS; ++i)
+	{
+		starts[i] += starts[i - 1];
+	}
+	for (size_t i = 0; i < s_trailPieces.size(); ++i)
+	{
+		s_sortedPieces[starts[step(s_pieceDepths[i])]++] = s_trailPieces[i];
+	}
+}
+
+static void buildTrails(const InGame3DFrameContext& frame)
+{
+	s_trailPieces.clear();
+	s_pieceDepths.clear();
+	const glm::vec4 depthRow = glm::row(frame.perspectiveViewMatrix, 3);
+	const glm::vec4 sunClip = frame.perspectiveViewMatrix * glm::vec4(glm::vec3(s_constants.sunDirection), 0.f);
+	for (const SmokeTrails::Trail& trail : atmosphere::smokeTrails().trails())
+	{
+		if (coverTrail(trail, frame.perspectiveViewMatrix, sunClip))
+		{
+			addTrail(trail, depthRow);
+			WZ_PERF_COUNT(C_smokeTrails, 1);
+		}
+	}
+	sortPieces();
 }
 
 /// Tileable noise with several octaves, scaled to 0 to 1
@@ -380,9 +584,27 @@ static void createNoiseTexture()
 	}
 }
 
-static void createMesh()
+static void createMeshes()
 {
 	s_puffMesh.create({{-1.f, -1.f}, {1.f, -1.f}, {-1.f, 1.f}, {1.f, 1.f}}, {0, 1, 2, 2, 1, 3}, "Smoke puff mesh");
+
+	// One row for each round end, and four for the curve (see smoke_trail_vertex_common.glsl)
+	constexpr uint16_t ROWS = 6;
+	std::vector<glm::vec2> vertices;
+	std::vector<uint16_t> indices;
+	for (uint16_t row = 0; row < ROWS; ++row)
+	{
+		vertices.emplace_back(row, -1.f);
+		vertices.emplace_back(row, 1.f);
+		if (row + 1 < ROWS)
+		{
+			for (uint16_t corner : {0, 1, 2, 2, 1, 3})
+			{
+				indices.push_back(static_cast<uint16_t>(row * 2 + corner));
+			}
+		}
+	}
+	s_pieceMesh.create(vertices, indices, "Smoke trail piece mesh");
 }
 
 static void fillFrameConstants(const InGame3DFrameContext& frame, float shown)
@@ -397,6 +619,7 @@ static void fillFrameConstants(const InGame3DFrameContext& frame, float shown)
 	s_constants.sunDirection = glm::vec4(glm::normalize(-getTheSun()), MAX_OPACITY);
 	s_constants.ambientLight = pie_GetSceneLighting0(LIGHT_AMBIENT);
 	s_constants.sunLight = pie_GetSceneLighting0(LIGHT_DIFFUSE) * 0.7f;
+	s_constants.trailAlbedo = glm::vec4(sceneColor(TRAIL_ALBEDO), 1.f);
 	s_constants.fogColor = glm::vec4(glm::vec3(pie_SceneColourToVec4(pie_GetFogColour())), pie_GetFogEnabled() ? 1.f : 0.f);
 	s_constants.fogRange = glm::vec4(renderState.fogBegin, renderState.fogEnd, gfx_api::context::get().isYAxisInverted() ? -1.f : 1.f, 0.f);
 	s_constants.depthParams = glm::vec4(frame.perspectiveMatrix[2][2], frame.perspectiveMatrix[3][2], 1.f, 1.f);
@@ -445,6 +668,11 @@ static bool readyToRecord()
 	return pie_IsInGame3DFrameContextReady() && active() && s_noiseTexture != nullptr && s_puffMesh.vertices != nullptr;
 }
 
+static bool nothingToShow()
+{
+	return s_puffInstances.empty() && s_sortedPieces.empty();
+}
+
 bool active()
 {
 	return war_getSmokeStyle() == SMOKE_STYLE::ENHANCED && gfx_api::context::get().storedSceneEffectSurfaces().atmosphere
@@ -474,24 +702,30 @@ void prepareFrame(const InGame3DFrameContext& frame)
 	}
 	if (s_puffMesh.vertices == nullptr)
 	{
-		createMesh();
+		createMeshes();
 	}
 
 	fillFrameConstants(frame, thinning(frame));
 	s_screenReach = glm::abs(glm::vec2(frame.perspectiveMatrix[0][0], frame.perspectiveMatrix[1][1])) * s_constants.cameraPos.w;
 	const std::pair<uint32_t, uint32_t> size = gfx_api::context::get().usedPipelineSurfaceExtent(gfx_api::PipelineSurfaceId::AtmosphereColor);
 	s_coverageMargin = 4.f / glm::max(glm::vec2(size.first, size.second), glm::vec2(1.f));
+	s_smokeCoverage.clear();
 	s_coverage.clear();
 	buildPuffs(frame);
 	WZ_PERF_COUNT(C_smokePuffs, s_puffInstances.size());
 	s_puffs.clear();
+	buildTrails(frame);
 
 	const float spacing = std::max((s_sliceRange.y - s_sliceRange.x) / 3.f, 64.f * s_constants.cameraPos.w);
 	s_constants.sliceParams = glm::vec4(s_sliceRange.x, 1.f / spacing, spacing, 0.f);
 
+	s_coverage.add(s_smokeCoverage);
+	listCorners(s_smokeCoverage, s_smokeCorners);
 	listCorners(s_coverage, s_coveredCorners);
 
 	s_puffBuffer.fill(s_puffInstances);
+	s_trailBuffer.fill(s_sortedPieces);
+	s_smokeCornerBuffer.fill(s_smokeCorners);
 	s_coveredBuffer.fill(s_coveredCorners);
 }
 
@@ -531,28 +765,48 @@ void recordSmokeTint(const gfx_api::RenderPassContext& passCtx)
 
 void recordShade(const gfx_api::RenderPassContext& passCtx)
 {
-	if (!readyToRecord() || s_coveredCorners.empty())
+	if (!readyToRecord() || nothingToShow())
 	{
 		return;
 	}
-	ASSERT(passCtx.readCount() == 2, "AtmosphereShade: 0 smoke slices, 1 smoke tint");
-	gfx_api::abstract_texture* slices = passCtx.getRead(0);
-	gfx_api::abstract_texture* tint = passCtx.getRead(1);
-	if (slices == nullptr || tint == nullptr)
+	ASSERT(passCtx.readCount() == 3, "AtmosphereShade: 0 prepass depth, 1 smoke slices, 2 smoke tint");
+	gfx_api::abstract_texture* depth = passCtx.getRead(0);
+	gfx_api::abstract_texture* slices = passCtx.getRead(1);
+	gfx_api::abstract_texture* tint = passCtx.getRead(2);
+	gfx_api::abstract_texture* lightmap = getTerrainLightmapTexture();
+	if (depth == nullptr || slices == nullptr || tint == nullptr || lightmap == nullptr)
 	{
 		return;
 	}
-	auto& pso = gfx_api::SmokeResolvePSO::get();
-	gfx_api::constant_buffer_type<SHADER_SMOKE_RESOLVE> constants {};
-	static_cast<gfx_api::SmokeFrameConstants&>(constants) = frameConstants(passCtx, false);
-	display3d_fillPassReadUvScaleClamp(passCtx, 0, constants.sliceUvScaleClamp);
-	display3d_fillPassReadUvScaleClamp(passCtx, 1, constants.tintUvScaleClamp);
-	pso.bind();
-	pso.bind_constants(constants);
-	pso.bind_vertex_buffers(s_coveredBuffer.get());
-	pso.bind_textures(slices, tint);
-	pso.draw(s_coveredCorners.size(), 0);
-	pso.unbind_vertex_buffers(s_coveredBuffer.get());
+	gfx_api::SmokeFrameConstants constants = frameConstants(passCtx, true);
+	display3d_fillPassReadUvScaleClamp(passCtx, 1, constants.sliceUvScaleClamp);
+	display3d_fillPassReadUvScaleClamp(passCtx, 2, constants.tintUvScaleClamp);
+
+	if (!s_smokeCorners.empty())
+	{
+		auto& pso = gfx_api::SmokeResolvePSO::get();
+		gfx_api::constant_buffer_type<SHADER_SMOKE_RESOLVE> resolveConstants {};
+		static_cast<gfx_api::SmokeFrameConstants&>(resolveConstants) = constants;
+		pso.bind();
+		pso.bind_constants(resolveConstants);
+		pso.bind_vertex_buffers(s_smokeCornerBuffer.get());
+		pso.bind_textures(slices, tint);
+		pso.draw(s_smokeCorners.size(), 0);
+		pso.unbind_vertex_buffers(s_smokeCornerBuffer.get());
+	}
+
+	if (!s_sortedPieces.empty())
+	{
+		// The shadows are behind all of the trails, so they come first
+		auto& pso = gfx_api::SmokeTrailPSO::get();
+		for (float shadows : {1.f, 0.f})
+		{
+			constants.drawParams.y = shadows;
+			bindLit<gfx_api::SmokeTrailPSO, SHADER_SMOKE_TRAIL>(pso, constants);
+			pso.bind_textures(depth, s_noiseTexture, slices, lightmap);
+			drawInstances(pso, s_pieceMesh, s_trailBuffer, s_sortedPieces.size());
+		}
+	}
 }
 
 void recordApply(const gfx_api::RenderPassContext& passCtx)
@@ -587,12 +841,19 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 void shutdown()
 {
 	s_puffBuffer.free();
+	s_trailBuffer.free();
+	s_smokeCornerBuffer.free();
 	s_coveredBuffer.free();
 	s_puffMesh.free();
+	s_pieceMesh.free();
 	delete s_noiseTexture;
 	s_noiseTexture = nullptr;
 	s_puffs.clear();
 	s_puffInstances.clear();
+	s_trailPieces.clear();
+	s_pieceDepths.clear();
+	s_sortedPieces.clear();
+	s_smokeCorners.clear();
 	s_coveredCorners.clear();
 	s_sliceRange = glm::vec2(0.f);
 }

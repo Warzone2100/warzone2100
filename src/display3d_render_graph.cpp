@@ -382,7 +382,10 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 	one(gfx_api::PassId::SceneCompose, &gfx_api::SceneComposePSO::prewarm);
 	one(gfx_api::PassId::SmokeSlices, &gfx_api::SmokeSlicesPSO::prewarm);
 	one(gfx_api::PassId::SmokeTint, &gfx_api::SmokeTintPSO::prewarm);
-	one(gfx_api::PassId::AtmosphereShade, &gfx_api::SmokeResolvePSO::prewarm);
+	table.set(gfx_api::PassId::AtmosphereShade, [](const Context&, Out& out) {
+		out.push_back(&gfx_api::SmokeResolvePSO::prewarm);
+		out.push_back(&gfx_api::SmokeTrailPSO::prewarm);
+	});
 	one(gfx_api::PassId::AtmosphereApply, &gfx_api::AtmosphereApplyPSO::prewarm);
 	one(gfx_api::PassId::RangeRingSdfSensor, &gfx_api::RangeRingSdfSensorPSO::prewarm);
 	one(gfx_api::PassId::RangeRingSdfWeapon, &gfx_api::RangeRingSdfWeaponPSO::prewarm);

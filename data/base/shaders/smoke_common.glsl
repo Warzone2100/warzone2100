@@ -55,3 +55,10 @@ vec3 smokeFog(vec3 rgb, float viewDistance)
 	}
 	return mix(rgb, fogColor.rgb, clamp((viewDistance - fogRange.x) / max(fogRange.y - fogRange.x, 1e-6), 0.0, 1.0));
 }
+
+// Share of the light from `depth` that passes through the smoke slices in front of it
+float smokeSlicesLetThrough(vec4 slices, float depth)
+{
+	vec4 inFront = clamp(vec4((depth - sliceParams.x) * sliceParams.y + 0.5) - vec4(0.0, 1.0, 2.0, 3.0), 0.0, 1.0);
+	return exp(-dot(slices, inFront));
+}
