@@ -17,7 +17,7 @@ layout(std140) uniform cbuffer {
 };
 
 uniform sampler2D sceneColor;
-uniform sampler2D sceneDepth;
+uniform highp sampler2D sceneDepth;
 uniform sampler2D dofHalf;
 uniform sampler2D dofReach;
 

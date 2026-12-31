@@ -19,7 +19,7 @@ layout(std140) uniform cbuffer {
 	float padding2;
 };
 uniform sampler2D sceneTexture;
-uniform sampler2D prepassDepth;
+uniform highp sampler2D prepassDepth;
 uniform sampler2D rangeRingSdf;
 
 #if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))

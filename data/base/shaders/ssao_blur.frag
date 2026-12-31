@@ -9,7 +9,7 @@ layout(std140) uniform cbuffer {
 	vec4 depthUvScaleClamp;
 };
 uniform sampler2D occlusionTexture;
-uniform sampler2D depthTexture;
+uniform highp sampler2D depthTexture;
 
 #if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))
 #define NEWGL

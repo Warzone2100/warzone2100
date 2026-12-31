@@ -19,7 +19,7 @@ layout(std140) uniform cbuffer {
 	float padding2;
 };
 
-uniform sampler2D depthTexture;
+uniform highp sampler2D depthTexture;
 uniform sampler2D normalsTexture;
 uniform sampler2D sceneTexture;
 uniform sampler2D skyboxTexture;

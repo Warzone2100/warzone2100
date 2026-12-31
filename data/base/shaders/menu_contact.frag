@@ -16,7 +16,7 @@ layout(std140) uniform cbuffer {
 	vec4 contactUv;    // the contact shading from its half resolution pass: uv scale and clamp
 };
 
-uniform sampler2D sceneDepth;
+uniform highp sampler2D sceneDepth;
 
 in vec2 texCoords;
 out vec4 FragColor;

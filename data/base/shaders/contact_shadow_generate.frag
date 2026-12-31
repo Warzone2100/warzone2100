@@ -15,7 +15,7 @@ layout(std140) uniform cbuffer {
 	float padding;
 };
 
-uniform sampler2D depthTexture;
+uniform highp sampler2D depthTexture;
 uniform sampler2D normalsTexture;
 
 #if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))
