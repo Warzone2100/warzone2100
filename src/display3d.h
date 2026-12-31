@@ -22,6 +22,7 @@
 #define __INCLUDED_SRC_DISPLAY3D_H__
 
 #include <string>
+#include <nonstd/optional.hpp>
 
 #include "display.h"
 #include "display3ddef.h"	// This should be the only place including this file
@@ -173,6 +174,8 @@ extern bool CauseCrash;
 
 extern bool tuiTargetOrigin;
 
+/// Where a model level's animation has moved it to at `time`. None if the animation hides the level.
+nonstd::optional<glm::mat4> getAnimatedLevelMatrix(const iIMDShape *strImd, UDWORD timeAnimationStarted, UDWORD time);
 /// Draws using the animation systems. Usually want to use in a while loop to get all model levels.
 bool drawShape(const iIMDShape *strImd, UDWORD timeAnimationStarted, int colour, PIELIGHT buildingBrightness, int pieFlag, int pieFlagData, const glm::mat4& modelMatrix, const glm::mat4& viewMatrix, float stretchDepth = 0.f);
 
