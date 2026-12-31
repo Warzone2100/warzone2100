@@ -7141,7 +7141,8 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 	STRUCTURE_STATS     *psType, *psModule;
 	UDWORD              x, y;
 	UBYTE               capacity = 0, originalPlayer;
-	SWORD               buildPoints = 0;
+	bool                beingBuilt;
+	int                 buildPoints = 0;
 	bool                bPowerOn;
 	UWORD               direction;
 
@@ -7250,7 +7251,8 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 	direction = psStructure->rot.direction;
 	originalPlayer = psStructure->player;
 	//save how complete the build process is
-	if (psStructure->status == SS_BEING_BUILT)
+	beingBuilt = psStructure->status == SS_BEING_BUILT;
+	if (beingBuilt)
 	{
 		buildPoints = psStructure->currentBuildPts;
 	}
@@ -7290,7 +7292,7 @@ STRUCTURE *giftSingleStructure(STRUCTURE *psStructure, UBYTE attackPlayer, bool 
 				break;
 			}
 		}
-		if (buildPoints)
+		if (beingBuilt)
 		{
 			psNewStruct->status = SS_BEING_BUILT;
 			psNewStruct->currentBuildPts = buildPoints;
