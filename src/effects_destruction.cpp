@@ -38,6 +38,7 @@
 #include "lib/ivis_opengl/piedraw.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/tex.h"
+#include "atmosphere.h"
 #include "chip_motion.h"
 #include "destruction_models.h"
 #include "effects_chips.h"
@@ -1179,6 +1180,7 @@ void destructionUpdate()
 				dust.shade = (STRUCTURE_DESTROYED_BRIGHTNESS - 40.f * std::min(t, 1.f)) / UNDAMAGED_BRIGHTNESS;
 				chipsSpawnCrumble(dust, glm::vec3(x, drawnGroundHeight(x, z), z), 64.f, timeInto(collapse.startTime, COLLAPSE_TIME * (0.15f + 0.3f * static_cast<float>(collapse.dustBursts))));
 			}
+			atmosphere::noteCollapse(glm::vec2(collapse.middle.x, -collapse.middle.z), collapse.halfSize);
 			++collapse.dustBursts;
 		}
 	}

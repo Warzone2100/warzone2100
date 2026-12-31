@@ -92,6 +92,10 @@ void addLoosePuffs();
 /// Reports that something burns at `position` during this frame. `amount` is about 1 for a burning tile.
 void noteBurning(const Vector3f &position, float amount);
 
+/// Reports that a structure collapses into the ground. Call several times while it does.
+/// `middle` and `halfSize` are those of its footprint in map coordinates.
+void noteCollapse(glm::vec2 middle, glm::vec2 halfSize);
+
 /// Something that melts snow, or briefly keeps rain away
 struct HotSpot
 {

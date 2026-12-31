@@ -1053,6 +1053,36 @@ void noteBurning(const Vector3f &position, float amount)
 	addHaze(place, 1.8f, {0.02f * amount * graphicsTimeAdjustedIncrement(1.f), 0.f});
 }
 
+void noteCollapse(glm::vec2 middle, glm::vec2 halfSize)
+{
+	if (!atmosphere_pass::active())
+	{
+		return;
+	}
+	const int puffs = (war_getEffectsQuality() == EFFECTS_QUALITY::LOW) ? 7 : 14;
+	for (int i = 0; i < puffs; ++i)
+	{
+		// From all over the footprint, which the structure covers at first
+		const float angle = (static_cast<float>(i) + randomShare()) / static_cast<float>(puffs) * glm::two_pi<float>();
+		const glm::vec2 out(std::cos(angle), std::sin(angle));
+		const glm::vec2 from = middle + out * halfSize / std::max(std::abs(out.x), std::abs(out.y)) * randomBetween(0.25f, 1.f);
+		const float speed = randomBetween(70.f, 220.f);
+		LoosePuff puff;
+		puff.ground = groundHeight(from);
+		puff.position = glm::vec3(from.x, puff.ground + 20.f, from.y);
+		puff.velocity = glm::vec3(out.x * speed, randomBetween(20.f, 90.f), out.y * speed);
+		puff.albedo = glm::vec3(0.56f, 0.53f, 0.48f) * randomBetween(0.85f, 1.1f);
+		puff.age = 0.f;
+		puff.life = randomBetween(1.8f, 3.2f);
+		puff.startRadius = randomBetween(28.f, 42.f);
+		puff.endRadius = randomBetween(85.f, 130.f);
+		puff.thickness = randomBetween(0.6f, 1.f);
+		puff.seed = randomShare();
+		addLoosePuff(puff);
+	}
+	addHaze(middle, 1.5f + glm::length(halfSize) / TILE_UNITS, {0.f, 0.05f}, EXPLOSIONS_MOST_HAZE);
+}
+
 const std::vector<HotSpot> &hotSpots()
 {
 	return s_hotSpots;
