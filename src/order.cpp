@@ -3730,11 +3730,11 @@ bool secondarySetState(DROID *psDroid, WorldObjectState& objState, SECONDARY_ORD
 		break;
 	case DSO_CIRCLE:  // This doesn't even make any sense whatsoever as a secondary order...
 		secondaryMask = DSS_CIRCLE_MASK;
-		secondarySet = (State & DSS_CIRCLE_SET) ? DSS_CIRCLE_SET : 0;
+		secondarySet = (State & DSS_CIRCLE_SET) ? DSS_CIRCLE_SET : 0u;
 		break;
 	case DSO_PATROL:  // This doesn't even make any sense whatsoever as a secondary order...
 		secondaryMask = DSS_PATROL_MASK;
-		secondarySet = (State & DSS_PATROL_SET) ? DSS_PATROL_SET : 0;
+		secondarySet = (State & DSS_PATROL_SET) ? DSS_PATROL_SET : 0u;
 		break;
 	case DSO_HALTTYPE:
 		switch (State & DSS_HALT_MASK)
