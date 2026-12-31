@@ -141,6 +141,45 @@ static void testOutOfView()
 	check(aged, "smoke out of view still ages");
 }
 
+static void testTearing()
+{
+	SmokeTrails trails = fly(60.f, 1.f, 0.1f);
+	const SmokeTrails whole = trails;
+	const glm::vec3 center = trails.trails()[0].points[trails.trails()[0].count / 2].position;
+	std::vector<SmokeTrails::Torn> torn;
+	trails.tear(center + glm::vec3(0.f, 0.f, 5000.f), 300.f, torn);
+	check(torn.empty(), "a distant blast tears nothing");
+	trails.tear(center, 300.f, torn);
+	check(!torn.empty(), "a blast tears a trail next to it");
+	bool within = true;
+	for (const SmokeTrails::Torn &piece : torn)
+	{
+		within = within && glm::distance(piece.from, center) < 600.f && piece.opacity > 0.f && piece.radius > 0.f;
+	}
+	check(within, "a blast only tears smoke near it");
+	const size_t pieces = torn.size();
+	trails.tear(center, 300.f, torn);
+	check(torn.size() == pieces, "the same smoke isn't torn away twice");
+	check(trails.trails()[0].points[trails.trails()[0].count / 2].torn == 0.f, "smoke isn't torn right away");
+	for (int i = 0; i < 20; ++i)
+	{
+		trails.update(1.f / 60.f, -EVERYWHERE, EVERYWHERE, STILL, ABOVE_GROUND);
+	}
+	const SmokeTrails::Trail &trail = trails.trails()[0];
+	float most = 0.f;
+	for (size_t i = 0; i < trail.count; ++i)
+	{
+		most = std::max(most, trail.points[i].torn);
+	}
+	check(most > 0.99f, "a torn trail has a gap");
+	check(trail.newest().torn < 0.01f && trail.points[0].torn < 0.01f, "both ends of a torn trail stay intact");
+	check(trails.trails().size() == whole.trails().size(), "tearing doesn't add trails");
+
+	SmokeTrails flying = fly(60.f, 1.f, 0.f);
+	flying.tear(flying.trails()[0].newest().position, 200.f, torn);
+	check(flying.trails()[0].attached && flying.trails()[0].newest().tearing == 0.f, "a projectile that flies through a blast keeps its trail");
+}
+
 static void testMany()
 {
 	SmokeTrails trails;
@@ -172,6 +211,7 @@ int main()
 	testFades();
 	testWind();
 	testOutOfView();
+	testTearing();
 	testMany();
 	std::printf("%d checks, %d failures\n", checks, failures);
 	return failures == 0 ? 0 : 1;

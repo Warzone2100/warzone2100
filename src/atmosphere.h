@@ -61,7 +61,7 @@ void reset();
 /// Call once per drawn frame, before processing effects
 void update();
 
-/// Reports an explosion effect, which moves air. `size` is roughly its radius in world units.
+/// Reports an explosion effect, which moves air and tears trails. `size` is roughly its radius in world units.
 /// `force` (0 to 1) is how much dust and smoke it throws up. It's 0 for the graphics of hits, which noteImpact() reports.
 /// `time` is when it starts in graphicsTime, which may be slightly in the future.
 void noteExplosion(const Vector3f &position, float size, float force, uint32_t time);

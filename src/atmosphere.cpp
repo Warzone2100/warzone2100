@@ -112,6 +112,7 @@ struct LoosePuff
 	float endRadius;
 	float thickness;
 	float seed;
+	bool disperses = false; ///< also thins as it spreads
 	float pushed = 0.f;     ///< how far stirred air carried it
 };
 static constexpr size_t MAX_LOOSE_PUFFS = 1200;
@@ -153,10 +154,19 @@ static constexpr float BLAST_RADIUS = 1.5f;
 static constexpr float BLAST_MAX_RADIUS = 500.f;
 static constexpr float BLAST_SPEED = 1.5f;
 static constexpr float BLAST_MAX_SPEED = 280.f;
+/// How far an explosion tears trails apart, and how fast the torn smoke flies off, relative to its size
+static constexpr float TEAR_RADIUS = 1.2f;
+static constexpr float TEAR_MAX_RADIUS = 280.f;
+static constexpr float TEAR_SPEED = 2.2f;
+static constexpr float TEAR_MAX_SPEED = 340.f;
+/// About the most puffs that one explosion tears out of trails
+static constexpr float MAX_TORN_PUFFS = 120.f;
 /// The share of the air's speed that moves trails. It's low because the grid doesn't know how high the air moves.
 static constexpr float AIR_PUSHES_TRAILS = 0.15f;
 /// How much wider smoke gets for each unit that stirred air carries it. It thins accordingly.
 static constexpr float SPREAD_PER_PUSH = 0.5f;
+/// Smaller explosions (ex. of bullets) don't tear trails
+static constexpr float MIN_EXPLOSION_SIZE = 30.f;
 /// The energy of a hit is its damage. Hits with less than this (ex. machine guns) throw nothing up,
 /// and heavier ones approach a force of 1.
 static constexpr float LEAST_IMPACT_ENERGY = 30.f;
@@ -391,13 +401,34 @@ static void updateLoosePuffs(float seconds)
 		puff.velocity.z = air.y + (puff.velocity.z - air.y) * slowing;
 		puff.velocity.y = -4.f + (puff.velocity.y + 4.f) * slowing;
 		puff.position += puff.velocity * seconds;
-		// Spread over the tile. The factor is for the soft edge of puffs.
-		const float age = puff.age / puff.life;
-		const float radius = puffRadius(puff);
-		s_clouds[cloudIndex(glm::vec2(puff.position.x, puff.position.z))] += puff.thickness * (1.f - age) * radius * radius * (0.4f * glm::pi<float>() / (TILE_UNITS * TILE_UNITS));
+		if (!puff.disperses)
+		{
+			// Spread over the tile. The factor is for the soft edge of puffs.
+			const float age = puff.age / puff.life;
+			const float radius = puffRadius(puff);
+			s_clouds[cloudIndex(glm::vec2(puff.position.x, puff.position.z))] += puff.thickness * (1.f - age) * radius * radius * (0.4f * glm::pi<float>() / (TILE_UNITS * TILE_UNITS));
+		}
 		s_loosePuffs[kept++] = puff;
 	}
 	s_loosePuffs.resize(kept);
+}
+
+/// Adds a puff of smoke that was torn from a trail
+static void addTornPuff(const SmokeTrails::Torn &piece, const glm::vec3 &position, const glm::vec3 &velocity, float ground)
+{
+	LoosePuff puff;
+	puff.position = position;
+	puff.velocity = velocity;
+	puff.ground = ground;
+	puff.albedo = glm::vec3(0.72f, 0.70f, 0.67f);
+	puff.age = 0.f;
+	puff.life = randomBetween(1.1f, 1.8f);
+	puff.startRadius = std::max(piece.radius * 1.3f, 12.f);
+	puff.endRadius = glm::clamp(puff.startRadius * randomBetween(2.6f, 3.6f), 45.f, 95.f);
+	puff.thickness = piece.opacity * randomBetween(0.8f, 1.2f);
+	puff.seed = randomShare();
+	puff.disperses = true;
+	addLoosePuff(puff);
 }
 
 /// The visible area, with a margin
@@ -629,6 +660,48 @@ static void throwUp(const Explosion &explosion)
 	addHaze(explosion.position, 1.4f + 2.f * force, {amount, onWater ? 0.f : amount * powderAt(psTile).amount * 0.8f}, EXPLOSIONS_MOST_HAZE);
 }
 
+/// Tears the trails around an explosion into puffs that fly off
+static void tearTrails(const Explosion &explosion)
+{
+	if (explosion.size < MIN_EXPLOSION_SIZE || !atmosphere_pass::active())
+	{
+		return;
+	}
+	static std::vector<SmokeTrails::Torn> pieces;
+	pieces.clear();
+	const glm::vec3 center(explosion.position.x, explosion.height, explosion.position.y);
+	const float reach = std::min(explosion.size * TEAR_RADIUS, TEAR_MAX_RADIUS);
+	s_trails.tear(center, reach, pieces);
+	const float speed = std::min(explosion.size * TEAR_SPEED, TEAR_MAX_SPEED);
+	const float share = std::min(1.f, MAX_TORN_PUFFS / (static_cast<float>(pieces.size()) * 2.5f + 1.f));
+	for (const SmokeTrails::Torn &piece : pieces)
+	{
+		const glm::vec2 middle((piece.from.x + piece.to.x) * 0.5f, (piece.from.z + piece.to.z) * 0.5f);
+		const float ground = groundHeight(middle);
+		const float length = glm::distance(piece.from, piece.to);
+		const int puffs = glm::clamp(static_cast<int>(length / (piece.radius * 2.f + 12.f) + 0.5f), 1, 3);
+		for (int i = 0; i < puffs; ++i)
+		{
+			if (randomShare() >= share)
+			{
+				continue;
+			}
+			const glm::vec3 position = glm::mix(piece.from, piece.to, (static_cast<float>(i) + randomShare()) / static_cast<float>(puffs));
+			const glm::vec3 away = position - center;
+			const float distance = std::max(glm::length(away), 1.f);
+			const glm::vec3 astray(randomBetween(-1.f, 1.f), randomBetween(-0.6f, 1.f), randomBetween(-1.f, 1.f));
+			glm::vec3 velocity = (away / distance * randomBetween(0.5f, 1.1f) + astray * 0.4f) * (speed * (1.f - 0.6f * std::min(distance / reach, 1.f)));
+			velocity.y = velocity.y * 0.6f + 20.f;
+			addTornPuff(piece, position, velocity, ground);
+		}
+		if (piece.from.y - ground < 200.f)
+		{
+			// Some of it stays near the ground
+			addHaze(middle, 1.6f, {0.02f * piece.opacity, 0.f}, EXPLOSIONS_MOST_HAZE);
+		}
+	}
+}
+
 static void stirWithExplosions()
 {
 	size_t waiting = 0;
@@ -640,6 +713,7 @@ static void stirWithExplosions()
 			continue;
 		}
 		throwUp(explosion);
+		tearTrails(explosion);
 		if (explosion.size > 0.f)
 		{
 			s_grid.addBlast(explosion.position, std::min(explosion.size * BLAST_RADIUS, BLAST_MAX_RADIUS), std::min(explosion.size * BLAST_SPEED, BLAST_MAX_SPEED));
@@ -852,7 +926,8 @@ void addLoosePuffs()
 		atmosphere_pass::Puff puff;
 		puff.position = loose.position;
 		puff.radius = puffRadius(loose);
-		puff.thickness = loose.thickness * (1.f - age) * std::min(1.f, 0.3f + age * 8.f);
+		const float left = 1.f - age;
+		puff.thickness = loose.thickness * (loose.disperses ? left * left * left : left) * std::min(1.f, 0.3f + age * 8.f);
 		spreadByAir(loose.pushed, puff.radius, puff.thickness);
 		puff.albedo = loose.albedo;
 		puff.seed = loose.seed;

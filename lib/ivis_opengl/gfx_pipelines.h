@@ -1859,7 +1859,8 @@ namespace gfx_api
 	/// One piece of a trail, or the glow around a projectile
 	struct SmokeTrailInstance
 	{
-		glm::mat4 points;               // xyz = the 4 control points of the curve, w = age (0 to 1)
+		glm::mat4 points;               // xyz = the 4 control points of the curve,
+		                                // w = age (0 to 1) of the 2 inner ones, and how torn those are in the outer ones
 		glm::vec4 alongAndDrop;         // for the 2 inner points: xy = distance along the trail, zw = distance to the ground along the sunlight
 		std::array<uint8_t, 4> look;    // xy = start and end radius (out of 64), z = opacity, w = seed
 		std::array<uint8_t, 4> part;    // xy = part of the curve, z = round ends (1/3 first, 2/3 last, 1 both), w = 1 for a glow

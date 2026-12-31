@@ -21,7 +21,7 @@ in vec4 instanceTeamColour; // SmokeTrailInstance::part
 out vec3 worldPos;
 out vec4 ribbon; // x = across, y = along, z = radius, w = depth
 out vec4 look; // x = opacity, y = seed, z = kind (0 trail, 0.5 shadow, 1 glow), w = position within a round end
-out vec3 acrossDirection;
+out vec4 acrossDirection; // w = share of the smoke that is torn away
 out vec3 lightColor;
 
 #include "srgb.glsl"

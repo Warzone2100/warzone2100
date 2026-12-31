@@ -66,6 +66,8 @@ public:
 		float age = 0.f;                        ///< in seconds
 		float along = 0.f;                      ///< distance along the trail
 		float drop = 0.f;                       ///< distance to the ground along the sunlight
+		float tearing = 0.f;                    ///< share of the smoke that blasts tear away (0 to 1)
+		float torn = 0.f;                       ///< share that is already gone
 	};
 
 	struct Trail
@@ -85,6 +87,15 @@ public:
 		float agedBy(const Point& point) const { return glm::clamp(point.age / style->life, 0.f, 1.f); }
 	};
 
+	/// Smoke that a blast has torn from a trail, between two of its points
+	struct Torn
+	{
+		glm::vec3 from;
+		glm::vec3 to;
+		float radius;       ///< of the trail there
+		float opacity;      ///< of the torn smoke
+	};
+
 	/// The air's velocity at a position that is `drop` from the ground along the sunlight
 	using AirVelocity = std::function<glm::vec2(const glm::vec3& position, float drop)>;
 	using DropToGround = std::function<float(const glm::vec3&)>;
@@ -95,6 +106,9 @@ public:
 	void update(float seconds, const glm::vec2& viewMin, const glm::vec2& viewMax, const AirVelocity& airVelocity, const DropToGround& dropToGround);
 	/// Extends the trail of projectile `source` to `position`, or starts one there
 	void extend(uint32_t source, const SmokeTrailStyle& style, const glm::vec3& position, float drop);
+	/// Tears smoke within `radius` of a blast out of the trails, all of it near the center and less farther out.
+	/// Adds what it tears away to `torn`. The trails come apart over the next few updates.
+	void tear(const glm::vec3& center, float radius, std::vector<Torn>& torn);
 	/// Whether `source` has a trail attached
 	bool has(uint32_t source) const { return m_attached.count(source) != 0; }
 	void clear();

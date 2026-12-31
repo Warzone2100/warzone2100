@@ -17,7 +17,7 @@ uniform sampler2D smokeSlicesTexture;
 in vec3 worldPos;
 in vec4 ribbon; // x = across, y = along, z = radius, w = depth
 in vec4 look; // x = opacity, y = seed, z = kind (0 trail, 0.5 shadow, 1 glow), w = position within a round end
-in vec3 acrossDirection;
+in vec4 acrossDirection; // w = share of the smoke that is torn away
 in vec3 lightColor;
 
 out vec4 FragColor;

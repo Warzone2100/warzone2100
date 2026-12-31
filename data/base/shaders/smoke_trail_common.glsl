@@ -37,7 +37,7 @@ vec4 smokeTrailColor(vec2 fragCoord)
 	vec2 noiseUv = vec2(ribbon.y * 0.0022 + look.y * 7.0, across * radius * 0.0055 + look.y * 3.0);
 	vec2 grain = smokeNoise(smokeNoiseTexture, noiseUv);
 	float noise = grain.x * 0.6 + grain.y * 0.4;
-	float thickness = bulge * bulge * opacity * smoothstep(0.0, 0.42, noise * 1.5 + bulge * 0.42 - 0.72 - aged * 0.12) * 2.3;
+	float thickness = bulge * bulge * opacity * smoothstep(0.0, 0.42, noise * 1.5 + bulge * 0.42 - 0.72 - aged * 0.12 - acrossDirection.w * 0.9) * 2.3;
 	thickness *= smokeInFront(sceneDepth, depth, radius * cameraPos.w);
 
 	float alpha = min(1.0 - exp(-thickness), sunDirection.w) * letThrough;
@@ -47,7 +47,7 @@ vec4 smokeTrailColor(vec2 fragCoord)
 	}
 	vec3 toCamera = cameraPos.xyz - worldPos;
 	float viewDistance = length(toCamera);
-	vec3 normal = normalize(normalize(acrossDirection) * (across + (grain.y - 0.5) * aged) + toCamera / viewDistance * (bulge + 0.05));
+	vec3 normal = normalize(normalize(acrossDirection.xyz) * (across + (grain.y - 0.5) * aged) + toCamera / viewDistance * (bulge + 0.05));
 	vec3 rgb = smokeSoftClip(trailAlbedo.rgb * (smokeSkyLight(normal, 1.0) + lightColor));
 	return vec4(smokeFog(rgb, viewDistance) * alpha, alpha);
 }

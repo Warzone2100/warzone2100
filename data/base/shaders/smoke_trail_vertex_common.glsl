@@ -49,7 +49,7 @@ vec4 smokeTrailVertex(vec2 vertex, mat4 points, vec4 alongAndDrop, vec4 style, v
 		vec2 corner = vec2(vertex.y, vertex.x < 2.5 ? -1.0 : 1.0);
 		vec3 center = points[1].xyz;
 		worldPos = center + (cameraRight.xyz * corner.x + cameraUp.xyz * corner.y) * SMOKE_GLOW_RADIUS;
-		acrossDirection = cameraRight.xyz;
+		acrossDirection = vec4(cameraRight.xyz, 0.0);
 		look = vec4(shadow ? 0.0 : style.z, seed, 1.0, 0.0);
 		lightColor = SMOKE_GLOW_COLOR;
 		vec4 clip = viewProjectionMatrix * vec4(shadow ? center : worldPos, 1.0);
@@ -58,7 +58,7 @@ vec4 smokeTrailVertex(vec2 vertex, mat4 points, vec4 alongAndDrop, vec4 style, v
 	}
 
 	// Skip invisible pieces as a whole, because a strip with only some of its vertices would stretch across the view
-	float strongest = smokeTrailOpacity(style, min(points[1].w, points[2].w));
+	float strongest = smokeTrailOpacity(style, min(points[1].w, points[2].w)) * (1.0 - min(points[0].w, points[3].w));
 	strongest = shadow ? smokeTrailShadow(strongest, min(alongAndDrop.z, alongAndDrop.w)) : strongest;
 	if (strongest < 0.004)
 	{
@@ -75,8 +75,10 @@ vec4 smokeTrailVertex(vec2 vertex, mat4 points, vec4 alongAndDrop, vec4 style, v
 	// Catmull-Rom
 	vec3 position = 0.5 * (2.0 * from + (to - before) * t + (2.0 * before - 5.0 * from + 4.0 * to - after) * (t * t) + (3.0 * from - before - 3.0 * to + after) * (t * t * t));
 	float aged = mix(points[1].w, points[2].w, t);
-	float radius = smokeTrailRadius(style, aged);
-	float opacity = drawParams.x * smokeTrailOpacity(style, aged) * min(1.0, 0.4 + 12.0 * aged);
+	// Torn smoke spreads and thins
+	float torn = mix(points[0].w, points[3].w, t);
+	float radius = smokeTrailRadius(style, aged) * (1.0 + 0.7 * torn);
+	float opacity = drawParams.x * smokeTrailOpacity(style, aged) * min(1.0, 0.4 + 12.0 * aged) * (1.0 - torn);
 	float along = mix(alongAndDrop.x, alongAndDrop.y, t);
 
 	vec3 direction = mix(to - before, after - from, t);
@@ -115,7 +117,7 @@ vec4 smokeTrailVertex(vec2 vertex, mat4 points, vec4 alongAndDrop, vec4 style, v
 	along += radius * cap;
 
 	worldPos = position + across * (radius * vertex.y);
-	acrossDirection = across;
+	acrossDirection = vec4(across, torn);
 	look = vec4(opacity, seed, shadow ? 0.5 : 0.0, abs(cap));
 	vec4 clip = viewProjectionMatrix * vec4(worldPos, 1.0);
 	ribbon = vec4(vertex.y, along, radius, clip.w);

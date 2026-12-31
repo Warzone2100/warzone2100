@@ -426,7 +426,15 @@ static void addTrail(const SmokeTrails::Trail& trail, const glm::vec4& depthRow)
 	const float pieceDepth = PIECE_DEPTH * s_constants.cameraPos.w;
 	for (size_t i = 0; i + 1 < count; ++i)
 	{
+		const float torn = trail.points[i].torn;
+		const float nextTorn = trail.points[i + 1].torn;
+		if (std::min(torn, nextTorn) > 0.99f)
+		{
+			continue;
+		}
 		piece.points = glm::mat4(points[i > 0 ? i - 1 : 0], points[i], points[i + 1], points[std::min(i + 2, count - 1)]);
+		piece.points[0].w = torn;
+		piece.points[3].w = nextTorn;
 		piece.alongAndDrop = glm::vec4(trail.points[i].along, trail.points[i + 1].along, trail.points[i].drop, trail.points[i + 1].drop);
 		const int parts = glm::clamp(static_cast<int>(std::abs(depths[i + 1] - depths[i]) / pieceDepth) + 1, 1, MOST_PIECES);
 		for (int part = 0; part < parts; ++part)
@@ -493,6 +501,7 @@ static bool coverTrail(const SmokeTrails::Trail& trail, const glm::mat4& viewPro
 		glm::vec2 most(std::numeric_limits<float>::lowest());
 		glm::vec2 shadowLeast = least;
 		glm::vec2 shadowMost = most;
+		float torn = 0.f;
 		float drop = 0.f;
 		for (size_t p = i; p <= end; ++p)
 		{
@@ -503,9 +512,10 @@ static bool coverTrail(const SmokeTrails::Trail& trail, const glm::mat4& viewPro
 			const glm::vec2 below = screen(clips[p] - sunClip * point.drop);
 			shadowLeast = glm::min(shadowLeast, below);
 			shadowMost = glm::max(shadowMost, below);
+			torn = std::max(torn, point.torn);
 			drop = std::max(drop, point.drop);
 		}
-		const float widest = trail.style->radiusAt(trail.agedBy(trail.points[i]));
+		const float widest = trail.style->radiusAt(trail.agedBy(trail.points[i])) * (1.f + 0.7f * torn);
 		cover(least, most, (end + 1 == trail.count) ? std::max(widest, GLOW_RADIUS) : widest);
 		if (steepness > 0.1f)
 		{

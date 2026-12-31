@@ -39,6 +39,12 @@ static constexpr float RISE_SPEED = 16.f;
 static constexpr float SCATTER_SPEED = 13.f;
 /// Each point's distance to the ground is looked up once in this many updates
 static constexpr uint32_t DROP_UPDATE_ROUNDS = 8;
+/// A blast tears away all of the smoke within this share of its radius
+static constexpr float TORN_WHOLE = 0.4f;
+/// How long a torn trail takes to come apart, in seconds
+static constexpr float TEAR_SECONDS = 0.22f;
+/// Tearing away a smaller share than this only thins the smoke
+static constexpr float LEAST_TORN = 0.15f;
 
 /// A repeatable number from 0 to 1
 static float hash01(uint32_t n)
@@ -78,6 +84,7 @@ void SmokeTrails::update(float seconds, const glm::vec2& viewMin, const glm::vec
 				gone = p + 1;
 				continue;
 			}
+			point.torn = std::min(point.tearing, point.torn + seconds / TEAR_SECONDS);
 			if (point.position.x < viewMin.x || point.position.z < viewMin.y || point.position.x > viewMax.x || point.position.z > viewMax.y)
 			{
 				continue;
@@ -125,6 +132,38 @@ float SmokeTrailStyle::opacityAt(float aged) const
 {
 	constexpr float THINNING = 0.43f; // at 1, twice the width would be half the opacity
 	return opacity * (1.f - aged) * startRadius / glm::mix(startRadius, radiusAt(aged), THINNING);
+}
+
+void SmokeTrails::tear(const glm::vec3& center, float radius, std::vector<Torn>& torn)
+{
+	if (radius <= 0.f)
+	{
+		return;
+	}
+	for (Trail& trail : m_trails)
+	{
+		// The newest point of an attached trail moves with the projectile
+		const size_t count = trail.attached ? trail.count - 1 : trail.count;
+		float before = 0.f;
+		for (size_t p = 0; p < count; ++p)
+		{
+			Point& point = trail.points[p];
+			const float distance = glm::distance(point.position, center) / radius;
+			const float tearing = 1.f - glm::smoothstep(TORN_WHOLE, 1.f, distance);
+			const float more = std::max(tearing - point.tearing, 0.f);
+			point.tearing += more;
+			const float share = (before + more) * 0.5f;
+			before = more;
+			if (p == 0 || share < LEAST_TORN)
+			{
+				continue;
+			}
+			const Point& last = trail.points[p - 1];
+			const float aged = (trail.agedBy(last) + trail.agedBy(point)) * 0.5f;
+			torn.push_back({last.position, point.position,
+				trail.style->radiusAt(aged), trail.style->opacityAt(aged) * share});
+		}
+	}
 }
 
 void SmokeTrails::extend(uint32_t source, const SmokeTrailStyle& style, const glm::vec3& position, float drop)
