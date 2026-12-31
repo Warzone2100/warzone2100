@@ -444,7 +444,7 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 		+ kind.sunShare * glm::vec3(pie_GetSceneLighting0(LIGHT_DIFFUSE));
 	c.color = glm::vec4(light * tint, 1.f);
 	c.viewport = glm::vec4(static_cast<float>(viewportSize.x), static_cast<float>(viewportSize.y), 150.f, 400.f);
-	const float perCell = static_cast<float>(kind.count * qualityShare()) / 3.f * CELL_SIZE * CELL_SIZE / (size.x * size.z);
+	const float perCell = static_cast<float>(kind.count * qualityShare()) / 3.f * CELL_SIZE * CELL_SIZE / s.inputs.countArea;
 	const uint32_t dropsPerCell = (kind.count > 0) ? std::max(1u, static_cast<uint32_t>(std::lround(perCell))) : 0;
 	c.eyePosition = glm::vec4(s.inputs.eyePosition, static_cast<float>(dropsPerCell));
 	const float sinceStart = s.skipRamp ? 1000.f : std::min(static_cast<float>(graphicsTime - s.startTime) / 1000.f, 1000.f);

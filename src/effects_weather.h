@@ -51,6 +51,7 @@ struct WeatherFrameInputs
 {
 	glm::vec2 boxCenter;   ///< map x and y (world units) of the area the drops cover
 	glm::vec2 boxSize;     ///< its size along map x and y (world units)
+	float countArea;       ///< the area that gets the data's count of drops (world units squared)
 	glm::vec3 eyePosition; ///< drawn coordinates (x, height, -map y): drops fade in with distance from here
 };
 

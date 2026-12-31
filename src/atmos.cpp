@@ -92,28 +92,30 @@ void atmosInitSystem()
 	on the other side - provided it's still on world... Which it should be */
 static void testParticleWrap(ATPART *psPart)
 {
+	const int range = getViewRange();
+
 	/* Gone off left side */
-	if (psPart->position.x < playerPos.p.x - world_coord(visibleTiles.x) / 2)
+	if (psPart->position.x < playerPos.p.x - world_coord(range))
 	{
-		psPart->position.x += world_coord(visibleTiles.x);
+		psPart->position.x += world_coord(2 * range);
 	}
 
 	/* Gone off right side */
-	else if (psPart->position.x > (playerPos.p.x + world_coord(visibleTiles.x) / 2))
+	else if (psPart->position.x > (playerPos.p.x + world_coord(range)))
 	{
-		psPart->position.x -= world_coord(visibleTiles.x);
+		psPart->position.x -= world_coord(2 * range);
 	}
 
 	/* Gone off top */
-	if (psPart->position.z < playerPos.p.z - world_coord(visibleTiles.y) / 2)
+	if (psPart->position.z < playerPos.p.z - world_coord(range))
 	{
-		psPart->position.z += world_coord(visibleTiles.y);
+		psPart->position.z += world_coord(2 * range);
 	}
 
 	/* Gone off bottom */
-	else if (psPart->position.z > (playerPos.p.z + world_coord(visibleTiles.y) / 2))
+	else if (psPart->position.z > (playerPos.p.z + world_coord(range)))
 	{
-		psPart->position.z -= world_coord(visibleTiles.y);
+		psPart->position.z -= world_coord(2 * range);
 	}
 }
 
@@ -292,12 +294,13 @@ void atmosUpdateSystem(WorldMapState& mapState)
 		accumulatedParticlesToAdd -= numberToAdd;
 
 		/* Temporary stuff - just adds a few particles! */
+		const int range = getViewRange();
 		for (i = 0; i < numberToAdd; i++)
 		{
 			pos.x = playerPos.p.x;
 			pos.z = playerPos.p.z;
-			pos.x += world_coord(rand() % visibleTiles.x - visibleTiles.x / 2);
-			pos.z += world_coord(rand() % visibleTiles.x - visibleTiles.y / 2);
+			pos.x += world_coord(rand() % (2 * range) - range);
+			pos.z += world_coord(rand() % (2 * range) - range);
 			pos.y = 1000;
 
 			/* If we've got one on the grid */
