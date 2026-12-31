@@ -1926,7 +1926,7 @@ STRUCTURE *buildStructureDir(GameWorld& world, STRUCTURE_STATS *pStructureType, 
 			}
 		}
 
-		psBuilding->body = (UWORD)psBuilding->structureBody();
+		psBuilding->body = psBuilding->structureBody();
 		psBuilding->expectedDamage = 0;  // Begin life optimistically.
 
 		//add the structure to the list - this enables it to be drawn whilst being built
@@ -4217,11 +4217,11 @@ void structureUpdate(STRUCTURE *psBuilding, GameWorld& world)
 
 			if (iPointsToAdd)
 			{
-				psBuilding->body = (UWORD)(psBuilding->body + iPointsToAdd);
+				psBuilding->body += iPointsToAdd;
 				psBuilding->lastResistance = gameTime;
 				if (psBuilding->body > iPointsRequired)
 				{
-					psBuilding->body = (UWORD)iPointsRequired;
+					psBuilding->body = iPointsRequired;
 					psBuilding->lastResistance = ACTION_START_TIME;
 				}
 			}
