@@ -126,6 +126,7 @@ struct ScenePostEffectDesc
 	/// `BlueprintPass::debugName` / `beginPass` string for `applyPass`.
 	const char* applyDebugName = nullptr;
 	/// Color attachment the apply pass writes; becomes the next incoming scene color.
+	/// `PipelineSurfaceId::Count` = it blends onto the incoming scene color (and can't read IncomingColor).
 	PipelineSurfaceId applyOutput = PipelineSurfaceId::Count;
 
 	/// Ordered reads of `applyPass`. A shared pass gets the reads of its enabled effects without duplicates,

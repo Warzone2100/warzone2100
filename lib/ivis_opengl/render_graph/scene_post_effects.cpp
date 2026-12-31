@@ -200,15 +200,16 @@ PrepassNeed prepassNeeds(const SceneEffectSurfaces& cfg)
 	return needs;
 }
 
-/// Emit the apply pass that the enabled effects in [first, last) share
-static void emitApplyPass(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot,
-	const ScenePostEffectDesc* first, const ScenePostEffectDesc* last, PassId incomingColor)
+/// Emit the apply pass that the enabled effects in [first, last) share. Returns the pass and its output.
+static ScenePostEffectsOutput emitApplyPass(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot,
+	const ScenePostEffectDesc* first, const ScenePostEffectDesc* last, const ScenePostEffectsOutput& incoming)
 {
 	const char* debugName = first->applyDebugName != nullptr ? first->applyDebugName : "ScenePostEffect";
-	ASSERT(first->applyOutput != PipelineSurfaceId::Count, "emitApplyPass: missing applyOutput for %s", debugName);
+	const bool blendsOntoIncoming = first->applyOutput == PipelineSurfaceId::Count;
+	const PipelineSurfaceId surface = blendsOntoIncoming ? incoming.surface : first->applyOutput;
 
 	builder.beginPass(first->applyPass, debugName)
-		.color(first->applyOutput, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
+		.color(surface, blendsOntoIncoming ? AttachmentLoadOp::Load : AttachmentLoadOp::DontCare, AttachmentStoreOp::Store)
 		.viewport(ViewportRule::SceneColorTarget);
 
 	std::vector<ScenePostEffectRead> emitted;
@@ -229,7 +230,8 @@ static void emitApplyPass(BlueprintBuilder& builder, const RenderTopologySnapsho
 			switch (read.source)
 			{
 			case ScenePostEffectRead::Source::IncomingColor:
-				builder.readFrom(incomingColor, AttachmentRole::PrimaryColor, 0);
+				ASSERT(!blendsOntoIncoming, "emitApplyPass: %s reads the color it blends onto", debugName);
+				builder.readFrom(incoming.color, AttachmentRole::PrimaryColor, 0);
 				break;
 			case ScenePostEffectRead::Source::PassOutput:
 				ASSERT(read.edge.producerPass != PassId::Count,
@@ -241,6 +243,7 @@ static void emitApplyPass(BlueprintBuilder& builder, const RenderTopologySnapsho
 			}
 		}
 	}
+	return {first->applyPass, surface};
 }
 
 ScenePostEffectsOutput emitScenePostEffects(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot,
@@ -267,8 +270,7 @@ ScenePostEffectsOutput emitScenePostEffects(BlueprintBuilder& builder, const Ren
 		}
 		if (anyEnabled && first->applyPass != PassId::Count)
 		{
-			emitApplyPass(builder, snapshot, first, last, output.color);
-			output = {first->applyPass, first->applyOutput};
+			output = emitApplyPass(builder, snapshot, first, last, output);
 		}
 		first = last;
 	}
