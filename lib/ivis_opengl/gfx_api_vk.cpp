@@ -1505,6 +1505,20 @@ std::array<vk::PipelineColorBlendAttachmentState, 1> VkPSO::to_vk(const REND_MOD
 				.setColorWriteMask(vk_color_mask)
 		};
 	}
+	case REND_ACCUMULATE:
+	{
+		return std::array<vk::PipelineColorBlendAttachmentState, 1>{
+			vk::PipelineColorBlendAttachmentState()
+				.setBlendEnable(true)
+				.setColorBlendOp(vk::BlendOp::eAdd)
+				.setAlphaBlendOp(vk::BlendOp::eAdd)
+				.setSrcColorBlendFactor(vk::BlendFactor::eOne)
+				.setSrcAlphaBlendFactor(vk::BlendFactor::eOne)
+				.setDstColorBlendFactor(vk::BlendFactor::eOne)
+				.setDstAlphaBlendFactor(vk::BlendFactor::eOne)
+				.setColorWriteMask(vk_color_mask)
+		};
+	}
 	case REND_MULTIPLICATIVE:
 	{
 		return std::array<vk::PipelineColorBlendAttachmentState, 1>{
@@ -3947,6 +3961,9 @@ const char* pipelineSurfaceDebugName(gfx_api::PipelineSurfaceId id)
 	case gfx_api::PipelineSurfaceId::RangeRingSdf: return "<range ring sdf>";
 	case gfx_api::PipelineSurfaceId::RangeRingSdfDepth: return "<range ring sdf depth>";
 	case gfx_api::PipelineSurfaceId::RangeRingColor: return "<range ring color>";
+	case gfx_api::PipelineSurfaceId::SmokeSlices: return "<smoke slices>";
+	case gfx_api::PipelineSurfaceId::SmokeTint: return "<smoke tint>";
+	case gfx_api::PipelineSurfaceId::AtmosphereColor: return "<atmosphere color>";
 	default: return "<pipeline surface>";
 	}
 }

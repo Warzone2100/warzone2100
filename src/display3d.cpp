@@ -57,6 +57,7 @@
 #include "loop.h"
 #include "atmos.h"
 #include "atmosphere.h"
+#include "atmosphere_pass.h"
 #include "map.h"
 #include "droid.h"
 #include "group.h"
@@ -1559,6 +1560,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 		ctx.cascadeView[i] = shadowCascades[i].viewMatrix;
 	}
 	pie_BindInGame3DFrameContext(&ctx);
+	atmosphere_pass::prepareFrame(ctx);
 }
 
 /// Initialise the fog, skybox and some other stuff
@@ -1662,6 +1664,7 @@ void shutdown3DView_FullReset()
 	contact_shadows::shutdown();
 	range_rings::shutdown();
 	atmosphere::shutdown();
+	atmosphere_pass::shutdown();
 
 	setLightingManager(nullptr);
 	perPixelLightingManager.reset();

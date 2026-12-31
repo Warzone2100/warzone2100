@@ -51,10 +51,10 @@ static const char *counterNames[] =
 	"T_fpathRoute", "T_fpathRouteWait", "T_fpathSetBlockingMap", "T_fpathAStarRoute", "T_corridorGateUpdate",
 	"T_congestionOverlay", "T_objmemUpdate", "T_checkReferences",
 	"T_displayDynamicObjects", "T_display3DProjectiles", "T_processEffects", "T_bucketSort",
-	"T_renderEffects", "T_atmosphereUpdate",
+	"T_renderEffects", "T_atmosphereUpdate", "T_smokeGeometry",
 	"C_gridQueries", "C_gridResultsReturned", "C_rayCasts", "C_fireLineTraces", "C_pathJobsQueued", "C_pathPollsNotReady",
 	"C_pathContextsAllocated", "C_blockingMapsBuilt", "C_effectsAlive", "C_projectilesAlive", "C_droidsAlive", "C_structuresAlive",
-	"C_framesDrawn", "C_aiTargetScansSkipped", "C_windBlocksAwake"
+	"C_framesDrawn", "C_aiTargetScansSkipped", "C_windBlocksAwake", "C_smokePuffs"
 };
 static_assert(sizeof(counterNames) / sizeof(counterNames[0]) == NUM_COUNTERS, "counterNames is out of step with the Counter enum");
 

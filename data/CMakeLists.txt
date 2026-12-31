@@ -219,6 +219,12 @@ file(GLOB VK_SHADERS
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/destruction_piece_depth_prepass_depthonly.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/weather.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/weather.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_slices.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_tint.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_slices.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_tint.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/smoke_resolve.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/atmosphere_apply.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/range_ring_sdf.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/range_ring_sdf.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/range_ring_composite.frag"
@@ -273,6 +279,8 @@ endforeach()
 # Stage files include these.
 file(GLOB VK_SHADER_INCLUDES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/*.glsl"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/atmosphere_*.glsl"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/smoke_*.glsl"
 )
 
 # Vulkan shaders are compiled ahead of time, so unlike the GL path there is no runtime

@@ -457,6 +457,53 @@ constexpr PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 		PipelineSurfaceId::Count,
 		BlurResolutionStage::None,
 		ScenePostEffectId::RangeRings),
+	// SmokeSlices - thickness of smoke in four depth slices
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneAtmosphere,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::HalfFloatRGBA,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::ScenePostEffect,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Atmosphere),
+	// SmokeTint - lit color of smoke, weighted by its thickness
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneAtmosphere,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::HalfFloatRGBA,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::ScenePostEffect,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Atmosphere,
+		BlurOwnerId::None,
+		2u),
+	// AtmosphereColor - premultiplied smoke
+	makeCatalogEntry(
+		PipelineSurfaceUsage::ColorResolve,
+		SurfaceExtentPolicy::MatchSceneAtmosphere,
+		SurfaceSamplePolicy::One,
+		SurfaceFormatClass::SceneColorWithAlpha,
+		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceArrayLayerPolicy::One,
+		SurfaceEnablePolicy::ScenePostEffect,
+		SurfaceProvisionMode::Allocate,
+		SurfaceStorageKind::SampledColor2D,
+		SurfaceLifetimePolicy::SwapchainBound,
+		PipelineSurfaceId::Count,
+		BlurResolutionStage::None,
+		ScenePostEffectId::Atmosphere),
 	// BloomMip0 - 1/2 of the scene
 	makeBloomLevelEntry(2u),
 	// BloomMip1 - 1/4 of the scene
@@ -1114,6 +1161,8 @@ pixel_format resolveFormat(SurfaceFormatClass formatClass, PipelineSurfaceId for
 		default:
 			return caps.sceneColorFormat;
 		}
+	case SurfaceFormatClass::HalfFloatRGBA:
+		return caps.halfFloatColor ? pixel_format::FORMAT_R16G16B16A16_SFLOAT : pixel_format::FORMAT_RGBA8_UNORM_PACK8;
 	}
 	return pixel_format::invalid;
 }
@@ -1143,6 +1192,13 @@ void resolveExtent(const PipelineSurfaceCatalogEntry& cat, const PipelineSurface
 				? resolution.generateDivisor
 				: resolution.blurDivisor;
 		}
+		width = divideSurfaceExtent(inputs.sceneW, divisor);
+		height = divideSurfaceExtent(inputs.sceneH, divisor);
+		break;
+	}
+	case SurfaceExtentPolicy::MatchSceneAtmosphere:
+	{
+		const uint32_t divisor = std::max(inputs.effects.atmosphereDivisor, 1u) * cat.extentDivisor;
 		width = divideSurfaceExtent(inputs.sceneW, divisor);
 		height = divideSurfaceExtent(inputs.sceneH, divisor);
 		break;

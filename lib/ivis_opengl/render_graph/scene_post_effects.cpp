@@ -74,6 +74,26 @@ void emitSsrPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapsho
 	});
 }
 
+void emitAtmospherePreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot&)
+{
+	const ClearValue nothing = ClearValue::colorClear(0.f, 0.f, 0.f, 0.f);
+
+	builder.beginPass(PassId::SmokeSlices, "SmokeSlices")
+		.color(PipelineSurfaceId::SmokeSlices, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, nothing)
+		.viewport(ViewportRule::ColorTarget)
+		.readFrom(PassId::ScenePrepass, AttachmentRole::Depth); // 0: prepass depth
+
+	builder.beginPass(PassId::SmokeTint, "SmokeTint")
+		.color(PipelineSurfaceId::SmokeTint, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, nothing)
+		.viewport(ViewportRule::ColorTarget);
+
+	builder.beginPass(PassId::AtmosphereShade, "AtmosphereShade")
+		.color(PipelineSurfaceId::AtmosphereColor, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, nothing)
+		.viewport(ViewportRule::ColorTarget)
+		.readFrom(PassId::SmokeSlices, AttachmentRole::PrimaryColor) // 0: smoke slices
+		.readFrom(PassId::SmokeTint, AttachmentRole::PrimaryColor); // 1: smoke tint
+}
+
 void emitRangeRingPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot&)
 {
 	static constexpr ClearValue SDF_UNCOVERED = ClearValue::colorClear(1.f, 1.f, 1.f, 1.f);
@@ -148,6 +168,11 @@ static constexpr auto kSsrApplyReads = std::array{
 
 static constexpr auto kFogApplyReads = std::array{
 	ScenePostEffectRead::incomingColor(),
+	ScenePostEffectRead::passOutput(PassId::ScenePrepass, AttachmentRole::Depth),
+};
+
+static constexpr auto kAtmosphereApplyReads = std::array{
+	ScenePostEffectRead::passOutput(PassId::AtmosphereShade),
 	ScenePostEffectRead::passOutput(PassId::ScenePrepass, AttachmentRole::Depth),
 };
 
@@ -303,6 +328,15 @@ const std::array<ScenePostEffectDesc, static_cast<size_t>(ScenePostEffectId::Cou
 		.applyDebugName = "SceneCompose",
 		.applyOutput = PipelineSurfaceId::SceneComposedColor,
 		.applyReads = kFogApplyReads,
+	},
+	{
+		// Before the range rings, so that smoke doesn't hide them
+		.id = ScenePostEffectId::Atmosphere,
+		.prepassNeed = PrepassNeed::Depth,
+		.emitPreparePasses = emitAtmospherePreparePasses,
+		.applyPass = PassId::AtmosphereApply,
+		.applyDebugName = "AtmosphereApply",
+		.applyReads = kAtmosphereApplyReads,
 	},
 	{
 		.id = ScenePostEffectId::RangeRings,

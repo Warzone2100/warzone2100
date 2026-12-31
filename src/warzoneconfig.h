@@ -401,6 +401,15 @@ enum class WEATHER_STYLE : uint8_t
 WEATHER_STYLE war_getWeatherStyle();
 void war_setWeatherStyle(WEATHER_STYLE style);
 
+/// How smoke is drawn
+enum class SMOKE_STYLE : uint8_t
+{
+	CLASSIC,   // sprites
+	ENHANCED,  // soft volumes, trails and dust (atmosphere_pass.cpp)
+};
+SMOKE_STYLE war_getSmokeStyle();
+void war_setSmokeStyle(SMOKE_STYLE style);
+
 /// How much debris and Enhanced weather draw: chip counts and limits, hops, hot flakes, weather density
 enum class EFFECTS_QUALITY : uint8_t
 {

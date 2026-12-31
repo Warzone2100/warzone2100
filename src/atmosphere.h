@@ -47,6 +47,9 @@ struct texture;
 namespace atmosphere
 {
 
+/// What the scene's size is divided by for the smoke passes
+uint32_t resolutionDivisor(uint32_t sceneHeight);
+
 /// Clears everything (when a level is loaded or left)
 void reset();
 
@@ -56,6 +59,13 @@ void update();
 /// Reports an explosion effect. `size` is roughly its radius in world units.
 /// `time` is when it starts in graphicsTime, which may be slightly in the future.
 void noteExplosion(const Vector3f &position, float size, uint32_t time);
+
+/// How fast stirred air carries something light at `position` (x, height, y in map coordinates) along the ground,
+/// in world units per second
+glm::vec2 stirredAirAt(const Vector3f &position);
+
+/// Spreads and thins a puff of smoke that stirred air carried `pushed` world units
+void spreadByAir(float pushed, float &radius, float &thickness);
 
 /// The air around the view as a texture
 struct WindTexture

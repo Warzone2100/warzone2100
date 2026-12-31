@@ -99,7 +99,7 @@ private:
 };
 
 /// One screen-space effect after opaque ScenePass and before forward transparents.
-/// Table order of `applyPass` is the apply chain (SSAO -> SSR -> fog -> rings).
+/// Table order of `applyPass` is the apply chain (SSAO -> SSR -> fog -> smoke -> rings).
 /// Fog intentionally belongs here: its sampled prepass depth identifies the
 /// visible opaque surface only. Transparent layers use their own fragment distance
 /// and must apply fog before blending; a later fullscreen pass cannot recover them.

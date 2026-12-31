@@ -1080,6 +1080,21 @@ bool loadConfig()
 			war_setEffectsQuality(EFFECTS_QUALITY::HIGH);
 		}
 	}
+	{
+		std::string smokeStyleValue = iniGetString("smokeStyle", "classic").value();
+		if (smokeStyleValue == "enhanced")
+		{
+			war_setSmokeStyle(SMOKE_STYLE::ENHANCED);
+		}
+		else
+		{
+			if (smokeStyleValue != "classic")
+			{
+				debug(LOG_WARNING, "Unsupported / invalid smokeStyle value: \"%s\"; using \"classic\"", smokeStyleValue.c_str());
+			}
+			war_setSmokeStyle(SMOKE_STYLE::CLASSIC);
+		}
+	}
 
 	std::string defAI = iniGetString("defaultSkirmishAI", DEFAULT_SKIRMISH_AI_SCRIPT_NAME).value();
 	setDefaultSkirmishAI(defAI);
@@ -1398,6 +1413,7 @@ bool saveConfig()
 		case EFFECTS_QUALITY::MEDIUM: iniSetString("effectsQuality", "medium"); break;
 		case EFFECTS_QUALITY::HIGH: iniSetString("effectsQuality", "high"); break;
 	}
+	iniSetString("smokeStyle", war_getSmokeStyle() == SMOKE_STYLE::ENHANCED ? "enhanced" : "classic");
 	iniSetString("defaultSkirmishAI", getDefaultSkirmishAI());
 	iniSetBool("audioCueGroupReporting", war_getPlayAudioCue_GroupReporting());
 

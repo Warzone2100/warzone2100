@@ -73,6 +73,7 @@
 #include "bucket3d.h"
 
 #include "atmosphere.h"
+#include "atmosphere_pass.h"
 #include "effects.h"
 #include "effects_chips.h"
 #include "effects_destruction.h"
@@ -910,6 +911,16 @@ static bool updateBlood(EFFECT *psEffect)
 	return true;
 }
 
+/** Moves an effect by its velocity and (with Enhanced smoke) the air around it */
+static void moveThroughAir(EFFECT *psEffect)
+{
+	const glm::vec2 air = atmosphere_pass::active() ? atmosphere::stirredAirAt(psEffect->position) : glm::vec2(0.f);
+	psEffect->pushed += graphicsTimeAdjustedIncrement(glm::length(air));
+	psEffect->position.x += graphicsTimeAdjustedIncrement(psEffect->velocity.x + air.x);
+	psEffect->position.y += graphicsTimeAdjustedIncrement(psEffect->velocity.y);
+	psEffect->position.z += graphicsTimeAdjustedIncrement(psEffect->velocity.z + air.y);
+}
+
 /** Processes all the drifting smoke. Handles the smoke puffing out the factory as well. */
 static bool updatePolySmoke(EFFECT *psEffect)
 {
@@ -945,9 +956,7 @@ static bool updatePolySmoke(EFFECT *psEffect)
 	}
 
 	/* Update position */
-	psEffect->position.x += graphicsTimeAdjustedIncrement(psEffect->velocity.x);
-	psEffect->position.y += graphicsTimeAdjustedIncrement(psEffect->velocity.y);
-	psEffect->position.z += graphicsTimeAdjustedIncrement(psEffect->velocity.z);
+	moveThroughAir(psEffect);
 
 	/* If it doesn't get killed by frame number, then by age */
 	if (TEST_CYCLIC(psEffect))
@@ -1323,11 +1332,7 @@ static bool updateConstruction(EFFECT *psEffect)
 	}
 
 	/* Move it about in the world */
-
-	psEffect->position.x += graphicsTimeAdjustedIncrement(psEffect->velocity.x);
-	psEffect->position.y += graphicsTimeAdjustedIncrement(psEffect->velocity.y);
-	psEffect->position.z += graphicsTimeAdjustedIncrement(psEffect->velocity.z);
-
+	moveThroughAir(psEffect);
 
 	/* If it doesn't get killed by frame number, then by height */
 	if (TEST_CYCLIC(psEffect))
@@ -1691,6 +1696,37 @@ static void renderGravitonEffect(const EFFECT *psEffect, const glm::mat4 &viewMa
 	pie_Draw3DShape(psEffect->imd, psEffect->frameNumber, psEffect->player, WZCOL_WHITE, pie_SHADOW, 0, modelMatrix, viewMatrix);
 }
 
+/** Draws a puff of smoke in place of the effect's sprite. `translucency` is the sprite's opacity (0 to 255). */
+static void addSmokePuff(const EFFECT *psEffect, float scale, int translucency, const glm::vec3 &albedo)
+{
+	const float opacity = glm::clamp(static_cast<float>(translucency) / 255.f, 0.f, 0.9f);
+	atmosphere_pass::Puff puff;
+	puff.position = psEffect->position;
+	puff.radius = static_cast<float>(psEffect->imd->radius) * scale * 0.95f;
+	// Sprites are evenly opaque, but puffs are thinner away from their center
+	puff.thickness = -std::log(1.f - opacity) * 1.9f;
+	atmosphere::spreadByAir(psEffect->pushed, puff.radius, puff.thickness);
+	puff.albedo = albedo;
+	puff.seed = static_cast<float>((psEffect->birthTime * 7919u + psEffect->lifeSpan * 104729u + psEffect->baseScale * 1299709u) % 256u) / 255.f;
+	atmosphere_pass::addPuff(puff);
+}
+
+static glm::vec3 smokeAlbedo(EFFECT_TYPE type)
+{
+	switch (type)
+	{
+	case SMOKE_TYPE_BILLOW:
+	case SMOKE_TYPE_DRIFTING_HIGH:
+		return glm::vec3(0.22f, 0.21f, 0.20f);
+	case SMOKE_TYPE_DRIFTING_SMALL:
+		return glm::vec3(0.30f, 0.29f, 0.28f);
+	case SMOKE_TYPE_TRAIL:
+		return glm::vec3(0.66f, 0.64f, 0.61f);
+	default:
+		return glm::vec3(0.42f, 0.40f, 0.38f);
+	}
+}
+
 /** Renders the standard construction effect */
 static void renderConstructionEffect(const EFFECT *psEffect, const glm::mat4 &viewMatrix)
 {
@@ -1731,6 +1767,12 @@ static void renderConstructionEffect(const EFFECT *psEffect, const glm::mat4 &vi
 	}
 	translucency += 10;
 	size = MIN(2.f * translucency / 100.f, .90f);
+	if (atmosphere_pass::active())
+	{
+		// Wider and thinner than the sprite, because small dense puffs look solid
+		addSmokePuff(psEffect, size * 1.8f, translucency / 2, glm::vec3(0.62f, 0.54f, 0.43f));
+		return;
+	}
 	modelMatrix *= glm::scale(glm::vec3(size));
 
 	pie_Draw3DShape(psEffect->imd, psEffect->frameNumber, 0, WZCOL_WHITE, pie_TRANSLUCENT | pie_NODEPTHWRITE, translucency, modelMatrix, viewMatrix);
@@ -1775,7 +1817,14 @@ static void renderSmokeEffect(const EFFECT *psEffect, const glm::mat4 &viewMatri
 			percent = 100;
 		}
 
-		float scale = (percent + psEffect->baseScale) / 100.f;
+		const float scale = (percent + psEffect->baseScale) / 100.f;
+		if (atmosphere_pass::active())
+		{
+			// Fade in, so that new puffs in a plume don't stand out
+			const float opacity = 0.75f * EFFECT_SMOKE_TRANSPARENCY * (100 - std::min(percent, 100u)) / 100.f * std::min(1.f, 0.25f + percent * 0.12f);
+			addSmokePuff(psEffect, scale, static_cast<int>(opacity), smokeAlbedo(psEffect->type));
+			return;
+		}
 		modelMatrix *= glm::scale(glm::vec3(scale));
 		transparency = (EFFECT_SMOKE_TRANSPARENCY * (100 - percent)) / 100;
 	}

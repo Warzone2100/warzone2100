@@ -29,9 +29,11 @@
  */
 
 #include "atmosphere.h"
+#include "atmosphere_pass.h"
 #include "windgrid.h"
 
 #include "effects_weather.h"
+#include "warzoneconfig.h"
 #include "display3d.h"
 #include "droid.h"
 #include "game_world.h"
@@ -51,6 +53,9 @@
 namespace atmosphere
 {
 
+/// Stirred air loses its effect between these heights above the ground (world units)
+static constexpr float AIR_FADE_START = 300.f;
+static constexpr float AIR_FADE_END = 800.f;
 /// Projectiles stir less air between these heights above the ground
 static constexpr float WAKE_FADE_START = 120.f;
 static constexpr float WAKE_FADE_END = 450.f;
@@ -103,6 +108,21 @@ static constexpr float BLAST_RADIUS = 1.5f;
 static constexpr float BLAST_MAX_RADIUS = 500.f;
 static constexpr float BLAST_SPEED = 1.5f;
 static constexpr float BLAST_MAX_SPEED = 280.f;
+/// How much wider smoke gets for each unit that stirred air carries it. It thins accordingly.
+static constexpr float SPREAD_PER_PUSH = 0.5f;
+
+/// The share of the air's movement that is left at `height` above the ground
+static float airShare(float height)
+{
+	return 1.f - glm::smoothstep(AIR_FADE_START, AIR_FADE_END, height);
+}
+
+void spreadByAir(float pushed, float &radius, float &thickness)
+{
+	const float wider = 1.f + pushed * SPREAD_PER_PUSH / std::max(radius, 1.f);
+	radius *= wider;
+	thickness /= wider * wider;
+}
 
 /// The visible area, with a margin
 static WindArea viewArea()
@@ -276,6 +296,17 @@ void reset()
 	s_explosions.clear();
 }
 
+uint32_t resolutionDivisor(uint32_t sceneHeight)
+{
+	if (war_getEffectsQuality() == EFFECTS_QUALITY::HIGH)
+	{
+		return 2;
+	}
+	// Keep about the same number of lines at higher resolutions
+	constexpr uint32_t LINES = 360;
+	return std::clamp<uint32_t>((sceneHeight + LINES / 2) / LINES, 2, 4);
+}
+
 void update()
 {
 	WZ_PROFILE_SCOPE(atmosphere_update);
@@ -290,7 +321,8 @@ void update()
 		s_grid.resize(worldWidth, worldHeight);
 	}
 
-	if (!weatherEnhanced() || !weatherActive())
+	const bool weatherFalls = weatherEnhanced() && weatherActive();
+	if (!weatherFalls && !atmosphere_pass::active())
 	{
 		if (s_inUse)
 		{
@@ -319,8 +351,8 @@ void update()
 			airMovedOn = true;
 		}
 	}
-	// If possible, update the texture in a frame that doesn't also update the grid
-	if (!airMovedOn || seconds >= AIR_STEP_SECONDS)
+	// Only weather reads the texture. If possible, update it in a frame that doesn't also update the grid.
+	if (weatherFalls && (!airMovedOn || seconds >= AIR_STEP_SECONDS))
 	{
 		updateWindTexture();
 	}
@@ -330,6 +362,17 @@ void update()
 void noteExplosion(const Vector3f &position, float size, uint32_t time)
 {
 	s_explosions.push_back({glm::vec2(position.x, position.z), size, time});
+}
+
+glm::vec2 stirredAirAt(const Vector3f &position)
+{
+	const glm::vec2 velocity = s_grid.at(glm::vec2(position.x, position.z)).velocity;
+	if (velocity == glm::vec2(0.f))
+	{
+		return velocity;
+	}
+	const float height = position.y - static_cast<float>(map_Height(gameWorld.map, static_cast<int>(position.x), static_cast<int>(position.z)));
+	return velocity * airShare(height);
 }
 
 WindTexture windTexture()

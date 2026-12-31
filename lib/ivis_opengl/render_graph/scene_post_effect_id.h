@@ -44,6 +44,7 @@ enum class ScenePostEffectId : uint8_t
 	Ssao,
 	Ssr,
 	Fog,
+	Atmosphere,
 	RangeRings,
 	Count
 };
