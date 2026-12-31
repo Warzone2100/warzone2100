@@ -1042,19 +1042,10 @@ void displayComponentButtonObject(const DROID *psDroid, const Vector3i *Rotation
 	displayCompObj(psDroid, true, matrix, glm::mat4(1.f));
 }
 
-/* Assumes matrix context is already set */
-// multiple turrets display removed the pointless mountRotation
-void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix)
+glm::mat4 droidDisplayModelMatrix(const DROID *psDroid, const Spacetime &st)
 {
-	Vector3i position, rotation;
-	Spacetime st = interpolateObjectSpacetime(psDroid, graphicsTime);
-
-	leftFirst = angleDelta(playerPos.r.y - st.rot.direction) <= 0;
-
 	/* Get the real position */
-	position.x = st.pos.x;
-	position.z = -(st.pos.y);
-	position.y = st.pos.z;
+	Vector3i position(st.pos.x, st.pos.z, -st.pos.y);
 
 	// settle ground units onto the drawn terrain surface, which can deviate
 	// slightly from the gameplay surface when terrain mesh smoothing is active
@@ -1065,17 +1056,23 @@ void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const g
 		position.y += bobTransporterHeight();
 	}
 
-	/* Get all the pitch,roll,yaw info */
-	rotation.y = -st.rot.direction;
-	rotation.x = st.rot.pitch;
-	rotation.z = st.rot.roll;
-
 	/* Translate origin */
 	/* Rotate for droid */
-	glm::mat4 modelMatrix = glm::translate(glm::vec3(position)) *
-		glm::rotate(UNDEG(rotation.y), glm::vec3(0.f, 1.f, 0.f)) *
-		glm::rotate(UNDEG(rotation.x), glm::vec3(1.f, 0.f, 0.f)) *
-		glm::rotate(UNDEG(rotation.z), glm::vec3(0.f, 0.f, 1.f));
+	return glm::translate(glm::vec3(position)) *
+		glm::rotate(UNDEG(-st.rot.direction), glm::vec3(0.f, 1.f, 0.f)) *
+		glm::rotate(UNDEG(st.rot.pitch), glm::vec3(1.f, 0.f, 0.f)) *
+		glm::rotate(UNDEG(st.rot.roll), glm::vec3(0.f, 0.f, 1.f));
+}
+
+/* Assumes matrix context is already set */
+// multiple turrets display removed the pointless mountRotation
+void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix)
+{
+	Spacetime st = interpolateObjectSpacetime(psDroid, graphicsTime);
+
+	leftFirst = angleDelta(playerPos.r.y - st.rot.direction) <= 0;
+
+	glm::mat4 modelMatrix = droidDisplayModelMatrix(psDroid, st);
 
 	if (psDroid->timeLastHit - graphicsTime < ELEC_DAMAGE_DURATION && psDroid->lastHitWeapon == WSC_ELECTRONIC)
 	{
@@ -1196,20 +1193,24 @@ std::vector<DroidPartModel> droidPartModels(const DROID *psDroid, unsigned time)
 	const PROPULSION_STATS *psPropStats = psDroid->getPropulsionStats();
 	const iIMDBaseShape *psBaseShapeBody = BODY_IMD(psDroid, psDroid->player);
 	const iIMDShape *psShapeBody = (psBaseShapeBody) ? psBaseShapeBody->displayModel() : nullptr;
-	if (psPropStats == nullptr || psShapeBody == nullptr || psDroid->isTransporter())
+	if (psPropStats == nullptr || psShapeBody == nullptr)
 	{
 		return parts;
 	}
 
-	const Spacetime st = interpolateObjectSpacetime(psDroid, time);
-	const float terrainDelta = getTerrainVisualObjectHeightDelta(gameWorld.map, st.pos.x, st.pos.y, st.pos.z);
-	glm::mat4 droidMatrix = glm::translate(glm::vec3(st.pos.x, st.pos.z + terrainDelta, -st.pos.y)) *
-		glm::rotate(UNDEG(-st.rot.direction), glm::vec3(0.f, 1.f, 0.f)) *
-		glm::rotate(UNDEG(st.rot.pitch), glm::vec3(1.f, 0.f, 0.f)) *
-		glm::rotate(UNDEG(st.rot.roll), glm::vec3(0.f, 0.f, 1.f));
+	glm::mat4 droidMatrix = droidDisplayModelMatrix(psDroid, interpolateObjectSpacetime(psDroid, time));
 	if (psPropStats->propulsionType == PROPULSION_TYPE_PROPELLOR)
 	{
 		droidMatrix *= glm::translate(glm::vec3(0.f, -world_coord(1) / 2.3f, 0.f));
+	}
+
+	const iIMDBaseShape *animatedBody = psShapeBody->objanimpie[psDroid->animationEvent];
+	for (const iIMDShape *level = (animatedBody) ? animatedBody->displayModel() : psShapeBody; level != nullptr; level = level->next.get())
+	{
+		if (const auto animated = getAnimatedLevelMatrix(level, psDroid->timeAnimationStarted, time))
+		{
+			parts.push_back({level, droidMatrix * animated.value(), DroidPartModel::BODY, false});
+		}
 	}
 
 	const iIMDBaseShape *sides[] = {getLeftPropulsionIMD(psDroid), getRightPropulsionIMD(psDroid)};
@@ -1228,6 +1229,10 @@ std::vector<DroidPartModel> droidPartModels(const DROID *psDroid, unsigned time)
 	switch (psDroid->droidType)
 	{
 	case DROID_DEFAULT:
+	case DROID_TRANSPORTER:
+	case DROID_SUPERTRANSPORTER:
+	case DROID_CYBORG:
+	case DROID_CYBORG_SUPER:
 	case DROID_WEAPON:
 	case DROID_COMMAND:
 	{
@@ -1272,8 +1277,10 @@ std::vector<DroidPartModel> droidPartModels(const DROID *psDroid, unsigned time)
 	}
 	case DROID_SENSOR:
 	case DROID_CONSTRUCT:
+	case DROID_CYBORG_CONSTRUCT:
 	case DROID_ECM:
 	case DROID_REPAIR:
+	case DROID_CYBORG_REPAIR:
 	{
 		const iIMDBaseShape *mount = nullptr;
 		const iIMDBaseShape *turret = nullptr;
@@ -1284,6 +1291,7 @@ std::vector<DroidPartModel> droidPartModels(const DROID *psDroid, unsigned time)
 			turret = SENSOR_IMD(psDroid, psDroid->player);
 			break;
 		case DROID_CONSTRUCT:
+		case DROID_CYBORG_CONSTRUCT:
 			mount = CONSTRUCT_MOUNT_IMD(psDroid, psDroid->player);
 			turret = CONSTRUCT_IMD(psDroid, psDroid->player);
 			break;
@@ -1297,11 +1305,15 @@ std::vector<DroidPartModel> droidPartModels(const DROID *psDroid, unsigned time)
 			break;
 		}
 		const Rotation rot = getInterpolatedWeaponRotation(psDroid, 0, time);
-		const glm::mat4 matrix = droidMatrix * glm::translate(glm::vec3(psShapeBody->connectors[0].xzy())) *
+		glm::mat4 matrix = droidMatrix * glm::translate(glm::vec3(psShapeBody->connectors[0].xzy())) *
 			glm::rotate(UNDEG(-rot.direction), glm::vec3(0.f, 1.f, 0.f));
 		if (mount)
 		{
 			parts.push_back({mount->displayModel(), matrix, 0, false});
+			if (psDroid->isCyborg() && !mount->displayModel()->connectors.empty())
+			{
+				matrix *= glm::translate(glm::vec3(mount->displayModel()->connectors[0].xzy()));
+			}
 		}
 		if (turret)
 		{

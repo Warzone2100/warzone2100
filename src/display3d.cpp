@@ -680,56 +680,61 @@ float interpolateAngleDegrees(int a, int b, float t)
 	return a + d * t;
 }
 
+nonstd::optional<glm::mat4> getAnimatedLevelMatrix(const iIMDShape *strImd, UDWORD timeAnimationStarted, UDWORD time)
+{
+	if (!strImd->objanimframes)
+	{
+		return glm::mat4(1.f);
+	}
+	int elapsed = time - timeAnimationStarted;
+	if (elapsed < 0)
+	{
+		elapsed = 0; // Animation hasn't started yet.
+	}
+
+	const int frame = (elapsed / strImd->objanimtime) % strImd->objanimframes;
+	ASSERT(frame < strImd->objanimframes, "Bad index %d >= %d", frame, strImd->objanimframes);
+
+	const ANIMFRAME &state = strImd->objanimdata.at(frame);
+
+	if (state.scale.x == -1.0f) // disabled frame, for implementing key frame animation
+	{
+		return nonstd::nullopt;
+	}
+
+	if (strImd->interpolate == 1)
+	{
+		const float frameFraction = static_cast<float>(fmod(elapsed / (float)strImd->objanimtime, strImd->objanimframes) - frame);
+		const int nextFrame = (frame + 1) % strImd->objanimframes;
+		const ANIMFRAME &nextState = strImd->objanimdata.at(nextFrame);
+
+		return glm::interpolate(glm::translate(glm::vec3(state.pos)), glm::translate(glm::vec3(nextState.pos)), frameFraction) *
+			glm::rotate(RADIANS(interpolateAngleDegrees(state.rot.pitch / DEG(1), nextState.rot.pitch / DEG(1), frameFraction)), glm::vec3(1.f, 0.f, 0.f)) *
+			glm::rotate(RADIANS(interpolateAngleDegrees(state.rot.direction / DEG(1), nextState.rot.direction / DEG(1), frameFraction)), glm::vec3(0.f, 1.f, 0.f)) *
+			glm::rotate(RADIANS(interpolateAngleDegrees(state.rot.roll / DEG(1), nextState.rot.roll / DEG(1), frameFraction)), glm::vec3(0.f, 0.f, 1.f)) *
+			glm::scale(state.scale);
+	}
+	return glm::translate(glm::vec3(state.pos)) *
+		glm::rotate(UNDEG(state.rot.pitch), glm::vec3(1.f, 0.f, 0.f)) *
+		glm::rotate(UNDEG(state.rot.direction), glm::vec3(0.f, 1.f, 0.f)) *
+		glm::rotate(UNDEG(state.rot.roll), glm::vec3(0.f, 0.f, 1.f)) *
+		glm::scale(state.scale);
+}
+
 bool drawShape(const iIMDShape *strImd, UDWORD timeAnimationStarted, int colour, PIELIGHT buildingBrightness, int pieFlag, int pieFlagData, const glm::mat4& modelMatrix, const glm::mat4& viewMatrix, float stretchDepth)
 {
-	glm::mat4 modifiedModelMatrix = modelMatrix;
 	int animFrame = 0; // for texture animation
 	if (strImd->numFrames > 0)	// Calculate an animation frame
 	{
 		animFrame = getModularScaledGraphicsTime(strImd->animInterval, strImd->numFrames);
 	}
-	if (strImd->objanimframes)
+	const auto animated = getAnimatedLevelMatrix(strImd, timeAnimationStarted, graphicsTime);
+	if (!animated.has_value())
 	{
-		int elapsed = graphicsTime - timeAnimationStarted;
-		if (elapsed < 0)
-		{
-			elapsed = 0; // Animation hasn't started yet.
-		}
-
-		const int frame = (elapsed / strImd->objanimtime) % strImd->objanimframes;
-		ASSERT(frame < strImd->objanimframes, "Bad index %d >= %d", frame, strImd->objanimframes);
-
-		const ANIMFRAME &state = strImd->objanimdata.at(frame);
-
-		if (state.scale.x == -1.0f) // disabled frame, for implementing key frame animation
-		{
-			return false;
-		}
-
-		if (strImd->interpolate == 1)
-		{
-			const float frameFraction = static_cast<float>(fmod(elapsed / (float)strImd->objanimtime, strImd->objanimframes) - frame);
-			const int nextFrame = (frame + 1) % strImd->objanimframes;
-			const ANIMFRAME &nextState = strImd->objanimdata.at(nextFrame);
-
-			modifiedModelMatrix *=
-				glm::interpolate(glm::translate(glm::vec3(state.pos)), glm::translate(glm::vec3(nextState.pos)), frameFraction) *
-				glm::rotate(RADIANS(interpolateAngleDegrees(state.rot.pitch / DEG(1), nextState.rot.pitch / DEG(1), frameFraction)), glm::vec3(1.f, 0.f, 0.f)) *
-				glm::rotate(RADIANS(interpolateAngleDegrees(state.rot.direction / DEG(1), nextState.rot.direction / DEG(1), frameFraction)), glm::vec3(0.f, 1.f, 0.f)) *
-				glm::rotate(RADIANS(interpolateAngleDegrees(state.rot.roll / DEG(1), nextState.rot.roll / DEG(1), frameFraction)), glm::vec3(0.f, 0.f, 1.f)) *
-				glm::scale(state.scale);
-		}
-		else
-		{
-			modifiedModelMatrix *= glm::translate(glm::vec3(state.pos)) *
-				glm::rotate(UNDEG(state.rot.pitch), glm::vec3(1.f, 0.f, 0.f)) *
-				glm::rotate(UNDEG(state.rot.direction), glm::vec3(0.f, 1.f, 0.f)) *
-				glm::rotate(UNDEG(state.rot.roll), glm::vec3(0.f, 0.f, 1.f)) *
-				glm::scale(state.scale);
-		}
+		return false;
 	}
 
-	return pie_Draw3DShape(strImd, animFrame, colour, buildingBrightness, pieFlag, pieFlagData, modifiedModelMatrix, viewMatrix, stretchDepth, true);
+	return pie_Draw3DShape(strImd, animFrame, colour, buildingBrightness, pieFlag, pieFlagData, modelMatrix * animated.value(), viewMatrix, stretchDepth, true);
 }
 
 static void setScreenDispWithPerspective(SCREEN_DISP_DATA *sDisplay, const glm::mat4 &perspectiveViewModelMatrix)

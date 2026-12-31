@@ -29,12 +29,15 @@
 
 struct iIMDShape;
 
-/// One of a droid's models where it is drawn, for throwing the droid apart
+/// One of a droid's models where it is drawn
 struct DroidPartModel
 {
+	/// The part number of the body's models
+	static constexpr int BODY = -1;
+
 	const iIMDShape *shape;
 	glm::mat4 matrix; ///< Model to drawn coordinates
-	int part;         ///< Models of the same part move as one: each turret, then each side of the propulsion
+	int part;         ///< Models of the same part move as one: BODY, each turret, then each side of the propulsion
 	bool propulsion;
 };
 
@@ -82,13 +85,16 @@ void displayResearchButton(const BASE_STATS *Stat, const Vector3i *Rotation, con
 void displayComponentButtonTemplate(const DROID_TEMPLATE *psTemplate, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayComponentButtonObject(const DROID *psDroid, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
+/// Where a droid is drawn when it is at `st` (without shaking)
+glm::mat4 droidDisplayModelMatrix(const DROID *psDroid, const Spacetime &st);
 
 void compPersonToBits(DROID *psDroid, Vector3f &velocity);
 
 SDWORD rescaleButtonObject(SDWORD radius, SDWORD baseScale, SDWORD baseRadius);
 void destroyFXDroid(DROID *psDroid, unsigned impactTime, Vector3f &velocity);
 
-/// The droid's turrets and propulsion, placed as displayComponentObject draws them at `time`. None for transporters.
+/// The droid's models, placed as displayComponentObject draws them at `time` (without recoil or shaking).
+/// The body has a model for each of its levels, as each has its own animation.
 std::vector<DroidPartModel> droidPartModels(const DROID *psDroid, unsigned time);
 
 void drawMuzzleFlash(WEAPON sWeap, const iIMDShape *weaponImd, const iIMDShape *flashImd, PIELIGHT buildingBrightness, int pieFlag, int pieFlagData, glm::mat4 modelMatrix, const glm::mat4 &viewMatrix, float heightAboveTerrain, UBYTE colour = 0);
