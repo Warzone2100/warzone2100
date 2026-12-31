@@ -1,7 +1,7 @@
 {
 	"name": "warzone2100",
 	"version-string": "master-branch",
-	"builtin-baseline": "86ca3afa1af6ac43be1ecebd4245aa129a82b278",
+	"builtin-baseline": "e9adee4ffe1961b5fcb1376b7c330f996067612b",
 	"dependencies": [
 		"physfs",
 		{
