@@ -2800,6 +2800,52 @@ static PIELIGHT getBlueprintColour(STRUCT_STATES state)
 	}
 }
 
+std::vector<TurretModel> structureTurretModels(const STRUCTURE *psStructure, const iIMDShape *level, const glm::mat4 &matrix, int slot, unsigned time)
+{
+	std::vector<TurretModel> models;
+	if (static_cast<size_t>(slot) >= level->connectors.size())
+	{
+		return models;
+	}
+	const STRUCTURE_STATS *psStats = psStructure->pStructureType;
+	const iIMDBaseShape *turret = nullptr;
+	const iIMDBaseShape *mount = nullptr;
+	if (psStructure->asWeaps[slot].nStat > 0)
+	{
+		turret = asWeaponStats[psStructure->asWeaps[slot].nStat].pIMD;
+		mount = asWeaponStats[psStructure->asWeaps[slot].nStat].pMountGraphic;
+	}
+	else if (slot == 0 && psStats->pECM != nullptr)
+	{
+		turret = psStats->pECM->pIMD;
+		mount = psStats->pECM->pMountGraphic;
+	}
+	else if (slot == 0 && psStats->pSensor != nullptr)
+	{
+		turret = psStats->pSensor->pIMD;
+		mount = psStats->pSensor->pMountGraphic;
+	}
+	if (turret == nullptr)
+	{
+		return models;
+	}
+
+	const Rotation rot = structureGetInterpolatedWeaponRotation(psStructure, slot, time);
+	glm::mat4 turretMatrix = matrix * glm::translate(glm::vec3(level->connectors[slot].xzy())) * glm::rotate(UNDEG(-rot.direction), glm::vec3(0.f, 1.f, 0.f));
+	if (mount != nullptr)
+	{
+		const iIMDShape *mountShape = mount->displayModel();
+		models.push_back({mountShape, turretMatrix});
+		if (!mountShape->connectors.empty())
+		{
+			turretMatrix *= glm::translate(glm::vec3(mountShape->connectors[0].xzy()));
+		}
+	}
+	turretMatrix *= glm::rotate(UNDEG(rot.pitch), glm::vec3(1.f, 0.f, 0.f));
+	models.push_back({turret->displayModel(), turretMatrix});
+	return models;
+}
+
 static void renderStructureTurrets(STRUCTURE *psStructure, const iIMDShape *strImd, PIELIGHT buildingBrightness, int pieFlag, int pieFlagData, int ecmFlag,
 	const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix)
 {

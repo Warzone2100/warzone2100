@@ -22,6 +22,7 @@
 #define __INCLUDED_SRC_DISPLAY3D_H__
 
 #include <string>
+#include <vector>
 #include <nonstd/optional.hpp>
 
 #include "display.h"
@@ -30,6 +31,7 @@
 #include "lib/ivis_opengl/piedef.h"
 #include "objectdef.h"
 #include "message.h"
+#include <glm/mat4x4.hpp>
 
 #define HEIGHT_TRACK_INCREMENTS (50)
 
@@ -173,6 +175,16 @@ extern UWORD barMode;
 extern bool CauseCrash;
 
 extern bool tuiTargetOrigin;
+
+/// One of a turret's models where it is drawn
+struct TurretModel
+{
+	const iIMDShape *shape;
+	glm::mat4 matrix; ///< Model to drawn coordinates
+};
+/// The mount and the weapon, sensor or ECM on a connector of one of a structure's model levels.
+/// They are placed as renderStructure() draws them at `time` (without recoil). `matrix` places the level.
+std::vector<TurretModel> structureTurretModels(const STRUCTURE *psStructure, const iIMDShape *level, const glm::mat4 &matrix, int slot, unsigned time);
 
 /// Where a model level's animation has moved it to at `time`. None if the animation hides the level.
 nonstd::optional<glm::mat4> getAnimatedLevelMatrix(const iIMDShape *strImd, UDWORD timeAnimationStarted, UDWORD time);

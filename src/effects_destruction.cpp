@@ -664,42 +664,19 @@ static void throwStructureTurrets(const STRUCTURE *psStructure, const iIMDShape 
 	std::uniform_real_distribution<float> unit(0.f, 1.f);
 	for (int i = 0; i < std::max<int>(1, psStructure->numWeaps) && static_cast<size_t>(i) < level->connectors.size(); ++i)
 	{
-		const iIMDBaseShape *weapon = nullptr;
-		const iIMDBaseShape *mount = nullptr;
-		if (psStructure->asWeaps[i].nStat > 0)
+		std::array<PieceModel, PIECE_SHAPES> models;
+		size_t count = 0;
+		for (const TurretModel& model : structureTurretModels(psStructure, level, matrix, i, effectTime))
 		{
-			weapon = asWeaponStats[psStructure->asWeaps[i].nStat].pIMD;
-			mount = asWeaponStats[psStructure->asWeaps[i].nStat].pMountGraphic;
+			if (count < PIECE_SHAPES)
+			{
+				models[count++] = {model.shape, model.matrix, CutPlace()};
+			}
 		}
-		else if (i == 0 && psStructure->pStructureType->pECM != nullptr)
-		{
-			weapon = psStructure->pStructureType->pECM->pIMD;
-			mount = psStructure->pStructureType->pECM->pMountGraphic;
-		}
-		else if (i == 0 && psStructure->pStructureType->pSensor != nullptr)
-		{
-			weapon = psStructure->pStructureType->pSensor->pIMD;
-			mount = psStructure->pStructureType->pSensor->pMountGraphic;
-		}
-		if (weapon == nullptr)
+		if (count == 0)
 		{
 			continue;
 		}
-		const Rotation rot = structureGetInterpolatedWeaponRotation(psStructure, i, effectTime);
-		glm::mat4 turret = matrix * glm::translate(glm::vec3(level->connectors[i].xzy())) * glm::rotate(UNDEG(-rot.direction), glm::vec3(0.f, 1.f, 0.f));
-		std::array<PieceModel, PIECE_SHAPES> models;
-		size_t count = 0;
-		if (mount != nullptr)
-		{
-			const iIMDShape *mountShape = mount->displayModel();
-			models[count++] = {mountShape, turret, CutPlace()};
-			if (!mountShape->connectors.empty())
-			{
-				turret *= glm::translate(glm::vec3(mountShape->connectors[0].xzy()));
-			}
-		}
-		turret *= glm::rotate(UNDEG(rot.pitch), glm::vec3(1.f, 0.f, 0.f));
-		models[count++] = {weapon->displayModel(), turret, CutPlace()};
 		PieceLaunch thrown;
 		thrown.velocity = turretVelocity(push, weight, rng);
 		thrown.spin = randomSpin(4.f, 9.f, rng);
