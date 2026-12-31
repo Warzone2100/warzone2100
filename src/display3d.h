@@ -32,9 +32,16 @@
 #include "objectdef.h"
 #include "message.h"
 #include <glm/mat4x4.hpp>
+#include <wzmaplib/map.h>
 
 #define HEIGHT_TRACK_INCREMENTS (50)
 
+/// Lower than any surface: off the map it is at 0, and a shore's water can be a bit lower
+constexpr int GROUND_MIN_HEIGHT = TILE_MIN_HEIGHT - TILE_UNITS;
+/// Higher than anything that is drawn on the highest ground, or flies over it
+constexpr int OBJECT_MAX_HEIGHT = TILE_MAX_HEIGHT + 4 * TILE_UNITS;
+
+struct SightLine;
 struct TileRange;
 struct WorldMapState;
 
@@ -89,6 +96,10 @@ void disp3d_setView(iView *newView);
 void disp3d_oldView(); // for save games <= 10
 void disp3d_getView(iView *newView);
 void screenCoordToWorld(const Vector2i, Vector2i&, SDWORD&, SDWORD&);
+/// The line of sight through a screen position in the last drawn frame. None before the first.
+nonstd::optional<SightLine> getLineOfSight(Vector2i screenCoord);
+/// The graphics time that the last drawn frame shows
+UDWORD getLastDrawnTime();
 /// Picks the ground under the pointer again (each drawn frame picks it once)
 void locateMouseNow();
 void draw3DScene();

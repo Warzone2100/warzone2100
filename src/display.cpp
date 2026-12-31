@@ -47,6 +47,7 @@
 #include "display.h"
 #include "uiobjectrefs.h"
 #include "worldpoint.h"
+#include "objectpick.h"
 #include "ordersource.h"
 #include "droid.h"
 #include "fpath.h"
@@ -146,7 +147,6 @@ static void	dealWithLMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, const Cl
 static void	dealWithLMBDClick(BASE_OBJECT *psClickedOn);
 static void	dealWithRMB(const WorldPoint &at, BASE_OBJECT *psClickedOn, const ClickModifiers &modifiers, bool rightClickOrders);
 static void	handleDeselectionClick();
-static bool	mouseInBox(SDWORD x0, SDWORD y0, SDWORD x1, SDWORD y1);
 
 static UDWORD	currentFrame;
 static UDWORD StartOfLastFrame;
@@ -814,7 +814,7 @@ static void updateGamepadCursorMagnet()
 		}
 	};
 
-	// droids pick by their screen box, matching itemUnderMouse
+	// droids reach as far as their screen box
 	for (unsigned int player = 0; player < MAX_PLAYERS; ++player)
 	{
 		for (DROID* psDroid : gameWorld.objects.droids[player])
@@ -1904,11 +1904,6 @@ static bool pointInBox(Vector2i point, int x0, int y0, int x1, int y1)
 	return point.x > x0 && point.x < x1 && point.y > y0 && point.y < y1;
 }
 
-static bool mouseInBox(SDWORD x0, SDWORD y0, SDWORD x1, SDWORD y1)
-{
-	return pointInBox(Vector2i(mouseX(), mouseY()), x0, y0, x1, y1);
-}
-
 bool DrawnInLastFrame(int32_t frame)
 {
 	return frame >= (int32_t)StartOfLastFrame;
@@ -2088,8 +2083,6 @@ BASE_OBJECT *mouseTarget()
 */
 BASE_OBJECT *objectAt(const WorldPoint &at)
 {
-	BASE_OBJECT *psReturn = nullptr;
-	int dispX, dispY, dispR;
 	const auto tile = at.tile();
 
 	if (tile.has_value() && !tileOnMap(gameWorld.map, tile->x, tile->y))
@@ -2097,44 +2090,17 @@ BASE_OBJECT *objectAt(const WorldPoint &at)
 		return (nullptr);
 	}
 
-	/* First have a look through the droid lists */
-	for (int i = 0; i < MAX_PLAYERS; i++)
+	// A droid, structure or feature, or failing those a blueprint.
+	// If still NULL after this then nothing (or an area of terrain) is there.
+	if (BASE_OBJECT *psObj = objectPickAt(at))
 	{
-		for (DROID *psDroid : gameWorld.objects.droids[i])
-		{
-			dispX = psDroid->sDisplay.screenX;
-			dispY = psDroid->sDisplay.screenY;
-			dispR = psDroid->sDisplay.screenR;
-
-			// Has the droid been drawn since the start of the last frame
-			if (psDroid->visibleForLocalDisplay() && DrawnInLastFrame(psDroid->sDisplay.frameNumber))
-			{
-				if (pointInBox(at.screen(), dispX - dispR, dispY - dispR, dispX + dispR, dispY + dispR))
-				{
-					/* We HAVE clicked on droid! */
-					psReturn = (BASE_OBJECT *) psDroid;
-					/* There's no point in checking other object types */
-					return psReturn;
-				}
-			}
-		}
-	} // end of checking for droids
-
-	/*	Not a droid, so maybe a structure or feature?
-		If still NULL after this then nothing */
+		return psObj;
+	}
 	if (!tile.has_value())
 	{
 		return nullptr;
 	}
-	psReturn = getTileOccupier(gameWorld.map, tile->x, tile->y);
-
-	if (psReturn == nullptr)
-	{
-		psReturn = getTileBlueprintStructure(tile->x, tile->y);
-	}
-
-	/* Send the result back - if it's null then we clicked on an area of terrain */
-	return psReturn;
+	return getTileBlueprintStructure(tile->x, tile->y);
 }
 
 // Start repositioning a delivery point.
@@ -3206,10 +3172,8 @@ return code, but also a pointer to the BASE_OBJECT) ... well if your going to be
 */
 static MOUSE_TARGET	itemUnderMouse(BASE_OBJECT **ppObjectUnderMouse)
 {
-	UDWORD		i;
 	MOUSE_TARGET retVal;
 	BASE_OBJECT	 *psNotDroid;
-	UDWORD		dispX, dispY, dispR;
 	STRUCTURE	*psStructure;
 
 	*ppObjectUnderMouse = nullptr;
@@ -3223,91 +3187,82 @@ static MOUSE_TARGET	itemUnderMouse(BASE_OBJECT **ppObjectUnderMouse)
 	/* We haven't found anything yet */
 	retVal = MT_NOTARGET;
 
-	/* First have a look through the droid lists */
-	for (i = 0; i < MAX_PLAYERS; i++)
+	BASE_OBJECT *psPicked = objectPickAt(WorldPoint::pointer());
+
+	/* First see if it's a droid */
+	if (psPicked != nullptr && psPicked->type == OBJ_DROID)
 	{
-		for (DROID* psDroid : gameWorld.objects.droids[i])
+		DROID *psDroid = (DROID *)psPicked;
+
+		/* We HAVE clicked on droid! */
+		if (selectedPlayer < MAX_PLAYERS && aiCheckAlliances(psDroid->player, selectedPlayer))
 		{
-			dispX = psDroid->sDisplay.screenX;
-			dispY = psDroid->sDisplay.screenY;
-			dispR = psDroid->sDisplay.screenR;
-			/* Only check droids that're on screen */
-			if (psDroid->sDisplay.frameNumber + 1 == currentFrame && psDroid->visibleForLocalDisplay())
+			*ppObjectUnderMouse = (BASE_OBJECT *)psDroid;
+			// need to check for command droids here as well
+			if (psDroid->droidType == DROID_SENSOR)
 			{
-				if (mouseInBox(dispX - dispR, dispY - dispR, dispX + dispR, dispY + dispR))
+				if (selectedPlayer != psDroid->player)
 				{
-					/* We HAVE clicked on droid! */
-					if (selectedPlayer < MAX_PLAYERS && aiCheckAlliances(psDroid->player, selectedPlayer))
-					{
-						*ppObjectUnderMouse = (BASE_OBJECT *)psDroid;
-						// need to check for command droids here as well
-						if (psDroid->droidType == DROID_SENSOR)
-						{
-							if (selectedPlayer != psDroid->player)
-							{
-								retVal = MT_CONSTRUCT; // Can't assign to allied units
-							}
-							else
-							{
-								retVal = MT_SENSOR;
-							}
-						}
-						else if (psDroid->isTransporter() &&
-						         selectedPlayer == psDroid->player)
-						{
-							//check the transporter is not full
-							if (calcRemainingCapacity(psDroid))
-							{
-								retVal = MT_TRANDROID;
-							}
-							else
-							{
-								retVal = MT_BLOCKING;
-							}
-						}
-						else if (psDroid->droidType == DROID_CONSTRUCT ||
-						         psDroid->droidType == DROID_CYBORG_CONSTRUCT)
-						{
-							return MT_CONSTRUCT;
-						}
-						else if (psDroid->droidType == DROID_COMMAND)
-						{
-							if (selectedPlayer != psDroid->player)
-							{
-								retVal = MT_CONSTRUCT; // Can't assign to allied units
-							}
-							else
-							{
-								retVal = MT_COMMAND;
-							}
-						}
-						else
-						{
-							if (psDroid->isDamaged())
-							{
-								retVal = MT_OWNDROIDDAM;
-							}
-							else
-							{
-								retVal = MT_OWNDROID;
-							}
-						}
-					}
-					else
-					{
-						*ppObjectUnderMouse = (BASE_OBJECT *)psDroid;
-						retVal = MT_ENEMYDROID;
-					}
-					/* There's no point in checking other object types */
-					return (retVal);
+					retVal = MT_CONSTRUCT; // Can't assign to allied units
+				}
+				else
+				{
+					retVal = MT_SENSOR;
+				}
+			}
+			else if (psDroid->isTransporter() &&
+			         selectedPlayer == psDroid->player)
+			{
+				//check the transporter is not full
+				if (calcRemainingCapacity(psDroid))
+				{
+					retVal = MT_TRANDROID;
+				}
+				else
+				{
+					retVal = MT_BLOCKING;
+				}
+			}
+			else if (psDroid->droidType == DROID_CONSTRUCT ||
+			         psDroid->droidType == DROID_CYBORG_CONSTRUCT)
+			{
+				return MT_CONSTRUCT;
+			}
+			else if (psDroid->droidType == DROID_COMMAND)
+			{
+				if (selectedPlayer != psDroid->player)
+				{
+					retVal = MT_CONSTRUCT; // Can't assign to allied units
+				}
+				else
+				{
+					retVal = MT_COMMAND;
+				}
+			}
+			else
+			{
+				if (psDroid->isDamaged())
+				{
+					retVal = MT_OWNDROIDDAM;
+				}
+				else
+				{
+					retVal = MT_OWNDROID;
 				}
 			}
 		}
+		else
+		{
+			*ppObjectUnderMouse = (BASE_OBJECT *)psDroid;
+			retVal = MT_ENEMYDROID;
+		}
+		/* There's no point in checking other object types */
+		return (retVal);
 	} // end of checking for droids
 
 	/*	Not a droid, so maybe a structure or feature?
 		If still NULL after this then nothing */
-	psNotDroid = getTileOccupier(gameWorld.map, mouseTileX, mouseTileY);
+	psNotDroid = psPicked;
 	if (psNotDroid == nullptr)
 	{
 		psNotDroid = getTileBlueprintStructure(mouseTileX, mouseTileY);

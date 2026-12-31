@@ -222,6 +222,8 @@ static bool bIsCloseDistance = false;
 
 /// What the last drawn frame shows of the ground
 static nonstd::optional<GroundView> groundView;
+/// The graphicsTime that it shows
+static UDWORD lastDrawnTime = 0;
 /// The tiles that can be in view (see getTilesInView())
 static TileRange tilesInView;
 /// The tiles whose objects can be in view
@@ -270,11 +272,6 @@ bool tuiTargetOrigin = false;
 static UDWORD currentGameFrame;
 /// The box used for multiple selection - present screen coordinates
 static QUAD dragQuad;
-
-/// Lower than any surface: off the map it is at 0, and a shore's water can be a bit lower
-static constexpr int GROUND_MIN_HEIGHT = TILE_MIN_HEIGHT - TILE_UNITS;
-/// Higher than anything that is drawn on the highest ground, or flies over it
-static constexpr int OBJECT_MAX_HEIGHT = TILE_MAX_HEIGHT + 4 * TILE_UNITS;
 
 /// The tile we use for drawing the bottom of a body of water
 static unsigned int underwaterTile = WATER_TILE;
@@ -1346,6 +1343,7 @@ static void updateTilesInView(const glm::mat4 &viewProjection, const Vector2i &c
 {
 	WZ_PROFILE_SCOPE(updateTilesInView);
 	groundView.emplace(viewProjection, cameraPos);
+	lastDrawnTime = graphicsTime;
 
 	const Vector2i cameraTile = map_coord(cameraPos);
 	const int viewRange = getViewRange();
@@ -4107,17 +4105,32 @@ void calcScreenCoords(DROID *psDroid, const glm::mat4 &perspectiveViewMatrix)
 	psDroid->sDisplay.screenR = static_cast<UDWORD>(radius);
 }
 
-void screenCoordToWorld(Vector2i screenCoord, Vector2i &worldCoord, SDWORD &tileX, SDWORD &tileY)
+nonstd::optional<SightLine> getLineOfSight(Vector2i screenCoord)
 {
-	worldCoord = Vector2i(0, 0);
 	if (!groundView.has_value())
 	{
-		return;
+		return nonstd::nullopt;
 	}
 	// The middle of the pixel
 	const double x = (screenCoord.x + 0.5) / std::max(pie_GetVideoBufferWidth(), 1) * 2. - 1.;
 	const double y = 1. - (screenCoord.y + 0.5) / std::max(pie_GetVideoBufferHeight(), 1) * 2.;
-	const auto ground = groundView->lineOfSight(x, y).findGround(tilesInView, GROUND_MIN_HEIGHT, TILE_MAX_HEIGHT,
+	return groundView->lineOfSight(x, y);
+}
+
+UDWORD getLastDrawnTime()
+{
+	return lastDrawnTime;
+}
+
+void screenCoordToWorld(Vector2i screenCoord, Vector2i &worldCoord, SDWORD &tileX, SDWORD &tileY)
+{
+	worldCoord = Vector2i(0, 0);
+	const auto sight = getLineOfSight(screenCoord);
+	if (!sight.has_value())
+	{
+		return;
+	}
+	const auto ground = sight->findGround(tilesInView, GROUND_MIN_HEIGHT, TILE_MAX_HEIGHT,
 		[](int32_t cornerX, int32_t cornerY) {
 			return map_TileHeightSurface(gameWorld.map, cornerX, cornerY);
 		});

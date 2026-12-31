@@ -104,3 +104,4 @@ void warCamVisitUiObjectRefs(const UiObjectRefVisitor &visit);      // warcam.cp
 void display3dVisitUiObjectRefs(const UiObjectRefVisitor &visit);   // display3d.cpp: the sensor view
 void displayVisitUiObjectRefs(const UiObjectRefVisitor &visit);     // display.cpp: cursor evaluation
 void selectionVisitUiObjectRefs(const UiObjectRefVisitor &visit);   // selection.cpp: "next unit" cycling
+void objectPickVisitUiObjectRefs(const UiObjectRefVisitor &visit);   // objectpick.cpp: the object under the cursor, cached for the frame
