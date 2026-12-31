@@ -40,6 +40,7 @@
 #include "atmos.h"
 #include "atmosphere.h"
 #include "game_world.h"
+#include "lighting.h"
 #include "map.h"
 #include "scene_effect_surfaces.h"
 #include "terrain.h"
@@ -451,6 +452,10 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 	const glm::vec3 light = glm::vec3(pie_GetSceneLighting0(LIGHT_AMBIENT))
 		+ kind.sunShare * glm::vec3(pie_GetSceneLighting0(LIGHT_DIFFUSE));
 	c.color = glm::vec4(light * tint, 1.f);
+	c.tint = glm::vec4(tint, gfx_api::context::get().linearLightingEnabled() ? 1.f : 0.f);
+	const auto& lightGrid = getCurrentLightingManager().getPointLightGrid().grid;
+	c.lightGridArea = lightGrid.area();
+	c.lightGridCellSize = lightGrid.cellSize();
 	c.viewport = glm::vec4(static_cast<float>(viewportSize.x), static_cast<float>(viewportSize.y), 150.f, 400.f);
 	const float perCell = static_cast<float>(kind.count * qualityShare()) / 3.f * CELL_SIZE * CELL_SIZE / s.inputs.countArea;
 	const uint32_t dropsPerCell = (kind.count > 0) ? std::max(1u, static_cast<uint32_t>(std::lround(perCell))) : 0;

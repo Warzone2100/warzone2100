@@ -1,12 +1,12 @@
-// Point lights on smoke
-// NOTE: Include srgb.glsl, the uniform block with smoke_light_grid.glsl, and smoke_pointlights.glsl first
+// Point lights on smoke, rain and snow
+// NOTE: Include srgb.glsl, a uniform block with modelUVLightmapMatrix and smoke_light_grid.glsl, and smoke_pointlights.glsl first
 
 // The same from every direction, because smoke scatters light
-vec3 smokePointLightAt(sampler2D lightmap, vec3 at)
+vec3 smokePointLightAt(sampler2D lightmap, vec3 at, bool linearLighting)
 {
 	// The lightmap has the lights when per-pixel lighting is off. Otherwise, the light lists have them.
 	vec3 light = textureLod(lightmap, (modelUVLightmapMatrix * vec4(at.x, 0.0, at.z, 1.0)).xy, 0.0).rgb;
-	if (cameraUp.w > 0.5)
+	if (linearLighting)
 	{
 		light = wzSrgbToLinear(light);
 	}

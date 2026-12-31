@@ -112,7 +112,7 @@ vec4 smokeTrailVertex(vec2 vertex, mat4 points, vec4 alongAndDrop, vec4 style, v
 	{
 		cap = 1.0;
 	}
-	lightColor = shadow ? vec3(0.0) : smokePointLightAt(lightmap_tex, position);
+	lightColor = shadow ? vec3(0.0) : smokePointLightAt(lightmap_tex, position, cameraUp.w > 0.5);
 	position += direction * (radius * cap);
 	along += radius * cap;
 

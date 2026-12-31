@@ -12,5 +12,5 @@ vec3 hazeLightAt(vec2 pixel)
 		return vec3(0.0); // no haze nearby
 	}
 	float height = ground.r / ground.a * hazeParams.w + hazeParams.x * 0.5;
-	return smokePointLightAt(lightmap_tex, vec3(mapPosition.x, height, -mapPosition.y));
+	return smokePointLightAt(lightmap_tex, vec3(mapPosition.x, height, -mapPosition.y), cameraUp.w > 0.5);
 }

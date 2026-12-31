@@ -35,7 +35,7 @@ void main()
 	// Sample the light at 4 points inside the puff, and interpolate between them
 	vec3 lit = instancePackedValues.xyz + (cameraRight.xyz * vertex.x + cameraUp.xyz * vertex.y) * (instancePackedValues.w * 0.5);
 	vec3 albedo = cameraUp.w > 0.5 ? wzSrgbToLinear(instanceColour.rgb) : instanceColour.rgb;
-	litColor = albedo * (smokeMeanSkyLight() + smokePointLightAt(lightmap_tex, lit));
+	litColor = albedo * (smokeMeanSkyLight() + smokePointLightAt(lightmap_tex, lit, cameraUp.w > 0.5));
 	gl_Position.y *= -1.;
 	gl_Position.z = (gl_Position.z + gl_Position.w) / 2.0;
 

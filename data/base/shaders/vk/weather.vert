@@ -4,6 +4,7 @@
 
 // Rain and snow: one instance per drop, with no per-drop data.
 
+#include "wz_shader_constants.glsl"
 #include "weather.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D windTexture;
@@ -16,6 +17,10 @@ layout(location = 0) in vec4 vertex; // xy = quad corner (-1..1)
 layout(location = 0) out vec2 dropUv;
 layout(location = 1) out float dropAlpha;
 layout(location = 2) out vec3 dropColor;
+
+#include "srgb.glsl"
+#include "smoke_pointlights.glsl"
+#include "../smoke_lights_common.glsl"
 
 // A drop's corner: its index gives its cell and place, and its speed class moves it. Each fall starts from a new place.
 // Rain is a streak along its motion, snow a round flake.
@@ -92,7 +97,7 @@ void main()
 	dropUv = vertex.xy;
 	dropAlpha = 0.0;
 	dropColor = vec3(0.0);
-	if (fade <= 0.0 || headClip.w <= 1.0)
+	if (fade <= 0.0 || headClip.w <= 1.0 || max(abs(headClip.x), abs(headClip.y)) > 1.2 * headClip.w)
 	{
 		gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
@@ -100,7 +105,7 @@ void main()
 
 	// Lit like the ground below (the lightmap's alpha has its brightness, which is 0 beyond the visible terrain)
 	float brightness = textureLod(lightmap_tex, (modelUVLightmapMatrix * vec4(p.x, 0.0, p.z, 1.0)).xy, 0.0).a;
-	dropColor = color.rgb * mix(0.25, 1.0, brightness);
+	dropColor = color.rgb * mix(0.25, 1.0, brightness) + tint.rgb * smokePointLightAt(lightmap_tex, p, tint.w > 0.5);
 	fade *= smoothstep(0.0, 0.3, brightness);
 
 	// Pixels per world unit at the drop's depth

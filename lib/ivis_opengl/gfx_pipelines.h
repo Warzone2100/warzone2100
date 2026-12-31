@@ -1781,8 +1781,10 @@ namespace gfx_api
 		glm::vec4 velocity;
 		/// x = width (world units), y = minimum width (pixels), z = alpha, w = sway (world units)
 		glm::vec4 shape;
-		/// rgb = a drop's lit color
+		/// rgb = a drop's color in sunlight
 		glm::vec4 color;
+		/// rgb = a drop's color, w = 1 for linear lighting
+		glm::vec4 tint;
 		/// xy = viewport size (pixels), zw = distances from the camera over which drops fade in
 		glm::vec4 viewport;
 		/// xyz = the eye (drawn coordinates), w = drops in each cell
@@ -1795,6 +1797,10 @@ namespace gfx_api
 		/// x = the longest shift the wind texture can hold, y = distance its fastest air moved since it was written,
 		/// z = height above the ground where it has no more effect, w = height of the ground in the middle of the view
 		glm::vec4 wind;
+		/// The light grid (LightGrid::area() and cellSize())
+		glm::ivec4 lightGridArea;
+		int lightGridCellSize;
+		int padding[3];
 		/// The cells in view (row * columns + column)
 		glm::ivec4 cells[256];
 	};
