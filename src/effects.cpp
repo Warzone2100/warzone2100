@@ -958,6 +958,11 @@ static bool updatePolySmoke(EFFECT *psEffect)
 	/* Update position */
 	moveThroughAir(psEffect);
 
+	if (psEffect->type == SMOKE_TYPE_STEAM && atmosphere_pass::active() && psEffect->frameNumber < effectGetNumFrames(psEffect) / 2)
+	{
+		atmosphere::noteSteam(psEffect->position);
+	}
+
 	/* If it doesn't get killed by frame number, then by age */
 	if (TEST_CYCLIC(psEffect))
 	{
@@ -1829,6 +1834,10 @@ static void renderSmokeEffect(const EFFECT *psEffect, const glm::mat4 &viewMatri
 		}
 		modelMatrix *= glm::scale(glm::vec3(scale));
 		transparency = (EFFECT_SMOKE_TRANSPARENCY * (100 - percent)) / 100;
+	}
+	else if (atmosphere_pass::active())
+	{
+		return; // steam, which updatePolySmoke() reports
 	}
 
 	transparency = (transparency * 3) / 2;  //JPS smoke strength increased for d3d 12 may 99

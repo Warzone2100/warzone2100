@@ -70,6 +70,9 @@ void noteExplosion(const Vector3f &position, float size, float force, uint32_t t
 /// Reports that a projectile hits something, once per hit. `onObject` is whether that's a unit, structure or feature.
 void noteImpact(const Vector3f &position, const WEAPON_STATS &stats, bool onObject, uint32_t time);
 
+/// Lets steam out of a vent at `position` during this frame
+void noteSteam(const Vector3f &position);
+
 /// How fast stirred air carries something light at `position` (x, height, y in map coordinates) along the ground,
 /// in world units per second
 glm::vec2 stirredAirAt(const Vector3f &position);

@@ -113,6 +113,7 @@ struct LoosePuff
 	float endRadius;
 	float thickness;
 	float seed;
+	float rise = -4.f;      ///< vertical speed once it has slowed down
 	bool disperses = false; ///< also thins as it spreads
 	float pushed = 0.f;     ///< how far stirred air carried it
 };
@@ -452,12 +453,12 @@ static void updateLoosePuffs(float seconds)
 		{
 			continue;
 		}
-		// It slows down to the speed of the air, and settles
+		// It slows down to the speed of the air, and settles or rises
 		const glm::vec2 air = airAt(puff.position, puff.position.y - puff.ground) * 0.6f;
 		puff.pushed += glm::length(air) * seconds;
 		puff.velocity.x = air.x + (puff.velocity.x - air.x) * slowing;
 		puff.velocity.z = air.y + (puff.velocity.z - air.y) * slowing;
-		puff.velocity.y = -4.f + (puff.velocity.y + 4.f) * slowing;
+		puff.velocity.y = puff.rise + (puff.velocity.y - puff.rise) * slowing;
 		puff.position += puff.velocity * seconds;
 		if (!puff.disperses)
 		{
@@ -975,6 +976,34 @@ void noteImpact(const Vector3f &position, const WEAPON_STATS &stats, bool onObje
 	if (force > 0.f)
 	{
 		noteExplosion(position, 0.f, force, time);
+	}
+}
+
+void noteSteam(const Vector3f &position)
+{
+	if (!isInside(viewArea(), glm::vec2(position.x, position.z)))
+	{
+		return;
+	}
+	// A jet of small puffs that slow down, spread and thin
+	constexpr float PUFFS_PER_SECOND = 28.f;
+	const float seconds = graphicsTimeAdjustedIncrement(1.f);
+	for (float puffs = PUFFS_PER_SECOND * seconds; puffs > randomShare(); puffs -= 1.f)
+	{
+		LoosePuff puff;
+		puff.velocity = glm::vec3(randomBetween(-9.f, 9.f), randomBetween(60.f, 125.f), randomBetween(-9.f, 9.f));
+		puff.age = seconds * randomShare();
+		puff.position = position + puff.velocity * puff.age;
+		puff.ground = groundHeight(glm::vec2(position.x, position.z));
+		puff.albedo = glm::vec3(0.90f, 0.92f, 0.94f);
+		puff.life = randomBetween(0.8f, 1.5f);
+		puff.startRadius = randomBetween(2.5f, 4.f);
+		puff.endRadius = randomBetween(13.f, 20.f);
+		puff.thickness = randomBetween(0.35f, 0.55f);
+		puff.seed = randomShare();
+		puff.rise = 28.f;
+		puff.disperses = true;
+		addLoosePuff(puff);
 	}
 }
 
