@@ -66,13 +66,14 @@ public:
 		float age = 0.f;                        ///< in seconds
 		float along = 0.f;                      ///< distance along the trail
 		float drop = 0.f;                       ///< distance to the ground along the sunlight
-		float tearing = 0.f;                    ///< share of the smoke that blasts tear away (0 to 1)
+		float tearing = 0.f;                    ///< share of the smoke that is torn away (0 to 1)
 		float torn = 0.f;                       ///< share that is already gone
+		glm::vec3 push = glm::vec3(0.f);        ///< velocity from what flew through it
 	};
 
 	struct Trail
 	{
-		static constexpr size_t MAX_POINTS = 28;
+		static constexpr size_t MAX_POINTS = 48;
 
 		uint32_t source = 0;
 		const SmokeTrailStyle* style = nullptr;
@@ -87,13 +88,23 @@ public:
 		float agedBy(const Point& point) const { return glm::clamp(point.age / style->life, 0.f, 1.f); }
 	};
 
-	/// Smoke that a blast has torn from a trail, between two of its points
+	/// Smoke that was torn from a trail, between two of its points
 	struct Torn
 	{
 		glm::vec3 from;
 		glm::vec3 to;
 		float radius;       ///< of the trail there
 		float opacity;      ///< of the torn smoke
+		glm::vec3 flight;   ///< direction of what flew through it, or zero for a blast
+	};
+
+	/// Something that flew from `from` to `to` since the last step
+	struct Flight
+	{
+		uint32_t source;    ///< the trail with this source isn't affected
+		glm::vec3 from;
+		glm::vec3 to;
+		float radius;
 	};
 
 	/// The air's velocity at a position that is `drop` from the ground along the sunlight
@@ -109,6 +120,8 @@ public:
 	/// Tears smoke within `radius` of a blast out of the trails, all of it near the center and less farther out.
 	/// Adds what it tears away to `torn`. The trails come apart over the next few updates.
 	void tear(const glm::vec3& center, float radius, std::vector<Torn>& torn);
+	/// Cuts the trails that flights cross, and frays the ones that they meet head-on. Adds what they tear away to `torn`.
+	void flyThrough(const std::vector<Flight>& flights, std::vector<Torn>& torn);
 	/// Whether `source` has a trail attached
 	bool has(uint32_t source) const { return m_attached.count(source) != 0; }
 	void clear();
@@ -116,7 +129,10 @@ public:
 	const std::vector<Trail>& trails() const { return m_trails; }
 
 private:
+	static void cut(Trail& trail, size_t segment, float share, const glm::vec3& flight, float width, std::vector<Torn>& torn);
+
 	std::vector<Trail> m_trails;
 	uint32_t m_round = 0;
+	float m_longestSq = 0.f;    ///< squared length of the longest segment
 	std::unordered_map<uint32_t, size_t> m_attached; ///< attached trails by source
 };

@@ -180,6 +180,85 @@ static void testTearing()
 	check(flying.trails()[0].attached && flying.trails()[0].newest().tearing == 0.f, "a projectile that flies through a blast keeps its trail");
 }
 
+static void testCrossing()
+{
+	const SmokeTrails whole = fly(60.f, 1.f, 0.1f);
+	const glm::vec3 middle = whole.trails()[0].points[whole.trails()[0].count / 2].position + glm::vec3(50.f, 0.f, 0.f);
+	const auto cross = [&](SmokeTrails &trails, const glm::vec3 &offset, const glm::vec3 &direction, uint32_t source = 9) {
+		std::vector<SmokeTrails::Torn> torn;
+		for (int step = -10; step < 10; ++step)
+		{
+			trails.flyThrough({{source, middle + offset + direction * (step * 25.f), middle + offset + direction * ((step + 1) * 25.f), 12.f}}, torn);
+		}
+		return torn.size();
+	};
+	const auto mostTearing = [](const SmokeTrails &trails) {
+		float most = 0.f;
+		for (size_t i = 0; i < trails.trails()[0].count; ++i)
+		{
+			most = std::max(most, trails.trails()[0].points[i].tearing);
+		}
+		return most;
+	};
+	const glm::vec3 across(0.f, 0.f, 1.f);
+	SmokeTrails cut = whole;
+	check(cross(cut, glm::vec3(0.f), across) == 1, "a flight across a trail cuts it once");
+	check(mostTearing(cut) == 1.f && cut.trails()[0].count > whole.trails()[0].count, "a cut adds points");
+	check(cross(cut, glm::vec3(0.f), across, 10) == 0, "a cut isn't cut again in the same place");
+	bool inOrder = true;
+	for (size_t i = 1; i < cut.trails()[0].count; ++i)
+	{
+		inOrder = inOrder && cut.trails()[0].points[i].along >= cut.trails()[0].points[i - 1].along && cut.trails()[0].points[i].age <= cut.trails()[0].points[i - 1].age;
+	}
+	check(inOrder, "the points of a cut trail are oldest first");
+	const float before = cut.trails()[0].points[cut.trails()[0].count / 2].position.z;
+	for (int i = 0; i < 20; ++i)
+	{
+		cut.update(1.f / 60.f, -EVERYWHERE, EVERYWHERE, STILL, ABOVE_GROUND);
+	}
+	check(cut.trails()[0].points[cut.trails()[0].count / 2].position.z > before + 10.f, "the flight pulls smoke along");
+
+	SmokeTrails above = whole;
+	check(cross(above, glm::vec3(0.f, 200.f, 0.f), across) == 0 && mostTearing(above) == 0.f, "a flight far above a trail does nothing");
+	SmokeTrails own = whole;
+	check(cross(own, glm::vec3(0.f), across, own.trails()[0].source) == 0 && mostTearing(own) == 0.f, "a projectile doesn't cut its own trail");
+	SmokeTrails same = whole;
+	check(cross(same, glm::vec3(0.f, 10.f, 0.f), glm::vec3(1.f, 0.f, 0.f)) == 0 && mostTearing(same) == 0.f, "a flight in the same direction does nothing");
+	SmokeTrails headOn = whole;
+	check(cross(headOn, glm::vec3(0.f, 10.f, 0.f), glm::vec3(-1.f, 0.f, 0.f)) == 0, "a flight in the opposite direction doesn't cut");
+	check(mostTearing(headOn) > 0.1f && mostTearing(headOn) < 0.5f, "a flight in the opposite direction frays");
+
+	SmokeTrails hovered = whole;
+	std::vector<SmokeTrails::Torn> torn;
+	hovered.flyThrough({{9, middle, middle, 40.f}}, torn);
+	hovered.update(1.f / 60.f, -EVERYWHERE, EVERYWHERE, STILL, ABOVE_GROUND);
+	bool finite = torn.empty();
+	for (size_t i = 0; i < hovered.trails()[0].count; ++i)
+	{
+		finite = finite && std::isfinite(glm::length(hovered.trails()[0].points[i].position));
+	}
+	check(finite && mostTearing(hovered) == 0.f, "something that doesn't move does nothing");
+
+	SmokeTrails busy = whole;
+	for (int i = 0; i < 40; ++i)
+	{
+		cross(busy, glm::vec3((i * 37 % 20 - 10) * 60.f, 0.f, 0.f), across, 100 + i);
+	}
+	check(busy.trails()[0].count <= SmokeTrails::Trail::MAX_POINTS, "many cuts stay within MAX_POINTS");
+
+	// After long frames, trails have long segments
+	SmokeTrails sparse;
+	for (int i = 0; i < 4; ++i)
+	{
+		const glm::vec3 position(i * 1200.f, 100.f, 0.f);
+		sparse.extend(1, STYLE, position, position.y);
+		sparse.update(1.f, -EVERYWHERE, EVERYWHERE, STILL, ABOVE_GROUND);
+	}
+	torn.clear();
+	sparse.flyThrough({{9, glm::vec3(3400.f, 100.f, -15.f), glm::vec3(3400.f, 100.f, 15.f), 12.f}}, torn);
+	check(torn.size() == 1, "a flight cuts a long segment far from its middle once");
+}
+
 static void testMany()
 {
 	SmokeTrails trails;
@@ -212,6 +291,7 @@ int main()
 	testWind();
 	testOutOfView();
 	testTearing();
+	testCrossing();
 	testMany();
 	std::printf("%d checks, %d failures\n", checks, failures);
 	return failures == 0 ? 0 : 1;

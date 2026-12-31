@@ -135,6 +135,7 @@ static std::vector<LoosePuff> s_loosePuffs;
 /// The thickness of what was thrown up over each tile. Wraps around.
 static constexpr int CLOUD_TILES = 64;
 static std::array<float, CLOUD_TILES * CLOUD_TILES> s_clouds;
+static std::vector<SmokeTrails::Flight> s_flights;
 static bool s_inUse = false;       ///< something reads the air
 
 /// The part of the grid around the view
@@ -163,6 +164,10 @@ static constexpr float TEAR_MAX_SPEED = 340.f;
 static constexpr float MAX_TORN_PUFFS = 120.f;
 /// The share of the air's speed that moves trails. It's low because the grid doesn't know how high the air moves.
 static constexpr float AIR_PUSHES_TRAILS = 0.15f;
+/// The radius within which things cut through trails (world units)
+static constexpr float ROCKET_CORE = 12.f;
+static constexpr float SHELL_CORE = 8.f;
+static constexpr float VTOL_CORE = 45.f;
 /// How much wider smoke gets for each unit that stirred air carries it. It thins accordingly.
 static constexpr float SPREAD_PER_PUSH = 0.5f;
 /// Smaller explosions (ex. of bullets) don't tear trails
@@ -414,7 +419,7 @@ static void updateLoosePuffs(float seconds)
 }
 
 /// Adds a puff of smoke that was torn from a trail
-static void addTornPuff(const SmokeTrails::Torn &piece, const glm::vec3 &position, const glm::vec3 &velocity, float ground)
+static void addTornPuff(const SmokeTrails::Torn &piece, const glm::vec3 &position, const glm::vec3 &velocity, float ground, float thickness)
 {
 	LoosePuff puff;
 	puff.position = position;
@@ -425,10 +430,34 @@ static void addTornPuff(const SmokeTrails::Torn &piece, const glm::vec3 &positio
 	puff.life = randomBetween(1.1f, 1.8f);
 	puff.startRadius = std::max(piece.radius * 1.3f, 12.f);
 	puff.endRadius = glm::clamp(puff.startRadius * randomBetween(2.6f, 3.6f), 45.f, 95.f);
-	puff.thickness = piece.opacity * randomBetween(0.8f, 1.2f);
+	puff.thickness = piece.opacity * thickness * randomBetween(0.8f, 1.2f);
 	puff.seed = randomShare();
 	puff.disperses = true;
 	addLoosePuff(puff);
+}
+
+static void addFlight(uint32_t source, const Position &from, const Position &to, float radius)
+{
+	s_flights.push_back({source, glm::vec3(from.x, from.z, from.y), glm::vec3(to.x, to.z, to.y), radius});
+}
+
+/// Cuts and frays the trails that something flew through, and pulls some of their smoke along
+static void flyThroughTrails()
+{
+	static std::vector<SmokeTrails::Torn> pieces;
+	pieces.clear();
+	s_trails.flyThrough(s_flights, pieces);
+	s_flights.clear();
+	for (const SmokeTrails::Torn &piece : pieces)
+	{
+		constexpr int PUFFS = 4;
+		const float ground = groundHeight(glm::vec2(piece.from.x, piece.from.z));
+		for (int i = 0; i < PUFFS; ++i)
+		{
+			const glm::vec3 astray(randomBetween(-1.f, 1.f), randomBetween(-1.f, 1.f), randomBetween(-1.f, 1.f));
+			addTornPuff(piece, glm::mix(piece.from, piece.to, randomShare()), piece.flight * randomBetween(90.f, 330.f) + astray * 40.f, ground, 0.8f);
+		}
+	}
 }
 
 /// The visible area, with a margin
@@ -490,13 +519,14 @@ static void stirWithProjectiles(float seconds)
 		{
 			continue;
 		}
+		const Position from = interpolateObjectSpacetime(psProj, std::max(before, psProj->prevSpacetime.time)).pos;
+		addFlight(psProj->id, from, to, (wake == &ROCKET_WAKE) ? ROCKET_CORE : SHELL_CORE);
 		const float height = static_cast<float>(to.z - map_Height(gameWorld.map, to.x, to.y));
 		const float strength = 1.f - glm::smoothstep(WAKE_FADE_START, WAKE_FADE_END, height);
 		if (strength <= 0.f)
 		{
 			continue;
 		}
-		const Position from = interpolateObjectSpacetime(psProj, std::max(before, psProj->prevSpacetime.time)).pos;
 		stirWake(*wake, groundPosition(from), groundPosition(to), seconds, strength);
 	}
 }
@@ -573,7 +603,8 @@ static void updateTrails(float seconds)
 
 static void stirWithDroid(const DROID *psDroid, float seconds)
 {
-	const glm::vec2 position = groundPosition(interpolateObjectSpacetime(psDroid, graphicsTime).pos);
+	const Position now = interpolateObjectSpacetime(psDroid, graphicsTime).pos;
+	const glm::vec2 position = groundPosition(now);
 	const float speed = static_cast<float>(psDroid->sMove.speed);
 	const glm::vec2 travelled = glm::vec2(iSinR(psDroid->sMove.moveDir, 4096), iCosR(psDroid->sMove.moveDir, 4096)) * (speed * seconds / 4096.f);
 
@@ -585,6 +616,7 @@ static void stirWithDroid(const DROID *psDroid, float seconds)
 		const float size = transporter ? 1.7f : 1.f;
 		s_grid.stirOutflow(position, 300.f * size, (110.f + 120.f * hovering) * size, 0.35f, WindGrid::blendForTime(5.f, seconds));
 		stirWake(VTOL_WAKE, position - travelled, position, seconds, size);
+		addFlight(psDroid->id, now - Position(static_cast<int>(travelled.x), static_cast<int>(travelled.y), 0), now, VTOL_CORE * size);
 		return;
 	}
 	if (speed < GROUND_WAKE_MIN_SPEED)
@@ -692,7 +724,7 @@ static void tearTrails(const Explosion &explosion)
 			const glm::vec3 astray(randomBetween(-1.f, 1.f), randomBetween(-0.6f, 1.f), randomBetween(-1.f, 1.f));
 			glm::vec3 velocity = (away / distance * randomBetween(0.5f, 1.1f) + astray * 0.4f) * (speed * (1.f - 0.6f * std::min(distance / reach, 1.f)));
 			velocity.y = velocity.y * 0.6f + 20.f;
-			addTornPuff(piece, position, velocity, ground);
+			addTornPuff(piece, position, velocity, ground, 1.f);
 		}
 		if (piece.from.y - ground < 200.f)
 		{
@@ -818,6 +850,7 @@ void update()
 		{
 			stirWithProjectiles(s_airAge);
 			stirWithDroids(s_airAge);
+			flyThroughTrails();
 			stirWithExplosions();
 			s_grid.update(s_airAge, viewArea());
 			s_airAge = 0.f;
