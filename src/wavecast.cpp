@@ -101,7 +101,7 @@ static std::vector<WavecastTile> generateWavecastTable(unsigned radius)
 				const int sdx = tile.dx * 2 - 1, sdy = tile.dy * 2 - 1; // 2*distance from sensor located at (0.5, 0.5)
 				const unsigned tileRadiusSq = sdx * sdx + sdy * sdy;
 
-				if (tileRadiusSq * (TILE_UNITS * TILE_UNITS / 4) > radius * radius)
+				if ((uint64_t)tileRadiusSq * (TILE_UNITS * TILE_UNITS / 4) > (uint64_t)radius * radius)
 				{
 					continue;
 				}
