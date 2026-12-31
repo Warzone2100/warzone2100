@@ -1912,7 +1912,9 @@ bool menuScene_WantsAntiAliasing()
 
 bool menuScene_WantsGlossyFloor()
 {
-	return menuScene_WantsBlurSurfaces() && qualitySettings().glossyFloor && qualitySettings().atlasSize > 0;
+	// (with scene MSAA the graph has no reflection pass: the reflection is drawn in the scene itself)
+	return menuScene_WantsBlurSurfaces() && qualitySettings().glossyFloor && qualitySettings().atlasSize > 0
+		&& !gfx_api::context::get().isSceneMSAAEnabled();
 }
 
 bool menuScene_WantsBlurSurfaces()
