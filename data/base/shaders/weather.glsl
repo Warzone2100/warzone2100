@@ -5,6 +5,7 @@
 layout(std140) uniform cbuffer {
 	mat4 projectionMatrix;
 	mat4 viewMatrix;
+	mat4 modelUVLightmapMatrix;
 	vec4 boxOrigin;   // xyz = the box's low corner (drawn coordinates: x, height, -map y), w = 1 for snow
 	vec4 boxSize;     // xyz = the box's size, w = seconds (wrapped) for the snow's sway
 	vec4 grid;        // xy = first column and row of cells, z = columns, w = cell size (world units)

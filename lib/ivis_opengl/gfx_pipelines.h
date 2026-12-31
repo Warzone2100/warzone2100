@@ -1767,6 +1767,7 @@ namespace gfx_api
 	{
 		glm::mat4 projectionMatrix;
 		glm::mat4 viewMatrix;
+		glm::mat4 modelUVLightmapMatrix;
 		/// xyz = the box's low corner (drawn coordinates: x, height, -map y), w = 1 for snow
 		glm::vec4 boxOrigin;
 		/// xyz = the box's size, w = seconds (wrapped) for the snow's sway
@@ -1805,7 +1806,8 @@ namespace gfx_api
 			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
 		>
 	>, std::tuple<
-		vertex_texture_description<0, sampler_type::bilinear, kSampler_windTexture>
+		vertex_texture_description<0, sampler_type::bilinear, kSampler_windTexture>,
+		vertex_texture_description<1, sampler_type::bilinear, kSampler_lightmap_tex>
 	>, SHADER_WEATHER>;
 
 	/// The constants that all atmosphere passes share (smoke_frame.glsl).

@@ -7,6 +7,7 @@
 #include "weather.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D windTexture;
+layout(set = 1, binding = 1) uniform sampler2D lightmap_tex;
 
 #define INSTANCE_ID gl_InstanceIndex
 
@@ -14,6 +15,7 @@ layout(location = 0) in vec4 vertex; // xy = quad corner (-1..1)
 
 layout(location = 0) out vec2 dropUv;
 layout(location = 1) out float dropAlpha;
+layout(location = 2) out vec3 dropColor;
 
 // A drop's corner: its index gives its cell and place, and its speed class moves it. Each fall starts from a new place.
 // Rain is a streak along its motion, snow a round flake.
@@ -89,11 +91,17 @@ void main()
 	vec4 headClip = projectionMatrix * (viewMatrix * vec4(p, 1.0));
 	dropUv = vertex.xy;
 	dropAlpha = 0.0;
+	dropColor = vec3(0.0);
 	if (fade <= 0.0 || headClip.w <= 1.0)
 	{
 		gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
 	}
+
+	// Lit like the ground below (the lightmap's alpha has its brightness, which is 0 beyond the visible terrain)
+	float brightness = textureLod(lightmap_tex, (modelUVLightmapMatrix * vec4(p.x, 0.0, p.z, 1.0)).xy, 0.0).a;
+	dropColor = color.rgb * mix(0.25, 1.0, brightness);
+	fade *= smoothstep(0.0, 0.3, brightness);
 
 	// Pixels per world unit at the drop's depth
 	float pixelsPerUnit = projectionMatrix[1][1] * 0.5 * viewport.y / headClip.w;

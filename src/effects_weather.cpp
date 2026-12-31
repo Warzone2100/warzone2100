@@ -42,6 +42,7 @@
 #include "game_world.h"
 #include "map.h"
 #include "scene_effect_surfaces.h"
+#include "terrain.h"
 #include "warzoneconfig.h"
 #include "wrappers.h"
 
@@ -412,7 +413,8 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 {
 	WeatherState& s = weatherState();
 	const atmosphere::WindTexture wind = atmosphere::windTexture();
-	if (s.falling == WT_NONE || s.inputs.boxSize.x <= 0.f || s.inputs.boxSize.y <= 0.f || wind.texture == nullptr)
+	gfx_api::texture* lightmap = getTerrainLightmapTexture();
+	if (s.falling == WT_NONE || s.inputs.boxSize.x <= 0.f || s.inputs.boxSize.y <= 0.f || wind.texture == nullptr || lightmap == nullptr)
 	{
 		return;
 	}
@@ -430,6 +432,7 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 	auto& c = s.constants;
 	c.projectionMatrix = projectionMatrix;
 	c.viewMatrix = viewMatrix;
+	c.modelUVLightmapMatrix = getModelUVLightmapMatrix();
 	// The drops stay put in the world as the box moves
 	const glm::vec2 center = s.inputs.boxCenter;
 	c.boxOrigin = glm::vec4(center.x - 0.5f * size.x, 0.f, -center.y - 0.5f * size.z, snow ? 1.f : 0.f);
@@ -467,7 +470,7 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 	auto& pso = gfx_api::WeatherPSO::get();
 	pso.bind();
 	pso.bind_constants(c);
-	pso.bind_textures(wind.texture);
+	pso.bind_textures(wind.texture, lightmap);
 	gfx_api::context::get().bind_vertex_buffers(0, {std::make_tuple(s.quad.get(), size_t(0))});
 	pso.draw_instanced(4, 0, drops);
 	pso.unbind_vertex_buffers(s.quad.get());
