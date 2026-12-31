@@ -19,7 +19,7 @@ layout(std140, set = 0, binding = 0) uniform cbuffer {
 	float ssrIntensity;  // 0 = SSR is off
 	float ssrF0;
 	float linearLighting;
-	float padding1;
+	float sceneMsaa;
 };
 
 layout(set = 1, binding = 0) uniform sampler2D sceneTexture;
@@ -93,9 +93,27 @@ vec3 applySsr(vec3 color, vec4 normals)
 	return mix(color, refl, clamp(ssrWeight * F * ssr.a * ssrIntensity, 0.0, 1.0));
 }
 
-vec3 applyFog(vec3 color)
+// With MSAA, a pixel's color can mix terrain and sky, but its prepass depth is from the pixel's middle alone.
+// Where that is sky, the nearest depth next to it stands in, or the terrain's share would show unfogged
+// (a dark line where distant hills meet the sky).
+float sampleFogDepth()
 {
 	float depth = samplePrepassDepth();
+	if (sceneMsaa > 0.5 && depth >= SKY_DEPTH_THRESHOLD)
+	{
+		vec2 uv = texCoords * depthUvScaleClamp.xy;
+		vec2 texel = 1.0 / vec2(textureSize(prepassDepth, 0));
+		depth = min(depth, texture(prepassDepth, clamp(uv + vec2(texel.x, 0.0), vec2(0.0), depthUvScaleClamp.zw)).r);
+		depth = min(depth, texture(prepassDepth, clamp(uv - vec2(texel.x, 0.0), vec2(0.0), depthUvScaleClamp.zw)).r);
+		depth = min(depth, texture(prepassDepth, clamp(uv + vec2(0.0, texel.y), vec2(0.0), depthUvScaleClamp.zw)).r);
+		depth = min(depth, texture(prepassDepth, clamp(uv - vec2(0.0, texel.y), vec2(0.0), depthUvScaleClamp.zw)).r);
+	}
+	return depth;
+}
+
+vec3 applyFog(vec3 color)
+{
+	float depth = sampleFogDepth();
 	if (depth >= SKY_DEPTH_THRESHOLD)
 	{
 		// Sky / no prepass geometry: skybox already applied its own fog in ScenePass

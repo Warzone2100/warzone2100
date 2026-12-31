@@ -99,6 +99,7 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 	const auto& fc = pie_GetInGame3DFrameContext();
 	constants.invProjectionMatrix = glm::inverse(fc.perspectiveMatrix);
 	constants.linearLighting = gfx_api::context::get().linearLightingEnabled() ? 1.f : 0.f;
+	constants.sceneMsaa = gfx_api::context::get().isSceneMSAAEnabled() ? 1.f : 0.f;
 	if (ao != nullptr && normals != nullptr)
 	{
 		constants.ssaoIntensity = ssao::intensity();
