@@ -1275,8 +1275,11 @@ desc(createInfo.state_desc), vertex_buffer_desc(createInfo.attribute_description
 		// instead of the shader (and they go after the block above because it rebuilds the header).
 		if (ctx.lightDataTransport() == gfx_api::data_buffer_transport::storage_buffer)
 		{
-			fragmentShaderHeader += "#extension GL_ARB_shader_storage_buffer_object : require\n";
-			fragmentShaderHeader += "#extension GL_ARB_shader_image_load_store : require\n";
+			for (std::string* header : {&vertexShaderHeader, &fragmentShaderHeader})
+			{
+				*header += "#extension GL_ARB_shader_storage_buffer_object : require\n";
+				*header += "#extension GL_ARB_shader_image_load_store : require\n";
+			}
 		}
 	}
 	else
@@ -6402,7 +6405,14 @@ void gl_context::initLightDataTransport()
 	const bool storageViaArb = (GLAD_GL_ARB_shader_storage_buffer_object != 0)
 		&& (GLAD_GL_ARB_program_interface_query != 0)
 		&& (GLAD_GL_ARB_shader_image_load_store != 0);
-	const bool hasStorageBuffers = !gles && storageEntryPoints && storageViaArb;
+	// Contexts may support no storage blocks in vertex shaders, which also read the light data
+	GLint maxVertexStorageBlocks = 0;
+	if (storageViaArb)
+	{
+		glGetIntegerv(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS, &maxVertexStorageBlocks);
+	}
+	constexpr GLint LIGHT_DATA_BLOCKS = 2;
+	const bool hasStorageBuffers = !gles && storageEntryPoints && storageViaArb && maxVertexStorageBlocks >= LIGHT_DATA_BLOCKS;
 
 	// Preference order:
 	// 1. storage buffer (spends no sampler, and the index can be scalarized)
