@@ -35,6 +35,7 @@
 #include "windgrid.h"
 
 #include "atmos.h"
+#include "effects_destruction.h"
 #include "effects_weather.h"
 #include "warzoneconfig.h"
 #include "display3d.h"
@@ -169,6 +170,8 @@ static constexpr float AIR_PUSHES_TRAILS = 0.15f;
 static constexpr float ROCKET_CORE = 12.f;
 static constexpr float SHELL_CORE = 8.f;
 static constexpr float VTOL_CORE = 45.f;
+/// Thrown pieces that are smaller don't cut trails
+static constexpr float MIN_CUTTING_SIZE = 20.f;
 /// How much wider smoke gets for each unit that stirred air carries it. It thins accordingly.
 static constexpr float SPREAD_PER_PUSH = 0.5f;
 /// Smaller explosions (ex. of bullets) neither tear trails nor melt snow
@@ -651,6 +654,19 @@ static void updateTrails(float seconds)
 	}
 }
 
+/// Wreckage that flies through trails cuts them
+static void addThrownPieces(float seconds)
+{
+	const WindArea view = viewArea();
+	destructionVisitFlying(seconds, [&view](const glm::vec3 &from, const glm::vec3 &to, float size) {
+		constexpr glm::vec3 TO_MAP(1.f, 1.f, -1.f);
+		if (size >= MIN_CUTTING_SIZE && isInside(view, glm::vec2(to.x, -to.z)))
+		{
+			s_flights.push_back({0, from * TO_MAP, to * TO_MAP, std::min(size * 0.4f, VTOL_CORE)});
+		}
+	});
+}
+
 static void stirWithDroid(const DROID *psDroid, float seconds)
 {
 	const Position now = interpolateObjectSpacetime(psDroid, graphicsTime).pos;
@@ -905,6 +921,7 @@ void update()
 		{
 			stirWithProjectiles(s_airAge);
 			stirWithDroids(s_airAge);
+			addThrownPieces(s_airAge);
 			flyThroughTrails();
 			removeColdSpots();
 			stirWithExplosions();

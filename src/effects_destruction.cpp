@@ -1287,6 +1287,19 @@ void destructionUpdate()
 	}
 }
 
+void destructionVisitFlying(float seconds, const std::function<void(const glm::vec3& from, const glm::vec3& to, float size)>& visit)
+{
+	for (const Piece& piece : pieces)
+	{
+		const float age = static_cast<float>(static_cast<int32_t>(graphicsTime - piece.startTime)) / 1000.f;
+		const float before = std::max(age - seconds, 0.f);
+		if (age > 0.f && before < piece.path.t1)
+		{
+			visit(chipMotion(piece.path, before).position, chipMotion(piece.path, std::min(age, piece.path.t1)).position, piece.size);
+		}
+	}
+}
+
 /// Writes a piece's pose into its slot's POSE_BYTES (see destruction_piece.glsl)
 static void writePose(uint8_t *out, const glm::vec3& position, const glm::quat& rotation, float scale, uint8_t brightness)
 {
