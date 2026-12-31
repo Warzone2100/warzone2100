@@ -319,11 +319,12 @@ void mirroredPipelines(PrewarmList& out, bool shadowed)
 }
 
 /// The floor and the room (drawBackground), with what the floor's reflection draws when it isn't a pass of its own
-void floorPipelines(PrewarmList& out, const QualitySettings& q, bool offscreen)
+/// (`reflectionPass`: it is)
+void floorPipelines(PrewarmList& out, const QualitySettings& q, bool offscreen, bool reflectionPass)
 {
 	const bool shadowed = offscreen && q.atlasSize > 0;
 	const bool reflection = offscreen && q.reflection;
-	if (reflection && q.glossyFloor && shadowed)
+	if (reflection && q.glossyFloor && shadowed && reflectionPass)
 	{
 		out.push_back(&gfx_api::MenuBackgroundGlossyPSO::prewarm);
 		return;
@@ -355,16 +356,16 @@ void menuScene_RegisterPassPipelines(gfx_api::PassPipelineTable& table)
 		table.set(id, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::BloomDownsamplePSO::prewarm); });
 	}
 	table.set(PassId::TitleSceneBlur8, [](const gfx_api::PassPipelineContext&, PrewarmList& out) { out.push_back(&gfx_api::MenuBlur8PSO::prewarm); });
-	table.set(PassId::TitleScene, [](const gfx_api::PassPipelineContext&, PrewarmList& out) {
+	table.set(PassId::TitleScene, [](const gfx_api::PassPipelineContext& ctx, PrewarmList& out) {
 		const QualitySettings& q = qualitySettings();
-		floorPipelines(out, q, true);
+		floorPipelines(out, q, true, ctx.graphContains(PassId::TitleSceneReflection));
 		objectPipelines(out, q.atlasSize > 0);
 	});
 	// (the Design Bay drawn straight into the backdrop pass: no shadows, no reflection)
 	table.set(PassId::Backdrop, [](const gfx_api::PassPipelineContext&, PrewarmList& out) {
 		if (war_getMenuSceneForceDirect())
 		{
-			floorPipelines(out, qualitySettings(), false);
+			floorPipelines(out, qualitySettings(), false, false);
 			objectPipelines(out, false);
 		}
 	});
