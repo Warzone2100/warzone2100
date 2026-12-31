@@ -18,7 +18,7 @@ layout(std140) uniform cbuffer {
 	vec4 reach;        // zw = the size of the largest blur within reach (texels), xy unused
 };
 
-uniform sampler2D sceneDepth;
+uniform highp sampler2D sceneDepth;
 uniform sampler2D dofVariation;
 
 in vec2 texCoords;

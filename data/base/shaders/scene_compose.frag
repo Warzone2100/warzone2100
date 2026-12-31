@@ -24,7 +24,7 @@ layout(std140) uniform cbuffer {
 };
 
 uniform sampler2D sceneTexture;
-uniform sampler2D prepassDepth;
+uniform highp sampler2D prepassDepth;
 uniform sampler2D prepassNormals;
 uniform sampler2D ssaoTexture;
 uniform sampler2D ssrTexture;

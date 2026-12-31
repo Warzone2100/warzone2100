@@ -16,7 +16,7 @@
 #include "menu_background_uniforms.glsl"
 
 uniform sampler2D shadowAtlas;
-uniform sampler2D sceneDepth;
+uniform highp sampler2D sceneDepth;
 uniform sampler2D hazeNoise;
 uniform sampler2D shadowDome;
 

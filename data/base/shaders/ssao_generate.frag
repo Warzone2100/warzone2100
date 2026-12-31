@@ -12,7 +12,7 @@ layout(std140) uniform cbuffer {
 	vec4 uvScaleClamp;
 };
 
-uniform sampler2D depthTexture;
+uniform highp sampler2D depthTexture;
 uniform sampler2D normalsTexture;
 uniform sampler2D noiseTexture;
 
