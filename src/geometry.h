@@ -34,7 +34,6 @@ struct QUAD
 
 uint16_t calcDirection(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
 bool inQuad(const Vector2i *pt, const QUAD *quad);
-Vector2i positionInQuad(Vector2i const &pt, QUAD const &quad);
 DROID *getNearestDroid(WorldObjectState& objState, UDWORD x, UDWORD y, bool bSelected);
 bool objectOnScreen(const BASE_OBJECT *object, SDWORD tolerance);
 
