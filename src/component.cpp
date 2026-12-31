@@ -37,6 +37,7 @@
 #include "loop.h"
 #include "map.h"
 #include "miscimd.h"
+#include "objectpick.h"
 #include "projectile.h"
 #include "terrain.h"
 #include "transporter.h"
@@ -1105,6 +1106,7 @@ void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const g
 		{
 			// did draw something to the screen - update the framenumber
 			psDroid->sDisplay.frameNumber = frameGetFrameNumber();
+			objectPickAddDroid(psDroid, st.pos);
 		}
 
 		/* set up all the screen coords stuff */
@@ -1116,6 +1118,7 @@ void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const g
 		if (pie_Draw3DShape(getImdFromIndex(MI_BLIP)->displayModel(), frame, 0, WZCOL_WHITE, pie_ADDITIVE, psDroid->visibleForLocalDisplay() / 2, modelMatrix, viewMatrix))
 		{
 			psDroid->sDisplay.frameNumber = frameGetFrameNumber();
+			objectPickAddDroid(psDroid, st.pos);
 		}
 	}
 }
