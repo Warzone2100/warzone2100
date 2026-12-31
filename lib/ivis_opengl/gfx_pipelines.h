@@ -1013,7 +1013,8 @@ namespace gfx_api
 		float ssrF0 = 0.f;
 		/// 1 when linear lighting is on
 		float linearLighting = 0.f;
-		float padding1 = 0.f;
+		/// 1 when the scene color was resolved from MSAA (the prepass is single-sample)
+		float sceneMsaa = 0.f;
 	};
 	static_assert(sizeof(constant_buffer_type<SHADER_SCENE_COMPOSE>) == 192, "Scene compose cbuffer must match std140");
 	static_assert(offsetof(constant_buffer_type<SHADER_SCENE_COMPOSE>, fogColor) == 144, "The vec4s must follow the matrix with no gap");
