@@ -107,7 +107,7 @@ enum SECONDARY_ORDER
 };
 
 /** All associated secondary states of the secondary orders. */
-enum SECONDARY_STATE
+enum SECONDARY_STATE : uint32_t
 {
 	DSS_NONE            = 0x000000,	/**< no state. */
 	DSS_ARANGE_SHORT    = 0x000001,	/**< state referred to secondary order DSO_ATTACK_RANGE. Droid can only attack with short range. */
