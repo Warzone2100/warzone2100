@@ -2804,9 +2804,13 @@ void scripting_engine::removeFromGroup(wzapi::scripting_instance *instance, GROU
 
 void scripting_engine::groupRemoveObject(const BASE_OBJECT *psObj)
 {
-	for (ENGINEMAP::iterator i = groups.begin(); i != groups.end(); ++i)
+	// The group maps are sorted by address, which differs between clients
+	for (auto *instance : scripts)
 	{
-		removeFromGroup(i->first, i->second, psObj);
+		if (GROUPMAP *psMap = getGroupMap(instance))
+		{
+			removeFromGroup(instance, psMap, psObj);
+		}
 	}
 }
 
@@ -3822,9 +3826,8 @@ void scripting_engine::prepareLabels()
 		{
 			continue;
 		}
-		for (ENGINEMAP::iterator iter = groups.begin(); iter != groups.end(); ++iter)
+		for (auto *instance : scripts)
 		{
-			wzapi::scripting_instance *instance = iter->first;
 			for (std::vector<int>::const_iterator j = l.idlist.begin(); j != l.idlist.end(); j++)
 			{
 				int id = (*j);
