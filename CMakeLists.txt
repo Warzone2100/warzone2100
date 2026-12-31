@@ -967,6 +967,14 @@ if(WZ_BUILD_TERRAIN_SURFACE_TEST)
 	target_include_directories(terrain_surface_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 endif()
 
+# Unit test for GroundView (src/groundview.h)
+option(WZ_BUILD_GROUNDVIEW_TEST "Build the ground view unit test (tests/groundview_test.cpp)" OFF)
+if(WZ_BUILD_GROUNDVIEW_TEST)
+	add_executable(groundview_test "${PROJECT_SOURCE_DIR}/tests/groundview_test.cpp" "${PROJECT_SOURCE_DIR}/src/groundview.cpp")
+	target_include_directories(groundview_test PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/3rdparty/optional-lite/include" "${PROJECT_SOURCE_DIR}/lib/wzmaplib/include")
+	target_link_libraries(groundview_test PRIVATE framework wzmaplib)
+endif()
+
 # Standalone unit test for the (dependency-free) VP9 bitstream helpers
 option(WZ_BUILD_VP9_BITSTREAM_TEST "Build the VP9 bitstream helpers unit test (tests/vp9_bitstream_test.cpp)" OFF)
 if(WZ_BUILD_VP9_BITSTREAM_TEST)

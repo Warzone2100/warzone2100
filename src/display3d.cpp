@@ -74,6 +74,7 @@
 #include "intdisplay.h"
 #include "radar.h"
 #include "display3d.h"
+#include "groundview.h"
 #include "uiobjectrefs.h"
 #include "display3d_render_graph.h"
 #include "display3d_render_internal.h"
@@ -223,6 +224,11 @@ static bool bIsCloseDistance = false;
 static Vector3i tileScreenInfo[VISIBLE_YTILES + 1][VISIBLE_XTILES + 1];
 static bool tileScreenVisible[VISIBLE_YTILES + 1][VISIBLE_XTILES + 1] = {false};
 
+/// What the last drawn frame shows of the ground
+static nonstd::optional<GroundView> groundView;
+/// The tiles it processed
+static TileRange groundViewTiles;
+
 /// Records the present X and Y values for the current mouse tile (in tiles)
 SDWORD mouseTileX, mouseTileY;
 Vector2i mousePos(0, 0);
@@ -272,6 +278,9 @@ static QUAD dragQuad;
  * \todo This should become dynamic! (A function of resolution, angle and zoom maybe.)
  */
 const Vector2i visibleTiles(VISIBLE_XTILES, VISIBLE_YTILES);
+
+/// Lower than any surface: off the map it is at 0, and a shore's water can be a bit lower
+static constexpr int GROUND_MIN_HEIGHT = TILE_MIN_HEIGHT - TILE_UNITS;
 
 /// The tile we use for drawing the bottom of a body of water
 static unsigned int underwaterTile = WATER_TILE;
@@ -1413,6 +1422,9 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 
 	// update the fog of war... FIXME: Remove this
 	const glm::mat4 tileCalcPerspectiveViewMatrix = perspectiveMatrix * baseViewMatrix;
+	groundView.emplace(tileCalcPerspectiveViewMatrix, Vector2i(player->p.x, player->p.z));
+	groundViewTiles.min = Vector2i(playerXTile, playerZTile) - visibleTiles / 2;
+	groundViewTiles.max = Vector2i(playerXTile, playerZTile) + visibleTiles / 2 - Vector2i(1, 1);
 	{
 		WZ_PROFILE_SCOPE(init_lightmap);
 		for (int i = -visibleTiles.y / 2, idx = 0; i <= visibleTiles.y / 2; i++, ++idx)
@@ -4106,68 +4118,29 @@ void calcScreenCoords(DROID *psDroid, const glm::mat4 &perspectiveViewMatrix)
 
 void screenCoordToWorld(Vector2i screenCoord, Vector2i &worldCoord, SDWORD &tileX, SDWORD &tileY)
 {
-	int nearestZ = INT_MAX;
-	Vector2i outMousePos(0, 0);
-	// Intentionally not the same range as in drawTiles()
-	for (int i = -visibleTiles.y / 2, idx = 0; i < visibleTiles.y / 2; i++, ++idx)
+	worldCoord = Vector2i(0, 0);
+	if (!groundView.has_value())
 	{
-		for (int j = -visibleTiles.x / 2, jdx = 0; j < visibleTiles.x / 2; j++, ++jdx)
-		{
-			const int tileZ = tileScreenInfo[idx][jdx].z;
-
-			if (tileZ <= nearestZ)
-			{
-				QUAD quad;
-
-				quad.coords[0].x = tileScreenInfo[idx + 0][jdx + 0].x;
-				quad.coords[0].y = tileScreenInfo[idx + 0][jdx + 0].y;
-
-				quad.coords[1].x = tileScreenInfo[idx + 0][jdx + 1].x;
-				quad.coords[1].y = tileScreenInfo[idx + 0][jdx + 1].y;
-
-				quad.coords[2].x = tileScreenInfo[idx + 1][jdx + 1].x;
-				quad.coords[2].y = tileScreenInfo[idx + 1][jdx + 1].y;
-
-				quad.coords[3].x = tileScreenInfo[idx + 1][jdx + 0].x;
-				quad.coords[3].y = tileScreenInfo[idx + 1][jdx + 0].y;
-
-				/* We've got a match for our mouse coords */
-				if (inQuad(&screenCoord, &quad))
-				{
-					outMousePos.x = playerPos.p.x + (world_coord(j) - (playerPos.p.x % TILE_WIDTH));
-					outMousePos.y = playerPos.p.z + (world_coord(i) - (playerPos.p.z % TILE_HEIGHT));
-					outMousePos += positionInQuad(screenCoord, quad);
-					if (outMousePos.x < 0)
-					{
-						outMousePos.x = 0;
-					}
-					else if (outMousePos.x > world_coord(gameWorld.map.width - 1))
-					{
-						outMousePos.x = world_coord(gameWorld.map.width - 1);
-					}
-					if (outMousePos.y < 0)
-					{
-						outMousePos.y = 0;
-					}
-					else if (outMousePos.y > world_coord(gameWorld.map.height - 1))
-					{
-						outMousePos.y = world_coord(gameWorld.map.height - 1);
-					}
-					tileX = map_coord(outMousePos.x);
-					tileY = map_coord(outMousePos.y);
-					/* Store away z value */
-					nearestZ = tileZ;
-				}
-			}
-		}
+		return;
 	}
-	worldCoord = outMousePos;
+	// The middle of the pixel
+	const double x = (screenCoord.x + 0.5) / std::max(pie_GetVideoBufferWidth(), 1) * 2. - 1.;
+	const double y = 1. - (screenCoord.y + 0.5) / std::max(pie_GetVideoBufferHeight(), 1) * 2.;
+	const auto ground = groundView->lineOfSight(x, y).findGround(groundViewTiles, GROUND_MIN_HEIGHT, TILE_MAX_HEIGHT,
+		[](int32_t cornerX, int32_t cornerY) {
+			return map_TileHeightSurface(gameWorld.map, cornerX, cornerY);
+		});
+	if (!ground.has_value())
+	{
+		return;
+	}
+	worldCoord.x = clip(ground->x, 0, world_coord(gameWorld.map.width - 1));
+	worldCoord.y = clip(ground->y, 0, world_coord(gameWorld.map.height - 1));
+	tileX = map_coord(worldCoord.x);
+	tileY = map_coord(worldCoord.y);
 }
 
-/**
- * Find the tile the mouse is currently over
- * \todo This is slow - speed it up
- */
+/// Find the tile the mouse is currently over
 static void locateMouse()
 {
 	const Vector2i pt(mouseX(), mouseY());

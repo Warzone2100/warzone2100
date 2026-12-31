@@ -114,28 +114,6 @@ bool inQuad(const Vector2i *pt, const QUAD *quad)
 	return c;
 }
 
-Vector2i positionInQuad(Vector2i const &pt, QUAD const &quad)
-{
-	long lenSq[4];
-	long ptDot[4];
-	for (int i = 0, j = 3; i < 4; j = i++)
-	{
-		Vector2i edge = quad.coords[j] - quad.coords[i];
-		Vector2i pos  = quad.coords[j] - pt;
-		Vector2i posRot(pos.y, -pos.x);
-		lenSq[i] = dot(edge, edge);
-		ptDot[i] = dot(posRot, edge);
-	}
-	int ret[2];
-	for (int i = 0; i < 2; ++i)
-	{
-		long d1 = ptDot[i] * lenSq[i + 2];
-		long d2 = ptDot[i + 2] * lenSq[i];
-		ret[i] = d1 + d2 != 0 ? (int64_t)TILE_UNITS * d1 / (d1 + d2) : TILE_UNITS / 2;
-	}
-	return Vector2i(ret[0], ret[1]);
-}
-
 //-----------------------------------------------------------------------------------
 bool objectOnScreen(const BASE_OBJECT *object, SDWORD tolerance)
 {
