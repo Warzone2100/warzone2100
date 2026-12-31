@@ -123,11 +123,11 @@ bool recvBuildFinished(NETQUEUE queue)
 
 	// Find the structures stats
 	for (typeindex = 0; typeindex < numStructureStats && asStructureStats[typeindex].ref != type; typeindex++) {}	// Find structure target
-	if (typeindex >= numStructureStats)
+	if (typeindex >= numStructureStats || asStructureStats[typeindex].type == REF_DEMOLISH || !worldOnMap(gameWorld.map, pos.x, pos.y))
 	{
 		if (recordInvalidMessage(queue.index, GAME_DEBUG_ADD_STRUCTURE))
 		{
-			debug(LOG_INFO, "Ignoring GAME_DEBUG_ADD_STRUCTURE from %d with unknown structure type %u - further invalid ones will not be logged", (int)queue.index, type);
+			debug(LOG_INFO, "Ignoring GAME_DEBUG_ADD_STRUCTURE from %d with structure type %u at (%d, %d) - further invalid ones will not be logged", (int)queue.index, type, (int)pos.x, (int)pos.y);
 		}
 		return false;
 	}
