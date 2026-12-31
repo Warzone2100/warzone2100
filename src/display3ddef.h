@@ -25,9 +25,9 @@
 #define TILE_HEIGHT 128
 #define TILE_SIZE (TILE_WIDTH*TILE_HEIGHT)
 
-// Amount of visible terrain tiles in x/y direction
-#define VISIBLE_XTILES 64
-#define VISIBLE_YTILES 64
+/// How far the camera shows the map's objects, as tiles in each direction, in a 16:9 window at up to MAXDISTANCE
+/// (see getViewRange())
+#define VIEW_RANGE_TILES 32
 
 // From the right edge, inside the safe area (OBJ_BACKX includes its left inset)
 #define	RADTLX		(OBJ_BACKX + OBJ_BACKWIDTH + BASE_GAP + 1 +D_W - SAFE_LEFT - SAFE_RIGHT)	// Paul's settings (492+12)

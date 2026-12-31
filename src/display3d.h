@@ -32,6 +32,7 @@
 
 #define HEIGHT_TRACK_INCREMENTS (50)
 
+struct TileRange;
 struct WorldMapState;
 
 /*!
@@ -146,7 +147,12 @@ extern bool mouseOverTerrain;
 extern bool showGateways;
 extern bool showPath;
 extern bool showCorridors;
-extern const Vector2i visibleTiles;
+
+/// The tiles that can be in view of the camera, with some space for what stands on them or flies over them.
+/// Updated in each frame, before anything is drawn.
+const TileRange &getTilesInView();
+/// The furthest that the tiles in view can be from the camera's position, in each direction
+int getViewRange();
 
 /*returns the graphic ID for a droid rank*/
 UDWORD  getDroidRankGraphic(const DROID *psDroid);

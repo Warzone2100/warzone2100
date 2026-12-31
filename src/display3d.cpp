@@ -220,14 +220,14 @@ iView	playerPos;
 static float distance;
 static bool bIsCloseDistance = false;
 
-/// Stores the screen coordinates of the transformed terrain tiles
-static Vector3i tileScreenInfo[VISIBLE_YTILES + 1][VISIBLE_XTILES + 1];
-static bool tileScreenVisible[VISIBLE_YTILES + 1][VISIBLE_XTILES + 1] = {false};
-
 /// What the last drawn frame shows of the ground
 static nonstd::optional<GroundView> groundView;
-/// The tiles it processed
-static TileRange groundViewTiles;
+/// The tiles that can be in view (see getTilesInView())
+static TileRange tilesInView;
+/// The tiles whose objects can be in view
+static TileRange objectTilesInView;
+/// Whether each corner of these tiles is on the screen, row by row (with one more column and row than there are tiles)
+static std::vector<uint8_t> tileCornerOnScreen;
 
 /// Records the present X and Y values for the current mouse tile (in tiles)
 SDWORD mouseTileX, mouseTileY;
@@ -266,21 +266,15 @@ void setRangeOnScreen(bool enabled)
 /// Tactical UI: show/hide target origin icon
 bool tuiTargetOrigin = false;
 
-/// Temporary values for the terrain render - center of grid to be rendered
-static int playerXTile, playerZTile;
-
 /// The cached value of frameGetFrameNumber()
 static UDWORD currentGameFrame;
 /// The box used for multiple selection - present screen coordinates
 static QUAD dragQuad;
 
-/** Number of tiles visible
- * \todo This should become dynamic! (A function of resolution, angle and zoom maybe.)
- */
-const Vector2i visibleTiles(VISIBLE_XTILES, VISIBLE_YTILES);
-
 /// Lower than any surface: off the map it is at 0, and a shore's water can be a bit lower
 static constexpr int GROUND_MIN_HEIGHT = TILE_MIN_HEIGHT - TILE_UNITS;
+/// Higher than anything that is drawn on the highest ground, or flies over it
+static constexpr int OBJECT_MAX_HEIGHT = TILE_MAX_HEIGHT + 4 * TILE_UNITS;
 
 /// The tile we use for drawing the bottom of a body of water
 static unsigned int underwaterTile = WATER_TILE;
@@ -1317,27 +1311,6 @@ static void updatePlayerAverageCentreTerrainHeight()
 	averageCentreTerrainHeight = calcInterpolatedAverageTerrainHeight(gameWorld.map, playerPos.p.x, playerPos.p.z);
 }
 
-inline bool quadIntersectsWithScreen(const QUAD & quad)
-{
-	const int width = pie_GetVideoBufferWidth();
-	const int height = pie_GetVideoBufferHeight();
-	for (int iCoordIdx = 0; iCoordIdx < 4; ++iCoordIdx)
-	{
-		if ((quad.coords[iCoordIdx].x < 0) || (quad.coords[iCoordIdx].x > width))
-		{
-			continue;
-		}
-		if ((quad.coords[iCoordIdx].y < 0) || (quad.coords[iCoordIdx].y > height))
-		{
-			continue;
-		}
-
-		return true; // corner (x,y) is within the screen bounds
-	}
-
-	return false;
-}
-
 glm::mat4 getBiasedShadowMapMVPMatrix(glm::mat4 lightOrthoMatrix, const glm::mat4& lightViewMatrix)
 {
 	glm::mat4 biasMatrix(
@@ -1351,6 +1324,55 @@ glm::mat4 getBiasedShadowMapMVPMatrix(glm::mat4 lightOrthoMatrix, const glm::mat
 	return biasMatrix * shadowMatrix;
 }
 
+const TileRange &getTilesInView()
+{
+	return tilesInView;
+}
+
+int getViewRange()
+{
+	const float aspectRatio = static_cast<float>(pie_GetVideoBufferWidth()) / static_cast<float>(std::max<int>(pie_GetVideoBufferHeight(), 1));
+	return static_cast<int>(std::ceil(VIEW_RANGE_TILES * std::max(distance / MAXDISTANCE, 1.f) * std::max(aspectRatio / (16.f / 9.f), 1.f)));
+}
+
+/// Finds the tiles in view and which of their corners are on the screen, and clears their light.
+/// `viewProjection` takes positions relative to the camera's place on the map.
+static void updateTilesInView(const glm::mat4 &viewProjection, const Vector2i &cameraPos, LightMap &lightmap)
+{
+	WZ_PROFILE_SCOPE(updateTilesInView);
+	groundView.emplace(viewProjection, cameraPos);
+
+	const Vector2i cameraTile = map_coord(cameraPos);
+	const int viewRange = getViewRange();
+	const TileRange range {cameraTile - Vector2i(viewRange, viewRange), cameraTile + Vector2i(viewRange - 1, viewRange - 1)};
+	tilesInView = groundView->tilesInView(GROUND_MIN_HEIGHT, OBJECT_MAX_HEIGHT).expanded(1).clippedTo(range);
+	// Something large, or its shadow, can reach into view from a few tiles away
+	objectTilesInView = tilesInView.expanded(6).clippedTo(range.expanded(2));
+	const Vector2i corners = glm::max(tilesInView.max - tilesInView.min + Vector2i(2, 2), Vector2i(0, 0));
+	tileCornerOnScreen.resize(static_cast<size_t>(corners.x) * static_cast<size_t>(corners.y));
+
+	// A pixel past the border still counts
+	const float limitX = 1.f + 2.f / static_cast<float>(std::max<int>(pie_GetVideoBufferWidth(), 1));
+	const float limitY = 1.f + 2.f / static_cast<float>(std::max<int>(pie_GetVideoBufferHeight(), 1));
+	const PIELIGHT noLight = pal_SetBrightness(0);
+	uint8_t *onScreen = tileCornerOnScreen.data();
+	for (int y = tilesInView.min.y; y < tilesInView.min.y + corners.y; ++y)
+	{
+		const glm::vec4 row = viewProjection * glm::vec4(0.f, 0.f, static_cast<float>(cameraPos.y - world_coord(y)), 1.f);
+		for (int x = tilesInView.min.x; x < tilesInView.min.x + corners.x; ++x)
+		{
+			float height = 0.f;
+			if (tileOnMap(gameWorld.map, x, y))
+			{
+				height = static_cast<float>(map_TileHeightSurface(gameWorld.map, x, y));
+				lightmap(x, y) = noLight;
+			}
+			const glm::vec4 p = row + viewProjection[0] * static_cast<float>(world_coord(x) - cameraPos.x) + viewProjection[1] * height;
+			*onScreen++ = std::abs(p.x) < p.w * limitX && std::abs(p.y) < p.w * limitY;
+		}
+	}
+}
+
 /// Draw the terrain and all droids, missiles and other objects on it
 static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap, ILightingManager& lightManager)
 {
@@ -1358,14 +1380,6 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	// draw terrain
 
 	auto currShadowMode = pie_getShadowMode();
-
-	/* ---------------------------------------------------------------- */
-	/* Do boundary and extent checking                                  */
-	/* ---------------------------------------------------------------- */
-
-	/* Find our position in tile coordinates */
-	playerXTile = map_coord(player->p.x);
-	playerZTile = map_coord(player->p.z);
 
 	camtrace::markDraw(player->p.x, player->p.y, player->p.z, player->r.x, player->r.y, distance, getWarCamStatus());
 
@@ -1420,64 +1434,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	// Reset all lighting data
 	lightManager.SetFrameStart();
 
-	// update the fog of war... FIXME: Remove this
-	const glm::mat4 tileCalcPerspectiveViewMatrix = perspectiveMatrix * baseViewMatrix;
-	groundView.emplace(tileCalcPerspectiveViewMatrix, Vector2i(player->p.x, player->p.z));
-	groundViewTiles.min = Vector2i(playerXTile, playerZTile) - visibleTiles / 2;
-	groundViewTiles.max = Vector2i(playerXTile, playerZTile) + visibleTiles / 2 - Vector2i(1, 1);
-	{
-		WZ_PROFILE_SCOPE(init_lightmap);
-		for (int i = -visibleTiles.y / 2, idx = 0; i <= visibleTiles.y / 2; i++, ++idx)
-		{
-			/* Go through the x's */
-			for (int j = -visibleTiles.x / 2, jdx = 0; j <= visibleTiles.x / 2; j++, ++jdx)
-			{
-				Vector2i screen(0, 0);
-				Position pos;
-
-				pos.x = world_coord(j) - (playerPos.p.x % TILE_WIDTH);
-				pos.z = -world_coord(i) + (playerPos.p.z % TILE_HEIGHT);
-				pos.y = 0;
-
-				if (tileOnMap(gameWorld.map, playerXTile + j, playerZTile + i))
-				{
-					pos.y = map_TileHeightSurface(gameWorld.map, playerXTile + j, playerZTile + i);
-					auto color = pal_SetBrightness(0);
-					lightmap(playerXTile + j, playerZTile + i) = color;
-				}
-				tileScreenInfo[idx][jdx].z = pie_RotateProjectWithPerspective(&pos, tileCalcPerspectiveViewMatrix, &screen);
-				tileScreenInfo[idx][jdx].x = screen.x;
-				tileScreenInfo[idx][jdx].y = screen.y;
-			}
-		}
-	}
-
-	// Determine whether each tile in the drawable range is actually visible on-screen
-	// (used for more accurate clipping elsewhere)
-	{
-		WZ_PROFILE_SCOPE(tile_Culling);
-		for (int idx = 0; idx < visibleTiles.y; ++idx)
-		{
-			for (int jdx = 0; jdx < visibleTiles.x; ++jdx)
-			{
-				QUAD quad;
-
-				quad.coords[0].x = tileScreenInfo[idx + 0][jdx + 0].x;
-				quad.coords[0].y = tileScreenInfo[idx + 0][jdx + 0].y;
-
-				quad.coords[1].x = tileScreenInfo[idx + 0][jdx + 1].x;
-				quad.coords[1].y = tileScreenInfo[idx + 0][jdx + 1].y;
-
-				quad.coords[2].x = tileScreenInfo[idx + 1][jdx + 1].x;
-				quad.coords[2].y = tileScreenInfo[idx + 1][jdx + 1].y;
-
-				quad.coords[3].x = tileScreenInfo[idx + 1][jdx + 0].x;
-				quad.coords[3].y = tileScreenInfo[idx + 1][jdx + 0].y;
-
-				tileScreenVisible[idx][jdx] = quadIntersectsWithScreen(quad);
-			}
-		}
-	}
+	updateTilesInView(perspectiveMatrix * baseViewMatrix, Vector2i(player->p.x, player->p.z), lightmap);
 
 	wzPerfEnd(PERF_START_FRAME);
 
@@ -1488,9 +1445,11 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	processEffects(perspectiveViewMatrix, lightData);
 	destructionUpdate();
 	chipsBeginFrame();
-	// The drops cover the visible tiles around the camera's target, and fade in from the camera
-	weatherBeginFrame({glm::vec2(player->p.x, player->p.z),
-		glm::vec2(world_coord(visibleTiles.x), world_coord(visibleTiles.y)), cameraPos});
+	// The drops cover the tiles in range of the camera's target, and fade in from the camera.
+	// From further away, the same number of drops covers a larger area.
+	const float weatherRange = world_coord(2 * VIEW_RANGE_TILES) * std::max(distance / MAXDISTANCE, 1.f);
+	weatherBeginFrame({glm::vec2(player->p.x, player->p.z), glm::vec2(world_coord(2 * getViewRange())),
+		weatherRange * weatherRange, cameraPos});
 	atmosUpdateSystem(gameWorld.map);
 	avUpdateTiles(gameWorld.map);
 	emitProjectileLights(lightData);
@@ -1721,59 +1680,40 @@ void disp3d_getView(iView *newView)
 	*newView = playerPos;
 }
 
-/// Are the current world coordinates within the processed range of tiles on the screen?
-/// (Warzone has a maximum range of tiles around the current player camera position that it will display.)
-bool quickClipXYToMaximumTilesFromCurrentPosition(SDWORD x, SDWORD y)
+/// A quick check whether something at a position on the map can be in view
+static bool nearTilesInView(int x, int y)
 {
-	// +2 for edge of visibility fading (see terrain.cpp)
-	if (std::abs(x - playerPos.p.x) < world_coord(visibleTiles.x / 2 + 2) &&
-		std::abs(y - playerPos.p.z) < world_coord(visibleTiles.y / 2 + 2))
+	return objectTilesInView.contains(map_coord(x), map_coord(y));
+}
+
+/// Whether any corner of the tile at a position on the map is on the screen
+static bool clipTile(Vector2i tile)
+{
+	if (!tilesInView.contains(tile.x, tile.y))
 	{
-		return (true);
+		return false;
 	}
-	else
-	{
-		return (false);
-	}
+	const size_t stride = static_cast<size_t>(tilesInView.max.x - tilesInView.min.x + 2);
+	const uint8_t *corner = &tileCornerOnScreen[static_cast<size_t>(tile.y - tilesInView.min.y) * stride + static_cast<size_t>(tile.x - tilesInView.min.x)];
+	return corner[0] || corner[1] || corner[stride] || corner[stride + 1];
 }
 
 /// Are the current tile coordinates visible on screen?
 bool clipXY(SDWORD x, SDWORD y)
 {
-	// +2 for edge of visibility fading (see terrain.cpp)
-	if (std::abs(x - playerPos.p.x) < world_coord(visibleTiles.x / 2 + 2) &&
-	    std::abs(y - playerPos.p.z) < world_coord(visibleTiles.y / 2 + 2))
-	{
-		// additional check using the tileScreenVisible matrix
-		// (its cell [visibleTiles.y / 2][visibleTiles.x / 2] is the tile at playerXTile, playerZTile)
-		int mapX = map_coord(x) - playerXTile + visibleTiles.x / 2;
-		int mapY = map_coord(y) - playerZTile + visibleTiles.y / 2;
-		if (mapX < 0 || mapY < 0)
-		{
-			return false;
-		}
-		if (mapX > visibleTiles.x || mapY > visibleTiles.y)
-		{
-			return false;
-		}
-		return tileScreenVisible[mapY][mapX];
-	}
-	else
-	{
-		return (false);
-	}
+	return clipTile(map_coord(Vector2i(x, y)));
 }
 
 /// Are the current world coordinates on a tile visible on screen, or within `margin` tiles of one?
 bool clipXYNear(SDWORD x, SDWORD y, int margin)
 {
-	const int mapX = map_coord(x) - playerXTile + visibleTiles.x / 2;
-	const int mapY = map_coord(y) - playerZTile + visibleTiles.y / 2;
-	for (int row = std::max(0, mapY - margin); row <= std::min(visibleTiles.y - 1, mapY + margin); ++row)
+	const Vector2i tile = map_coord(Vector2i(x, y));
+	const TileRange nearby = TileRange{tile, tile}.expanded(margin).clippedTo(tilesInView);
+	for (int row = nearby.min.y; row <= nearby.max.y; ++row)
 	{
-		for (int column = std::max(0, mapX - margin); column <= std::min(visibleTiles.x - 1, mapX + margin); ++column)
+		for (int column = nearby.min.x; column <= nearby.max.x; ++column)
 		{
-			if (tileScreenVisible[row][column])
+			if (clipTile(Vector2i(column, row)))
 			{
 				return true;
 			}
@@ -2166,7 +2106,7 @@ static void displayStaticObjects(const glm::mat4 &viewMatrix, const glm::mat4 &p
 		{
 			/* Worth rendering the structure? */
 			if (obj->type != OBJ_STRUCTURE || (obj->died != 0 && obj->died < graphicsTime)
-				|| !quickClipXYToMaximumTilesFromCurrentPosition(obj->pos.x, obj->pos.y))
+				|| !nearTilesInView(obj->pos.x, obj->pos.y))
 			{
 				continue;
 			}
@@ -2188,7 +2128,7 @@ static void displayStaticObjects(const glm::mat4 &viewMatrix, const glm::mat4 &p
 	{
 		/* Worth rendering the structure? */
 		if (obj->type != OBJ_STRUCTURE || (obj->died != 0 && obj->died < graphicsTime)
-			|| !quickClipXYToMaximumTilesFromCurrentPosition(obj->pos.x, obj->pos.y))
+			|| !nearTilesInView(obj->pos.x, obj->pos.y))
 		{
 			continue;
 		}
@@ -2472,7 +2412,7 @@ static void displayFeatures(const glm::mat4 &viewMatrix, const glm::mat4 &perspe
 	{
 		if (obj->type == OBJ_FEATURE
 			&& (obj->died == 0 || obj->died > graphicsTime)
-			&& quickClipXYToMaximumTilesFromCurrentPosition(obj->pos.x, obj->pos.y))
+			&& nearTilesInView(obj->pos.x, obj->pos.y))
 		{
 			FEATURE* psFeature = castFeature(obj);
 			if (clipFeatureOnScreen(psFeature))
@@ -2551,7 +2491,7 @@ static void displayDynamicObjects(const glm::mat4 &viewMatrix, const glm::mat4 &
 		for (DROID* psDroid : gameWorld.objects.droids[player])
 		{
 			if (!psDroid || (psDroid->died != 0 && psDroid->died < graphicsTime)
-			    || !quickClipXYToMaximumTilesFromCurrentPosition(psDroid->pos.x, psDroid->pos.y))
+			    || !nearTilesInView(psDroid->pos.x, psDroid->pos.y))
 			{
 				continue;
 			}
@@ -2569,7 +2509,7 @@ static void displayDynamicObjects(const glm::mat4 &viewMatrix, const glm::mat4 &
 	{
 		DROID* psDroid = castDroid(obj);
 		if (!psDroid || (obj->died != 0 && obj->died < graphicsTime)
-			|| !quickClipXYToMaximumTilesFromCurrentPosition(obj->pos.x, obj->pos.y))
+			|| !nearTilesInView(obj->pos.x, obj->pos.y))
 		{
 			continue;
 		}
@@ -4126,7 +4066,7 @@ void screenCoordToWorld(Vector2i screenCoord, Vector2i &worldCoord, SDWORD &tile
 	// The middle of the pixel
 	const double x = (screenCoord.x + 0.5) / std::max(pie_GetVideoBufferWidth(), 1) * 2. - 1.;
 	const double y = 1. - (screenCoord.y + 0.5) / std::max(pie_GetVideoBufferHeight(), 1) * 2.;
-	const auto ground = groundView->lineOfSight(x, y).findGround(groundViewTiles, GROUND_MIN_HEIGHT, TILE_MAX_HEIGHT,
+	const auto ground = groundView->lineOfSight(x, y).findGround(tilesInView, GROUND_MIN_HEIGHT, TILE_MAX_HEIGHT,
 		[](int32_t cornerX, int32_t cornerY) {
 			return map_TileHeightSurface(gameWorld.map, cornerX, cornerY);
 		});

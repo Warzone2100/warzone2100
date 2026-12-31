@@ -71,6 +71,7 @@
 #include "map.h"
 #include "texture.h"
 #include "display3d.h"
+#include "groundview.h"
 #include "hci.h"
 #include "loop.h"
 #include "wzcrashhandlingproviders.h"
@@ -1529,8 +1530,7 @@ bool initTerrain(WorldMapState& mapState)
 	combinedMeshSubdivision = (terrainMeshStrategy == TerrainMeshStrategy::HardwareTess) ? 1 : terrainSubdivision;
 
 	// +4 = +1 for iHypot rounding, +1 for sector size rounding, +2 for edge of visibility
-	terrainDistance = iHypot(visibleTiles.x / 2, visibleTiles.y / 2) + 4 + sectorSize / 2;
-	debug(LOG_TERRAIN, "visible tiles x:%i y: %i", visibleTiles.x, visibleTiles.y);
+	terrainDistance = iHypot(VIEW_RANGE_TILES, VIEW_RANGE_TILES) + 4 + sectorSize / 2;
 	debug(LOG_TERRAIN, "terrain view distance: %i", terrainDistance);
 
 	/////////////////////
@@ -1917,6 +1917,7 @@ static void updateLightMap(WorldMapState& mapState, const LightMap& lightmap)
 {
 	size_t lightmapChannels = lightmapPixmap->channels(); // should always be 4 now...
 	unsigned char* lightMapWritePtr = lightmapPixmap->bmp_w();
+	const float viewRange = static_cast<float>(getViewRange());
 	for (int j = 0; j < mapState.height; ++j)
 	{
 		for (int i = 0; i < mapState.width; ++i)
@@ -1950,10 +1951,10 @@ static void updateLightMap(WorldMapState& mapState, const LightMap& lightmap)
 				const float playerX = map_coordf(playerPos.p.x);
 				const float playerY = map_coordf(playerPos.p.z);
 
-				const float distA = i - (playerX - visibleTiles.x / 2);
-				const float distB = (playerX + visibleTiles.x / 2) - i;
-				const float distC = j - (playerY - visibleTiles.y / 2);
-				const float distD = (playerY + visibleTiles.y / 2) - j;
+				const float distA = i - (playerX - viewRange);
+				const float distB = (playerX + viewRange) - i;
+				const float distC = j - (playerY - viewRange);
+				const float distD = (playerY + viewRange) - j;
 				float darken, distToEdge;
 
 				// calculate the distance to the closest edge of the visible map
@@ -1996,6 +1997,7 @@ static void cullTerrain(WorldMapState& mapState)
 {
 	const float maxDistance = static_cast<float>(world_coord(terrainDistance));
 	const float maxDistanceSquared = maxDistance * maxDistance;
+	const TileRange &tilesInView = getTilesInView();
 
 	for (int x = 0; x < xSectors; x++)
 	{
@@ -2007,7 +2009,11 @@ static void cullTerrain(WorldMapState& mapState)
 			float yDelta = playerPos.p.z - yPos;
 			float distance = xDelta * xDelta + yDelta * yDelta;
 
-			if (distance > maxDistanceSquared)
+			// Zoomed out, or in a wide window, the view can reach further than the terrain that is always kept around it
+			const bool inView = (x + 1) * sectorSize > tilesInView.min.x && x * sectorSize <= tilesInView.max.x
+			                    && (y + 1) * sectorSize > tilesInView.min.y && y * sectorSize <= tilesInView.max.y;
+
+			if (distance > maxDistanceSquared && !inView)
 			{
 				sectors[x * ySectors + y].draw = false;
 			}
