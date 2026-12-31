@@ -33,6 +33,7 @@
 #include "smoketrails.h"
 #include "windgrid.h"
 
+#include "atmos.h"
 #include "effects_weather.h"
 #include "warzoneconfig.h"
 #include "display3d.h"
@@ -48,7 +49,10 @@
 #include "lib/gamelib/gtime.h"
 #include "lib/ivis_opengl/gfx_api.h"
 
+#include <glm/gtc/constants.hpp>
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -84,10 +88,39 @@ static constexpr float GROUND_WAKE_MIN_SPEED = 20.f;
 static constexpr SmokeTrailStyle ROCKET_TRAIL = {1.7f, 0.085f, 6.f, 40.f, 0.88f, 1.f};
 static constexpr SmokeTrailStyle SHELL_TRAIL = {0.9f, 0.06f, 4.f, 19.f, 0.5f, 0.f};
 
+/// Loose material on the ground
+struct Powder
+{
+	float amount;       ///< how easily it comes off, 0 to 1
+	glm::vec3 albedo;
+	float life;         ///< in seconds
+};
+static constexpr glm::vec3 SNOW(0.93f, 0.95f, 1.f);
+static constexpr glm::vec3 SPRAY(0.82f, 0.88f, 0.92f);
+
+/// A puff of dust, snow, spray or smoke that moves by itself
+struct LoosePuff
+{
+	glm::vec3 position;
+	glm::vec3 velocity;
+	float ground;           ///< the ground's height where it started
+	glm::vec3 albedo;
+	float age;
+	float life;
+	float startRadius;
+	float endRadius;
+	float thickness;
+	float seed;
+	float pushed = 0.f;     ///< how far stirred air carried it
+};
+static constexpr size_t MAX_LOOSE_PUFFS = 1200;
+
 struct Explosion
 {
 	glm::vec2 position;
+	float height;
 	float size;
+	float force;            ///< how much it throws up (0 to 1)
 	uint32_t time;
 };
 
@@ -95,6 +128,10 @@ static WindGrid s_grid;
 static glm::ivec2 s_worldSize(0);
 static std::vector<Explosion> s_explosions;
 static SmokeTrails s_trails;
+static std::vector<LoosePuff> s_loosePuffs;
+/// The thickness of what was thrown up over each tile. Wraps around.
+static constexpr int CLOUD_TILES = 64;
+static std::array<float, CLOUD_TILES * CLOUD_TILES> s_clouds;
 static bool s_inUse = false;       ///< something reads the air
 
 /// The part of the grid around the view
@@ -118,6 +155,29 @@ static constexpr float BLAST_MAX_SPEED = 280.f;
 static constexpr float AIR_PUSHES_TRAILS = 0.15f;
 /// How much wider smoke gets for each unit that stirred air carries it. It thins accordingly.
 static constexpr float SPREAD_PER_PUSH = 0.5f;
+/// The energy of a hit is its damage. Hits with less than this (ex. machine guns) throw nothing up,
+/// and heavier ones approach a force of 1.
+static constexpr float LEAST_IMPACT_ENERGY = 30.f;
+static constexpr float IMPACT_ENERGY_SCALE = 170.f;
+/// The share of a direct hit's damage that goes into the ground
+static constexpr float IMPACT_THROUGH_OBJECT = 0.5f;
+/// Hits of less force leave no smoke
+static constexpr float SMOKING_FORCE = 0.2f;
+/// Nothing more is thrown up where clouds are this thick
+static constexpr float MOST_CLOUDS = 0.4f;
+
+/// Display only, so it isn't synchronized
+static float randomShare()
+{
+	static uint32_t state = 0x2100u;
+	state = state * 1664525u + 1013904223u;
+	return static_cast<float>(state >> 8) / static_cast<float>(1u << 24);
+}
+
+static float randomBetween(float least, float most)
+{
+	return least + (most - least) * randomShare();
+}
 
 static MAPTILE *tileAt(glm::vec2 position)
 {
@@ -129,6 +189,84 @@ static MAPTILE *tileAt(glm::vec2 position)
 static float groundHeight(glm::vec2 position)
 {
 	return static_cast<float>(map_Height(gameWorld.map, static_cast<int>(position.x), static_cast<int>(position.y)));
+}
+
+/// What each type of ground throws up. The same type looks different in each tileset (ex. TER_SAND is grass in the Rockies).
+static Powder dryPowder(MAP_TILESET tileset, unsigned type)
+{
+	constexpr size_t TILESETS = 3;
+	constexpr glm::vec3 GRASS(0.42f, 0.43f, 0.35f);
+	constexpr glm::vec3 DRY_GRASS(0.53f, 0.48f, 0.40f);
+	constexpr glm::vec3 GRAVEL(0.58f, 0.56f, 0.54f);
+	constexpr glm::vec3 DEBRIS(0.48f, 0.47f, 0.45f);
+	static const std::array<std::array<Powder, TER_MAX>, TILESETS> POWDERS = {{
+		{{ // Arizona
+			{1.f, glm::vec3(0.72f, 0.60f, 0.44f), 1.6f},   // TER_SAND
+			{0.7f, glm::vec3(0.64f, 0.55f, 0.41f), 1.4f},  // TER_SANDYBRUSH
+			{0.9f, glm::vec3(0.66f, 0.52f, 0.38f), 1.6f},  // TER_BAKEDEARTH
+			{0.25f, glm::vec3(0.45f, 0.42f, 0.32f), 1.f},  // TER_GREENMUD
+			{0.6f, glm::vec3(0.60f, 0.44f, 0.34f), 1.4f},  // TER_REDBRUSH
+			{0.5f, glm::vec3(0.66f, 0.50f, 0.44f), 1.2f},  // TER_PINKROCK
+			{0.15f, glm::vec3(0.50f, 0.49f, 0.47f), 1.f},  // TER_ROAD
+			{0.6f, SPRAY, 0.5f},                           // TER_WATER
+			{0.3f, glm::vec3(0.50f, 0.47f, 0.43f), 1.f},   // TER_CLIFFFACE
+			{0.5f, glm::vec3(0.52f, 0.50f, 0.47f), 1.2f},  // TER_RUBBLE
+			{0.55f, SNOW, 1.1f},                           // TER_SHEETICE
+			{0.8f, SNOW, 1.1f},                            // TER_SLUSH
+		}},
+		{{ // Urban
+			{0.6f, glm::vec3(0.50f, 0.45f, 0.39f), 1.2f},  // TER_SAND
+			{0.6f, DEBRIS, 1.2f},                          // TER_SANDYBRUSH
+			{0.6f, DEBRIS, 1.2f},                          // TER_BAKEDEARTH
+			{0.2f, GRASS, 1.f},                            // TER_GREENMUD
+			{0.35f, glm::vec3(0.56f, 0.54f, 0.46f), 1.2f}, // TER_REDBRUSH
+			{0.5f, DEBRIS, 1.2f},                          // TER_PINKROCK
+			{0.15f, glm::vec3(0.42f), 1.f},                // TER_ROAD
+			{0.6f, SPRAY, 0.5f},                           // TER_WATER
+			{0.3f, glm::vec3(0.48f, 0.40f, 0.37f), 1.f},   // TER_CLIFFFACE
+			{0.5f, glm::vec3(0.40f, 0.40f, 0.39f), 1.2f},  // TER_RUBBLE
+			{0.55f, SNOW, 1.1f},                           // TER_SHEETICE
+			{0.8f, SNOW, 1.1f},                            // TER_SLUSH
+		}},
+		{{ // Rockies
+			{0.2f, GRASS, 1.f},                            // TER_SAND
+			{0.5f, DRY_GRASS, 1.2f},                       // TER_SANDYBRUSH
+			{0.6f, GRAVEL, 1.4f},                          // TER_BAKEDEARTH
+			{0.2f, GRASS, 1.f},                            // TER_GREENMUD
+			{0.5f, DRY_GRASS, 1.2f},                       // TER_REDBRUSH
+			{0.5f, GRAVEL, 1.2f},                          // TER_PINKROCK
+			{0.15f, glm::vec3(0.50f), 1.f},                // TER_ROAD
+			{0.6f, SPRAY, 0.5f},                           // TER_WATER
+			{0.3f, glm::vec3(0.60f), 1.f},                 // TER_CLIFFFACE
+			{0.4f, glm::vec3(0.50f, 0.48f, 0.45f), 1.2f},  // TER_RUBBLE
+			{0.55f, SNOW, 1.1f},                           // TER_SHEETICE
+			{0.8f, SNOW, 1.1f},                            // TER_SLUSH
+		}},
+	}};
+	const size_t set = std::min(static_cast<size_t>(tileset), TILESETS - 1);
+	return (type < TER_MAX) ? POWDERS[set][type] : Powder{0.f, glm::vec3(0.f), 1.f};
+}
+
+static Powder powderAt(const MAPTILE *psTile)
+{
+	const WT_CLASS weather = atmosGetWeatherEnabled() ? atmosGetWeatherType() : WT_NONE;
+	const unsigned type = terrainType(psTile);
+	Powder powder = dryPowder(currentMapTileset, type);
+	if (type == TER_WATER || type == TER_SHEETICE || type == TER_SLUSH)
+	{
+		return powder;
+	}
+	if (weather == WT_SNOWING)
+	{
+		// Only what has just fallen
+		return {type == TER_ROAD ? 0.15f : 0.3f, SNOW, 1.1f};
+	}
+	if (weather == WT_RAINING)
+	{
+		// Wet ground holds on to it
+		powder.amount *= 0.2f;
+	}
+	return powder;
 }
 
 /// The share of the air's movement that is left at `height` above the ground
@@ -144,11 +282,104 @@ static glm::vec2 airAt(const glm::vec3 &position, float height)
 	return velocity * airShare(height);
 }
 
+static void addLoosePuff(const LoosePuff &puff)
+{
+	if (s_loosePuffs.size() < MAX_LOOSE_PUFFS)
+	{
+		s_loosePuffs.push_back(puff);
+	}
+}
+
+static size_t cloudIndex(glm::vec2 position)
+{
+	const int x = static_cast<int>(std::floor(position.x / TILE_UNITS)) & (CLOUD_TILES - 1);
+	const int y = static_cast<int>(std::floor(position.y / TILE_UNITS)) & (CLOUD_TILES - 1);
+	return static_cast<size_t>(y * CLOUD_TILES + x);
+}
+
+/// The share of new dust and smoke that may be added at `position`
+static float roomForClouds(glm::vec2 position)
+{
+	return std::max(1.f - s_clouds[cloudIndex(position)] / MOST_CLOUDS, 0.f);
+}
+
+/// Throws about `count` puffs of loose material out and up around `position`
+static void kickUp(glm::vec2 position, float spread, float outSpeed, float upSpeed, float size, float thickness, float count)
+{
+	if (!atmosphere_pass::active())
+	{
+		return;
+	}
+	MAPTILE *psTile = tileAt(position);
+	if (psTile == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(psTile))
+	{
+		return;
+	}
+	const Powder powder = powderAt(psTile);
+	count *= powder.amount * roomForClouds(position) * ((war_getEffectsQuality() == EFFECTS_QUALITY::LOW) ? 0.5f : 1.f);
+	for (; count > 0.f; count -= 1.f)
+	{
+		if (count < 1.f && randomShare() >= count)
+		{
+			return;
+		}
+		const float angle = randomBetween(0.f, glm::two_pi<float>());
+		const glm::vec2 out(std::cos(angle), std::sin(angle));
+		const glm::vec2 from = position + out * (spread * std::sqrt(randomShare()));
+		const float speed = outSpeed * randomBetween(0.5f, 1.f);
+		LoosePuff puff;
+		puff.ground = groundHeight(from);
+		puff.position = glm::vec3(from.x, puff.ground + size * 0.35f, from.y);
+		puff.velocity = glm::vec3(out.x * speed, upSpeed * randomBetween(0.5f, 1.2f), out.y * speed);
+		puff.albedo = powder.albedo;
+		puff.age = 0.f;
+		puff.life = powder.life * randomBetween(0.7f, 1.3f);
+		puff.startRadius = size * randomBetween(0.4f, 0.6f);
+		puff.endRadius = size * randomBetween(1.1f, 1.6f);
+		puff.thickness = thickness * randomBetween(0.6f, 1.f);
+		puff.seed = randomShare();
+		addLoosePuff(puff);
+	}
+}
+
 void spreadByAir(float pushed, float &radius, float &thickness)
 {
 	const float wider = 1.f + pushed * SPREAD_PER_PUSH / std::max(radius, 1.f);
 	radius *= wider;
 	thickness /= wider * wider;
+}
+
+static float puffRadius(const LoosePuff &puff)
+{
+	return glm::mix(puff.startRadius, puff.endRadius, std::sqrt(puff.age / puff.life));
+}
+
+static void updateLoosePuffs(float seconds)
+{
+	const float slowing = std::exp(-3.2f * seconds);
+	size_t kept = 0;
+	s_clouds.fill(0.f);
+	for (LoosePuff &puff : s_loosePuffs)
+	{
+		puff.age += seconds;
+		if (puff.age >= puff.life)
+		{
+			continue;
+		}
+		// It slows down to the speed of the air, and settles
+		const glm::vec2 air = airAt(puff.position, puff.position.y - puff.ground) * 0.6f;
+		puff.pushed += glm::length(air) * seconds;
+		puff.velocity.x = air.x + (puff.velocity.x - air.x) * slowing;
+		puff.velocity.z = air.y + (puff.velocity.z - air.y) * slowing;
+		puff.velocity.y = -4.f + (puff.velocity.y + 4.f) * slowing;
+		puff.position += puff.velocity * seconds;
+		// Spread over the tile. The factor is for the soft edge of puffs.
+		const float age = puff.age / puff.life;
+		const float radius = puffRadius(puff);
+		s_clouds[cloudIndex(glm::vec2(puff.position.x, puff.position.z))] += puff.thickness * (1.f - age) * radius * radius * (0.4f * glm::pi<float>() / (TILE_UNITS * TILE_UNITS));
+		s_loosePuffs[kept++] = puff;
+	}
+	s_loosePuffs.resize(kept);
 }
 
 /// The visible area, with a margin
@@ -334,6 +565,49 @@ static void stirWithDroids(float seconds)
 	}
 }
 
+/// Adds the dust and smoke of an explosion or a hit
+static void throwUp(const Explosion &explosion)
+{
+	MAPTILE *psTile = tileAt(explosion.position);
+	if (explosion.force <= 0.f || !atmosphere_pass::active() || psTile == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(psTile))
+	{
+		return;
+	}
+	// Less of it reaches the ground from higher up
+	const float ground = groundHeight(explosion.position);
+	const float reach = 60.f + 260.f * explosion.force;
+	const float force = explosion.force * (1.f - glm::smoothstep(0.3f * reach, reach, explosion.height - ground));
+	if (force <= 0.f)
+	{
+		return;
+	}
+	const float room = roomForClouds(explosion.position);
+	kickUp(explosion.position, 10.f + 50.f * force, 70.f + 330.f * force, 25.f + 125.f * force, 24.f + 80.f * force, 0.4f + 0.22f * force, 1.f + 13.f * force);
+	if (force >= SMOKING_FORCE)
+	{
+		// Heavy hits leave a cloud of smoke
+		const float size = 60.f + 140.f * force;
+		for (float puffs = (1.f + 2.5f * force) * room; puffs > randomShare(); puffs -= 1.f)
+		{
+			const float angle = randomBetween(0.f, glm::two_pi<float>());
+			const float out = size * 0.3f * std::sqrt(randomShare());
+			const glm::vec2 place = explosion.position + glm::vec2(std::cos(angle), std::sin(angle)) * out;
+			LoosePuff puff;
+			puff.ground = ground;
+			puff.position = glm::vec3(place.x, ground + size * randomBetween(0.2f, 0.5f), place.y);
+			puff.velocity = glm::vec3(std::cos(angle) * size * 0.4f, size * randomBetween(1.2f, 2.6f), std::sin(angle) * size * 0.4f);
+			puff.albedo = glm::vec3(randomBetween(0.24f, 0.36f));
+			puff.age = 0.f;
+			puff.life = randomBetween(1.f, 1.7f) * (0.8f + 0.6f * force);
+			puff.startRadius = size * randomBetween(0.22f, 0.32f);
+			puff.endRadius = size * randomBetween(0.45f, 0.65f);
+			puff.thickness = randomBetween(0.5f, 0.75f) * (0.7f + 0.5f * force);
+			puff.seed = randomShare();
+			addLoosePuff(puff);
+		}
+	}
+}
+
 static void stirWithExplosions()
 {
 	size_t waiting = 0;
@@ -344,7 +618,11 @@ static void stirWithExplosions()
 			s_explosions[waiting++] = explosion;
 			continue;
 		}
-		s_grid.addBlast(explosion.position, std::min(explosion.size * BLAST_RADIUS, BLAST_MAX_RADIUS), std::min(explosion.size * BLAST_SPEED, BLAST_MAX_SPEED));
+		throwUp(explosion);
+		if (explosion.size > 0.f)
+		{
+			s_grid.addBlast(explosion.position, std::min(explosion.size * BLAST_RADIUS, BLAST_MAX_RADIUS), std::min(explosion.size * BLAST_SPEED, BLAST_MAX_SPEED));
+		}
 	}
 	s_explosions.resize(waiting);
 }
@@ -392,6 +670,7 @@ void reset()
 	s_grid.clear();
 	s_explosions.clear();
 	s_trails.clear();
+	s_loosePuffs.clear();
 }
 
 uint32_t resolutionDivisor(uint32_t sceneHeight)
@@ -448,6 +727,7 @@ void update()
 			s_windTextureBehind = true;
 			airMovedOn = true;
 		}
+		updateLoosePuffs(seconds);
 		updateTrails(seconds);
 	}
 	// Only weather reads the texture. If possible, update it in a frame that doesn't also update the grid.
@@ -458,9 +738,32 @@ void update()
 	WZ_PERF_COUNT(C_windBlocksAwake, s_grid.awakeBlockCount());
 }
 
-void noteExplosion(const Vector3f &position, float size, uint32_t time)
+void noteExplosion(const Vector3f &position, float size, float force, uint32_t time)
 {
-	s_explosions.push_back({glm::vec2(position.x, position.z), size, time});
+	s_explosions.push_back({glm::vec2(position.x, position.z), position.y, size, force, time});
+}
+
+void noteImpact(const Vector3f &position, const WEAPON_STATS &stats, bool onObject, uint32_t time)
+{
+	switch (stats.weaponSubClass)
+	{
+	case WSC_ENERGY:
+	case WSC_FLAME:
+	case WSC_ELECTRONIC:
+	case WSC_EMP:
+	case WSC_COMMAND:
+		return;
+	default:
+		break;
+	}
+	// The base damage, because battles shouldn't get dustier with research
+	const float direct = static_cast<float>(stats.base.damage) * (onObject ? IMPACT_THROUGH_OBJECT : 1.f);
+	const float energy = direct + static_cast<float>(stats.base.radiusDamage);
+	const float force = 1.f - std::exp(-std::max(energy - LEAST_IMPACT_ENERGY, 0.f) / IMPACT_ENERGY_SCALE);
+	if (force > 0.f)
+	{
+		noteExplosion(position, 0.f, force, time);
+	}
 }
 
 glm::vec2 stirredAirAt(const Vector3f &position)
@@ -488,6 +791,22 @@ bool hasGlowingTrail(const WEAPON_STATS *psStats)
 bool drawsTrails()
 {
 	return atmosphere_pass::active();
+}
+
+void addLoosePuffs()
+{
+	for (const LoosePuff &loose : s_loosePuffs)
+	{
+		const float age = loose.age / loose.life;
+		atmosphere_pass::Puff puff;
+		puff.position = loose.position;
+		puff.radius = puffRadius(loose);
+		puff.thickness = loose.thickness * (1.f - age) * std::min(1.f, 0.3f + age * 8.f);
+		spreadByAir(loose.pushed, puff.radius, puff.thickness);
+		puff.albedo = loose.albedo;
+		puff.seed = loose.seed;
+		atmosphere_pass::addPuff(puff);
+	}
 }
 
 WindTexture windTexture()

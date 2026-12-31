@@ -706,7 +706,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 		result->addOption(optionInfo, valueChanger, true);
 	}
 	{
-		auto optionInfo = OptionInfo("gfx.smokeStyle", N_("Smoke"), N_("Enhanced draws soft smoke and rocket trails that explosions and other lights shine on. May impact performance."));
+		auto optionInfo = OptionInfo("gfx.smokeStyle", N_("Smoke"), N_("Enhanced draws soft smoke, rocket trails and dust that explosions and other lights shine on. May impact performance."));
 		auto valueChanger = OptionsDropdown<SMOKE_STYLE>::make(
 			[]() {
 				OptionChoices<SMOKE_STYLE> result;

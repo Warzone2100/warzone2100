@@ -711,6 +711,7 @@ void prepareFrame(const InGame3DFrameContext& frame)
 	s_coverageMargin = 4.f / glm::max(glm::vec2(size.first, size.second), glm::vec2(1.f));
 	s_smokeCoverage.clear();
 	s_coverage.clear();
+	atmosphere::addLoosePuffs();
 	buildPuffs(frame);
 	WZ_PERF_COUNT(C_smokePuffs, s_puffInstances.size());
 	s_puffs.clear();

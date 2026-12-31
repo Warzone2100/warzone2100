@@ -2159,14 +2159,19 @@ void effectSetupExplosion(EFFECT& effect)
 		SET_FLIPPED_Y(effect);
 	}
 
+	const float size = static_cast<float>(effect.imd->radius) * effect.size / 100.f;
 	switch (effect.type)
 	{
-	case EXPLOSION_TYPE_MEDIUM:
 	case EXPLOSION_TYPE_LARGE:
+		atmosphere::noteExplosion(effect.position, size, 0.45f, effect.birthTime);
+		break;
+	case EXPLOSION_TYPE_MEDIUM:
+		atmosphere::noteExplosion(effect.position, size, 0.2f, effect.birthTime);
+		break;
 	case EXPLOSION_TYPE_SPECIFIED:
 	case EXPLOSION_TYPE_NOT_FACING:
 	case EXPLOSION_TYPE_SPECIFIED_SOLID:
-		atmosphere::noteExplosion(effect.position, static_cast<float>(effect.imd->radius) * effect.size / 100.f, effect.birthTime);
+		atmosphere::noteExplosion(effect.position, size, 0.f, effect.birthTime);
 		break;
 	default: // flickering fires, sparks, glows and lights
 		break;

@@ -60,9 +60,13 @@ void reset();
 /// Call once per drawn frame, before processing effects
 void update();
 
-/// Reports an explosion effect. `size` is roughly its radius in world units.
+/// Reports an explosion effect, which moves air. `size` is roughly its radius in world units.
+/// `force` (0 to 1) is how much dust and smoke it throws up. It's 0 for the graphics of hits, which noteImpact() reports.
 /// `time` is when it starts in graphicsTime, which may be slightly in the future.
-void noteExplosion(const Vector3f &position, float size, uint32_t time);
+void noteExplosion(const Vector3f &position, float size, float force, uint32_t time);
+
+/// Reports that a projectile hits something, once per hit. `onObject` is whether that's a unit, structure or feature.
+void noteImpact(const Vector3f &position, const WEAPON_STATS &stats, bool onObject, uint32_t time);
 
 /// How fast stirred air carries something light at `position` (x, height, y in map coordinates) along the ground,
 /// in world units per second
@@ -76,6 +80,9 @@ const SmokeTrails &smokeTrails();
 bool drawsTrails();
 /// Whether the weapon's projectiles have a glowing trail
 bool hasGlowingTrail(const WEAPON_STATS *psStats);
+
+/// Passes the frame's dust, snow and spray to atmosphere_pass
+void addLoosePuffs();
 
 /// The air around the view as a texture
 struct WindTexture
