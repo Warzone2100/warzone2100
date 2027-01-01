@@ -1591,7 +1591,7 @@ void cancelResearch(STRUCTURE *psBuilding, QUEUE_MODE mode)
 		return;
 	}
 	topicInc = ((RESEARCH *)psResFac->psSubject)->index;
-	ASSERT_OR_RETURN(, topicInc <= asResearch.size(), "Invalid research topic %u (max %d)", topicInc, (int)asResearch.size());
+	ASSERT_OR_RETURN(, topicInc < asResearch.size(), "Invalid research topic %u (max %d)", topicInc, (int)asResearch.size());
 	pPlayerRes = &asPlayerResList[psBuilding->player][topicInc];
 	if (psBuilding->pStructureType->type == REF_RESEARCH)
 	{
@@ -1918,7 +1918,7 @@ bool enableResearch(RESEARCH *psResearch, UDWORD player)
 	ASSERT_OR_RETURN(false, player < MAX_PLAYERS, "invalid player: %" PRIu32 "", player);
 
 	inc = psResearch->index;
-	if (inc > asResearch.size())
+	if (inc >= asResearch.size())
 	{
 		ASSERT(false, "enableResearch: Invalid research topic - %s", getStatsName(psResearch));
 		return false;
