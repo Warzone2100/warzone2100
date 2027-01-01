@@ -5645,7 +5645,12 @@ foundDroid:
 				debug(LOG_ERROR, "Droid %s (%d) was in wrong file/list (was in %s)...", objInfo(d), id, pFileName.toUtf8().c_str());
 			}
 		}
-		ASSERT_OR_RETURN(false, psDroid, "Droid %d not found", id);
+		if (!psDroid)
+		{
+			ASSERT(false, "Droid %d not found", id);
+			ini.endGroup();
+			continue;
+		}
 		psDroid->listSize = clip(ini.value("orderList/size", 0).toInt(), 0, 10000);
 		psDroid->asOrderList.resize(psDroid->listSize);  // Must resize before setting any orders, and must set in-place, since pointers are updated later.
 		for (int droidIdx = 0; droidIdx < psDroid->listSize; ++droidIdx)
