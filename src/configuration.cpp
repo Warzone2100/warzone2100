@@ -497,7 +497,13 @@ bool loadConfig()
 //	        ini.value("fontfacebold", "Bold").toString().toUtf8().constData());
 	if(!netGameserverPortOverride)  // do not load the config port setting if there's a command-line override
 	{
-		NETsetGameserverPort(iniGetInteger("gameserver_port", GAMESERVERPORT).value());
+		int gameserverPort = iniGetInteger("gameserver_port", GAMESERVERPORT).value();
+		if (gameserverPort <= 0 || gameserverPort > 65535)
+		{
+			debug(LOG_WARNING, "Ignoring invalid gameserver_port: %d", gameserverPort);
+			gameserverPort = GAMESERVERPORT;
+		}
+		NETsetGameserverPort(gameserverPort);
 	}
 	NETsetJoinPreferenceIPv6(iniGetBool("prefer_ipv6", true).value());
 	NETsetDefaultMPHostFreeChatPreference(iniGetBool("hostingChatDefault", NETgetDefaultMPHostFreeChatPreference()).value());

@@ -1842,6 +1842,10 @@ bool ParseCommandLine(int argc, const char * const *argv)
 			{
 				qFatal("Bad game server port");
 			}
+			if (atoi(token) <= 0 || atoi(token) > 65535)
+			{
+				qFatal("Bad game server port: %s", token);
+			}
 			NETsetGameserverPort(atoi(token));
 			netGameserverPortOverride = true;
 			debug(LOG_INFO, "Games will be hosted on port [%d]", NETgetGameserverPort());
