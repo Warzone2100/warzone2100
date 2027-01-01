@@ -364,13 +364,7 @@ void sound_FinishedCallback(AUDIO_SAMPLE *psSample)
 {
 	ASSERT_OR_RETURN(, psSample != nullptr, "sound_FinishedCallback: sample pointer invalid\n");
 
-	// Check to make sure the requested track is loaded
-	if (!sound_CheckTrack(psSample->iTrack))
-	{
-		return;
-	}
-
-	if (g_apTrack[psSample->iTrack] != nullptr)
+	if (sound_CheckTrack(psSample->iTrack))
 	{
 		g_apTrack[psSample->iTrack]->iTimeLastFinished = sound_GetGameTime();
 	}

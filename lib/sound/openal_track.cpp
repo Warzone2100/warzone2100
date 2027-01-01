@@ -978,6 +978,20 @@ TRACK *sound_LoadTrackFromFile(const char *fileName)
 
 void sound_FreeTrack(TRACK *psTrack)
 {
+	// A buffer can't be deleted while a source uses it
+	for (AUDIO_SAMPLE *sample : active_samples)
+	{
+		ALint buffer = AL_NONE;
+		if (sample->iSample != (ALuint)AL_INVALID)
+		{
+			alGetSourcei(sample->iSample, AL_BUFFER, &buffer);
+		}
+		if (buffer != AL_NONE && (ALuint)buffer == psTrack->iBufferName)
+		{
+			sound_ReturnSource(sample);
+		}
+	}
+	alGetError();
 	alDeleteBuffers(1, &psTrack->iBufferName);
 	sound_GetError();
 }
