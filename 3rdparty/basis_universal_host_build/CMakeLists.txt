@@ -38,14 +38,19 @@ endif()
 set(BASISU_SOURCE_DIR "${BASIS_UNIVERSAL_BUILD_SRC}")
 set(BASISU_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/basis_universal_build")
 set(BASISU_INSTALL_DIR "${CMAKE_CURRENT_BINARY_DIR}/basis_install")
+include(ProcessorCount)
+ProcessorCount(BASISU_BUILD_JOBS)
+if(BASISU_BUILD_JOBS EQUAL 0)
+	set(BASISU_BUILD_JOBS 1)
+endif()
 include(ExternalProject)
 ExternalProject_Add(basisuExecutable
   SOURCE_DIR        "${BASISU_SOURCE_DIR}"
   BINARY_DIR		"${BASISU_BINARY_DIR}"
   # The two "--unset" options tell it to use the host defaults rather than the configured ones.
-  CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env --unset=CC --unset=CXX ${CMAKE_COMMAND} chdir "${BASISU_BINARY_DIR}" ${CMAKE_COMMAND} -DCMAKE_INSTALL_PREFIX=${BASISU_INSTALL_DIR} ${BASISU_EXTRA_CMAKE_OPTIONS} "${BASISU_SOURCE_DIR}"
-  BUILD_COMMAND ${CMAKE_COMMAND} --build "${BASISU_BINARY_DIR}" --target install --config Release
-  INSTALL_COMMAND   ""
+  CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env --unset=CC --unset=CXX ${CMAKE_COMMAND} chdir "${BASISU_BINARY_DIR}" ${CMAKE_COMMAND} -DCMAKE_INSTALL_PREFIX=${BASISU_INSTALL_DIR} -DBASISU_EXAMPLES=OFF ${BASISU_EXTRA_CMAKE_OPTIONS} "${BASISU_SOURCE_DIR}"
+  BUILD_COMMAND ${CMAKE_COMMAND} --build "${BASISU_BINARY_DIR}" --target basisu --config Release --parallel ${BASISU_BUILD_JOBS}
+  INSTALL_COMMAND   ${CMAKE_COMMAND} --install "${BASISU_BINARY_DIR}" --config Release
   #EXCLUDE_FROM_ALL  TRUE
   BUILD_ALWAYS      TRUE
   LOG_CONFIGURE TRUE
