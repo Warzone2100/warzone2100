@@ -578,14 +578,14 @@ static optional<size_t> PlayList_FindNextMatchingTrack(size_t startingSongIdx)
 {
 	if (!currentFilterFunc) { return nullopt; }
 	if (fullTrackList.empty()) { return nullopt; }
-	size_t idx = (startingSongIdx < (fullTrackList.size() - 1)) ? (startingSongIdx + 1) : 0;
-	while (idx != startingSongIdx)
+	// The starting track is checked last
+	for (size_t i = 1; i <= fullTrackList.size(); ++i)
 	{
+		const size_t idx = (startingSongIdx + i) % fullTrackList.size();
 		if (currentFilterFunc(fullTrackList[idx]))
 		{
 			return idx;
 		}
-		idx = (idx < (fullTrackList.size() - 1)) ? (idx + 1) : 0;
 	}
 	return nullopt;
 }
