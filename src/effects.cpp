@@ -770,22 +770,22 @@ static bool updateSatLaser(EFFECT *psEffect, LightingData& lightData)
 				yDif = iCosR(DEG(val), radius);
 				dv.x = xPos + xDif + i / 64;
 				dv.z = yPos + yDif;
-				dv.y = startHeight + i;
+				dv.y = i;
 				effectGiveAuxVar(100);
 				addEffect(&dv, EFFECT_EXPLOSION, EXPLOSION_TYPE_MEDIUM, false, nullptr, 0);
 				dv.x = xPos - xDif + i / 64;
 				dv.z = yPos - yDif;
-				dv.y = startHeight + i;
+				dv.y = i;
 				effectGiveAuxVar(100);
 				addEffect(&dv, EFFECT_EXPLOSION, EXPLOSION_TYPE_MEDIUM, false, nullptr, 0);
 				dv.x = xPos + xDif + i / 64;
 				dv.z = yPos - yDif;
-				dv.y = startHeight + i;
+				dv.y = i;
 				effectGiveAuxVar(100);
 				addEffect(&dv, EFFECT_EXPLOSION, EXPLOSION_TYPE_MEDIUM, false, nullptr, 0);
 				dv.x = xPos - xDif + i / 64;
 				dv.z = yPos + yDif;
-				dv.y = startHeight + i;
+				dv.y = i;
 				effectGiveAuxVar(100);
 				addEffect(&dv, EFFECT_EXPLOSION, EXPLOSION_TYPE_MEDIUM, false, nullptr, 0);
 			}
