@@ -547,6 +547,9 @@ jobs:
           ${{ github.workspace }}\build\vcpkg\buildtrees\*\*.txt
         if-no-files-found: 'warn'
         retention-days: 1
+    - name: Test basisu determinism
+      working-directory: '${{ github.workspace }}\build'
+      run: cmake --build . --config Release --target basisu_test_determinism
     - name: CMake Build (MSVC)
       if: success() && (steps.settings.outputs.WZ_USING_MINGW != 'true')
       working-directory: '${{ github.workspace }}\build'
