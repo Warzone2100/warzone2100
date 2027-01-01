@@ -708,6 +708,7 @@ static bool chatActivePlayerWithIdentity(const std::string& playerIdentityStrCop
 	{
 		// can't send this message when the host isn't alive
 		wz_command_interface_output("WZCMD error: Failed to send chat direct message because host isn't yet hosting!\n");
+		return false;
 	}
 
 	return applyToActivePlayerWithIdentity(playerIdentityStrCopy, [&](uint32_t i) {
@@ -1112,6 +1113,7 @@ int cmdInputThreadFunc(void *)
 					{
 						// can't send this message when the host isn't alive
 						wz_command_interface_output("WZCMD error: Failed to send bcast message because host isn't yet hosting!\n");
+						return;
 					}
 					sendRoomSystemMessage(chatmsgstr.c_str());
 				});
