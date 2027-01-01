@@ -472,7 +472,7 @@ static int sockopt_callback(void *clientp, curl_socket_t curlfd,
 {
 #if defined(WZ_OS_UNIX)
 	// Set FD_CLOEXEC flag
-	int sockopts = fcntl(curlfd, F_SETFD);
+	int sockopts = fcntl(curlfd, F_GETFD);
 	if (sockopts != -1)
 	{
 		sockopts |= FD_CLOEXEC;
