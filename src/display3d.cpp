@@ -4754,6 +4754,10 @@ static void addConstructionLine(DROID *psDroid, STRUCTURE *psStructure, const gl
 		return;
 	}
 	const iIMDShape *pDisplayModel = psStructure->sDisplay.imd->displayModel();
+	if (pDisplayModel->points.empty())
+	{
+		return;
+	}
 
 	auto deltaPlayer = Vector3f(0,0,0);
 	auto pt0 = Vector3f(psDroid->pos.x, psDroid->pos.z + 24, -psDroid->pos.y) + deltaPlayer;
