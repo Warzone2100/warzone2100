@@ -587,7 +587,7 @@ static void video_convert_frame(const WZVideoFrameYUV& frame, unsigned char *pRG
 {
 	const int video_width = static_cast<int>(frame.width);
 	const int video_height = static_cast<int>(frame.height);
-	const int half_width = video_width / 2;
+	const int half_width = (video_width + 1) / 2;
 	const YUVToRGBCoefficients& k = yuvToRGBCoefficients(frame);
 
 	auto setRGBAFramePixel = [pRGBABitmapData](int pixelOffset, uint32_t rgbaValue) {
@@ -639,6 +639,11 @@ static void video_convert_frame(const WZVideoFrameYUV& frame, unsigned char *pRG
 				setRGBAFramePixel(rgb_offset + video_width, Amask);
 			}
 			rgb_offset++;
+
+			if (x * 2 + 1 >= video_width)
+			{
+				break;  // odd width
+			}
 
 			// second pixel, U and V (and thus chroma terms) are the same as before.
 			Y = frame.y[y_offset++] - k.yOffset;
