@@ -1820,12 +1820,10 @@ SDWORD	mapIconToRID(UDWORD iconID)
 //return a pointer to a research topic based on the name
 RESEARCH *getResearch(const char *pName)
 {
-	for (auto &inc : asResearch)
+	auto it = researchIndexById.find(pName);
+	if (it != researchIndexById.end())
 	{
-		if (inc.id.compare(pName) == 0)
-		{
-			return &inc;
-		}
+		return &asResearch[it->second];
 	}
 	debug(LOG_WARNING, "Unknown research - %s", pName);
 	return nullptr;
