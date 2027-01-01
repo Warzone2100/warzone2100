@@ -469,12 +469,22 @@ static std::vector<AVORDER> buildStructureOrderList(STRUCTURE *psStructure)
 {
 	ASSERT_OR_RETURN(std::vector<AVORDER>(), psStructure && psStructure->isFactory(), "BuildStructureOrderList: structure is not a factory");
 
-	//this can be hard-coded!
-	std::vector<AVORDER> orders(4);
-	orders[0].OrderIndex = 0;//DSO_ATTACK_RANGE;
-	orders[1].OrderIndex = 1;//DSO_REPAIR_LEVEL;
-	orders[2].OrderIndex = 2;//DSO_ATTACK_LEVEL;
-	orders[3].OrderIndex = 6;//DSO_HALTTYPE;
+	std::vector<AVORDER> orders;
+	for (unsigned OrdIndex = 0; OrdIndex < NUM_ORDERS; ++OrdIndex)
+	{
+		switch (OrderButtons[OrdIndex].Order)
+		{
+		case DSO_ATTACK_RANGE:
+		case DSO_REPAIR_LEVEL:
+		case DSO_ATTACK_LEVEL:
+		case DSO_HALTTYPE:
+			orders.emplace_back();
+			orders.back().OrderIndex = static_cast<UWORD>(OrdIndex);
+			break;
+		default:
+			break;
+		}
+	}
 
 	return orders;
 }
