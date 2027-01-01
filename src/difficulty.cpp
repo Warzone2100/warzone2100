@@ -51,6 +51,11 @@ void setDamageModifiers(int playerModifier, int enemyModifier)
 /* Sets the game difficulty level */
 void setDifficultyLevel(DIFFICULTY_LEVEL lev)
 {
+	if (lev < DL_SUPER_EASY || lev > DL_INSANE)
+	{
+		debug(LOG_WARNING, "Unsupported / invalid difficulty level: %d; using normal", static_cast<int>(lev));
+		lev = DL_NORMAL;
+	}
 	switch (lev)
 	{
 	case DL_SUPER_EASY:
