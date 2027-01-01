@@ -2172,6 +2172,13 @@ JSValue convMax(const BASE_OBJECT *psObj, JSContext *ctx)
 	}
 }
 
+// Looking a function up by name can throw (ex. a getter on the global object)
+static void reportFunctionLookupException(JSContext *ctx, const std::string &function)
+{
+	const std::string error = QuickJS_DumpError(ctx); // takes the pending exception
+	ASSERT(false, "Uncaught exception looking up function \"%s\": %s", function.c_str(), error.c_str());
+}
+
 // Call a function by name
 static JSValue callFunction(JSContext *ctx, const std::string &function, std::vector<JSValue> &args, bool event = true)
 {
@@ -2186,7 +2193,11 @@ static JSValue callFunction(JSContext *ctx, const std::string &function, std::ve
 		{
 			std::string funcName = instance->eventNamespaces[i] + function;
 			JSValue value = JS_GetPropertyStr(ctx, global_obj, funcName.c_str());
-			if (JS_IsFunction(ctx, value))
+			if (JS_IsException(value))
+			{
+				reportFunctionLookupException(ctx, funcName);
+			}
+			else if (JS_IsFunction(ctx, value))
 			{
 				JS_FreeValue(ctx, callFunction(ctx, funcName, args, event));
 			}
@@ -2196,6 +2207,11 @@ static JSValue callFunction(JSContext *ctx, const std::string &function, std::ve
 	code_part level = event ? LOG_SCRIPT : LOG_ERROR;
 	JSValue value = JS_GetPropertyStr(ctx, global_obj, function.c_str());
 	auto free_func_ref = gsl::finally([ctx, value] { JS_FreeValue(ctx, value); });  // establish exit action
+	if (JS_IsException(value))
+	{
+		reportFunctionLookupException(ctx, function);
+		return JS_FALSE;
+	}
 	if (!JS_IsFunction(ctx, value))
 	{
 		// not necessarily an error, may just be a trigger that is not defined (ie not needed)
