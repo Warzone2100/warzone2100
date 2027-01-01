@@ -25,6 +25,7 @@
  */
 #include <string.h>
 #include <map>
+#include <unordered_map>
 
 #include "lib/framework/frame.h"
 #include "ordersource.h"
@@ -53,6 +54,8 @@
 
 // The stores for the research stats
 std::vector<RESEARCH> asResearch;
+// index into asResearch by research id
+static std::unordered_map<std::string, size_t> researchIndexById;
 optional<ResearchUpgradeCalculationMode> researchUpgradeCalcMode;
 std::unordered_map<WzString, std::vector<size_t>> resCategories;
 nlohmann::json cachedStatsObject = nlohmann::json(nullptr);
@@ -92,7 +95,6 @@ std::vector<PlayerUpgradeCounts> playerUpgradeCounts;
 static UWORD setIconID(const char *pIconName, const char *pName);
 static void replaceComponent(COMPONENT_STATS *pNewComponent, COMPONENT_STATS *pOldComponent,
                              UBYTE player);
-static bool checkResearchName(RESEARCH *psRes, UDWORD numStats);
 
 //flag that indicates whether the player can self repair
 static UBYTE bSelfRepair[MAX_PLAYERS];
@@ -114,6 +116,7 @@ bool researchInitVars()
 	CBResFacilityOwner = -1;
 	clearResearchDisplayedPlayers();
 	asResearch.clear();
+	researchIndexById.clear();
 	researchUpgradeCalcMode = nullopt;
 	resCategories.clear();
 	cachedStatsObject = nlohmann::json(nullptr);
@@ -504,7 +507,7 @@ bool loadResearch(WzConfig &ini)
 		research.id = list[inc];
 
 		//check the name hasn't been used already
-		ASSERT_OR_RETURN(false, checkResearchName(&research, research.index), "Research name '%s' used already", getStatsName(&research));
+		ASSERT_OR_RETURN(false, researchIndexById.count(research.id.toUtf8()) == 0, "Research name '%s' used already", getStatsName(&research));
 
 		research.ref = STAT_RESEARCH + research.index;
 
@@ -724,6 +727,7 @@ bool loadResearch(WzConfig &ini)
 			}
 		}
 
+		researchIndexById.emplace(research.id.toUtf8(), asResearch.size());
 		asResearch.push_back(research);
 		ini.endGroup();
 	}
@@ -1485,6 +1489,7 @@ bool ResearchShutDown()
 void ResearchRelease()
 {
 	asResearch.clear();
+	researchIndexById.clear();
 	researchUpgradeCalcMode = nullopt;
 	resCategories.clear();
 	for (auto &i : asPlayerResList)
@@ -1893,19 +1898,6 @@ static void replaceComponent(COMPONENT_STATS *pNewComponent, COMPONENT_STATS *pO
 	}
 	replaceStructureComponent(gameWorld.objects.structures[player], oldType, oldCompInc, newCompInc, player);
 	replaceStructureComponent(mission.gameWorld.objects.structures[player], oldType, oldCompInc, newCompInc, player);
-}
-
-/*Looks through all the currently allocated stats to check the name is not
-a duplicate*/
-static bool checkResearchName(RESEARCH *psResearch, UDWORD numStats)
-{
-	for (size_t inc = 0; inc < numStats; inc++)
-	{
-
-		ASSERT_OR_RETURN(false, asResearch[inc].id.compare(psResearch->id) != 0,
-		                 "Research name has already been used - %s", getStatsName(psResearch));
-	}
-	return true;
 }
 
 /* Sets the 'possible' flag for a player's research so the topic will appear in
