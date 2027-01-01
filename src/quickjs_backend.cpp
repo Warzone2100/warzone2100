@@ -2180,9 +2180,11 @@ static JSValue callFunction(JSContext *ctx, const std::string &function, std::ve
 	if (event)
 	{
 		// recurse into variants, if any
-		for (const std::string &s : instance->eventNamespaces)
+		// (by index and up to the current count, as a handler can call namespace())
+		const size_t numNamespaces = instance->eventNamespaces.size();
+		for (size_t i = 0; i < numNamespaces; ++i)
 		{
-			std::string funcName = s + function;
+			std::string funcName = instance->eventNamespaces[i] + function;
 			JSValue value = JS_GetPropertyStr(ctx, global_obj, funcName.c_str());
 			if (JS_IsFunction(ctx, value))
 			{
@@ -3641,8 +3643,8 @@ static JSValue js_queue(JSContext *ctx, JSValueConst this_val, int argc, JSValue
 //-- Registers a new event namespace. All events can now have this prefix. This is useful for
 //-- code libraries, to implement event that do not conflict with events in main code. This
 //-- function should be called from global; do not (for hopefully obvious reasons) put it
-//-- inside an event. The prefix must not be empty, and registering the same prefix again
-//-- has no effect.
+//-- inside an event. (If you do, the new prefix applies from the next event on.) The prefix
+//-- must not be empty, and registering the same prefix again has no effect.
 //--
 static JSValue js_namespace(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
 {

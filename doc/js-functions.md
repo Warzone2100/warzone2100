@@ -63,8 +63,8 @@ dies before the queued call runs, nothing happens.
 Registers a new event namespace. All events can now have this prefix. This is useful for
 code libraries, to implement event that do not conflict with events in main code. This
 function should be called from global; do not (for hopefully obvious reasons) put it
-inside an event. The prefix must not be empty, and registering the same prefix again
-has no effect.
+inside an event. (If you do, the new prefix applies from the next event on.) The prefix
+must not be empty, and registering the same prefix again has no effect.
 
 ## debugGetCallerFuncName()
 
