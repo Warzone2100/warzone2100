@@ -65,6 +65,7 @@ using Vector4f = glm::vec4;
 static_assert(MAX_PIE_POLYGONS <= ((UINT16_MAX-1) / 3), "MAX_PIE_POLYGONS must not currently exceed floor((UINT16_MAX-1) / 3)");
 #define MAX_PIE_POINTS (MAX_PIE_POLYGONS * 3)
 #define MAX_PIE_CONNECTORS 256
+#define MAX_PIE_COORDINATE 16384.f // the sum of 3 squares must fit in an int
 #define MAX_PIE_ANIM_FRAMES 1024
 
 // Scale animation numbers from int to float
@@ -851,6 +852,11 @@ static bool ReadPoints(const char **ppFileData, const char *FileDataEnd, iIMDSha
 		if (!fields.readFloat(points.x) || !fields.readFloat(points.y) || !fields.readFloat(points.z))
 		{
 			debug(LOG_ERROR, "File corrupt - could not read points");
+			return false;
+		}
+		if (std::abs(points.x) > MAX_PIE_COORDINATE || std::abs(points.y) > MAX_PIE_COORDINATE || std::abs(points.z) > MAX_PIE_COORDINATE)
+		{
+			debug(LOG_ERROR, "File corrupt - point (%f, %f, %f) is too far from the origin", points.x, points.y, points.z);
 			return false;
 		}
 		pFileData = lineToProcess.pNextLineBegin;
