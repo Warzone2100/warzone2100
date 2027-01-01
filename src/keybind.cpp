@@ -2875,6 +2875,10 @@ void kf_QuickLoad()
 		console(_("QuickLoad not allowed in Autosaves-Only mode"));
 		return;
 	}
+	if (NETisReplay())
+	{
+		return;
+	}
 
 	const char *filename = bMultiPlayer ? QUICKSAVE_SKI_FILENAME : QUICKSAVE_CAM_FILENAME;
 	// check for .json version, because that's what going to be loaded anyway
