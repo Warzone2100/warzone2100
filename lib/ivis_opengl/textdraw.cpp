@@ -2197,7 +2197,7 @@ std::vector<TextLine> iV_FormatText(const WzString& String, UDWORD MaxWidth, UDW
 				// If this word doesn't fit on the current line then break out
 				if (indexWithinLine != 0 && WWidth > MaxWidth)
 				{
-					FWord.erase(FWord.size() - 1);
+					FWord.resize(FWord.size() - sequenceLen);
 					break;
 				}
 			}
