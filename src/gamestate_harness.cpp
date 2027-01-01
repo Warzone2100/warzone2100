@@ -850,9 +850,10 @@ static std::string applySnapshotFault(GameStateSnapshot &snapshot, const std::st
 		const unsigned player = structures[0].at("player").get<unsigned>();
 		for (auto &perStat : j.at("limits").at("structLimits"))
 		{
-			if (player < perStat.size())
+			auto &players = perStat.at("players");
+			if (player < players.size())
 			{
-				perStat[player] = 0;
+				players[player] = 0;
 			}
 		}
 		what = "set every structure limit of player " + std::to_string(player) + " to 0";
