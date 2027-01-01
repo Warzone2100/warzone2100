@@ -93,6 +93,7 @@ static void NETloadUserConfigBanList()
 			addIPToBanList(ToBanIP, ToBanName);
 		}
 	}
+	fclose(f);
 }
 
 bool isLoopbackIP(const char *ip)
