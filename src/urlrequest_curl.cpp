@@ -1260,7 +1260,10 @@ public:
 	{
 		if (outFile)
 		{
-			fclose(outFile);
+			if (fclose(outFile) != 0 && result == CURLE_OK)
+			{
+				result = CURLE_WRITE_ERROR;
+			}
 			outFile = nullptr;
 		}
 
