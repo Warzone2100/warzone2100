@@ -520,7 +520,7 @@ void ScreenFrameCoordinator::advanceRingBufferAfterSubmit(ScreenFramePipelineSta
 		state.ringSwapped = true;
 
 		const uint32_t readySlot = static_cast<uint32_t>(buffering_mechanism::get_current_frame_num());
-		_root._screenshotReadback.completeReadyForRingSlot(_root.dev, readySlot, _root.vkDynLoader);
+		_root._screenshotReadback.completeReadyForRingSlot(readySlot);
 	}
 	catch (const ::vk::OutOfHostMemoryError& e)
 	{
