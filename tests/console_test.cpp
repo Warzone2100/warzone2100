@@ -49,6 +49,25 @@ void wzDisplayDialog(DialogType, const char*, const char*)
 {
 }
 
+// Thread stubs for framework/background_tasks.cpp, which debug.cpp pulls in (no background task runs here)
+WZ_THREAD* wzThreadCreate(int (*)(void*), void*, const char*)
+{
+	return nullptr;
+}
+
+int wzThreadJoin(WZ_THREAD*)
+{
+	return 0;
+}
+
+void wzThreadStart(WZ_THREAD*)
+{
+}
+
+void wzThreadDetach(WZ_THREAD*)
+{
+}
+
 static int failures = 0;
 static int checks = 0;
 
