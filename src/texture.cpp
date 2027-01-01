@@ -207,6 +207,7 @@ bool texLoad(const char *fileName)
 		std::vector<WzString> usedFilenames_tmp;
 		for (k = 0; k <= maxTileNo; ++k)
 		{
+			usedFilenames_tmp.clear();
 			auto fullPath_base = gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(astringf("%s/tile-%02d.png", partialPath, k)));
 			tile_base_filepaths.push_back(fullPath_base);
 			usedFilenames_tmp.push_back(fullPath_base);
