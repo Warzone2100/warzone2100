@@ -1754,17 +1754,17 @@ std::shared_ptr<WIDGET> WIDGET::processClick(W_CONTEXT *psContext, WIDGET_KEY ke
 	{
 		do {
 			psClickedWidget = psClickedWidget->parent();
+			if (psClickedWidget == nullptr)
+			{
+				return nullptr;
+			}
 			int shiftX = psClickedWidget->x();
 			int shiftY = psClickedWidget->y();
 			clickedContext.mx += shiftX;
 			clickedContext.my += shiftY;
 			clickedContext.xOffset -= shiftX;
 			clickedContext.yOffset -= shiftY;
-		} while (psClickedWidget != nullptr && psClickedWidget->isTransparentToClicks);
-		if (psClickedWidget == nullptr)
-		{
-			return nullptr;
-		}
+		} while (psClickedWidget->isTransparentToClicks);
 	}
 	if (wasPressed)
 	{
