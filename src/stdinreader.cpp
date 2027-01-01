@@ -176,6 +176,10 @@ static CmdIOReadyStatus cmdIOIsReady(optional<int> inputFd, optional<int> output
 	int retval = poll(pfds, nfds, timeoutValue);
 	if (retval < 0)
 	{
+		if (errno == EINTR)
+		{
+			return CmdIOReadyStatus::NotReady;
+		}
 		return CmdIOReadyStatus::Error;
 	}
 	if (retval > 0)
@@ -227,6 +231,10 @@ static CmdIOReadyStatus cmdIOIsReady(optional<int> inputFd, optional<int> output
 	int retval = select(maxFd+1, &readset, (outputFd.has_value()) ? &writeset : NULL, NULL, (quitSignalFd >= 0) ? NULL : &tv);
 	if (retval == -1)
 	{
+		if (errno == EINTR)
+		{
+			return CmdIOReadyStatus::NotReady;
+		}
 		return CmdIOReadyStatus::Error;
 	}
 	if (retval > 0 && quitSignalFd >= 0 && FD_ISSET(quitSignalFd, &readset))
