@@ -1079,7 +1079,7 @@ bool WzMapPhysFSIO::writeFullFile(const std::string& filename, const char *ppFil
 bool WzMapPhysFSIO::makeDirectory(const std::string& directoryPath)
 {
 	std::string directoryPathFull = (m_basePath.empty()) ? directoryPath : pathJoin(m_basePath, directoryPath);
-	return PHYSFS_mkdir(directoryPath.c_str()) != 0;
+	return PHYSFS_mkdir(directoryPathFull.c_str()) != 0;
 }
 
 const char* WzMapPhysFSIO::pathSeparator() const
