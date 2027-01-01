@@ -286,7 +286,7 @@ static glm::quat restingPose(const glm::quat& stopped, const glm::vec3& extent, 
 	{
 		const float tall = extent[axis];
 		const float base = std::min(extent[(axis + 1) % 3], extent[(axis + 2) % 3]);
-		const float narrow = 0.8f * std::clamp(tall / std::max(base, 1.f) - 1.f, 0.f, 1.f);
+		const float narrow = 1.6f * std::clamp(tall / std::max(base, 1.f) - 1.f, 0.f, 1.f);
 		for (float sign : {-1.f, 1.f})
 		{
 			glm::vec3 side(0.f);
