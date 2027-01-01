@@ -120,7 +120,8 @@ bool cmdDroidAddDroid(DROID *psCommander, DROID *psDroid)
 	else if (psCommander->player == selectedPlayer)
 	{
 		//Do not potentially spam the console with this message
-		if (lastMaxCmdLimitMsgTime + MAX_COMMAND_LIMIT_MESSAGE_PAUSE < gameTime)
+		// The last time may be from a previous game
+		if (gameTime - lastMaxCmdLimitMsgTime > MAX_COMMAND_LIMIT_MESSAGE_PAUSE)
 		{
 			addConsoleMessage(_("Commander needs a higher level to command more units"), DEFAULT_JUSTIFY,  SYSTEM_MESSAGE);
 			lastMaxCmdLimitMsgTime = gameTime;
