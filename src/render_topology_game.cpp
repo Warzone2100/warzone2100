@@ -48,7 +48,8 @@ class GameRenderTopologyQuery : public gfx_api::IRenderTopologyQuery
 public:
 	bool isTitleScreenActive() const override
 	{
-		return GetGameMode() == GS_TITLE_SCREEN;
+		// The command line can set the game mode before a game is loaded, and a failed load leaves it set
+		return GetGameMode() == GS_TITLE_SCREEN || !gameInitialised;
 	}
 
 	ShadowMode shadowMode() const override
