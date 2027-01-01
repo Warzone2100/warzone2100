@@ -80,6 +80,9 @@
 
 static const char *fileName = "config";
 
+// The tech level of the last game that this player set up (not stored in the config)
+static uint32_t ownTechLevel = 1;
+
 // ////////////////////////////////////////////////////////////////////////////
 
 // PhysFS helpers
@@ -1276,6 +1279,7 @@ bool saveConfig()
 			iniSetInteger("base", game.base);				// size of base
 			iniSetInteger("alliance", (int)game.alliance);		// allow alliances
 			iniSetInteger("newScavengers", game.scavengers);
+			ownTechLevel = game.techLevel;
 		}
 		iniSetFromCString("playerName", (char *)sPlayer, 128);		// player name
 	}
@@ -1504,6 +1508,8 @@ bool reloadMPConfig()
 		iniSectionSetInteger(iniGeneral, "powerLevel", game.power);				// power
 		iniSectionSetInteger(iniGeneral, "base", game.base);				// size of base
 		iniSectionSetInteger(iniGeneral, "alliance", game.alliance);		// allow alliances
+		iniSectionSetInteger(iniGeneral, "newScavengers", game.scavengers);
+		ownTechLevel = game.techLevel;
 
 		// write out ini file changes
 		bool result = saveIniFile(fileName, ini);
@@ -1526,6 +1532,8 @@ bool reloadMPConfig()
 	game.power = iniSectionGetInteger(iniGeneral, "powerLevel", LEV_MED).value();
 	game.base = iniSectionGetInteger(iniGeneral, "base", CAMP_BASE).value();
 	game.alliance = iniSectionGetInteger(iniGeneral, "alliance", NO_ALLIANCES).value();
+	game.scavengers = iniSectionGetInteger(iniGeneral, "newScavengers", SCAVENGERS).value();
+	game.techLevel = ownTechLevel;
 	game.inactivityMinutes = war_getMPInactivityMinutes();
 	game.gameTimeLimitMinutes = war_getMPGameTimeLimitMinutes();
 	game.playerLeaveMode = war_getMPPlayerLeaveMode();
