@@ -85,7 +85,7 @@ static int wz_ogg_seek(void *datasource, int64_t offset, int whence)
 			break;
 		}
 
-	// Seek backwards from the end of the file
+	// Seek from the end of the file
 	case SEEK_END:
 		{
 			int64_t fileSize = PHYSFS_fileLength(fileHandle);
@@ -94,7 +94,7 @@ static int wz_ogg_seek(void *datasource, int64_t offset, int whence)
 				return -1;
 			}
 
-			newPos = fileSize - 1 - offset;
+			newPos = fileSize + offset;
 			break;
 		}
 
