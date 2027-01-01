@@ -3087,7 +3087,7 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 	psStructure->sDisplay.frameNumber = currentGameFrame;
 
 	if (!defensive
-	    && psStructure->timeLastHit - graphicsTime < ELEC_DAMAGE_DURATION
+	    && graphicsTime - psStructure->timeLastHit < ELEC_DAMAGE_DURATION
 	    && psStructure->lastHitWeapon == WSC_ELECTRONIC)
 	{
 		bHitByElectronic = true;
