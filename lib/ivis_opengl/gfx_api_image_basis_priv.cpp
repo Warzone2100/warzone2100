@@ -177,7 +177,7 @@ void gfx_api::initBasisTranscoder()
 
 	if (!basisInitialized)
 	{
-		basist::basisu_transcoder_init();
+		basist::basisu_transcoder_init(true);
 		basisInitialized = true;
 	}
 
