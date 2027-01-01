@@ -35,6 +35,10 @@
 #include "gfx_api_vk.h"
 #include "lib/framework/wzapp.h"
 
+#include <cstring>
+#include <new>
+#include <utility>
+
 namespace gfx_api::vk
 {
 
@@ -123,16 +127,70 @@ void decodeSwapchainPixel(const uint8_t* srcPixel, SwapchainPixelLayout layout, 
 	}
 }
 
+constexpr uint32_t SWAPCHAIN_BYTES_PER_PIXEL = 4;
+
+class CapturedSwapchainFrame final : public CapturedFrame
+{
+public:
+	static std::unique_ptr<CapturedFrame> copy(const void* src, uint32_t width, uint32_t height,
+		SwapchainPixelLayout layout)
+	{
+		const size_t size = static_cast<size_t>(width) * height * SWAPCHAIN_BYTES_PER_PIXEL;
+		std::unique_ptr<uint8_t[]> pixels(new (std::nothrow) uint8_t[size]);
+		if (!pixels)
+		{
+			return nullptr;
+		}
+		memcpy(pixels.get(), src, size);
+		return std::unique_ptr<CapturedFrame>(new CapturedSwapchainFrame(std::move(pixels), width, height, layout));
+	}
+
+	std::unique_ptr<iV_Image> toImage() override
+	{
+		const std::unique_ptr<uint8_t[]> src = std::move(pixels);
+		auto image = std::make_unique<iV_Image>();
+		if (!src || !image->allocate(width, height, 3, false))
+		{
+			return nullptr;
+		}
+
+		for (uint32_t y = 0; y < height; ++y)
+		{
+			// The swapchain image is flipped vertically, so we need to flip it back.
+			const uint8_t* srcRow = src.get() + static_cast<size_t>(height - 1 - y) * width * SWAPCHAIN_BYTES_PER_PIXEL;
+			uint8_t* dstRow = image->bmp_w() + static_cast<size_t>(y) * width * 3;
+
+			for (uint32_t x = 0; x < width; ++x)
+			{
+				decodeSwapchainPixel(srcRow + x * SWAPCHAIN_BYTES_PER_PIXEL, layout, dstRow + x * 3);
+			}
+		}
+
+		return image;
+	}
+
+private:
+	CapturedSwapchainFrame(std::unique_ptr<uint8_t[]> pixels, uint32_t width, uint32_t height, SwapchainPixelLayout layout)
+	: pixels(std::move(pixels))
+	, width(width)
+	, height(height)
+	, layout(layout)
+	{ }
+
+	std::unique_ptr<uint8_t[]> pixels;
+	const uint32_t width;
+	const uint32_t height;
+	const SwapchainPixelLayout layout;
+};
+
 } // namespace
 
 bool ScreenshotStagingBuffer::create(VmaAllocator_T* vmaAllocator, uint32_t width, uint32_t height,
-	uint32_t bytesPerPixel, ::vk::DeviceSize bufferImageGranularity)
+	uint32_t bytesPerPixel)
 {
 	destroy();
 
-	const ::vk::DeviceSize tightRowBytes = static_cast<::vk::DeviceSize>(width) * bytesPerPixel;
-	rowPitch = ((tightRowBytes + bufferImageGranularity - 1) / bufferImageGranularity) * bufferImageGranularity;
-	size = rowPitch * height;
+	size = static_cast<::vk::DeviceSize>(width) * height * bytesPerPixel;
 
 	const ::vk::BufferCreateInfo bufferInfo({}, size, ::vk::BufferUsageFlagBits::eTransferDst,
 		::vk::SharingMode::eExclusive);
@@ -166,7 +224,6 @@ void ScreenshotStagingBuffer::destroy()
 	buffer = ::vk::Buffer{};
 	allocation = nullptr;
 	size = 0;
-	rowPitch = 0;
 }
 
 const void* ScreenshotStagingBuffer::map() const
@@ -213,17 +270,15 @@ size_t ScreenshotReadback::totalPendingCount() const
 	return count;
 }
 
-void ScreenshotReadback::destroyCaptureResources(PendingCapture& capture)
+void ScreenshotReadback::cancelCapture(PendingCapture capture)
 {
 	capture.staging.destroy();
-	capture.callback = {};
-	capture.gpuRecorded = false;
-	capture.gpuSubmitted = false;
+	capture.callback(nullptr);
 }
 
-bool ScreenshotReadback::requestCapture(std::function<void(std::unique_ptr<iV_Image>)> callback,
-	VmaAllocator_T* allocator, ::vk::DeviceSize bufferImageGranularity, ::vk::Extent2D extent,
-	::vk::Format srcFormat, uint32_t swapchainImageIndex, uint32_t ringSlot)
+bool ScreenshotReadback::requestCapture(std::function<void(std::unique_ptr<CapturedFrame>)> callback,
+	VmaAllocator_T* allocator, ::vk::Extent2D extent, ::vk::Format srcFormat,
+	uint32_t swapchainImageIndex, uint32_t ringSlot)
 {
 	if (!callback)
 	{
@@ -257,10 +312,9 @@ bool ScreenshotReadback::requestCapture(std::function<void(std::unique_ptr<iV_Im
 	capture.ringSlot = ringSlot;
 	capture.callback = std::move(callback);
 
-	if (!capture.staging.create(allocator, extent.width, extent.height, 4, bufferImageGranularity))
+	if (!capture.staging.create(allocator, extent.width, extent.height, SWAPCHAIN_BYTES_PER_PIXEL))
 	{
 		debug(LOG_ERROR, "ScreenshotReadback: failed to allocate staging buffer");
-		destroyCaptureResources(capture);
 		return false;
 	}
 
@@ -298,8 +352,8 @@ void ScreenshotReadback::recordCopy(VkRoot& root, ::vk::CommandBuffer drawCmd,
 	region.imageSubresource.baseArrayLayer = 0;
 	region.imageSubresource.layerCount = 1;
 	region.imageExtent = ::vk::Extent3D(capture.extent.width, capture.extent.height, 1);
-	region.bufferRowLength = static_cast<uint32_t>(capture.staging.rowPitch / 4);
-	region.bufferImageHeight = capture.extent.height;
+	region.bufferRowLength = 0; // tightly packed
+	region.bufferImageHeight = 0;
 
 	drawCmd.copyImageToBuffer(swapchainImage, ::vk::ImageLayout::eTransferSrcOptimal,
 		capture.staging.buffer, 1, &region, root.vkDynLoader);
@@ -340,7 +394,7 @@ void ScreenshotReadback::markCurrentCaptureSubmitted(uint32_t ringSlot)
 
 	if (!capture.gpuRecorded)
 	{
-		destroyCaptureResources(capture);
+		cancelCapture(std::move(capture));
 		return;
 	}
 
@@ -349,50 +403,9 @@ void ScreenshotReadback::markCurrentCaptureSubmitted(uint32_t ringSlot)
 	_submitted.push_back(std::move(capture));
 }
 
-bool ScreenshotReadback::buildCpuImage(const PendingCapture& capture, const uint8_t* src,
-	std::unique_ptr<iV_Image>& outImage)
-{
-	SwapchainPixelLayout layout{};
-	if (!swapchainFormatLayout(capture.srcFormat, layout))
-	{
-		return false;
-	}
-
-	outImage = std::make_unique<iV_Image>();
-	if (!outImage->allocate(capture.extent.width, capture.extent.height, 3, false))
-	{
-		outImage.reset();
-		return false;
-	}
-
-	const uint32_t width = capture.extent.width;
-	const uint32_t height = capture.extent.height;
-	constexpr uint32_t bytesPerPixel = 4;
-
-	for (uint32_t y = 0; y < height; ++y)
-	{
-		// The swapchain image is flipped vertically, so we need to flip it back.
-		const uint32_t srcY = height - 1 - y;
-		const uint8_t* srcRow = src + srcY * capture.staging.rowPitch;
-		uint8_t* dstRow = outImage->bmp_w() + static_cast<size_t>(y) * width * 3;
-
-		for (uint32_t x = 0; x < width; ++x)
-		{
-			uint8_t rgb[3] = {};
-			decodeSwapchainPixel(srcRow + x * bytesPerPixel, layout, rgb);
-			uint8_t* dstPixel = dstRow + x * 3;
-			dstPixel[0] = rgb[0];
-			dstPixel[1] = rgb[1];
-			dstPixel[2] = rgb[2];
-		}
-	}
-
-	return true;
-}
-
 void ScreenshotReadback::completeReadyForRingSlot(uint32_t ringSlot)
 {
-	std::vector<std::pair<std::function<void(std::unique_ptr<iV_Image>)>, std::unique_ptr<iV_Image>>> completed;
+	std::vector<std::pair<std::function<void(std::unique_ptr<CapturedFrame>)>, std::unique_ptr<CapturedFrame>>> completed;
 
 	for (auto it = _submitted.begin(); it != _submitted.end(); )
 	{
@@ -403,71 +416,57 @@ void ScreenshotReadback::completeReadyForRingSlot(uint32_t ringSlot)
 			continue;
 		}
 
-		const void* mapped = capture.staging.map();
-		std::unique_ptr<iV_Image> image;
-		if (mapped && buildCpuImage(capture, static_cast<const uint8_t*>(mapped), image))
+		std::unique_ptr<CapturedFrame> frame;
+		SwapchainPixelLayout layout{};
+		if (const void* mapped = capture.staging.map())
 		{
-			completed.emplace_back(std::move(capture.callback), std::move(image));
-		}
-		else
-		{
-			debug(LOG_ERROR, "ScreenshotReadback: CPU image build failed for ring slot %u", ringSlot);
-		}
-		if (mapped)
-		{
+			if (swapchainFormatLayout(capture.srcFormat, layout))
+			{
+				frame = CapturedSwapchainFrame::copy(mapped, capture.extent.width, capture.extent.height, layout);
+			}
 			capture.staging.unmap();
 		}
-		destroyCaptureResources(capture);
+		if (!frame)
+		{
+			debug(LOG_ERROR, "ScreenshotReadback: failed to read back the capture for ring slot %u", ringSlot);
+		}
+		completed.emplace_back(std::move(capture.callback), std::move(frame));
+		capture.staging.destroy();
 		it = _submitted.erase(it);
 	}
 
 	for (auto& entry : completed)
 	{
-		if (entry.first)
-		{
-			entry.first(std::move(entry.second));
-		}
+		entry.first(std::move(entry.second));
 	}
 }
 
 void ScreenshotReadback::cancelPendingSubmit()
 {
-	if (!_pendingThisSubmit.has_value())
+	if (_pendingThisSubmit.has_value())
 	{
-		return;
+		cancelCapture(*std::exchange(_pendingThisSubmit, std::nullopt));
 	}
-	PendingCapture capture = std::move(_pendingThisSubmit.value());
-	_pendingThisSubmit.reset();
-	destroyCaptureResources(capture);
 }
 
 void ScreenshotReadback::cancelAwaitingRecord()
 {
-	if (!_awaitingRecord.has_value())
+	if (_awaitingRecord.has_value())
 	{
-		return;
+		cancelCapture(*std::exchange(_awaitingRecord, std::nullopt));
 	}
-	PendingCapture capture = std::move(_awaitingRecord.value());
-	_awaitingRecord.reset();
-	destroyCaptureResources(capture);
 }
 
 void ScreenshotReadback::cancelAll()
 {
 	cancelAwaitingRecord();
-
-	if (_pendingThisSubmit.has_value())
-	{
-		PendingCapture capture = std::move(_pendingThisSubmit.value());
-		_pendingThisSubmit.reset();
-		destroyCaptureResources(capture);
-	}
+	cancelPendingSubmit();
 
 	while (!_submitted.empty())
 	{
 		PendingCapture capture = std::move(_submitted.front());
 		_submitted.pop_front();
-		destroyCaptureResources(capture);
+		cancelCapture(std::move(capture));
 	}
 }
 

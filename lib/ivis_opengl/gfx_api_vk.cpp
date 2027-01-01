@@ -9679,7 +9679,7 @@ gfx_api::BackendInfoForDisplay VkRoot::getBackendInfoForDisplay()
 	return info;
 }
 
-bool VkRoot::getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> callback)
+bool VkRoot::getScreenshot(std::function<void (std::unique_ptr<CapturedFrame>)> callback)
 {
 	if (!callback)
 	{
@@ -9714,7 +9714,6 @@ bool VkRoot::getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> callb
 	return _screenshotReadback.requestCapture(
 		std::move(callback),
 		allocator,
-		physDeviceProps.limits.bufferImageGranularity,
 		swapchainSize,
 		surfaceFormat.format,
 		currentSwapchainIndex,

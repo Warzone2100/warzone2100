@@ -474,7 +474,7 @@ gfx_api::BackendInfoForDisplay null_context::getBackendInfoForDisplay()
 	return info;
 }
 
-bool null_context::getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> callback)
+bool null_context::getScreenshot(std::function<void (std::unique_ptr<CapturedFrame>)> callback)
 {
 	return false;
 }
