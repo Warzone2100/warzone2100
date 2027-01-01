@@ -612,7 +612,8 @@ static bool updateWaypoint(EFFECT *psEffect)
 static bool updateFirework(EFFECT *psEffect)
 {
 	UDWORD	height;
-	UDWORD	xDif, yDif, radius, val;
+	UDWORD	radius, val;
+	int	xDif, yDif;
 	Vector3i dv;
 	SDWORD	dif;
 	UDWORD	drop;
