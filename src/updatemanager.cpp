@@ -185,7 +185,7 @@ static std::string configureLinkURL(const std::string& url, BuildPropertyProvide
 	re2::StringPiece input(url);
 	std::string tmpToken;
 
-	RE2 re("({{[\\S]+}})");
+	RE2 re("({{[^\\s{}]+}})");
 	while (RE2::FindAndConsume(&input, re, &tmpToken))
 	{
 		tokens.push_back(tmpToken);
@@ -194,7 +194,7 @@ static std::string configureLinkURL(const std::string& url, BuildPropertyProvide
 	std::string resultUrl = url;
 	for (const auto& token : tokens)
 	{
-		std::string::size_type pos = url.find(token, 0);
+		std::string::size_type pos = resultUrl.find(token, 0);
 		if (pos != std::string::npos)
 		{
 			std::string propValue;
