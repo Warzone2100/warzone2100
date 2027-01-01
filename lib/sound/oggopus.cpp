@@ -68,7 +68,7 @@ static int wz_opus_physfs_seek(void *datasource, opus_int64 offset, int whence)
 			break;
 		}
 
-	// Seek backwards from the end of the file
+	// Seek from the end of the file
 	case SEEK_END:
 		{
 			int64_t fileSize = PHYSFS_fileLength(fileHandle);
@@ -77,7 +77,7 @@ static int wz_opus_physfs_seek(void *datasource, opus_int64 offset, int whence)
 				return -1;
 			}
 
-			newPos = fileSize - 1 - offset;
+			newPos = fileSize + offset;
 			break;
 		}
 
@@ -170,14 +170,14 @@ static int wz_opus_membuf_seek(void *datasource, opus_int64 offset, int whence)
 			break;
 		}
 
-	// Seek backwards from the end of the file
+	// Seek from the end of the file
 	case SEEK_END:
 		{
 			if (pMemBuf->error)
 			{
 				return -1;
 			}
-			newPos = static_cast<int64_t>(pMemBuf->buffer.size()) - 1 - offset;
+			newPos = static_cast<int64_t>(pMemBuf->buffer.size()) + offset;
 			break;
 		}
 
@@ -191,7 +191,7 @@ static int wz_opus_membuf_seek(void *datasource, opus_int64 offset, int whence)
 	{
 		return -1; // failure
 	}
-	if (newPos >= static_cast<int64_t>(pMemBuf->buffer.size()))
+	if (newPos > static_cast<int64_t>(pMemBuf->buffer.size()))
 	{
 		return -1; // failure
 	}
