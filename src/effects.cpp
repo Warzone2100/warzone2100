@@ -381,6 +381,9 @@ static void renderDroidDeathAnimationEffect(const EFFECT *psEffect, const glm::m
 
 void addEffect(const Vector3i *pos, EFFECT_GROUP group, EFFECT_TYPE type, bool specified, const iIMDShape *imd, int lit, unsigned effectTime, Vector3i *rot /*= nullptr*/, Vector3f *velocity /*= nullptr*/)
 {
+	const uint8_t effectPlayer = EffectForPlayer;
+	SetEffectForPlayer(0);	// reset it, even if no effect is added
+
 	if (gamePaused() || headlessGameMode())
 	{
 		return;
@@ -411,8 +414,7 @@ void addEffect(const Vector3i *pos, EFFECT_GROUP group, EFFECT_TYPE type, bool s
 	effect.type = type;
 
 	// and if the effect needs the player's color for certain things
-	effect.player = EffectForPlayer;
-	SetEffectForPlayer(0);	// reset it
+	effect.player = effectPlayer;
 
 	/* Set when it entered the world */
 	effect.birthTime = effect.lastFrame = effectTime;
