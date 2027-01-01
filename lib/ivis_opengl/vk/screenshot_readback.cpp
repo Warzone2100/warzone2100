@@ -41,22 +41,6 @@ namespace gfx_api::vk
 namespace
 {
 
-uint32_t findHostVisibleCoherentMemoryType(const ::vk::PhysicalDeviceMemoryProperties& memprops,
-	uint32_t memoryTypeBits)
-{
-	const auto required = static_cast<::vk::MemoryPropertyFlags>(
-		::vk::MemoryPropertyFlagBits::eHostVisible | ::vk::MemoryPropertyFlagBits::eHostCoherent);
-	for (uint32_t i = 0; i < memprops.memoryTypeCount; ++i)
-	{
-		if ((memoryTypeBits & (1u << i)) != 0
-			&& (memprops.memoryTypes[i].propertyFlags & required) == required)
-		{
-			return i;
-		}
-	}
-	return UINT32_MAX;
-}
-
 enum class SwapchainPixelLayout
 {
 	B8G8R8A8,
@@ -141,12 +125,10 @@ void decodeSwapchainPixel(const uint8_t* srcPixel, SwapchainPixelLayout layout, 
 
 } // namespace
 
-bool ScreenshotStagingBuffer::create(::vk::Device device,
-	const ::vk::PhysicalDeviceMemoryProperties& memprops, uint32_t width, uint32_t height,
-	uint32_t bytesPerPixel, ::vk::DeviceSize bufferImageGranularity,
-	const WZ_vk::DispatchLoaderDynamic& loader)
+bool ScreenshotStagingBuffer::create(VmaAllocator_T* vmaAllocator, uint32_t width, uint32_t height,
+	uint32_t bytesPerPixel, ::vk::DeviceSize bufferImageGranularity)
 {
-	destroy(loader);
+	destroy();
 
 	const ::vk::DeviceSize tightRowBytes = static_cast<::vk::DeviceSize>(width) * bytesPerPixel;
 	rowPitch = ((tightRowBytes + bufferImageGranularity - 1) / bufferImageGranularity) * bufferImageGranularity;
@@ -154,65 +136,61 @@ bool ScreenshotStagingBuffer::create(::vk::Device device,
 
 	const ::vk::BufferCreateInfo bufferInfo({}, size, ::vk::BufferUsageFlagBits::eTransferDst,
 		::vk::SharingMode::eExclusive);
-	buffer = device.createBuffer(bufferInfo, nullptr, loader);
 
-	const ::vk::MemoryRequirements memRequirements = device.getBufferMemoryRequirements(buffer, loader);
-	const uint32_t memoryTypeIndex = findHostVisibleCoherentMemoryType(memprops, memRequirements.memoryTypeBits);
-	if (memoryTypeIndex == UINT32_MAX)
+	VmaAllocationCreateInfo allocInfo = {};
+	allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+	allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT // (prefers cached memory)
+		| VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+
+	const auto result = static_cast<::vk::Result>(vmaCreateBuffer(vmaAllocator,
+		reinterpret_cast<const VkBufferCreateInfo*>(&bufferInfo), &allocInfo,
+		reinterpret_cast<VkBuffer*>(&buffer), &allocation, nullptr));
+	if (result != ::vk::Result::eSuccess)
 	{
-		destroy(loader);
+		debug(LOG_ERROR, "vmaCreateBuffer failed: %s", ::vk::to_string(result).c_str());
+		destroy();
 		return false;
 	}
-
-	const ::vk::MemoryAllocateInfo allocInfo(memRequirements.size, memoryTypeIndex);
-	memory = device.allocateMemory(allocInfo, nullptr, loader);
-	device.bindBufferMemory(buffer, memory, 0, loader);
-	dev = device;
+	allocator = vmaAllocator;
 	return true;
 }
 
-void ScreenshotStagingBuffer::destroy(const WZ_vk::DispatchLoaderDynamic& loader)
+void ScreenshotStagingBuffer::destroy()
 {
-	if (!dev)
+	if (allocator)
 	{
-		buffer = ::vk::Buffer{};
-		memory = ::vk::DeviceMemory{};
-		size = 0;
-		rowPitch = 0;
-		return;
+		vmaDestroyBuffer(allocator, buffer, allocation);
 	}
 
-	if (memory)
-	{
-		dev.freeMemory(memory, nullptr, loader);
-	}
-	if (buffer)
-	{
-		dev.destroyBuffer(buffer, nullptr, loader);
-	}
-
-	dev = ::vk::Device{};
+	allocator = nullptr;
 	buffer = ::vk::Buffer{};
-	memory = ::vk::DeviceMemory{};
+	allocation = nullptr;
 	size = 0;
 	rowPitch = 0;
 }
 
-void* ScreenshotStagingBuffer::map(const WZ_vk::DispatchLoaderDynamic& loader) const
+const void* ScreenshotStagingBuffer::map() const
 {
-	if (!dev || !memory)
+	if (!allocator)
 	{
 		return nullptr;
 	}
-	return dev.mapMemory(memory, 0, size, {}, loader);
+	void* mapped = nullptr;
+	if (vmaMapMemory(allocator, allocation, &mapped) != VK_SUCCESS)
+	{
+		return nullptr;
+	}
+	if (vmaInvalidateAllocation(allocator, allocation, 0, VK_WHOLE_SIZE) != VK_SUCCESS)
+	{
+		vmaUnmapMemory(allocator, allocation);
+		return nullptr;
+	}
+	return mapped;
 }
 
-void ScreenshotStagingBuffer::unmap(const WZ_vk::DispatchLoaderDynamic& loader) const
+void ScreenshotStagingBuffer::unmap() const
 {
-	if (dev && memory)
-	{
-		dev.unmapMemory(memory, loader);
-	}
+	vmaUnmapMemory(allocator, allocation);
 }
 
 bool ScreenshotReadback::isSupportedSwapchainFormat(::vk::Format format)
@@ -235,19 +213,17 @@ size_t ScreenshotReadback::totalPendingCount() const
 	return count;
 }
 
-void ScreenshotReadback::destroyCaptureResources(PendingCapture& capture,
-	const WZ_vk::DispatchLoaderDynamic& loader)
+void ScreenshotReadback::destroyCaptureResources(PendingCapture& capture)
 {
-	capture.staging.destroy(loader);
+	capture.staging.destroy();
 	capture.callback = {};
 	capture.gpuRecorded = false;
 	capture.gpuSubmitted = false;
 }
 
 bool ScreenshotReadback::requestCapture(std::function<void(std::unique_ptr<iV_Image>)> callback,
-	::vk::Device dev, const ::vk::PhysicalDeviceMemoryProperties& memprops,
-	::vk::DeviceSize bufferImageGranularity, ::vk::Extent2D extent, ::vk::Format srcFormat,
-	uint32_t swapchainImageIndex, uint32_t ringSlot, const WZ_vk::DispatchLoaderDynamic& loader)
+	VmaAllocator_T* allocator, ::vk::DeviceSize bufferImageGranularity, ::vk::Extent2D extent,
+	::vk::Format srcFormat, uint32_t swapchainImageIndex, uint32_t ringSlot)
 {
 	if (!callback)
 	{
@@ -281,10 +257,10 @@ bool ScreenshotReadback::requestCapture(std::function<void(std::unique_ptr<iV_Im
 	capture.ringSlot = ringSlot;
 	capture.callback = std::move(callback);
 
-	if (!capture.staging.create(dev, memprops, extent.width, extent.height, 4, bufferImageGranularity, loader))
+	if (!capture.staging.create(allocator, extent.width, extent.height, 4, bufferImageGranularity))
 	{
 		debug(LOG_ERROR, "ScreenshotReadback: failed to allocate staging buffer");
-		destroyCaptureResources(capture, loader);
+		destroyCaptureResources(capture);
 		return false;
 	}
 
@@ -328,6 +304,19 @@ void ScreenshotReadback::recordCopy(VkRoot& root, ::vk::CommandBuffer drawCmd,
 	drawCmd.copyImageToBuffer(swapchainImage, ::vk::ImageLayout::eTransferSrcOptimal,
 		capture.staging.buffer, 1, &region, root.vkDynLoader);
 
+	const auto hostReadBarrier = std::array<::vk::BufferMemoryBarrier, 1> {
+		::vk::BufferMemoryBarrier()
+			.setSrcAccessMask(::vk::AccessFlagBits::eTransferWrite)
+			.setDstAccessMask(::vk::AccessFlagBits::eHostRead)
+			.setSrcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+			.setDstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+			.setBuffer(capture.staging.buffer)
+			.setOffset(0)
+			.setSize(VK_WHOLE_SIZE)
+	};
+	drawCmd.pipelineBarrier(::vk::PipelineStageFlagBits::eTransfer, ::vk::PipelineStageFlagBits::eHost,
+		::vk::DependencyFlags(), nullptr, hostReadBarrier, nullptr, root.vkDynLoader);
+
 	root.transitionImageLayout(drawCmd, swapchainColor,
 		::vk::ImageLayout::eTransferSrcOptimal, ::vk::ImageLayout::ePresentSrcKHR,
 		::vk::PipelineStageFlagBits::eTransfer,
@@ -339,8 +328,7 @@ void ScreenshotReadback::recordCopy(VkRoot& root, ::vk::CommandBuffer drawCmd,
 	_pendingThisSubmit = std::move(capture);
 }
 
-void ScreenshotReadback::markCurrentCaptureSubmitted(uint32_t ringSlot,
-	const WZ_vk::DispatchLoaderDynamic& loader)
+void ScreenshotReadback::markCurrentCaptureSubmitted(uint32_t ringSlot)
 {
 	if (!_pendingThisSubmit.has_value())
 	{
@@ -352,7 +340,7 @@ void ScreenshotReadback::markCurrentCaptureSubmitted(uint32_t ringSlot,
 
 	if (!capture.gpuRecorded)
 	{
-		destroyCaptureResources(capture, loader);
+		destroyCaptureResources(capture);
 		return;
 	}
 
@@ -402,8 +390,7 @@ bool ScreenshotReadback::buildCpuImage(const PendingCapture& capture, const uint
 	return true;
 }
 
-void ScreenshotReadback::completeReadyForRingSlot(::vk::Device dev, uint32_t ringSlot,
-	const WZ_vk::DispatchLoaderDynamic& loader)
+void ScreenshotReadback::completeReadyForRingSlot(uint32_t ringSlot)
 {
 	std::vector<std::pair<std::function<void(std::unique_ptr<iV_Image>)>, std::unique_ptr<iV_Image>>> completed;
 
@@ -416,7 +403,7 @@ void ScreenshotReadback::completeReadyForRingSlot(::vk::Device dev, uint32_t rin
 			continue;
 		}
 
-		void* mapped = capture.staging.map(loader);
+		const void* mapped = capture.staging.map();
 		std::unique_ptr<iV_Image> image;
 		if (mapped && buildCpuImage(capture, static_cast<const uint8_t*>(mapped), image))
 		{
@@ -426,8 +413,11 @@ void ScreenshotReadback::completeReadyForRingSlot(::vk::Device dev, uint32_t rin
 		{
 			debug(LOG_ERROR, "ScreenshotReadback: CPU image build failed for ring slot %u", ringSlot);
 		}
-		capture.staging.unmap(loader);
-		destroyCaptureResources(capture, loader);
+		if (mapped)
+		{
+			capture.staging.unmap();
+		}
+		destroyCaptureResources(capture);
 		it = _submitted.erase(it);
 	}
 
@@ -440,7 +430,7 @@ void ScreenshotReadback::completeReadyForRingSlot(::vk::Device dev, uint32_t rin
 	}
 }
 
-void ScreenshotReadback::cancelPendingSubmit(const WZ_vk::DispatchLoaderDynamic& loader)
+void ScreenshotReadback::cancelPendingSubmit()
 {
 	if (!_pendingThisSubmit.has_value())
 	{
@@ -448,10 +438,10 @@ void ScreenshotReadback::cancelPendingSubmit(const WZ_vk::DispatchLoaderDynamic&
 	}
 	PendingCapture capture = std::move(_pendingThisSubmit.value());
 	_pendingThisSubmit.reset();
-	destroyCaptureResources(capture, loader);
+	destroyCaptureResources(capture);
 }
 
-void ScreenshotReadback::cancelAwaitingRecord(const WZ_vk::DispatchLoaderDynamic& loader)
+void ScreenshotReadback::cancelAwaitingRecord()
 {
 	if (!_awaitingRecord.has_value())
 	{
@@ -459,31 +449,31 @@ void ScreenshotReadback::cancelAwaitingRecord(const WZ_vk::DispatchLoaderDynamic
 	}
 	PendingCapture capture = std::move(_awaitingRecord.value());
 	_awaitingRecord.reset();
-	destroyCaptureResources(capture, loader);
+	destroyCaptureResources(capture);
 }
 
-void ScreenshotReadback::cancelAll(const WZ_vk::DispatchLoaderDynamic& loader)
+void ScreenshotReadback::cancelAll()
 {
-	cancelAwaitingRecord(loader);
+	cancelAwaitingRecord();
 
 	if (_pendingThisSubmit.has_value())
 	{
 		PendingCapture capture = std::move(_pendingThisSubmit.value());
 		_pendingThisSubmit.reset();
-		destroyCaptureResources(capture, loader);
+		destroyCaptureResources(capture);
 	}
 
 	while (!_submitted.empty())
 	{
 		PendingCapture capture = std::move(_submitted.front());
 		_submitted.pop_front();
-		destroyCaptureResources(capture, loader);
+		destroyCaptureResources(capture);
 	}
 }
 
-void ScreenshotReadback::shutdown(const WZ_vk::DispatchLoaderDynamic& loader)
+void ScreenshotReadback::shutdown()
 {
-	cancelAll(loader);
+	cancelAll();
 }
 
 } // namespace gfx_api::vk

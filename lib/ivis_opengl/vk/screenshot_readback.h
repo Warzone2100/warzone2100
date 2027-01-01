@@ -33,7 +33,6 @@
 #if defined(WZ_VULKAN_ENABLED)
 
 #include "vk/vulkan_hpp_include.h"
-#include "vk/wz_vk.h"
 
 #include "pietypes.h"
 
@@ -45,6 +44,8 @@
 #include <vector>
 
 struct VkRoot;
+struct VmaAllocator_T;
+struct VmaAllocation_T;
 
 namespace gfx_api
 {
@@ -57,18 +58,17 @@ namespace vk
 /// Host-visible staging buffer for one capture; freed on completion/cancel/shutdown.
 struct ScreenshotStagingBuffer
 {
-	::vk::Device dev{};
+	VmaAllocator_T* allocator = nullptr;
 	::vk::Buffer buffer{};
-	::vk::DeviceMemory memory{};
+	VmaAllocation_T* allocation = nullptr;
 	::vk::DeviceSize size = 0;
 	::vk::DeviceSize rowPitch = 0;
 
-	bool create(::vk::Device device, const ::vk::PhysicalDeviceMemoryProperties& memprops,
-		uint32_t width, uint32_t height, uint32_t bytesPerPixel,
-		::vk::DeviceSize bufferImageGranularity, const WZ_vk::DispatchLoaderDynamic& vkDynLoader);
-	void destroy(const WZ_vk::DispatchLoaderDynamic& vkDynLoader);
-	void* map(const WZ_vk::DispatchLoaderDynamic& vkDynLoader) const;
-	void unmap(const WZ_vk::DispatchLoaderDynamic& vkDynLoader) const;
+	bool create(VmaAllocator_T* vmaAllocator, uint32_t width, uint32_t height, uint32_t bytesPerPixel,
+		::vk::DeviceSize bufferImageGranularity);
+	void destroy();
+	const void* map() const;
+	void unmap() const;
 };
 
 struct PendingCapture
@@ -90,24 +90,22 @@ public:
 	static constexpr size_t MAX_PENDING = 2;
 
 	bool requestCapture(std::function<void(std::unique_ptr<iV_Image>)> callback,
-		::vk::Device dev, const ::vk::PhysicalDeviceMemoryProperties& memprops,
-		::vk::DeviceSize bufferImageGranularity, ::vk::Extent2D extent, ::vk::Format srcFormat,
-		uint32_t swapchainImageIndex, uint32_t ringSlot, const WZ_vk::DispatchLoaderDynamic& vkDynLoader);
+		VmaAllocator_T* allocator, ::vk::DeviceSize bufferImageGranularity, ::vk::Extent2D extent,
+		::vk::Format srcFormat, uint32_t swapchainImageIndex, uint32_t ringSlot);
 
 	bool hasAwaitingRecord() const { return _awaitingRecord.has_value(); }
 
 	void recordCopy(VkRoot& root, ::vk::CommandBuffer drawCmd, ::gfx_api::abstract_texture* swapchainColor,
 		::vk::Image swapchainImage);
 
-	void markCurrentCaptureSubmitted(uint32_t ringSlot, const WZ_vk::DispatchLoaderDynamic& vkDynLoader);
+	void markCurrentCaptureSubmitted(uint32_t ringSlot);
 
-	void completeReadyForRingSlot(::vk::Device dev, uint32_t ringSlot,
-		const WZ_vk::DispatchLoaderDynamic& vkDynLoader);
+	void completeReadyForRingSlot(uint32_t ringSlot);
 
-	void cancelAwaitingRecord(const WZ_vk::DispatchLoaderDynamic& vkDynLoader);
-	void cancelPendingSubmit(const WZ_vk::DispatchLoaderDynamic& vkDynLoader);
-	void cancelAll(const WZ_vk::DispatchLoaderDynamic& vkDynLoader);
-	void shutdown(const WZ_vk::DispatchLoaderDynamic& vkDynLoader);
+	void cancelAwaitingRecord();
+	void cancelPendingSubmit();
+	void cancelAll();
+	void shutdown();
 
 private:
 	std::optional<PendingCapture> _awaitingRecord;
@@ -118,7 +116,7 @@ private:
 	static bool isSupportedSwapchainFormat(::vk::Format format);
 	static bool buildCpuImage(const PendingCapture& capture, const uint8_t* mappedStaging,
 		std::unique_ptr<iV_Image>& outImage);
-	static void destroyCaptureResources(PendingCapture& capture, const WZ_vk::DispatchLoaderDynamic& vkDynLoader);
+	static void destroyCaptureResources(PendingCapture& capture);
 };
 
 } // namespace gfx_api::vk

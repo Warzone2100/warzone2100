@@ -4910,7 +4910,7 @@ void VkRoot::destroySwapchainAndSwapchainSpecificStuff(bool doDestroySwapchain)
 	submitPendingTransferWork();
 	finalizeActiveRecording();
 	waitForAllIdle();
-	_screenshotReadback.shutdown(vkDynLoader);
+	_screenshotReadback.shutdown();
 	destroyDynamicRenderPasses();
 	flushDeferredFramebufferDeletes();
 
@@ -7923,16 +7923,16 @@ void VkRoot::sealAndSubmitTransferGraphics(ScreenFramePipelineState& state)
 		if (state.submitDrawBuffer)
 		{
 			_screenshotReadback.markCurrentCaptureSubmitted(
-				static_cast<uint32_t>(buffering_mechanism::get_current_frame_num()), vkDynLoader);
+				static_cast<uint32_t>(buffering_mechanism::get_current_frame_num()));
 		}
 		else
 		{
-			_screenshotReadback.cancelPendingSubmit(vkDynLoader);
+			_screenshotReadback.cancelPendingSubmit();
 		}
 	}
 	else
 	{
-		_screenshotReadback.cancelPendingSubmit(vkDynLoader);
+		_screenshotReadback.cancelPendingSubmit();
 	}
 }
 
@@ -7979,7 +7979,7 @@ void VkRoot::sealDrawCommandBufferForPresent()
 	auto& frameResources = buffering_mechanism::get_current_resources();
 	if (!frameResources.drawCmdBufferBegun)
 	{
-		_screenshotReadback.cancelAwaitingRecord(vkDynLoader);
+		_screenshotReadback.cancelAwaitingRecord();
 		return;
 	}
 
@@ -9713,14 +9713,12 @@ bool VkRoot::getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> callb
 
 	return _screenshotReadback.requestCapture(
 		std::move(callback),
-		dev,
-		memprops,
+		allocator,
 		physDeviceProps.limits.bufferImageGranularity,
 		swapchainSize,
 		surfaceFormat.format,
 		currentSwapchainIndex,
-		static_cast<uint32_t>(buffering_mechanism::get_current_frame_num()),
-		vkDynLoader);
+		static_cast<uint32_t>(buffering_mechanism::get_current_frame_num()));
 }
 
 const size_t& VkRoot::current_FrameNum() const
