@@ -35,6 +35,7 @@
 #include "vk/vulkan_hpp_include.h"
 
 #include "pietypes.h"
+#include "screen.h"
 
 #include <cstdint>
 #include <deque>
@@ -62,10 +63,8 @@ struct ScreenshotStagingBuffer
 	::vk::Buffer buffer{};
 	VmaAllocation_T* allocation = nullptr;
 	::vk::DeviceSize size = 0;
-	::vk::DeviceSize rowPitch = 0;
 
-	bool create(VmaAllocator_T* vmaAllocator, uint32_t width, uint32_t height, uint32_t bytesPerPixel,
-		::vk::DeviceSize bufferImageGranularity);
+	bool create(VmaAllocator_T* vmaAllocator, uint32_t width, uint32_t height, uint32_t bytesPerPixel);
 	void destroy();
 	const void* map() const;
 	void unmap() const;
@@ -80,7 +79,7 @@ struct PendingCapture
 	uint32_t ringSlot = 0;
 	bool gpuRecorded = false;
 	bool gpuSubmitted = false;
-	std::function<void(std::unique_ptr<iV_Image>)> callback;
+	std::function<void(std::unique_ptr<CapturedFrame>)> callback;
 };
 
 /// Queues swapchain captures, records GPU copy on the draw command buffer, completes on ring-slot fence.
@@ -89,9 +88,9 @@ class ScreenshotReadback
 public:
 	static constexpr size_t MAX_PENDING = 2;
 
-	bool requestCapture(std::function<void(std::unique_ptr<iV_Image>)> callback,
-		VmaAllocator_T* allocator, ::vk::DeviceSize bufferImageGranularity, ::vk::Extent2D extent,
-		::vk::Format srcFormat, uint32_t swapchainImageIndex, uint32_t ringSlot);
+	bool requestCapture(std::function<void(std::unique_ptr<CapturedFrame>)> callback,
+		VmaAllocator_T* allocator, ::vk::Extent2D extent, ::vk::Format srcFormat,
+		uint32_t swapchainImageIndex, uint32_t ringSlot);
 
 	bool hasAwaitingRecord() const { return _awaitingRecord.has_value(); }
 
@@ -114,9 +113,7 @@ private:
 
 	size_t totalPendingCount() const;
 	static bool isSupportedSwapchainFormat(::vk::Format format);
-	static bool buildCpuImage(const PendingCapture& capture, const uint8_t* mappedStaging,
-		std::unique_ptr<iV_Image>& outImage);
-	static void destroyCaptureResources(PendingCapture& capture);
+	static void cancelCapture(PendingCapture capture);
 };
 
 } // namespace gfx_api::vk

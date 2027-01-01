@@ -62,9 +62,15 @@ static void writeInto(const std::string &folderPath)
 }
 
 /// The middle of the frame at the preview's shape, scaled to the preview's size, encoded
-static std::vector<unsigned char> encodePreview(const iV_Image &frame)
+static std::vector<unsigned char> encodePreview(CapturedFrame &captured)
 {
 	std::vector<unsigned char> png;
+	const std::unique_ptr<iV_Image> image = captured.toImage();
+	if (!image)
+	{
+		return png;
+	}
+	const iV_Image &frame = *image;
 	unsigned width = frame.width() * CROP_PERCENT / 100;
 	unsigned height = width * PREVIEW_HEIGHT / PREVIEW_WIDTH;
 	if (height > frame.height() * CROP_PERCENT / 100)
@@ -110,20 +116,20 @@ void savePreviewCaptureGame()
 	capturing = true;
 	encoded.clear();
 	waitingFolder.clear();
-	screenCaptureNextFrame([asked](std::unique_ptr<iV_Image> frame) {
+	screenCaptureNextFrame([asked](std::unique_ptr<CapturedFrame> frame) {
 		if (asked != generation)
 		{
 			return;
 		}
-		if (!frame || frame->width() == 0 || frame->height() == 0)
+		if (!frame)
 		{
 			capturing = false;
 			waitingFolder.clear();
 			return;
 		}
-		std::shared_ptr<iV_Image> image(std::move(frame));
-		std::thread([asked, image]() {
-			auto png = std::make_shared<std::vector<unsigned char>>(encodePreview(*image));
+		std::shared_ptr<CapturedFrame> captured(std::move(frame));
+		std::thread([asked, captured]() {
+			auto png = std::make_shared<std::vector<unsigned char>>(encodePreview(*captured));
 			wzAsyncExecOnMainThread([asked, png]() {
 				if (asked != generation)
 				{
@@ -177,14 +183,14 @@ SavePreviewWriter savePreviewCaptureForSave()
 			gamestate::savegame::writeSavegamePreviewImage(folderPath, PREVIEW_FILE, shot->png);
 		}
 	};
-	screenCaptureNextFrame([shot](std::unique_ptr<iV_Image> frame) {
-		if (!frame || frame->width() == 0 || frame->height() == 0)
+	screenCaptureNextFrame([shot](std::unique_ptr<CapturedFrame> frame) {
+		if (!frame)
 		{
 			return;
 		}
-		std::shared_ptr<iV_Image> image(std::move(frame));
-		std::thread([shot, image]() {
-			auto png = std::make_shared<std::vector<unsigned char>>(encodePreview(*image));
+		std::shared_ptr<CapturedFrame> captured(std::move(frame));
+		std::thread([shot, captured]() {
+			auto png = std::make_shared<std::vector<unsigned char>>(encodePreview(*captured));
 			wzAsyncExecOnMainThread([shot, png]() {
 				shot->ready = true;
 				shot->png = std::move(*png);

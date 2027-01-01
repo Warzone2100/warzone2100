@@ -3960,7 +3960,25 @@ gfx_api::BackendInfoForDisplay gl_context::getBackendInfoForDisplay()
 
 static const unsigned int channelsPerPixel = 3;
 
-bool gl_context::getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> callback)
+namespace
+{
+
+class GLCapturedFrame final : public CapturedFrame
+{
+public:
+	explicit GLCapturedFrame(std::unique_ptr<iV_Image> image)
+	: image(std::move(image))
+	{ }
+
+	std::unique_ptr<iV_Image> toImage() override { return std::move(image); }
+
+private:
+	std::unique_ptr<iV_Image> image;
+};
+
+} // anonymous namespace
+
+bool gl_context::getScreenshot(std::function<void (std::unique_ptr<CapturedFrame>)> callback)
 {
 	ASSERT_OR_RETURN(false, callback.operator bool(), "Must provide a valid callback");
 
@@ -3991,7 +4009,7 @@ bool gl_context::getScreenshot(std::function<void (std::unique_ptr<iV_Image>)> c
 		ASSERT_OR_RETURN(false, image->convert_channels({0, 1, 2}), "Failed to convert the screenshot to RGB");
 	}
 
-	callback(std::move(image));
+	callback(std::make_unique<GLCapturedFrame>(std::move(image)));
 
 	return true;
 }

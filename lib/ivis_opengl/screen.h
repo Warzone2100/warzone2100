@@ -59,13 +59,23 @@ void screen_Upload(iV_Image&& newBackdropImage);
 void screen_Display();
 
 /* screendump */
+/// A frame read back from the screen. Owns its pixels, so it can be used on any thread.
+class CapturedFrame
+{
+public:
+	virtual ~CapturedFrame() = default;
+
+	/// Converts to RGB (rows are bottom up), or returns null on failure. Can only be called once.
+	virtual std::unique_ptr<iV_Image> toImage() = 0;
+};
+
 void screenDumpToDisk(const char *path, const char *level);
 /// Save a screenshot of the next frame to the given file (in the write directory), replacing it
 void screenDumpToFile(const char *filename);
 /// Read the next frame back once it's drawn and hand it to the callback on the main thread, maybe a few frames later.
-/// The callback gets null, or isn't called, if the frame can't be read. A screenshot to disk asked for the same frame
-/// waits for the one after.
-void screenCaptureNextFrame(const std::function<void (std::unique_ptr<iV_Image>)> &callback);
+/// The callback gets null if the frame can't be read.
+/// A screenshot to disk asked for the same frame waits for the one after.
+void screenCaptureNextFrame(const std::function<void (std::unique_ptr<CapturedFrame>)> &callback);
 
 extern bool wz_texture_compression;
 extern bool uses_gfx_debug;

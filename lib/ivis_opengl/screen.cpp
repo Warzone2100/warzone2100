@@ -70,7 +70,7 @@ static bool		bBackDrop = false;
 static char		screendump_filename[PATH_MAX];
 static bool		screendump_required = false;
 static bool		screendump_quiet = false;
-static std::function<void (std::unique_ptr<iV_Image>)> screencapture_callback;
+static std::function<void (std::unique_ptr<CapturedFrame>)> screencapture_callback;
 
 static GFX *backdropGfx = nullptr;
 static bool backdropIsMapPreview = false;
@@ -499,24 +499,15 @@ void screen_disableMapPreview()
 
 class ScreenshotSaveRequest {
 public:
-	typedef std::function<void (const ScreenshotSaveRequest&)> onDeleteFunc;
-
 	WzString fileName;
 	bool quiet;
-	std::unique_ptr<iV_Image> image;
-	onDeleteFunc onDelete;
+	std::unique_ptr<CapturedFrame> frame;
 
-	ScreenshotSaveRequest(const WzString & fileName, bool quiet, std::unique_ptr<iV_Image>&& image, const onDeleteFunc & onDelete)
+	ScreenshotSaveRequest(const WzString & fileName, bool quiet, std::unique_ptr<CapturedFrame>&& frame)
 	: fileName(fileName)
 	, quiet(quiet)
-	, image(std::move(image))
-	, onDelete(onDelete)
+	, frame(std::move(frame))
 	{ }
-
-	~ScreenshotSaveRequest()
-	{
-		onDelete(*this);
-	}
 };
 
 /** This runs in a separate thread */
@@ -525,7 +516,17 @@ static int saveScreenshotThreadFunc(void * saveRequest)
 	assert(saveRequest != nullptr);
 	ScreenshotSaveRequest * pSaveRequest = static_cast<ScreenshotSaveRequest *>(saveRequest);
 
-	IMGSaveError pngerror = iV_saveImage_PNG(pSaveRequest->fileName.toUtf8().c_str(), pSaveRequest->image.get());
+	const std::unique_ptr<iV_Image> image = pSaveRequest->frame->toImage();
+
+	IMGSaveError pngerror;
+	if (image)
+	{
+		pngerror = iV_saveImage_PNG(pSaveRequest->fileName.toUtf8().c_str(), image.get());
+	}
+	else
+	{
+		pngerror.text = "Failed to convert the screenshot";
+	}
 
 //	//iV_saveImage_JPEG is *NOT* thread-safe, and cannot be safely called from another thread
 //	iV_saveImage_JPEG(fileName, &image);
@@ -594,33 +595,21 @@ void screenDoDumpToDiskIfRequired()
 	const bool quiet = screendump_quiet;
 	screendump_quiet = false;
 
-	bool bSentRequest = gfx_api::context::get().getScreenshot([=](std::unique_ptr<iV_Image> image)
+	bool bSentRequest = gfx_api::context::get().getScreenshot([=](std::unique_ptr<CapturedFrame> frame)
 	{
-		if (!image)
+		if (!frame)
 		{
 			debug(LOG_3D, "Failed to get screenshot %s", fileName.toUtf8().c_str());
 			return;
 		}
 
-		// Dispatch encoding and saving screenshot to a background thread (since this is fairly costly)
+		// Dispatch converting, encoding and saving screenshot to a background thread (since this is fairly costly)
 		if (!quiet)
 		{
 			snprintf(ConsoleString, sizeof(ConsoleString), "Saving screenshot %s ...", fileName.toUtf8().c_str());
 			addConsoleMessage(ConsoleString, LEFT_JUSTIFY, INFO_MESSAGE);
 		}
-		ScreenshotSaveRequest * pSaveRequest =
-			new ScreenshotSaveRequest(
-				fileName,
-				quiet,
-				std::move(image),
-				[](const ScreenshotSaveRequest& request)
-				{
-					if (request.image)
-					{
-						request.image->clear();
-					}
-				}
-			);
+		ScreenshotSaveRequest * pSaveRequest = new ScreenshotSaveRequest(fileName, quiet, std::move(frame));
 		{
 			std::lock_guard<std::mutex> lock(screenshotSavesMutex);
 			++screenshotSavesRunning;
@@ -679,7 +668,7 @@ void screenDumpToFile(const char *filename)
 	screendump_quiet = true;
 }
 
-void screenCaptureNextFrame(const std::function<void (std::unique_ptr<iV_Image>)> &callback)
+void screenCaptureNextFrame(const std::function<void (std::unique_ptr<CapturedFrame>)> &callback)
 {
 	if (screencapture_callback)
 	{
