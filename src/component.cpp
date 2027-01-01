@@ -567,7 +567,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 
 	glm::mat4 modifiedModelMatrix = modelMatrix2;
 
-	if (psDroid->timeLastHit - graphicsTime < ELEC_DAMAGE_DURATION && psDroid->lastHitWeapon == WSC_ELECTRONIC && !gamePaused())
+	if (graphicsTime - psDroid->timeLastHit < ELEC_DAMAGE_DURATION && psDroid->lastHitWeapon == WSC_ELECTRONIC && !gamePaused())
 	{
 		colour = getPlayerColour(rand() % MAX_PLAYERS);
 	}
@@ -1075,7 +1075,7 @@ void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const g
 
 	glm::mat4 modelMatrix = droidDisplayModelMatrix(psDroid, st);
 
-	if (psDroid->timeLastHit - graphicsTime < ELEC_DAMAGE_DURATION && psDroid->lastHitWeapon == WSC_ELECTRONIC)
+	if (graphicsTime - psDroid->timeLastHit < ELEC_DAMAGE_DURATION && psDroid->lastHitWeapon == WSC_ELECTRONIC)
 	{
 		modelMatrix *= objectShimmy((BASE_OBJECT *) psDroid);
 	}
