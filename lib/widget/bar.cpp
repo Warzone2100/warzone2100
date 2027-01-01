@@ -71,7 +71,7 @@ W_BARGRAPH::W_BARGRAPH(W_BARINIT const *init)
 # pragma GCC diagnostic push
 # pragma GCC diagnostic ignored "-Wlogical-op" // Older GCC (at least GCC 5.4) triggers a warning on this
 #endif
-	ASSERT(init->orientation >= WBAR_LEFT || init->orientation <= WBAR_BOTTOM, "Unknown orientation");
+	ASSERT(init->orientation >= WBAR_LEFT && init->orientation <= WBAR_BOTTOM, "Unknown orientation");
 #if defined(__GNUC__) && !defined(__INTEL_COMPILER) && !defined(__clang__) && (__GNUC__ < 7)
 # pragma GCC diagnostic pop
 #endif
