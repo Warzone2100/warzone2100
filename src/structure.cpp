@@ -690,18 +690,18 @@ bool loadStructureStats(WzConfig &ini)
 
 		// set baseWidth
 		psStats->baseWidth = ini.value("width", 0).toUInt();
-		if (psStats->baseWidth > 100)
+		if (psStats->baseWidth < 1 || psStats->baseWidth > 100)
 		{
 			ASSERT(false, "Invalid width '%d' for structure '%s'", psStats->baseWidth, getID(psStats));
-			psStats->baseWidth = 100;
+			psStats->baseWidth = clip<UDWORD>(psStats->baseWidth, 1, 100);
 		}
 
 		// set baseBreadth
 		psStats->baseBreadth = ini.value("breadth", 0).toUInt();
-		if (psStats->baseBreadth >= 100)
+		if (psStats->baseBreadth < 1 || psStats->baseBreadth >= 100)
 		{
 			ASSERT(false, "Invalid breadth '%d' for structure '%s'", psStats->baseBreadth, getID(psStats));
-			psStats->baseBreadth = 99;
+			psStats->baseBreadth = clip<UDWORD>(psStats->baseBreadth, 1, 99);
 		}
 
 		psStats->height = ini.value("height").toUInt();
