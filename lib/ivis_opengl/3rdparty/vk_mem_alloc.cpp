@@ -66,48 +66,6 @@
 #define VMA_ASSERT(expr) ASSERT(expr, "VMA_ASSERT failed")
 #include <cstdio>
 
-// The VMA_NULLABLE macro is defined to be _Nullable when compiling with Clang.
-// see: https://clang.llvm.org/docs/AttributeReference.html#nullable
-#ifndef VMA_NULLABLE
-	#ifdef __clang__
-		#define VMA_NULLABLE _Nullable
-	#else
-		#define VMA_NULLABLE
-	#endif
-#endif
-
-// WZ Patch for C++14 compilation
-#if (__cplusplus >= 201402L && __cplusplus < 201703L)
-# if defined(__ANDROID_API__) && (__ANDROID_API__ < 16)
-	// do not do anything - is handled by vk_mem_alloc
-# elif defined(__APPLE__) || defined(__ANDROID__)
-	// do not do anything - is handled by vk_mem_alloc
-# elif defined(__linux__) || defined(__FreeBSD__) || defined(__DragonFly__) || defined(__OpenBSD__) || defined(__NetBSD__)
-	// On C++14, implement for Linux + BSDs (until we can require C++17)
-	// Reference: https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/issues/332
-	#include <cstdlib>
-	static void* wz_vma_aligned_alloc(size_t alignment, size_t size)
-	{
-		// alignment must be >= sizeof(void*)
-		if(alignment < sizeof(void*))
-		{
-			alignment = sizeof(void*);
-		}
-
-		void *pointer;
-		if(posix_memalign(&pointer, alignment, size) == 0)
-			return pointer;
-		return nullptr;
-	}
-	static void wz_vma_aligned_free(void* VMA_NULLABLE ptr)
-	{
-		free(ptr);
-	}
-#  define VMA_SYSTEM_ALIGNED_MALLOC(size, alignment)	wz_vma_aligned_alloc((alignment), (size))
-#  define VMA_SYSTEM_ALIGNED_FREE(ptr)					wz_vma_aligned_free(ptr)
-# endif
-#endif
-
 #include "vk_mem_alloc.h"
 
 #if defined(__clang__)
