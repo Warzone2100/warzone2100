@@ -5213,6 +5213,7 @@ static bool writeGameFile(const char *fileName, SDWORD saveType)
 	for (i = 0; i < MAX_PLAYERS; ++i)
 	{
 		saveGame.power[i].currentPower = getPower(i);
+		saveGame.power[i].extractedPower = 0;
 	}
 	saveGame.power[0].extractedPower = radarPermitted; // hideous hack, don't want to break savegames now...
 	saveGame.power[1].extractedPower = allowDesign; // hideous hack, don't want to break savegames now...
