@@ -1287,7 +1287,7 @@ static bool updateDestruction(EFFECT *psEffect, LightingData& lightData)
 			break;
 		case 14:
 			/* Add sound effect, but only if we're less than 3/4 of the way thru' destruction */
-			if (graphicsTime < (psEffect->birthTime + psEffect->lifeSpan) * 3 / 4)
+			if (graphicsTime - psEffect->birthTime < psEffect->lifeSpan * 3u / 4u)
 			{
 				iX = static_cast<SDWORD>(psEffect->position.x);
 				iY = static_cast<SDWORD>(psEffect->position.z);
