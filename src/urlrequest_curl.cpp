@@ -1499,6 +1499,7 @@ static int urlRequestThreadFunc(void *)
 			{
 				if (it->first->requestHandle->cancelFlag) // must be checked while holding the urlRequestMutex
 				{
+					it->first->requestFailedToFinish(URLRequestFailureType::CANCELLED);
 					delete it->first;
 					it = delayedTransfers.erase(it);
 					continue;
