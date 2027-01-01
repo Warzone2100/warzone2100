@@ -42,15 +42,17 @@ JPEGResult iV_loadImage_JPEG(std::vector<unsigned char>&& memoryBuffer, iV_Image
 	tjhandle decompressor = tjInitDecompress();
 
 	// Get image info
-	int width, height, subsamp;
+	int width = 0, height = 0, subsamp = 0;	// a failure may leave these unchanged
 	tjDecompressHeader2(decompressor, memoryBuffer.data(), static_cast<unsigned long>(memoryBuffer.size()), &width, &height, &subsamp);
 
 	if (width <= 0 || height <= 0)
 	{
+		tjDestroy(decompressor);
 		return JPEGResult("Invalid width and/or height");
 	}
 	if ((static_cast<uint32_t>(width) > WZ_JPEG_MAX_IMAGE_DIMENSIONS) || (static_cast<uint32_t>(height) > WZ_JPEG_MAX_IMAGE_DIMENSIONS))
 	{
+		tjDestroy(decompressor);
 		return JPEGResult("Too big width and/or height");
 	}
 
