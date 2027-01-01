@@ -367,7 +367,7 @@ void calcDroidIllumination(DROID *psDroid)
 		           mapTile(gameWorld.map, tileX - 1, tileY)->illumination +	 //		 *
 		           mapTile(gameWorld.map, tileX, tileY - 1)->illumination +	 //		***		pattern
 		           mapTile(gameWorld.map, tileX + 1, tileY)->illumination +	 //		 *
-		           mapTile(gameWorld.map, tileX + 1, tileY + 1)->illumination;	 //
+		           mapTile(gameWorld.map, tileX, tileY + 1)->illumination;	 //
 		lightVal /= 5;
 		lightVal += MIN_DROID_LIGHT_LEVEL;
 	}
