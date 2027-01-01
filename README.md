@@ -84,8 +84,8 @@ How to get the latest Ubuntu development builds:
 2. Select the latest workflow run in the table / list.
    This should display a list of **Artifacts** from the run.
 3. Download the appropriate `warzone2100_ubuntu<version>_amd64_deb` artifact.
-   - If you are running Ubuntu 22.04: `warzone2100_ubuntu22.04_amd64_deb`
    - If you are running Ubuntu 24.04: `warzone2100_ubuntu24.04_amd64_deb`
+   - If you are running Ubuntu 26.04: `warzone2100_ubuntu26.04_amd64_deb`
 > Note: A free GitHub account is currently required to download the artifacts.
 4. Extract the contents of the downloaded .zip (`warzone2100_ubuntu<version>_amd64.deb`) to your Desktop.
 5. Execute the following commands in Terminal:
