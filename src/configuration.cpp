@@ -320,7 +320,7 @@ bool loadConfig()
 		return iniSectionGetInteger(iniGeneral, key, defaultValue);
 	};
 
-	auto iniGetFloat = [&iniGeneral](const std::string& key, optional<int> defaultValue) -> optional<int> {
+	auto iniGetFloat = [&iniGeneral](const std::string& key, optional<float> defaultValue) -> optional<float> {
 		return iniSectionGetFloat(iniGeneral, key, defaultValue);
 	};
 
