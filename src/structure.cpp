@@ -4277,13 +4277,13 @@ std::vector<STRUCTURE_STATS *> fillStructureList(const WorldObjectState& objStat
 	ASSERT_OR_RETURN(structureList, _selectedPlayer < MAX_PLAYERS, "_selectedPlayer = %" PRIu32 "", _selectedPlayer);
 
 	// counters for current nb of buildings, max buildings, current nb modules
-	int8_t researchLabCurrMax[] 	= {0, 0};
-	int8_t factoriesCurrMax[] 		= {0, 0};
-	int8_t vtolFactoriesCurrMax[] 	= {0, 0};
-	int8_t powerGenCurrMax[]		= {0, 0};
-	int8_t factoryModules 			= 0;
-	int8_t powerGenModules			= 0;
-	int8_t researchModules			= 0;
+	int researchLabCurrMax[] 	= {0, 0};
+	int factoriesCurrMax[] 		= {0, 0};
+	int vtolFactoriesCurrMax[] 	= {0, 0};
+	int powerGenCurrMax[]		= {0, 0};
+	int factoryModules 			= 0;
+	int powerGenModules			= 0;
+	int researchModules			= 0;
 
 	//if currently on a mission can't build factory/research/power/derricks
 	if (!missionIsOffworld())
@@ -4315,7 +4315,7 @@ std::vector<STRUCTURE_STATS *> fillStructureList(const WorldObjectState& objStat
 	{
 		if (apStructTypeLists[_selectedPlayer][inc] == AVAILABLE || (includeRedundantDesigns && apStructTypeLists[_selectedPlayer][inc] == REDUNDANT))
 		{
-			int8_t *counter;
+			int *counter;
 			if (asStructureStats[inc].type == REF_RESEARCH)
 			{
 				counter = researchLabCurrMax;
@@ -4337,7 +4337,7 @@ std::vector<STRUCTURE_STATS *> fillStructureList(const WorldObjectState& objStat
 				continue;
 			}
 			counter[0] = asStructureStats[inc].curCount[_selectedPlayer];
-			counter[1] = asStructureStats[inc].upgrade[_selectedPlayer].limit;
+			counter[1] = static_cast<int>(std::min<unsigned>(asStructureStats[inc].upgrade[_selectedPlayer].limit, INT16_MAX));  // could be LOTS_OF
 
 		}
 	}
