@@ -307,6 +307,10 @@ if (WZ_ENABLE_BASIS_UNIVERSAL AND NOT WZ_CI_DISABLE_BASIS_COMPRESS_TEXTURES)
 
 	set(BASIS_UNIVERSAL_CLI "${BASIS_UNIVERSAL_CLI}" PARENT_SCOPE)
 
+	# Check that basisu generates the same output as on other platforms and compilers (not built by default)
+	add_custom_target(basisu_test_determinism COMMAND "${BASIS_UNIVERSAL_CLI}" -test_determinism VERBATIM)
+	set_property(TARGET basisu_test_determinism PROPERTY FOLDER "3rdparty")
+
 endif()
 
 if (WZ_ENABLE_BASIS_UNIVERSAL)
