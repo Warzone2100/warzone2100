@@ -192,7 +192,7 @@ void TabSelectionWidget::doLayoutAll()
 		if (haveScroll_ || tabs() <= tabsAtOnce_)
 		{
 			scrollSpace = scrollSpace_;
-			tabsAtOnce = tabsAtOnce_;
+			tabsAtOnce = std::max(tabsAtOnce_, 1);
 			tabStyle = styles[n];
 			break;
 		}
