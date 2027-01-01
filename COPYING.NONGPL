@@ -256,7 +256,7 @@ lib/ivis_opengl/3rdparty/ska_sort.hpp
 lib/ivis_opengl/3rdparty/stb_image_resize.h
 	- MIT License, Copyright (c) 2017 Sean Barrett (http://github.com/nothings/stb)
 lib/ivis_opengl/3rdparty/vk_mem_alloc.h
-	- MIT License, Copyright (c) 2017-2020 Advanced Micro Devices, Inc. (https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator)
+	- MIT License, Copyright (c) 2017-2026 Advanced Micro Devices, Inc. (https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator)
 lib/ivis_opengl/3rdparty/vkh_*.*
 	- MIT License, Copyright (c) 2019-2020 past-due (https://github.com/past-due/vulkan-helpers)
 lib/netplay/3rdparty/miniupnp/*

@@ -6271,8 +6271,9 @@ bool VkRoot::createAllocator()
 	vulkanFunctions.vkBindBufferMemory2KHR = vkDynLoader.vkBindBufferMemory2KHR;
 	vulkanFunctions.vkBindImageMemory2KHR = vkDynLoader.vkBindImageMemory2KHR;
 #endif
-#if VMA_MEMORY_BUDGET || VMA_VULKAN_VERSION >= 1001000
+#if VMA_GET_PHYSICAL_DEVICE_PROPERTIES2
 	vulkanFunctions.vkGetPhysicalDeviceMemoryProperties2KHR = vkDynLoader.vkGetPhysicalDeviceMemoryProperties2KHR;
+	vulkanFunctions.vkGetPhysicalDeviceProperties2KHR = vkDynLoader.vkGetPhysicalDeviceProperties2KHR;
 #endif
 
 // Vulkan 1.1
@@ -6290,6 +6291,7 @@ bool VkRoot::createAllocator()
 	if(allocatorInfo.vulkanApiVersion >= VK_MAKE_VERSION(1, 1, 0))
 	{
 		vulkanFunctions.vkGetPhysicalDeviceMemoryProperties2KHR = vkDynLoader.vkGetPhysicalDeviceMemoryProperties2;
+		vulkanFunctions.vkGetPhysicalDeviceProperties2KHR = vkDynLoader.vkGetPhysicalDeviceProperties2;
 	}
 #endif
 
