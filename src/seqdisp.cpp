@@ -927,6 +927,7 @@ bool seq_StopFullScreenVideo()
 	}
 
 	onDemandVideoProvider.cancelDownloadRequest(currVideoName);
+	onDemandVideoProvider.cancelDownloadRequest(currFetchName);	// differs for a translated video
 
 	seq_Shutdown();
 
