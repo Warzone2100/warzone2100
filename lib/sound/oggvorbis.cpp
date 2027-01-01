@@ -230,7 +230,7 @@ optional<size_t> WZVorbisDecoder::decode(uint8_t* buffer, size_t bufferSize)
 	if (m_total_time == OV_EINVAL)
 	{
 		debug(LOG_ERROR, "--sampleCount was OV_EINVAL. The requested bitstream did not exist or the bitstream is nonseekable");
-		return -1;
+		return nullopt;
 	}
 
 	do
