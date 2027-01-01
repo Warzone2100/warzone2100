@@ -236,6 +236,21 @@ if (WZ_ENABLE_BASIS_UNIVERSAL AND NOT WZ_CI_DISABLE_BASIS_COMPRESS_TEXTURES)
 	endif()
 	find_program(BASIS_UNIVERSAL_CLI NAMES basisu PATH_SUFFIXES "tools/basisu" NO_CACHE)
 	set(CMAKE_PROGRAM_PATH "${_ORIGINAL_CMAKE_PROGRAM_PATH}")
+
+	# Older versions don't support all the options that WZ_BASIS_ENCODE_TEXTURES passes
+	set(BASISU_MINIMUM_VERSION "3.0")
+	if(BASIS_UNIVERSAL_CLI)
+	  execute_process(
+		  COMMAND "${BASIS_UNIVERSAL_CLI}" -version
+		  OUTPUT_VARIABLE _preinstalled_basisu_version
+		  ERROR_QUIET
+	  )
+	  if(NOT _preinstalled_basisu_version MATCHES "v([0-9]+\\.[0-9]+)" OR CMAKE_MATCH_1 VERSION_LESS BASISU_MINIMUM_VERSION)
+		message(STATUS "Ignoring pre-installed basisu tool (requires ${BASISU_MINIMUM_VERSION}+): ${BASIS_UNIVERSAL_CLI}")
+		unset(BASIS_UNIVERSAL_CLI)
+	  endif()
+	endif()
+
 	if(NOT BASIS_UNIVERSAL_CLI)
 	  message(STATUS "Pre-installed basisu tool not found - attempting to build for host system")
 
@@ -285,6 +300,9 @@ if (WZ_ENABLE_BASIS_UNIVERSAL AND NOT WZ_CI_DISABLE_BASIS_COMPRESS_TEXTURES)
 	if(_basisu_result AND NOT _basisu_result EQUAL 0)
 		message(FATAL_ERROR "basisu does not seem to be executable on this host?: ${BASIS_UNIVERSAL_CLI} (exit code: ${_basisu_result})")
 	endif()
+	if(NOT BASISU_VERSION MATCHES "v([0-9]+\\.[0-9]+)" OR CMAKE_MATCH_1 VERSION_LESS BASISU_MINIMUM_VERSION)
+		message(FATAL_ERROR "basisu ${BASISU_MINIMUM_VERSION}+ is required: ${BASIS_UNIVERSAL_CLI} ${BASISU_VERSION}")
+	endif()
 	message(STATUS "Found basisu: ${BASIS_UNIVERSAL_CLI} ${BASISU_VERSION}")
 
 	set(BASIS_UNIVERSAL_CLI "${BASIS_UNIVERSAL_CLI}" PARENT_SCOPE)
@@ -304,6 +322,9 @@ if (WZ_ENABLE_BASIS_UNIVERSAL)
 
 		# -fno-strict-aliasing		(GCC, Clang)
 		check_compiler_flags_output("-Werror -fno-strict-aliasing -Wno-error=cpp" COMPILER_TYPE CXX   OUTPUT_FLAGS "-fno-strict-aliasing" OUTPUT_VARIABLE _supported_basistranscoder_cxx_compiler_flags APPEND)
+
+		# -ffp-contract=off			(GCC, Clang)
+		check_compiler_flags_output("-Werror -ffp-contract=off -Wno-error=cpp" COMPILER_TYPE CXX   OUTPUT_FLAGS "-ffp-contract=off" OUTPUT_VARIABLE _supported_basistranscoder_cxx_compiler_flags APPEND)
 
 		# -Wcast-align				(GCC 3.4+, Clang 3.2+)
 		check_compiler_flags_output("-Werror -Wno-cast-align -Wno-error=cpp" COMPILER_TYPE CXX   OUTPUT_FLAGS "-Wno-cast-align" OUTPUT_VARIABLE _supported_basistranscoder_cxx_compiler_flags APPEND)
@@ -370,7 +391,9 @@ if (WZ_ENABLE_BASIS_UNIVERSAL)
 	endif()
 
 	# Disable certain transcoder formats
-	target_compile_definitions(basis_transcoder PRIVATE "-DBASISD_SUPPORT_ATC=0" "-DBASISD_SUPPORT_PVRTC1=0" "-DBASISD_SUPPORT_PVRTC2=0")
+	target_compile_definitions(basis_transcoder PRIVATE "-DBASISD_SUPPORT_ATC=0" "-DBASISD_SUPPORT_PVRTC1=0" "-DBASISD_SUPPORT_PVRTC2=0" "-DBASISD_SUPPORT_FXT1=0")
+	# Disable the codecs that aren't used (PUBLIC because basisu_transcoder.h also checks these)
+	target_compile_definitions(basis_transcoder PUBLIC "-DBASISD_SUPPORT_XUASTC=0" "-DBASISD_SUPPORT_UASTC_HDR=0")
 
 endif(WZ_ENABLE_BASIS_UNIVERSAL)
 
