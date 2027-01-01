@@ -19,6 +19,7 @@ in vec2 texCoords;
 
 out vec4 FragColor;
 
+#include "srgb.glsl"
 #include "smoke_common.glsl"
 #include "smoke_resolve_common.glsl"
 

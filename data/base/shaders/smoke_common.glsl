@@ -1,5 +1,5 @@
 // How smoke and haze look, shared by the atmosphere passes
-// NOTE: Include the uniform block (smoke_frame.glsl) first
+// NOTE: Include srgb.glsl and the uniform block (smoke_frame.glsl) first
 
 // Leaves room to add up thicknesses above 1 in 8 bit targets
 const float SMOKE_TARGET_SCALE = 0.25;
@@ -66,7 +66,12 @@ vec3 smokeFog(vec3 rgb, float viewDistance)
 	{
 		return rgb;
 	}
-	return mix(rgb, fogColor.rgb, clamp((viewDistance - fogRange.x) / max(fogRange.y - fogRange.x, 1e-6), 0.0, 1.0));
+	float amount = clamp((viewDistance - fogRange.x) / max(fogRange.y - fogRange.x, 1e-6), 0.0, 1.0);
+	if (cameraUp.w > 0.5)
+	{
+		return wzSrgbToLinear(mix(wzLinearToSrgb(rgb), wzLinearToSrgb(fogColor.rgb), amount));
+	}
+	return mix(rgb, fogColor.rgb, amount);
 }
 
 // Share of the light from `depth` that passes through the smoke slices in front of it

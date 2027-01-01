@@ -18,6 +18,7 @@ layout(location = 0) in vec2 texCoords;
 
 layout(location = 0) out vec4 FragColor;
 
+#include "srgb.glsl"
 #include "../smoke_common.glsl"
 #include "../smoke_resolve_common.glsl"
 

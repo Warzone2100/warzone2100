@@ -18,6 +18,7 @@ out vec4 FragColor;
 
 #define SMOKE_SLICES
 #include "view_position.glsl"
+#include "srgb.glsl"
 #include "smoke_common.glsl"
 #include "smoke_puff_common.glsl"
 

@@ -833,7 +833,8 @@ static void fillFrameConstants(const InGame3DFrameContext& frame, float shown)
 	s_constants.sunLight = pie_GetSceneLighting0(LIGHT_DIFFUSE) * 0.7f;
 	s_constants.trailAlbedo = glm::vec4(sceneColor(TRAIL_ALBEDO), 1.f);
 	s_constants.fogColor = glm::vec4(glm::vec3(pie_SceneColourToVec4(pie_GetFogColour())), pie_GetFogEnabled() ? 1.f : 0.f);
-	s_constants.fogRange = glm::vec4(renderState.fogBegin, renderState.fogEnd, gfx_api::context::get().isYAxisInverted() ? -1.f : 1.f, 0.f);
+	const glm::vec2 fogRange = glm::vec2(renderState.fogBegin, renderState.fogEnd) / s_constants.cameraPos.w;
+	s_constants.fogRange = glm::vec4(fogRange, gfx_api::context::get().isYAxisInverted() ? -1.f : 1.f, 0.f);
 	s_constants.depthParams = glm::vec4(frame.perspectiveMatrix[2][2], frame.perspectiveMatrix[3][2], 1.f, 1.f);
 	const atmosphere::WindTexture wind = atmosphere::windTexture();
 	s_constants.windWindow = wind.window;

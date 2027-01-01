@@ -15,6 +15,7 @@ layout(location = 1) in vec3 litColor;
 layout(location = 0) out vec4 FragColor;
 
 #define SMOKE_TINT
+#include "srgb.glsl"
 #include "../smoke_common.glsl"
 #include "../smoke_puff_common.glsl"
 

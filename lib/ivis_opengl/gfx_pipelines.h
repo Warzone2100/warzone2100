@@ -1835,7 +1835,7 @@ namespace gfx_api
 		glm::vec4 sunLight;
 		glm::vec4 trailAlbedo;
 		glm::vec4 fogColor;             // a = 1 when there is fog
-		glm::vec4 fogRange;             // xy = begin and end, z = -1 if the framebuffer's y axis points down, else 1
+		glm::vec4 fogRange;             // xy = begin and end in world units, z = -1 if the framebuffer's y axis points down, else 1
 		glm::vec4 depthUvScaleClamp;    // for the prepass depth
 		glm::vec4 depthParams;          // xy = z coefficients of the projection, zw = 1 / viewport size
 		glm::vec4 sliceParams;          // x = depth of the first slice, y = 1 / z, z = distance between slices
