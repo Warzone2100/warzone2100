@@ -2236,7 +2236,7 @@ static bool setFunctionality(STRUCTURE *psBuilding, STRUCTURE_TYPE functionType,
 	case REF_GATE:
 		// Allocate space for the buildings functionality
 		psBuilding->pFunctionality = (FUNCTIONALITY *)calloc(1, sizeof(*psBuilding->pFunctionality));
-		ASSERT_OR_RETURN(false, psBuilding != nullptr, "Out of memory");
+		ASSERT_OR_RETURN(false, psBuilding->pFunctionality != nullptr, "Out of memory");
 		break;
 
 	default:
