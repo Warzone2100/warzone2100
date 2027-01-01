@@ -38,9 +38,6 @@
 // array of pointers to sound effects
 static std::vector<TRACK *> g_apTrack;
 
-// number of tracks loaded
-static SDWORD			g_iCurTracks = 0;
-
 // flag set when system is active (for callbacks etc)
 static bool				g_bSystemActive = false;
 static AUDIO_CALLBACK	g_pStopTrackCallback = nullptr;
@@ -51,7 +48,6 @@ static AUDIO_CALLBACK	g_pStopTrackCallback = nullptr;
 //
 bool sound_Init(HRTFMode hrtf)
 {
-	g_iCurTracks = 0;
 	if (!sound_InitLibrary(hrtf))
 	{
 		debug(LOG_ERROR, "Cannot init sound library");
@@ -144,9 +140,6 @@ unsigned int sound_SetTrackVals(const char *fileName, bool loop, unsigned int vo
 	// set global
 	g_apTrack[trackID] = psTrack;
 
-	// increment counter for amount of loaded tracks
-	++g_iCurTracks;
-
 	return trackID;
 }
 
@@ -221,9 +214,9 @@ SDWORD sound_GetNumPlaying(SDWORD iTrack)
 //
 bool sound_CheckTrack(SDWORD iTrack)
 {
-	if (iTrack < 0 || iTrack > g_iCurTracks - 1 || static_cast<size_t>(iTrack) >= g_apTrack.size())
+	if (iTrack < 0 || static_cast<size_t>(iTrack) >= g_apTrack.size())
 	{
-		debug(LOG_SOUND, "Track number %i outside max %i (size: %zu)\n", iTrack, g_iCurTracks, g_apTrack.size());
+		debug(LOG_SOUND, "Track number %i outside limits (size: %zu)\n", iTrack, g_apTrack.size());
 		return false;
 	}
 
