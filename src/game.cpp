@@ -5885,7 +5885,7 @@ static bool loadSaveDroid(const char *pFileName, GameWorld& world, PerPlayerDroi
 	std::vector<WzString> list = ini.childGroups();
 	// Sort list so transports are loaded first, since they must be loaded before the droids they contain.
 	std::vector<std::pair<int, WzString>> sortedList;
-	bool missionList = fName.compare("mdroid");
+	bool missionList = fName.endsWith("mdroid.json");
 
 	using DroidGroupIdMapping = std::unordered_map<int, DROID_GROUP*>;
 	DroidGroupIdMapping aigroupToDroidGroupMapping;
