@@ -183,7 +183,12 @@ bool addConsoleMessage(const char *Text, CONSOLE_TEXT_JUSTIFICATION jusType, SDW
 				{
 					break;
 				}
-				FitText.resize(FitText.length() - 1);	// Erase last char.
+				// Erase last char (all bytes of it).
+				while (FitText.length() > 1 && (static_cast<unsigned char>(FitText.back()) & 0xC0) == 0x80)
+				{
+					FitText.pop_back();
+				}
+				FitText.pop_back();
 			}
 			InfoMessages.emplace_back(FitText, font_regular, realTime, newMsgDuration, jusType, player);
 		}
