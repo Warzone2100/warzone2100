@@ -15,6 +15,9 @@ _("105mm Howitzer may be assigned to a sensor")
 // data/mp/messages/resmessages23.json: $.RES_W_RHOW.text[1]
 _("105mm multi-barrel Howitzer may be assigned to a sensor")  
 // TRANSLATORS: 
+// data/mp/multiplay/skirmish/wally.json: $.AI.easy_tip
+_("15 seconds delay on each action")  
+// TRANSLATORS: 
 // data/base/messages/resmessages2.json: $.RES_W_HH1.text[1]
 // data/mp/messages/resmessages2.json: $.RES_W_HH1.text[1]
 _("155mm Howitzer may be assigned to a sensor")  
@@ -22,6 +25,9 @@ _("155mm Howitzer may be assigned to a sensor")
 // data/base/messages/resmessages2.json: $.RES_W_AA3.text[1]
 // data/mp/messages/resmessages2.json: $.RES_W_AA3.text[1]
 _("30mm Anti-Aircraft machinegun")  
+// TRANSLATORS: 
+// data/mp/multiplay/skirmish/wally.json: $.AI.medium_tip
+_("5 seconds delay on each action")  
 // TRANSLATORS: 
 // data/base/messages/resmessages1.json: $.RES_MG1MK1.text[1]
 // data/mp/messages/resmessages1.json: $.RES_MG1MK1.text[1]
@@ -466,8 +472,6 @@ _("All wheels upgraded automatically")
 // TRANSLATORS: 
 // data/mp/challenges/hidebehind.json: $.player_1.name
 // data/mp/challenges/hidebehind.json: $.player_2.name
-// data/mp/tests/miza.json: $.player_1.name
-// data/mp/tests/miza.json: $.player_2.name
 _("Ally")  
 // TRANSLATORS: 
 // data/base/campaigns/alpha.json: $.name
@@ -522,6 +526,9 @@ _("APFSDS Cannon Rounds Mk3")
 // data/mp/stats/research.json: $.R-Wpn-Cannon-Damage04.name
 _("APFSDS Cannon Rounds")  
 // TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[3].name
+_("April Fools' Day")  
+// TRANSLATORS: 
 // data/base/stats/research.json: $.R-Defense-HvyArtMissile.name
 // data/mp/stats/research.json: $.R-Defense-HvyArtMissile.name
 _("Archangel Missile Battery")  
@@ -540,13 +547,13 @@ _("Archangel Missile")
 // data/mp/messages/resmessages2.json: $.RES_CYW_BB1.text[1]
 _("Armed with Bunker Buster rocket")  
 // TRANSLATORS: 
-// data/base/messages/resmessages3.json: $.RES_CYJ_MG4.text[1]
-// data/mp/messages/resmessages3.json: $.RES_CYJ_MG4.text[1]
-_("Armed with Cyborg assault gun")  
-// TRANSLATORS: 
 // data/base/messages/resmessages2.json: $.RES_CYW_MG4.text[1]
 // data/mp/messages/resmessages2.json: $.RES_CYW_MG4.text[1]
 _("Armed with Cyborg Assault Gun")  
+// TRANSLATORS: 
+// data/base/messages/resmessages3.json: $.RES_CYJ_MG4.text[1]
+// data/mp/messages/resmessages3.json: $.RES_CYJ_MG4.text[1]
+_("Armed with Cyborg assault gun")  
 // TRANSLATORS: 
 // data/base/messages/resmessages1.json: $.RES_CYW_CN1.text[1]
 // data/mp/messages/resmessages1.json: $.RES_CYW_CN1.text[1]
@@ -575,11 +582,11 @@ _("Armed with Cyborg Scourge Missile Launcher")
 // data/base/messages/resmessages2.json: $.RES_CYW_RK2.text[1]
 _("Armed with Cyborg Tank Killer rocket")  
 // TRANSLATORS: 
-// data/mp/messages/resmessagesall.json: $.RES_CYW_TFL.text[1]
-_("Armed with Cyborg Thermite Flamer")  
-// TRANSLATORS: 
 // data/base/messages/resmessages2.json: $.RES_CYW_FL2.text[1]
 _("Armed with Cyborg Thermite flamer")  
+// TRANSLATORS: 
+// data/mp/messages/resmessagesall.json: $.RES_CYW_TFL.text[1]
+_("Armed with Cyborg Thermite Flamer")  
 // TRANSLATORS: 
 // data/base/messages/resmessages3.json: $.RES_CYJ_LS1.text[1]
 // data/mp/messages/resmessages3.json: $.RES_CYJ_LS1.text[1]
@@ -1059,6 +1066,10 @@ _("BaBaProp")
 // data/mp/challenges/b2basics.json: $.challenge.name
 _("Back to Basics")  
 // TRANSLATORS: 
+// data/base/stats/buildcategories.json: $.base.name
+// data/mp/stats/buildcategories.json: $.base.name
+_("Base")  
+// TRANSLATORS: 
 // data/mp/multiplay/skirmish/nexus.json: $.AI.tip
 _("based off the original AI, now for beginners")  
 // TRANSLATORS: 
@@ -1091,11 +1102,11 @@ _("Best Targets: Base structures and cyborgs")
 // data/mp/messages/resmessages2.json: $.RES_W_PBMB2.text[2]
 _("Best Targets: Base Structures and Defenses")  
 // TRANSLATORS: 
-// data/mp/messages/resmessages12.json: $.RES_W_RK_MRL1.text[2]
-_("Best Targets: Base structures")  
-// TRANSLATORS: 
 // data/mp/messages/resmessages2.json: $.RES_W_BMB1.text[2]
 _("Best Targets: Base Structures")  
+// TRANSLATORS: 
+// data/mp/messages/resmessages12.json: $.RES_W_RK_MRL1.text[2]
+_("Best Targets: Base structures")  
 // TRANSLATORS: 
 // data/base/messages/resmessages2.json: $.RES_W_IHOW.text[2]
 // data/mp/messages/resmessages2.json: $.RES_W_IHOW.text[2]
@@ -1105,26 +1116,26 @@ _("Best Targets: Base Structures, bunkers")
 // data/base/messages/resmessages3.json: $.RES_W_MS_MART.text[2]
 _("Best Targets: Base structures, emplacements, cyborgs")  
 // TRANSLATORS: 
-// data/base/messages/resmessages2.json: $.RES_W_HH1.text[2]
-// data/base/messages/resmessages2.json: $.RES_W_HMK1.text[2]
-// data/base/messages/resmessages23.json: $.RES_W_RHOW.text[2]
-// ... + 4 refs
-_("Best Targets: Base Structures, infantry, wheeled vehicles")  
-// TRANSLATORS: 
 // data/base/messages/resmessages1.json: $.RES_MORTA1.text[2]
 // data/base/messages/resmessages12.json: $.RES_W_M2.text[2]
 // data/base/messages/resmessages12.json: $.RES_W_RK_MRL1.text[2]
 // ... + 7 refs
 _("Best Targets: Base structures, infantry, wheeled vehicles")  
 // TRANSLATORS: 
-// data/mp/messages/resmessages23.json: $.RES_W_BMB3.text[2]
-_("Best Targets: Bunkers and Hardpoints")  
+// data/base/messages/resmessages2.json: $.RES_W_HH1.text[2]
+// data/base/messages/resmessages2.json: $.RES_W_HMK1.text[2]
+// data/base/messages/resmessages23.json: $.RES_W_RHOW.text[2]
+// ... + 4 refs
+_("Best Targets: Base Structures, infantry, wheeled vehicles")  
 // TRANSLATORS: 
 // data/base/messages/resmessages3.json: $.RES_W_ASM_BB.text[2]
 // data/mp/messages/resmessages3.json: $.RES_W_ASM_BB.text[2]
 // data/mp/messages/resmessages3.json: $.RES_W_BMB4.text[2]
 // ... + 2 refs
 _("Best Targets: Bunkers and hardpoints")  
+// TRANSLATORS: 
+// data/mp/messages/resmessages23.json: $.RES_W_BMB3.text[2]
+_("Best Targets: Bunkers and Hardpoints")  
 // TRANSLATORS: 
 // data/base/messages/resmessagesall.json: $.RES_W_RK_HVAT1.text[2]
 _("Best Targets: Bunkers, defenses, base structures")  
@@ -1444,6 +1455,9 @@ _("Chaingun mechanism replaces belt-feed")
 // data/base/stats/research.json: $.R-Wpn-MG-ROF01.name
 // data/mp/stats/research.json: $.R-Wpn-MG-ROF01.name
 _("Chaingun Upgrade")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[13].name
+_("Christmas")  
 // TRANSLATORS: 
 // data/base/stats/templates.json: $.BaBaCivilian.name
 // data/mp/stats/templates.json: $.BaBaCivilian.name
@@ -1836,6 +1850,10 @@ _("Dedicated Synaptic Link Data Analysis Mk3")
 // data/mp/stats/research.json: $.R-Struc-Research-Upgrade04.name
 _("Dedicated Synaptic Link Data Analysis")  
 // TRANSLATORS: 
+// data/base/stats/buildcategories.json: $.defense.name
+// data/mp/stats/buildcategories.json: $.defense.name
+_("Defense")  
+// TRANSLATORS: 
 // data/base/messages/resmessages1.json: $.RES_DF_WU1.text[0]
 // data/base/messages/resmessages2.json: $.RES_DF_WU4.text[0]
 // data/base/messages/resmessages3.json: $.RES_DF_WU10.text[0]
@@ -1909,9 +1927,15 @@ _("Detects and locks-on to VTOL engine emissions")
 // data/mp/messages/resmessages12.json: $.RES_W_CNAC1.text[1]
 _("Determines range to target")  
 // TRANSLATORS: 
+// data/base/keyboards/de.json: $.name
+_("Deutsch (QWERTZ)")  
+// TRANSLATORS: 
 // data/base/messages/resmessages1.json: $.RES_ST_CR1.text[2]
 // data/mp/messages/resmessages1.json: $.RES_ST_CR1.text[2]
 _("Directs and collates information for command turrets")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[12].name
+_("Diwali")  
 // TRANSLATORS: 
 // data/mp/messages/resmessagesall.json: $.RES_SY_S_UP.text[3]
 _("Does not offer sensor targeting")  
@@ -1941,6 +1965,9 @@ _("Drops high intensity thermite bombs")
 // data/base/messages/resmessages23.json: $.RES_W_BMB3.text[1]
 // data/mp/messages/resmessages23.json: $.RES_W_BMB3.text[1]
 _("Drops incendiary bombs")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[10].name
+_("Easter")  
 // TRANSLATORS: 
 // data/base/messages/resmessages3.json: $.RES_SY_ST1.text[2]
 // data/mp/messages/resmessages3.json: $.RES_SY_ST1.text[2]
@@ -2001,7 +2028,7 @@ _("Enables self-repair")
 // data/mp/challenges/hidebehind.json: $.player_3.name
 // data/mp/challenges/hidebehind.json: $.player_4.name
 // data/mp/challenges/hidebehind.json: $.player_5.name
-// ... + 7 refs
+// ... + 2 refs
 _("Enemy")  
 // TRANSLATORS: 
 // data/mp/stats/research.json: $.R-Vehicle-Engine01.category
@@ -2015,6 +2042,9 @@ _("Engine")
 // data/mp/stats/research.json: $.R-Sys-Engineering01.name
 // ... + 2 refs
 _("Engineering")  
+// TRANSLATORS: 
+// data/base/keyboards/us.json: $.name
+_("English (US, QWERTY)")  
 // TRANSLATORS: 
 // data/base/messages/resmessages3.json: $.RES_V_B07.text[3]
 // data/mp/messages/resmessages3.json: $.RES_V_B07.text[3]
@@ -2246,6 +2276,12 @@ _("Flashlight Retribution Hover")
 // data/mp/stats/weapons.json: $.Laser3BEAMMk1.name
 _("Flashlight")  
 // TRANSLATORS: 
+// data/base/keyboards/fr.json: $.name
+_("Français (AZERTY)")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[15].name
+_("Friday the 13th")  
+// TRANSLATORS: 
 // data/base/stats/research.json: $.R-Vehicle-Engine02.name
 // data/mp/stats/research.json: $.R-Vehicle-Engine02.name
 _("Fuel Injection Engine Mk2")  
@@ -2390,6 +2426,9 @@ _("Half-tracks III")
 // data/base/stats/propulsion.json: $.HalfTrack.name
 // data/mp/stats/propulsion.json: $.HalfTrack.name
 _("Half-tracks")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[5].name
+_("Halloween")  
 // TRANSLATORS: 
 // data/base/stats/structure.json: $.A0HardcreteMk1CWall.name
 // data/mp/stats/structure.json: $.A0HardcreteMk1CWall.name
@@ -2987,6 +3026,9 @@ _("High-tensile concrete reinforced with boron")
 // data/base/stats/structure.json: $.PillBox3.name
 // data/mp/stats/structure.json: $.PillBox3.name
 _("HMG Bunker")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[7].name
+_("Holi")  
 // TRANSLATORS: 
 // data/mp/multiplay/skirmish/nb_hover.json: $.AI.name
 _("Hover AI")  
@@ -3716,6 +3758,9 @@ _("Layered composite alloys and energy-absorbing fibres")
 // data/mp/messages/resmessages2.json: $.RES_V_MET4.text[1]
 _("Layered dense composite alloys and energy-absorbing fibres")  
 // TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[16].name
+_("Leap day")  
+// TRANSLATORS: 
 // data/base/stats/body.json: $.Body2SUP.name
 // data/mp/stats/body.json: $.Body2SUP.name
 _("Leopard")  
@@ -3798,6 +3843,9 @@ _("Low power cost and low production times")
 // data/mp/messages/resmessages3.json: $.RES_W_BDMG3.text[1]
 // data/mp/messages/resmessages3.json: $.RES_W_MS_D1.text[1]
 _("Low yield thermonuclear warhead")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[9].name
+_("Lunar New Year")  
 // TRANSLATORS: 
 // data/base/stats/research.json: $.R-Wpn-TUTMG.name
 _("Machinegun Artifact")  
@@ -3983,6 +4031,9 @@ _("MG Damage")
 // data/mp/stats/research.json: $.R-Wpn-MG-ROF02.category
 // data/mp/stats/research.json: $.R-Wpn-MG-ROF03.category
 _("MG Reload")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[11].name
+_("Mid-Autumn Festival")  
 // TRANSLATORS: 
 // data/base/messages/resmessages12.json: $.RES_EMP_MRL.text[1]
 // data/mp/messages/resmessages12.json: $.RES_EMP_MRL.text[1]
@@ -4496,6 +4547,9 @@ _("New VTOL Missile Launcher")
 // ... + 26 refs
 _("New Weapon Turret Available")  
 // TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[0].name
+_("New Year")  
+// TRANSLATORS: 
 // data/base/stats/structure.json: $.NEXUSCWall.name
 // data/mp/stats/structure.json: $.NEXUSCWall.name
 _("NEXUS CWall")  
@@ -4540,11 +4594,11 @@ _("NEXUS Resistance Circuits Mk2")
 // data/base/stats/research.json: $.R-Sys-Resistance-Upgrade03.name
 _("NEXUS Resistance Circuits Mk3")  
 // TRANSLATORS: 
-// data/mp/stats/research.json: $.R-Sys-Resistance-Circuits.name
-_("Nexus Resistance Circuits")  
-// TRANSLATORS: 
 // data/base/stats/research.json: $.R-Sys-Resistance-Upgrade01.name
 _("NEXUS Resistance Circuits")  
+// TRANSLATORS: 
+// data/mp/stats/research.json: $.R-Sys-Resistance-Circuits.name
+_("Nexus Resistance Circuits")  
 // TRANSLATORS: 
 // data/base/stats/structure.json: $.NEXUSWall.name
 // data/mp/stats/structure.json: $.NEXUSWall.name
@@ -4553,11 +4607,21 @@ _("NEXUS Wall")
 // data/mp/multiplay/skirmish/nexus.json: $.AI.name
 _("Nexus")  
 // TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[14].name
+_("Night shift")  
+// TRANSLATORS: 
 // data/mp/challenges/noplace.json: $.challenge.name
 _("No Place To Hide")  
 // TRANSLATORS: 
 // data/mp/multiplay/skirmish/bonecrusher.json: $.AI.tip
 _("Non-Cheating. Hard. Fun. Crush!")  
+// TRANSLATORS: 
+// data/mp/multiplay/skirmish/wally.json: $.AI.hard_tip
+// data/mp/multiplay/skirmish/wally.json: $.AI.insane_tip
+_("Normal speed, no delay")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[8].name
+_("Nowruz")  
 // TRANSLATORS: 
 // data/mp/multiplay/skirmish/nb_generic.json: $.AI.name
 _("NullBot")  
@@ -4587,6 +4651,9 @@ _("On-board diagnostic and repair systems")
 // TRANSLATORS: 
 // data/mp/messages/resmessagesall.json: $.RES_SY_RC.text[2]
 _("On-board resistance circuit systems")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[6].name
+_("Open-source anniversary")  
 // TRANSLATORS: 
 // data/base/messages/resmessagesall.json: $.RES_REPTU1.text[3]
 // data/mp/messages/resmessagesall.json: $.RES_REPTU1.text[3]
@@ -5321,6 +5388,9 @@ _("Rotary Mortar - Pepperpot")
 // data/base/stats/features.json: $.Rotarywepslab.name
 _("Rotaryweaponslab")  
 // TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[3].body.name
+_("Rubber Duck")  
+// TRANSLATORS: 
 // data/base/stats/features.json: $.BarbTechRuin.name
 _("Ruined Factory")  
 // TRANSLATORS: 
@@ -5554,6 +5624,9 @@ _("Slower than Python")
 // data/mp/messages/resmessages2.json: $.RES_V_B02.text[2]
 _("Slower than Viper")  
 // TRANSLATORS: 
+// data/mp/multiplay/skirmish/wally.json: $.AI.tip
+_("Smart, defensive and cooperative AI focused on rockets, machineguns, and VTOL bombs")  
+// TRANSLATORS: 
 // data/base/stats/features.json: $.WallCornerSmashed.name
 _("Smashedcornerwall")  
 // TRANSLATORS: 
@@ -5582,6 +5655,9 @@ _("Speed: Slow")
 // data/base/messages/resmessagesall.json: $.RES_V_P_V1.text[2]
 // data/mp/messages/resmessagesall.json: $.RES_V_P_V1.text[2]
 _("Speed: VTOL")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[2].name
+_("St Patrick's Day")  
 // TRANSLATORS: 
 // data/base/stats/research.json: $.R-Wpn-Rocket-Accuracy02.name
 _("Stabilized Mini-Rockets Mk2")  
@@ -5764,6 +5840,10 @@ _("Superior armor and body points to Cobra")
 // data/mp/messages/resmessages3.json: $.RES_V_B03.text[1]
 _("Superior armor and body points to Viper")  
 // TRANSLATORS: 
+// data/base/stats/buildcategories.json: $.support.name
+// data/mp/stats/buildcategories.json: $.support.name
+_("Support")  
+// TRANSLATORS: 
 // data/base/messages/resmessages3.json: $.RES_W_MS_LtSAM1.text[1]
 // data/mp/messages/resmessages3.json: $.RES_W_MS_LtSAM1.text[1]
 // data/mp/messages/resmessagesall.json: $.RES_MS_SAM1WT.text[1]
@@ -5900,14 +5980,14 @@ _("The VTOL returns to the selected pad for rearming")
 // xgettext:no-c-format
 _("Thermal Armor +35%")  
 // TRANSLATORS: 
+// data/mp/messages/resmessages2.json: $.RES_V_AH1.text[2]
+// xgettext:no-c-format
+_("Thermal armor +40%")  
+// TRANSLATORS: 
 // data/mp/messages/resmessages3.json: $.RES_V_AH4.text[2]
 // data/mp/messages/resmessagesall.json: $.RES_V_AH7.text[2]
 // xgettext:no-c-format
 _("Thermal Armor +40%")  
-// TRANSLATORS: 
-// data/mp/messages/resmessages2.json: $.RES_V_AH1.text[2]
-// xgettext:no-c-format
-_("Thermal armor +40%")  
 // TRANSLATORS: 
 // data/mp/messages/resmessages2.json: $.RES_CY_AH1.text[2]
 // xgettext:no-c-format
@@ -6177,6 +6257,9 @@ _("Uses advanced missile gun technology")
 // TRANSLATORS: 
 // data/mp/messages/resmessagesall.json: $.RES_EMP_RKT.text[1]
 _("Uses advanced rocket gun technology")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[4].name
+_("Valentine's Day")  
 // TRANSLATORS: 
 // data/base/messages/resmessages3.json: $.RES_POWU2.text[2]
 // data/mp/messages/resmessages3.json: $.RES_POWU2.text[1]
@@ -6557,8 +6640,14 @@ _("Wall")
 // data/base/stats/features.json: $.WallCorner.name
 _("Wallcorner")  
 // TRANSLATORS: 
+// data/mp/multiplay/skirmish/wally.json: $.AI.name
+_("Wally")  
+// TRANSLATORS: 
 // data/base/stats/features.json: $.BarbWarehouse1.name
 _("Warehouse")  
+// TRANSLATORS: 
+// data/base/menuscene/occasions.json: $.occasions[1].name
+_("Warzone 2100's birthday")  
 // TRANSLATORS: 
 // data/base/messages/messages.json: $.MSG6.text[0]
 _("Weapon Research Completed")  
@@ -6623,6 +6712,9 @@ _("Wrecked Vehicle")
 // TRANSLATORS: 
 // data/mp/stats/body.json: $.Body13SUP.name
 _("Wyvern")  
+// TRANSLATORS: 
+// data/base/keyboards/ru.json: $.name
+_("Русский (ЙЦУКЕН)")  
 // TRANSLATORS: 
 // data/base/stats/brain.json: $.CommandBrain01.ranks[6]
 // data/base/stats/brain.json: $.ZNULLBRAIN.ranks[6]
