@@ -730,14 +730,14 @@ static bool updateSatLaser(EFFECT *psEffect, LightingData& lightData)
 	UDWORD	radius;
 	UDWORD	xDif, yDif;
 	UDWORD	i;
-	UDWORD	startHeight;
-	UDWORD	xPos, yPos;
+	SDWORD	startHeight;  // signed: the ground height is negative over low water
+	SDWORD	xPos, yPos;
 	const UDWORD columnHeight = 1064;
 
 	// Do these here because they are used by the lighting code below this if
-	xPos = static_cast<UDWORD>(psEffect->position.x);
-	startHeight = static_cast<UDWORD>(psEffect->position.y);
-	yPos = static_cast<UDWORD>(psEffect->position.z);
+	xPos = static_cast<SDWORD>(psEffect->position.x);
+	startHeight = static_cast<SDWORD>(psEffect->position.y);
+	yPos = static_cast<SDWORD>(psEffect->position.z);
 
 	if (psEffect->baseScale)
 	{
