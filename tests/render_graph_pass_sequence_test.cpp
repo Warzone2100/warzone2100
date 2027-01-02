@@ -211,6 +211,11 @@ static const char* passIdName(PassId id)
 	case PassId::SSRBlurH: return "SSRBlurH";
 	case PassId::SSRBlurV: return "SSRBlurV";
 	case PassId::SceneCompose: return "SceneCompose";
+	case PassId::SmokeSlices: return "SmokeSlices";
+	case PassId::SmokeTint: return "SmokeTint";
+	case PassId::HazeLight: return "HazeLight";
+	case PassId::AtmosphereShade: return "AtmosphereShade";
+	case PassId::AtmosphereApply: return "AtmosphereApply";
 	case PassId::RangeRingSdfSensor: return "RangeRingSdfSensor";
 	case PassId::RangeRingSdfWeapon: return "RangeRingSdfWeapon";
 	case PassId::RangeRingSdfMin: return "RangeRingSdfMin";
@@ -288,6 +293,10 @@ static const char* surfaceName(gfx_api::PipelineSurfaceId id)
 	case gfx_api::PipelineSurfaceId::RangeRingSdf: return "RangeRingSdf";
 	case gfx_api::PipelineSurfaceId::RangeRingSdfDepth: return "RangeRingSdfDepth";
 	case gfx_api::PipelineSurfaceId::RangeRingColor: return "RangeRingColor";
+	case gfx_api::PipelineSurfaceId::SmokeSlices: return "SmokeSlices";
+	case gfx_api::PipelineSurfaceId::SmokeTint: return "SmokeTint";
+	case gfx_api::PipelineSurfaceId::HazeLight: return "HazeLight";
+	case gfx_api::PipelineSurfaceId::AtmosphereColor: return "AtmosphereColor";
 	case gfx_api::PipelineSurfaceId::BloomMip0: return "BloomMip0";
 	case gfx_api::PipelineSurfaceId::BloomMip1: return "BloomMip1";
 	case gfx_api::PipelineSurfaceId::BloomMip2: return "BloomMip2";
@@ -1222,6 +1231,41 @@ int main()
 		snapshot.sceneEffects.rangeRings = true;
 		expectInGame("rings-only", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
+			PassId::RangeRingSdfSensor, PassId::RangeRingSdfWeapon, PassId::RangeRingSdfMin,
+			PassId::RangeRingComposite, PassId::SceneTransparent, PassId::SceneBlit});
+	}
+
+	{
+		RenderTopologySnapshot snapshot = inGameBase();
+		snapshot.sceneEffects.atmosphere = true;
+		snapshot.sceneEffects.atmosphereDivisor = 2;
+		expectInGame("smoke", snapshot, {
+			PassId::ScenePrepass, PassId::ScenePass,
+			PassId::SmokeSlices, PassId::SmokeTint, PassId::AtmosphereShade, PassId::AtmosphereApply,
+			PassId::SceneTransparent, PassId::SceneBlit});
+	}
+
+	{
+		// Blends onto the resolved scene
+		RenderTopologySnapshot snapshot = inGameBase();
+		snapshot.sceneMsaa = true;
+		snapshot.sceneEffects.atmosphere = true;
+		expectInGame("smoke-msaa", snapshot, {
+			PassId::ScenePrepass, PassId::ScenePass,
+			PassId::SmokeSlices, PassId::SmokeTint, PassId::AtmosphereShade, PassId::AtmosphereApply,
+			PassId::SceneTransparent, PassId::SceneBlit});
+	}
+
+	{
+		// After the fog and before the range rings
+		RenderTopologySnapshot snapshot = inGameBase();
+		snapshot.sceneEffects.fog = true;
+		snapshot.sceneEffects.atmosphere = true;
+		snapshot.sceneEffects.battleHaze = true;
+		snapshot.sceneEffects.rangeRings = true;
+		expectInGame("fog-smoke-haze-rings", snapshot, {
+			PassId::ScenePrepass, PassId::ScenePass, PassId::SceneCompose,
+			PassId::SmokeSlices, PassId::SmokeTint, PassId::HazeLight, PassId::AtmosphereShade, PassId::AtmosphereApply,
 			PassId::RangeRingSdfSensor, PassId::RangeRingSdfWeapon, PassId::RangeRingSdfMin,
 			PassId::RangeRingComposite, PassId::SceneTransparent, PassId::SceneBlit});
 	}

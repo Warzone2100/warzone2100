@@ -38,7 +38,12 @@
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/pietypes.h"
 #include "atmos.h"
+#include "atmosphere.h"
+#include "game_world.h"
+#include "lighting.h"
+#include "map.h"
 #include "scene_effect_surfaces.h"
+#include "terrain.h"
 #include "warzoneconfig.h"
 #include "wrappers.h"
 
@@ -56,6 +61,8 @@ static constexpr float BOX_HEIGHT = 1100.f;    // drops fall from here (classic 
 static constexpr float TOP_FADE = 150.f;       // drops fade in over this distance below the top
 static constexpr float CELL_SIZE = 512.f;      // only the cells in view are drawn
 static constexpr float DRIFT_LIMIT = 4096.f;   // farthest the wind carries a drop as it falls
+static constexpr float WIND_FADE_HEIGHT = 700.f; // stirred air moves drops below this height above the ground
+static constexpr float HEAT_SPREAD_SECONDS = 0.15f;
 static constexpr uint32_t PASS_WRAP = 1u << 16;
 static const char *DATA_FOLDER = "particles";
 
@@ -404,10 +411,57 @@ static size_t findCells(const WeatherKind& kind, const glm::mat4& viewProjection
 	return count;
 }
 
+/// Lists the hot spots that keep the most drops away
+static void findHotSpots(const WeatherKind& kind, bool snow, gfx_api::constant_buffer_type<SHADER_WEATHER>& c)
+{
+	struct Found
+	{
+		glm::vec4 place;
+		glm::vec4 times;
+		float weight;
+	};
+	static std::vector<Found> found;
+	found.clear();
+	const float slowest = kind.fallSpeed * speedScale(kind, 0);
+	for (const atmosphere::HotSpot& spot : atmosphere::hotSpots())
+	{
+		if (spot.start > graphicsTime || (spot.burning && !snow))
+		{
+			continue;
+		}
+		const float sinceStart = static_cast<float>(graphicsTime - spot.start) / 1000.f;
+		const float sinceEnd = (graphicsTime > spot.end) ? static_cast<float>(graphicsTime - spot.end) / 1000.f : 0.f;
+		// It spreads quickly. Rain is harder to keep away.
+		const float radius = spot.radius * std::min(sinceStart / HEAT_SPREAD_SECONDS, 1.f) * (snow ? 1.f : 0.6f);
+		// What fell through it leaves a gap that reaches the ground after a while
+		const float left = 1.f - sinceEnd * slowest / (2.f * spot.radius);
+		if (left > 0.f && radius > 0.f)
+		{
+			found.push_back({glm::vec4(spot.position.x, spot.position.y, -spot.position.z, radius), glm::vec4(sinceStart, sinceEnd, 0.f, 0.f), radius * left});
+		}
+	}
+	const size_t most = std::size(c.hotSpots);
+	std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.weight > b.weight; });
+	// Those that are about to be left out shrink, so that drops don't suddenly return
+	const float leftOut = (found.size() > most) ? found[most].weight : 0.f;
+	for (size_t i = 0; i < most; ++i)
+	{
+		c.hotSpots[i] = glm::vec4(0.f);
+		if (i < found.size())
+		{
+			c.hotSpots[i] = found[i].place;
+			c.hotSpots[i].w *= std::min(4.f * (1.f - leftOut / found[i].weight), 1.f);
+			c.hotTimes[i] = found[i].times;
+		}
+	}
+}
+
 void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewMatrix, const glm::uvec2& viewportSize)
 {
 	WeatherState& s = weatherState();
-	if (s.falling == WT_NONE || s.inputs.boxSize.x <= 0.f || s.inputs.boxSize.y <= 0.f)
+	const atmosphere::WindTexture wind = atmosphere::windTexture();
+	gfx_api::texture* lightmap = getTerrainLightmapTexture();
+	if (s.falling == WT_NONE || s.inputs.boxSize.x <= 0.f || s.inputs.boxSize.y <= 0.f || wind.texture == nullptr || lightmap == nullptr)
 	{
 		return;
 	}
@@ -425,6 +479,7 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 	auto& c = s.constants;
 	c.projectionMatrix = projectionMatrix;
 	c.viewMatrix = viewMatrix;
+	c.modelUVLightmapMatrix = getModelUVLightmapMatrix();
 	// The drops stay put in the world as the box moves
 	const glm::vec2 center = s.inputs.boxCenter;
 	c.boxOrigin = glm::vec4(center.x - 0.5f * size.x, 0.f, -center.y - 0.5f * size.z, snow ? 1.f : 0.f);
@@ -443,6 +498,10 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 	const glm::vec3 light = glm::vec3(pie_GetSceneLighting0(LIGHT_AMBIENT))
 		+ kind.sunShare * glm::vec3(pie_GetSceneLighting0(LIGHT_DIFFUSE));
 	c.color = glm::vec4(light * tint, 1.f);
+	c.tint = glm::vec4(tint, gfx_api::context::get().linearLightingEnabled() ? 1.f : 0.f);
+	const auto& lightGrid = getCurrentLightingManager().getPointLightGrid().grid;
+	c.lightGridArea = lightGrid.area();
+	c.lightGridCellSize = lightGrid.cellSize();
 	c.viewport = glm::vec4(static_cast<float>(viewportSize.x), static_cast<float>(viewportSize.y), 150.f, 400.f);
 	const float perCell = static_cast<float>(kind.count * qualityShare()) / 3.f * CELL_SIZE * CELL_SIZE / s.inputs.countArea;
 	const uint32_t dropsPerCell = (kind.count > 0) ? std::max(1u, static_cast<uint32_t>(std::lround(perCell))) : 0;
@@ -450,6 +509,10 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 	const float sinceStart = s.skipRamp ? 1000.f : std::min(static_cast<float>(graphicsTime - s.startTime) / 1000.f, 1000.f);
 	const float sinceStop = s.stopping ? static_cast<float>(graphicsTime - s.stopTime) / 1000.f : -1.f;
 	c.timing = glm::vec4(sinceStart, sinceStop, kind.rampSeconds, TOP_FADE);
+	findHotSpots(kind, snow, c);
+	c.windWindow = wind.window;
+	c.wind = glm::vec4(wind.maxShift, wind.maxSpeed * wind.age, WIND_FADE_HEIGHT,
+		static_cast<float>(map_Height(gameWorld.map, static_cast<int>(center.x), static_cast<int>(center.y))));
 
 	const uint32_t drops = dropsPerCell * static_cast<uint32_t>(findCells(kind, projectionMatrix * viewMatrix, c));
 	if (drops == 0)
@@ -459,6 +522,7 @@ void weatherRecordView(const glm::mat4& projectionMatrix, const glm::mat4& viewM
 	auto& pso = gfx_api::WeatherPSO::get();
 	pso.bind();
 	pso.bind_constants(c);
+	pso.bind_textures(wind.texture, lightmap);
 	gfx_api::context::get().bind_vertex_buffers(0, {std::make_tuple(s.quad.get(), size_t(0))});
 	pso.draw_instanced(4, 0, drops);
 	pso.unbind_vertex_buffers(s.quad.get());

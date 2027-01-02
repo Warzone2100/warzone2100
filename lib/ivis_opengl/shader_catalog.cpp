@@ -111,6 +111,12 @@ constexpr std::array<shader_program_desc, SHADER_MAX> make_catalog_table()
 	t[SHADER_DESTRUCTION_PIECE_DEPTH_PREPASS] = make_program("Destruction piece depth prepass program", "destruction_piece_depth_prepass.vert", "tcmask_depth_prepass_instanced.frag");
 	t[SHADER_DESTRUCTION_PIECE_DEPTH_PREPASS_DEPTHONLY] = make_program("Destruction piece depth-only prepass program", "destruction_piece_depth_prepass_depthonly.vert", "prepass_depth_only.frag");
 	t[SHADER_WEATHER] = make_program("Weather program", "weather.vert", "weather.frag");
+	t[SHADER_SMOKE_TRAIL] = make_program("Smoke trail program", "smoke_trail.vert", "smoke_trail.frag");
+	t[SHADER_SMOKE_SLICES] = make_program("Smoke slices program", "smoke_slices.vert", "smoke_slices.frag");
+	t[SHADER_SMOKE_TINT] = make_program("Smoke tint program", "smoke_tint.vert", "smoke_tint.frag");
+	t[SHADER_SMOKE_HAZE_LIGHT] = make_program("Smoke haze light program", "postprocess_fullscreen.vert", "smoke_haze_light.frag");
+	t[SHADER_SMOKE_RESOLVE] = make_program("Smoke resolve program", "postprocess_fullscreen.vert", "smoke_resolve.frag");
+	t[SHADER_ATMOSPHERE_APPLY] = make_program("Atmosphere apply program", "postprocess_fullscreen.vert", "atmosphere_apply.frag");
 	t[SHADER_RANGE_RING_SDF] = make_program("Range ring SDF program", "range_ring_sdf.vert", "range_ring_sdf.frag");
 	t[SHADER_RANGE_RING_COMPOSITE] = make_program("Range ring composite program", "postprocess_fullscreen.vert", "range_ring_composite.frag");
 	t[SHADER_BLOOM_DOWNSAMPLE] = make_program("Bloom downsample program", "postprocess_fullscreen.vert", "bloom_downsample.frag");

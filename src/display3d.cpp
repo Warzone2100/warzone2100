@@ -56,6 +56,8 @@
 
 #include "loop.h"
 #include "atmos.h"
+#include "atmosphere.h"
+#include "atmosphere_pass.h"
 #include "map.h"
 #include "droid.h"
 #include "group.h"
@@ -110,6 +112,7 @@
 #include "game_world.h"
 #include "corridor_map.h"
 #include "perfcounters.h"
+#include "passtimings.h"
 #include "cameratrace.h"
 #include "lightbench.h"
 #include "hud/hudconnection.h"
@@ -1233,6 +1236,7 @@ void draw3DScene()
 
 	camtrace::markStage(camtrace::Stage::SceneEnd);
 	perf::endOfFrame();
+	passtimings::endOfFrame();
 }
 
 
@@ -1447,6 +1451,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 
 	/* This is done here as effects can light the terrain - pause mode problems though */
 	wzPerfBegin(PERF_EFFECTS, "3D scene - effects");
+	atmosphere::update();
 	processEffects(perspectiveViewMatrix, lightData);
 	destructionUpdate();
 	chipsBeginFrame();
@@ -1555,6 +1560,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 		ctx.cascadeView[i] = shadowCascades[i].viewMatrix;
 	}
 	pie_BindInGame3DFrameContext(&ctx);
+	atmosphere_pass::prepareFrame(ctx);
 }
 
 /// Initialise the fog, skybox and some other stuff
@@ -1573,6 +1579,7 @@ bool init3DView()
 	initConsoleMessages();
 
 	atmosInitSystem();
+	atmosphere::reset();
 
 	// default skybox, will override in script if not satisfactory
 	setSkyBox("texpages/page-25-sky-arizona.png", 0.0f, 10000.0f);
@@ -1656,6 +1663,8 @@ void shutdown3DView_FullReset()
 	ssr::shutdown();
 	contact_shadows::shutdown();
 	range_rings::shutdown();
+	atmosphere::shutdown();
+	atmosphere_pass::shutdown();
 
 	setLightingManager(nullptr);
 	perPixelLightingManager.reset();
@@ -1848,7 +1857,7 @@ static void	calcFlagPosScreenCoords(SDWORD *pX, SDWORD *pY, SDWORD *pR, const gl
 }
 
 /// A projectile is drawn (and lights the world) only while it is spawned, not yet impacted, and visible to the viewer.
-static bool projectileIsShowing(const PROJECTILE *psObj)
+bool projectileIsShowing(const PROJECTILE *psObj)
 {
 	return graphicsTime >= psObj->prevSpacetime.time && graphicsTime <= psObj->time && gfxVisible(psObj);
 }
@@ -2082,7 +2091,9 @@ void	renderProjectile(PROJECTILE *psCurr, const glm::mat4 &viewMatrix, const glm
 		}
 		else if (additive)
 		{
-			pie_Draw3DShape(pIMD, 0, 0, WZCOL_WHITE, pie_ADDITIVE, 164, modelMatrix, viewMatrix, 0.f, true);
+			// atmosphere_pass draws the rest of a rocket's glow, which smoke can hide
+			const int glow = (atmosphere_pass::active() && atmosphere::hasGlowingTrail(psStats)) ? 123 : 164;
+			pie_Draw3DShape(pIMD, 0, 0, WZCOL_WHITE, pie_ADDITIVE, glow, modelMatrix, viewMatrix, 0.f, true);
 		}
 		else
 		{
@@ -3106,7 +3117,8 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 			}
 			else
 			{
-				pieFlag = pie_FORCE_FOG | ecmFlag;
+				// Smoke and other effects go over it
+				pieFlag = pie_FORCE_FOG | pie_GROUND | ecmFlag;
 				pieFlagData = 255;
 			}
 			pie_Draw3DShape(getFactionDisplayIMD(faction, psStructure->pStructureType->pBaseIMD->displayModel()), 0, colour, buildingBrightness, pieFlag | pie_TRANSLUCENT | pie_FORCELIGHT, pieFlagData,

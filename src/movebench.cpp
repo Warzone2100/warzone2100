@@ -182,6 +182,7 @@ const BenchScenario scenarios[] =
 	{ "perf_scout_patrol",   "movebench_perf_scout_patrol.json",    1500, 0x5EEDBEEF, false },
 	{ "perf_repair_search",  "movebench_perf_repair_search.json",   2000, 0x5EEDBEEF, false },
 	{ "perf_repair_facility","movebench_perf_repair_facility.json", 2000, 0x5EEDBEEF, false },
+	{ "perf_atmosphere",     "movebench_perf_atmosphere.json",      2000, 0x5EEDBEEF, false },
 	// Not a benchmark: deaths of every shape the GameState save / load tests need (tests/gamestate).
 	{ "gamestate_deaths",    "movebench_gamestate_deaths.json",     2000, 0x5EEDBEEF, false },
 	// Not a benchmark: script groups and labels the GameState save / load tests need (tests/gamestate).
@@ -198,6 +199,7 @@ const BenchScenario scenarios[] =
 
 optional<uint32_t> seedOverride;
 uint32_t arrangementIndex = 0;
+uint32_t watchSpeedPercent = 100;
 bool watching = false;
 
 const BenchScenario *activeScenario = nullptr;
@@ -803,6 +805,16 @@ uint32_t movementBenchSeed()
 void movementBenchSetSeed(uint32_t seed)
 {
 	seedOverride = seed;
+}
+
+void movementBenchSetWatchSpeed(uint32_t percent)
+{
+	watchSpeedPercent = percent;
+}
+
+uint32_t movementBenchWatchSpeed()
+{
+	return watchSpeedPercent;
 }
 
 void movementBenchSetArrangement(uint32_t index)

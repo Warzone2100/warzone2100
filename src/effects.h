@@ -147,6 +147,7 @@ struct EFFECT
 	uint8_t      frameNumber = 0;             // what frame number is the imd on?
 	uint8_t      baseScale = 0;               // if scaled, what's bottom line?
 	uint8_t      specific = 0;                // how many times has it bounced?
+	float        pushed = 0.f;                // how far has stirred air carried it? (not saved)
 };
 
 /* Maximum number of effects in the world - need to investigate what this should be */

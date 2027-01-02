@@ -1085,6 +1085,27 @@ if(WZ_BUILD_POSE_SLOTS_TEST)
 	target_link_libraries(pose_slots_test PRIVATE framework)
 endif()
 
+# Air movement (src/windgrid.cpp)
+option(WZ_BUILD_WINDGRID_TEST "Build the wind grid unit test (tests/windgrid_test.cpp)" OFF)
+if(WZ_BUILD_WINDGRID_TEST)
+	add_executable(windgrid_test "${PROJECT_SOURCE_DIR}/tests/windgrid_test.cpp" "${PROJECT_SOURCE_DIR}/src/windgrid.cpp")
+	target_include_directories(windgrid_test PRIVATE "${PROJECT_SOURCE_DIR}")
+endif()
+
+# Smoke trails (src/smoketrails.cpp)
+option(WZ_BUILD_SMOKETRAILS_TEST "Build the smoke trails unit test (tests/smoketrails_test.cpp)" OFF)
+if(WZ_BUILD_SMOKETRAILS_TEST)
+	add_executable(smoketrails_test "${PROJECT_SOURCE_DIR}/tests/smoketrails_test.cpp" "${PROJECT_SOURCE_DIR}/src/smoketrails.cpp")
+	target_include_directories(smoketrails_test PRIVATE "${PROJECT_SOURCE_DIR}")
+endif()
+
+# Battle haze (src/hazefield.cpp)
+option(WZ_BUILD_HAZEFIELD_TEST "Build the battle haze unit test (tests/hazefield_test.cpp)" OFF)
+if(WZ_BUILD_HAZEFIELD_TEST)
+	add_executable(hazefield_test "${PROJECT_SOURCE_DIR}/tests/hazefield_test.cpp" "${PROJECT_SOURCE_DIR}/src/hazefield.cpp")
+	target_include_directories(hazefield_test PRIVATE "${PROJECT_SOURCE_DIR}")
+endif()
+
 # On-screen keyboard layouts and typing logic (lib/widget/kblayout.cpp), against the shipped data files
 option(WZ_BUILD_VIRTUAL_KEYBOARD_TEST "Build the on-screen keyboard unit test (tests/virtual_keyboard_test.cpp)" OFF)
 if(WZ_BUILD_VIRTUAL_KEYBOARD_TEST)

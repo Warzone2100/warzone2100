@@ -5,6 +5,7 @@
 
 in vec2 dropUv;
 in float dropAlpha;
+in vec3 dropColor;
 
 out vec4 FragColor;
 
@@ -21,5 +22,5 @@ void main()
 		a = (1.0 - smoothstep(0.3, 1.0, abs(dropUv.x))) * clamp(0.5 + 0.5 * dropUv.y, 0.0, 1.0);
 	}
 	a *= dropAlpha;
-	FragColor = vec4(color.rgb * a, a);
+	FragColor = vec4(dropColor * a, a);
 }

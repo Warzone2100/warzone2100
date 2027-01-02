@@ -64,6 +64,7 @@
 #include "perfcounters.h"
 #include "cameratrace.h"
 #include "lightbench.h"
+#include "passtimings.h"
 
 #include <cwchar>
 
@@ -410,6 +411,7 @@ typedef enum
 	CLI_PERFCOUNTERS,
 	CLI_LIGHTBENCH,
 	CLI_CAMERATRACE,
+	CLI_PASSTIMINGS,
 	CLI_CAMERAAUTOPAN,
 	CLI_CAMERAHEIGHTSPRING,
 	CLI_TMP_PREFER_OLD_SAVE,
@@ -454,6 +456,7 @@ typedef enum
 	CLI_MOVEMENTSEED,
 	CLI_MOVEMENTARRANGE,
 	CLI_MOVEMENTWATCH,
+	CLI_MOVEMENTWATCHSPEED,
 	CLI_PATHBENCH,
 	CLI_PATHBENCHREPEATS,
 	CLI_PATHFINDINGBACKEND,
@@ -553,6 +556,7 @@ static const struct poptOption *getOptionsTable()
 		{ "perfcounters", POPT_ARG_STRING, CLI_PERFCOUNTERS, N_("Write per-tick performance counters to the given CSV file"), N_("file") },
 		{ "lightbench", POPT_ARG_STRING, CLI_LIGHTBENCH, N_("Time a fixed set of point lights on the current map, write the results to the given CSV file, and quit"), N_("file") },
 		{ "cameratrace", POPT_ARG_STRING, CLI_CAMERATRACE, N_("Write a per-frame camera timing trace to the given CSV file"), N_("file") },
+		{ "passtimings", POPT_ARG_STRING, CLI_PASSTIMINGS, "Write the GPU time of each render pass to the given CSV file", "file", true },
 		{ "cameraautopan", POPT_ARG_STRING, CLI_CAMERAAUTOPAN, N_("Drive the camera scroll input with a repeating move / coast / reverse pattern"), N_("lr,ud[,legSeconds[,idleSeconds]]") },
 		{ "cameraheightspring", POPT_ARG_STRING, CLI_CAMERAHEIGHTSPRING, N_("Override the camera height follower's spring constants"), N_("stiffness,damping") },
 		{ "tmp-prefer-old-save", POPT_ARG_NONE, CLI_TMP_PREFER_OLD_SAVE, N_("Prefer the legacy load path for a save folder that has both the old and new-format data (temporary)"), nullptr },
@@ -606,6 +610,7 @@ static const struct poptOption *getOptionsTable()
 		{ "autohost", POPT_ARG_STRING, CLI_AUTOHOST,   N_("Start host game with given settings file"), N_("autohost") },
 		{ "movementbench", POPT_ARG_STRING, CLI_MOVEMENTBENCH,   N_("Run the named deterministic movement benchmark scenario and quit"), N_("scenario") },
 		{ "movementbenchwatch", POPT_ARG_STRING, CLI_MOVEMENTWATCH,   N_("Run a movement benchmark scenario on screen at normal speed"), N_("scenario") },
+		{ "movementwatchspeed", POPT_ARG_STRING, CLI_MOVEMENTWATCHSPEED,   N_("The speed of a watched movement benchmark scenario, in percent"), N_("percent") },
 		{ "movementseed", POPT_ARG_STRING, CLI_MOVEMENTSEED,   N_("Override the benchmark scenario seed"), N_("seed") },
 		{ "movementarrangement", POPT_ARG_STRING, CLI_MOVEMENTARRANGE,   N_("Which spawn arrangement of the scenario to run"), N_("index") },
 		{ "pathbench", POPT_ARG_STRING, CLI_PATHBENCH,   N_("Time canned pathfinding requests and quit"), N_("name") },
@@ -1211,6 +1216,14 @@ bool ParseCommandLine(int argc, const char * const *argv)
 			}
 			lightbench::open(token);
 			break;
+		case CLI_PASSTIMINGS:
+			token = poptGetOptArg(poptCon);
+			if (token == nullptr)
+			{
+				qFatal("Missing file path for --passtimings");
+			}
+			passtimings::open(token);
+			break;
 		case CLI_CAMERATRACE:
 			token = poptGetOptArg(poptCon);
 			if (token == nullptr)
@@ -1725,6 +1738,17 @@ bool ParseCommandLine(int argc, const char * const *argv)
 			setHeadlessGameMode(true);
 			break;
 
+		case CLI_MOVEMENTWATCHSPEED:
+			{
+				token = poptGetOptArg(poptCon);
+				const long percent = (token != nullptr) ? strtol(token, nullptr, 10) : 0;
+				if (percent < 1 || percent > 1000)
+				{
+					qFatal("Bad speed for --movementwatchspeed (1 to 1000)");
+				}
+				movementBenchSetWatchSpeed(static_cast<uint32_t>(percent));
+				break;
+			}
 		case CLI_MOVEMENTWATCH:
 			token = poptGetOptArg(poptCon);
 			if (token == nullptr)

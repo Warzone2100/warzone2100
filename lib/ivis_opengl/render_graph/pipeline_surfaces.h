@@ -79,6 +79,11 @@ struct SceneEffectSurfaces
 	BlurResolution ssrResolution;
 	bool fog = false;
 	bool rangeRings = false;
+	/// Smoke and haze (src/atmosphere_pass.cpp), at 1/divisor of the scene's size
+	bool atmosphere = false;
+	uint32_t atmosphereDivisor = 1;
+	/// Haze along the ground (only with `atmosphere`)
+	bool battleHaze = false;
 	/// Bloom requested (its passes and surfaces exist only while the scene is HDR)
 	bool bloom = false;
 	bool contactShadows = false;
@@ -131,6 +136,9 @@ struct SceneEffectSurfaces
 			&& ssrResolution == other.ssrResolution
 			&& fog == other.fog
 			&& rangeRings == other.rangeRings
+			&& atmosphere == other.atmosphere
+			&& atmosphereDivisor == other.atmosphereDivisor
+			&& battleHaze == other.battleHaze
 			&& bloom == other.bloom
 			&& contactShadows == other.contactShadows
 			&& contactShadowsResolution == other.contactShadowsResolution
@@ -159,6 +167,8 @@ struct SceneEffectSurfaces
 			return ssr;
 		case ScenePostEffectId::Fog:
 			return fog;
+		case ScenePostEffectId::Atmosphere:
+			return atmosphere;
 		case ScenePostEffectId::RangeRings:
 			return rangeRings;
 		case ScenePostEffectId::Count:
@@ -269,6 +279,14 @@ enum class PipelineSurfaceId : uint8_t
 	RangeRingSdfDepth,
 	/// Scene-sized lit scene with range-ring overlay applied; feeds SMAA/blit/FSR.
 	RangeRingColor,
+	/// Thickness of smoke in four depth slices, one per channel (`effects.atmosphereDivisor`)
+	SmokeSlices,
+	/// Lit color of smoke, weighted by its thickness, at half the size of the slices
+	SmokeTint,
+	/// Point lights on the haze, seen from above (`HAZE_LIGHT_SIZE` a side)
+	HazeLight,
+	/// Premultiplied smoke and haze (`effects.atmosphereDivisor`)
+	AtmosphereColor,
 	/// Bloom levels, 1/2 .. 1/64 of the scene
 	BloomMip0,
 	BloomMip1,
@@ -357,6 +375,10 @@ enum class SurfaceExtentPolicy : uint8_t
 	MatchScene,
 	/// sceneW/H divided by the owner effect's selected blur-resolution stage.
 	MatchSceneDivided,
+	/// sceneW/H divided by `effects.atmosphereDivisor` times the row's `extentDivisor`.
+	MatchSceneAtmosphere,
+	/// `HAZE_LIGHT_SIZE` a side
+	HazeLight,
 	ShadowMapSquare,
 	/// `effects.menuShadowAtlasSize` a side
 	MenuShadowAtlas,
@@ -373,6 +395,9 @@ enum class BlurResolutionStage : uint8_t
 	Generate,
 	Blur,
 };
+
+/// Four texels per tile, for the 64 tiles in view
+constexpr uint32_t HAZE_LIGHT_SIZE = 256;
 
 /// Number of bloom levels (`PipelineSurfaceId::BloomMip0` ..)
 constexpr uint32_t BLOOM_LEVELS = 6;
@@ -428,6 +453,8 @@ enum class SurfaceFormatClass : uint8_t
 	/// (FORMAT_R16G16B16A16_SFLOAT for FORMAT_B10G11R11_UFLOAT_PACK32 and, where it renders, for
 	/// FORMAT_A2B10G10R10_UNORM_PACK32, whose alpha has only 2 bits, else FORMAT_RGBA8_UNORM_PACK8).
 	SceneColorWithAlpha,
+	/// FORMAT_R16G16B16A16_SFLOAT where it can be rendered to, else FORMAT_RGBA8_UNORM_PACK8.
+	HalfFloatRGBA,
 };
 
 /// Abstract GPU usage flags the backend must honor when allocating.

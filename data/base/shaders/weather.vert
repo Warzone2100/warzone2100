@@ -3,7 +3,11 @@
 
 // Rain and snow: one instance per drop, with no per-drop data.
 
+#include "wz_shader_constants.glsl"
 #include "weather.glsl"
+
+uniform sampler2D windTexture;
+uniform sampler2D lightmap_tex;
 
 #define INSTANCE_ID gl_InstanceID
 
@@ -11,6 +15,11 @@ in vec4 vertex; // xy = quad corner (-1..1)
 
 out vec2 dropUv;
 out float dropAlpha;
+out vec3 dropColor;
+
+#include "srgb.glsl"
+#include "smoke_pointlights.glsl"
+#include "smoke_lights_common.glsl"
 
 // A drop's corner: its index gives its cell and place, and its speed class moves it. Each fall starts from a new place.
 // Rain is a streak along its motion, snow a round flake.
@@ -31,6 +40,19 @@ uint weatherHash(uint x)
 float weatherRand(uint key)
 {
 	return float(weatherHash(key) & 0xffffffu) / 16777216.0;
+}
+
+// The share of a drop at `at` that has melted, because it fell through something hot. `falling` is its velocity.
+float weatherMelted(vec3 at, vec3 falling, float resistance)
+{
+	float nearest = 0.0;
+	for (int i = 0; i < WEATHER_HOT_SPOTS && hotSpots[i].w > 0.0; ++i)
+	{
+		// How long ago the drop was closest to it, while it was hot
+		float ago = clamp(dot(at - hotSpots[i].xyz, falling) / dot(falling, falling), hotTimes[i].y, hotTimes[i].x);
+		nearest = max(nearest, 1.0 - distance(at - falling * ago, hotSpots[i].xyz) / hotSpots[i].w);
+	}
+	return smoothstep(0.3 * resistance, 0.3 * resistance + 0.25, nearest);
 }
 
 void main()
@@ -72,6 +94,12 @@ void main()
 		p.z += shape.w * cos(boxSize.w * rate * 0.83 + phase * 1.7);
 	}
 
+	vec3 unstirred = p;
+	// Air that objects have stirred moves drops near the ground
+	vec4 air = (textureLod(windTexture, (vec2(p.x, -p.z) - windWindow.xy) * windWindow.zw, 0.0) * 255.0 - 128.0) / 127.0;
+	vec2 shift = air.ba * wind.x + air.rg * wind.y;
+	p.xz += vec2(shift.x, -shift.y) * (1.0 - smoothstep(0.35 * wind.z, wind.z, p.y - wind.w));
+
 	float fade = clamp((distance(p, eyePosition.xyz) - viewport.z) / (viewport.w - viewport.z), 0.0, 1.0);
 	fade *= clamp(fallen / timing.w, 0.0, 1.0);
 	if (!joined || left || !inBox)
@@ -81,15 +109,22 @@ void main()
 	vec4 headClip = projectionMatrix * (viewMatrix * vec4(p, 1.0));
 	dropUv = vertex.xy;
 	dropAlpha = 0.0;
-	if (fade <= 0.0 || headClip.w <= 1.0)
+	dropColor = vec3(0.0);
+	if (fade <= 0.0 || headClip.w <= 1.0 || max(abs(headClip.x), abs(headClip.y)) > 1.2 * headClip.w)
 	{
 		gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
 	}
 
+	// Lit like the ground below (the lightmap's alpha has its brightness, which is 0 beyond the visible terrain)
+	float brightness = textureLod(lightmap_tex, (modelUVLightmapMatrix * vec4(p.x, 0.0, p.z, 1.0)).xy, 0.0).a;
+	dropColor = color.rgb * mix(0.25, 1.0, brightness) + tint.rgb * smokePointLightAt(lightmap_tex, p, tint.w > 0.5);
+	fade *= smoothstep(0.0, 0.3, brightness);
+
 	// Pixels per world unit at the drop's depth
 	float pixelsPerUnit = projectionMatrix[1][1] * 0.5 * viewport.y / headClip.w;
-	float halfWidth = 0.5 * shape.x * pixelsPerUnit;
+	vec3 falling = velocity.xyz * (speedClass.y / -velocity.y);
+	float halfWidth = 0.5 * shape.x * pixelsPerUnit * (1.0 - weatherMelted(unstirred, falling, weatherRand(key + 4u)));
 	float drawnHalfWidth = max(halfWidth, 0.5 * shape.y);
 	dropAlpha = shape.z * fade * halfWidth / drawnHalfWidth;
 	vec2 toClip = 2.0 / viewport.xy;

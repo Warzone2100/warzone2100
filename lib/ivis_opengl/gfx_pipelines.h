@@ -1767,6 +1767,7 @@ namespace gfx_api
 	{
 		glm::mat4 projectionMatrix;
 		glm::mat4 viewMatrix;
+		glm::mat4 modelUVLightmapMatrix;
 		/// xyz = the box's low corner (drawn coordinates: x, height, -map y), w = 1 for snow
 		glm::vec4 boxOrigin;
 		/// xyz = the box's size, w = seconds (wrapped) for the snow's sway
@@ -1780,8 +1781,10 @@ namespace gfx_api
 		glm::vec4 velocity;
 		/// x = width (world units), y = minimum width (pixels), z = alpha, w = sway (world units)
 		glm::vec4 shape;
-		/// rgb = a drop's lit color
+		/// rgb = a drop's color in sunlight
 		glm::vec4 color;
+		/// rgb = a drop's color, w = 1 for linear lighting
+		glm::vec4 tint;
 		/// xy = viewport size (pixels), zw = distances from the camera over which drops fade in
 		glm::vec4 viewport;
 		/// xyz = the eye (drawn coordinates), w = drops in each cell
@@ -1789,6 +1792,19 @@ namespace gfx_api
 		/// x = seconds since the weather started, y = since it stopped (-1 while it hasn't),
 		/// z = seconds over which drops join or leave, w = distance below the top over which they fade in
 		glm::vec4 timing;
+		/// The wind texture: xy = its origin (map x, y), zw = 1 / its size
+		glm::vec4 windWindow;
+		/// x = the longest shift the wind texture can hold, y = distance its fastest air moved since it was written,
+		/// z = height above the ground where it has no more effect, w = height of the ground in the middle of the view
+		glm::vec4 wind;
+		/// Hot places that melt drops: xyz = center (drawn coordinates), w = radius (0 after the last one)
+		glm::vec4 hotSpots[16];
+		/// x = seconds since it got hot, y = since it cooled down
+		glm::vec4 hotTimes[16];
+		/// The light grid (LightGrid::area() and cellSize())
+		glm::ivec4 lightGridArea;
+		int lightGridCellSize;
+		int padding[3];
 		/// The cells in view (row * columns + column)
 		glm::ivec4 cells[256];
 	};
@@ -1799,7 +1815,189 @@ namespace gfx_api
 		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
 			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>
 		>
-	>, notexture, SHADER_WEATHER>;
+	>, std::tuple<
+		vertex_texture_description<0, sampler_type::bilinear, kSampler_windTexture>,
+		vertex_texture_description<1, sampler_type::bilinear, kSampler_lightmap_tex>
+	>, SHADER_WEATHER>;
+
+	/// The constants that all atmosphere passes share (smoke_frame.glsl).
+	/// World positions are x, height, -y in map coordinates.
+	struct SmokeFrameConstants
+	{
+		glm::mat4 viewProjectionMatrix;
+		glm::mat4 invViewProjectionMatrix;
+		glm::mat4 modelUVLightmapMatrix;
+		glm::vec4 cameraPos;            // w = depth per world unit
+		glm::vec4 cameraRight;          // w = time in seconds
+		glm::vec4 cameraUp;             // w = 1 for linear lighting
+		glm::vec4 sunDirection;         // xyz = toward the sun, w = highest opacity of all smoke and haze
+		glm::vec4 ambientLight;
+		glm::vec4 sunLight;
+		glm::vec4 trailAlbedo;
+		glm::vec4 fogColor;             // a = 1 when there is fog
+		glm::vec4 fogRange;             // xy = begin and end in world units, z = -1 if the framebuffer's y axis points down, else 1
+		glm::vec4 depthUvScaleClamp;    // for the prepass depth
+		glm::vec4 depthParams;          // xy = z coefficients of the projection, zw = 1 / viewport size
+		glm::vec4 sliceParams;          // x = depth of the first slice, y = 1 / z, z = distance between slices
+		glm::vec4 sliceUvScaleClamp;
+		glm::vec4 tintUvScaleClamp;
+		glm::vec4 groundWindow;         // xy = origin of the ground texture (map x, y), zw = 1 / its size
+		glm::vec4 windWindow;           // same for the wind texture
+		glm::vec4 hazeColor;            // w = longest shift the wind texture can hold
+		glm::vec4 dustColor;            // w is unused
+		glm::vec4 hazeParams;           // x = height, y = density, z = highest opacity, w = scale of the ground texture's heights
+		glm::vec4 drawParams;           // x = opacity of all smoke, y = 1 while drawing shadows,
+		                                // z = distance the wind texture's fastest air moved since it was written,
+		                                // w = world units per texel of the haze light
+	};
+	static_assert(sizeof(SmokeFrameConstants) == 512, "Smoke cbuffer std140 size");
+
+	/// Adds the light grid, for the stages that light smoke (smoke_light_grid.glsl)
+	struct SmokeLitConstants
+	{
+		SmokeFrameConstants frame;
+		glm::ivec4 lightGridArea; // LightGrid::area()
+		int lightGridCellSize; // LightGrid::cellSize()
+		int padding[3];
+	};
+	static_assert(offsetof(SmokeLitConstants, lightGridArea) % 16 == 0, "Smoke light grid area must sit where std140 puts it");
+
+	template<> struct constant_buffer_type<SHADER_SMOKE_SLICES> : SmokeFrameConstants {};
+	template<> struct constant_buffer_type<SHADER_SMOKE_TRAIL> : SmokeLitConstants {};
+	template<> struct constant_buffer_type<SHADER_SMOKE_TINT> : SmokeLitConstants {};
+	template<> struct constant_buffer_type<SHADER_SMOKE_HAZE_LIGHT> : SmokeLitConstants {};
+	template<> struct constant_buffer_type<SHADER_SMOKE_RESOLVE> : SmokeFrameConstants {};
+
+	/// One piece of a trail, or the glow around a projectile
+	struct SmokeTrailInstance
+	{
+		glm::mat4 points;               // xyz = the 4 control points of the curve,
+		                                // w = age (0 to 1) of the 2 inner ones, and how torn those are in the outer ones
+		glm::vec4 alongAndDrop;         // for the 2 inner points: xy = distance along the trail, zw = distance to the ground along the sunlight
+		std::array<uint8_t, 4> look;    // xy = start and end radius (out of 64), z = opacity, w = seed
+		std::array<uint8_t, 4> part;    // xy = part of the curve, z = round ends (1/3 first, 2/3 last, 1 both), w = 1 for a glow
+	};
+	static_assert(sizeof(SmokeTrailInstance) == 88, "SmokeTrailInstance stride");
+
+	/// One puff of smoke, drawn as a quad that faces the camera
+	struct SmokePuffInstance
+	{
+		glm::vec4 positionRadius;       // w = radius
+		std::array<uint8_t, 4> look;    // rgb = albedo as displayed, a = thickness (out of 4)
+		std::array<uint8_t, 4> seed;    // only x
+	};
+	static_assert(sizeof(SmokePuffInstance) == 24, "SmokePuffInstance stride");
+
+	using SmokeTrailPSO = typename gfx_api::pipeline_state_helper<
+		rasterizer_state<REND_PREMULTIPLIED, DEPTH_CMP_ALWAYS_WRT_OFF, 255,
+			polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>,
+		primitive_type::triangles, index_type::u16,
+		std::tuple<constant_buffer_type<SHADER_SMOKE_TRAIL>>,
+		std::tuple<
+			vertex_buffer_description<sizeof(glm::vec2), vertex_attribute_input_rate::vertex,
+				vertex_attribute_description<position, vertex_attribute_type::float2, 0>>, // x = row along the piece, y = side (-1 or 1)
+			vertex_buffer_description<sizeof(SmokeTrailInstance), vertex_attribute_input_rate::instance,
+				vertex_attribute_description<instance_modelMatrix, vertex_attribute_type::float4, 0>,
+				vertex_attribute_description<instance_modelMatrix + 1, vertex_attribute_type::float4, 16>,
+				vertex_attribute_description<instance_modelMatrix + 2, vertex_attribute_type::float4, 32>,
+				vertex_attribute_description<instance_modelMatrix + 3, vertex_attribute_type::float4, 48>,
+				vertex_attribute_description<instance_packedValues, vertex_attribute_type::float4, 64>,
+				vertex_attribute_description<instance_Colour, vertex_attribute_type::u8x4_norm, 80>,
+				vertex_attribute_description<instance_TeamColour, vertex_attribute_type::u8x4_norm, 84>>
+		>,
+		std::tuple<
+			texture_description<0, sampler_type::nearest_depth, kSampler_prepassDepth, pixel_format_target::texture_2d>,
+			texture_description<1, sampler_type::bilinear_repeat, kSampler_smokeNoiseTexture, pixel_format_target::texture_2d>,
+			texture_description<2, sampler_type::bilinear, kSampler_smokeSlicesTexture, pixel_format_target::texture_2d>,
+			vertex_texture_description<3, sampler_type::bilinear, kSampler_lightmap_tex>
+		>,
+		SHADER_SMOKE_TRAIL>;
+
+	template<SHADER_MODE shader, typename Uniforms, typename Textures>
+	using SmokePuffPSO = typename gfx_api::pipeline_state_helper<
+		rasterizer_state<REND_ACCUMULATE, DEPTH_CMP_ALWAYS_WRT_OFF, 255,
+			polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>,
+		primitive_type::triangles, index_type::u16,
+		Uniforms,
+		std::tuple<
+			vertex_buffer_description<sizeof(glm::vec2), vertex_attribute_input_rate::vertex,
+				vertex_attribute_description<position, vertex_attribute_type::float2, 0>>, // corner (-1 to 1)
+			vertex_buffer_description<sizeof(SmokePuffInstance), vertex_attribute_input_rate::instance,
+				vertex_attribute_description<instance_packedValues, vertex_attribute_type::float4, 0>,
+				vertex_attribute_description<instance_Colour, vertex_attribute_type::u8x4_norm, 16>,
+				vertex_attribute_description<instance_TeamColour, vertex_attribute_type::u8x4_norm, 20>>
+		>,
+		Textures, shader>;
+
+	/// Adds up the thickness of smoke in four depth slices, one per channel
+	using SmokeSlicesPSO = SmokePuffPSO<SHADER_SMOKE_SLICES, std::tuple<constant_buffer_type<SHADER_SMOKE_SLICES>>, std::tuple<
+		texture_description<0, sampler_type::nearest_depth, kSampler_prepassDepth, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::bilinear_repeat, kSampler_smokeNoiseTexture, pixel_format_target::texture_2d>>>;
+	/// Adds up the lit color of smoke, weighted by its thickness (in alpha)
+	using SmokeTintPSO = SmokePuffPSO<SHADER_SMOKE_TINT, std::tuple<constant_buffer_type<SHADER_SMOKE_TINT>>, std::tuple<
+		vertex_texture_description<0, sampler_type::bilinear, kSampler_lightmap_tex>>>;
+
+	/// Lights the haze from point lights, seen from above
+	using SmokeHazeLightPSO = typename gfx_api::pipeline_state_helper<
+		rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255,
+			polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>,
+		primitive_type::triangles, index_type::u16,
+		std::tuple<constant_buffer_type<SHADER_SMOKE_HAZE_LIGHT>>,
+		std::tuple<
+			vertex_buffer_description<2 * sizeof(gfxFloat), vertex_attribute_input_rate::vertex,
+				vertex_attribute_description<position, vertex_attribute_type::float2, 0>>
+		>,
+		std::tuple<
+			texture_description<0, sampler_type::bilinear, kSampler_groundAirTexture, pixel_format_target::texture_2d>,
+			texture_description<1, sampler_type::bilinear, kSampler_lightmap_tex, pixel_format_target::texture_2d>
+		>,
+		SHADER_SMOKE_HAZE_LIGHT>;
+
+	/// Shades the slices and the haze
+	using SmokeResolvePSO = typename gfx_api::pipeline_state_helper<
+		rasterizer_state<REND_PREMULTIPLIED, DEPTH_CMP_ALWAYS_WRT_OFF, 255,
+			polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>,
+		primitive_type::triangles, index_type::u16,
+		std::tuple<constant_buffer_type<SHADER_SMOKE_RESOLVE>>,
+		std::tuple<
+			vertex_buffer_description<2 * sizeof(gfxFloat), vertex_attribute_input_rate::vertex,
+				vertex_attribute_description<position, vertex_attribute_type::float2, 0>>
+		>,
+		std::tuple<
+			texture_description<0, sampler_type::nearest_depth, kSampler_prepassDepth, pixel_format_target::texture_2d>,
+			texture_description<1, sampler_type::bilinear_repeat, kSampler_smokeNoiseTexture, pixel_format_target::texture_2d>,
+			texture_description<2, sampler_type::bilinear, kSampler_smokeSlicesTexture, pixel_format_target::texture_2d>,
+			texture_description<3, sampler_type::bilinear, kSampler_smokeTintTexture, pixel_format_target::texture_2d>,
+			texture_description<4, sampler_type::bilinear, kSampler_groundAirTexture, pixel_format_target::texture_2d>,
+			texture_description<5, sampler_type::bilinear, kSampler_windTexture, pixel_format_target::texture_2d>,
+			texture_description<6, sampler_type::bilinear, kSampler_hazeLightTexture, pixel_format_target::texture_2d>
+		>,
+		SHADER_SMOKE_RESOLVE>;
+
+	template<>
+	struct constant_buffer_type<SHADER_ATMOSPHERE_APPLY>
+	{
+		glm::vec4 colorUvScaleClamp;
+		glm::vec4 depthUvScaleClamp;
+		glm::vec4 atmosphereSize;   // xy = size in pixels, zw = 1 / size
+		glm::vec4 depthParams;      // xy = z coefficients of the projection, z = depth difference within one surface, w = highest opacity
+	};
+
+	/// Blends smoke and haze over the scene
+	using AtmosphereApplyPSO = typename gfx_api::pipeline_state_helper<
+		rasterizer_state<REND_PREMULTIPLIED, DEPTH_CMP_ALWAYS_WRT_OFF, 255,
+			polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>,
+		primitive_type::triangles, index_type::u16,
+		std::tuple<constant_buffer_type<SHADER_ATMOSPHERE_APPLY>>,
+		std::tuple<
+			vertex_buffer_description<2 * sizeof(gfxFloat), vertex_attribute_input_rate::vertex,
+				vertex_attribute_description<position, vertex_attribute_type::float2, 0>>
+		>,
+		std::tuple<
+			texture_description<0, sampler_type::bilinear, kSampler_atmosphereTexture, pixel_format_target::texture_2d>,
+			texture_description<1, sampler_type::nearest_depth, kSampler_prepassDepth, pixel_format_target::texture_2d>
+		>,
+		SHADER_ATMOSPHERE_APPLY>;
 
 	template<>
 	struct constant_buffer_type<SHADER_RANGE_RING_SDF>

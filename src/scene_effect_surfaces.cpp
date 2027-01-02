@@ -25,11 +25,12 @@
 	along with Warzone 2100. If not, see <https://www.gnu.org/licenses/>.
 */
 /** @file scene_effect_surfaces.cpp
- * Commit current SSAO/SSR/fog/range-ring settings into the gfx pipeline-surface catalog.
+ * Commit current SSAO/SSR/fog/smoke/range-ring settings into the gfx pipeline-surface catalog.
  */
 
 #include "scene_effect_surfaces.h"
 
+#include "atmosphere.h"
 #include "bloom_pass.h"
 #include "display3d.h"
 #include "effects_weather.h"
@@ -56,6 +57,9 @@ bool applySceneEffectSurfaces()
 	cfg.ssrResolution = {ssrSettings.generateDivisor, ssrSettings.blurDivisor};
 	cfg.fog = pie_GetFogEnabled();
 	cfg.rangeRings = rangeOnScreen;
+	cfg.atmosphere = war_getSmokeStyle() == SMOKE_STYLE::ENHANCED;
+	cfg.battleHaze = cfg.atmosphere && war_getBattleHaze();
+	cfg.atmosphereDivisor = atmosphere::resolutionDivisor(gfx_api::context::get().getSceneRenderTargetDimensions().second);
 	cfg.bloom = bloom_pass::intensity() > 0.f;
 	cfg.menuBlur = menuScene_WantsBlurSurfaces();
 	cfg.menuShadowAtlasSize = menuScene_ShadowAtlasSize();

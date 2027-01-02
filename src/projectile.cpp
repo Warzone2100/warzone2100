@@ -39,6 +39,7 @@
 
 #include "objects.h"
 #include "move.h"
+#include "atmosphere.h"
 #include "action.h"
 #include "combat.h"
 #include "effects.h"
@@ -1113,12 +1114,16 @@ static PROJECTILE* proj_InFlightFunc(PROJECTILE *psProj)
 			case WSC_MISSILE:
 			case WSC_SLOWROCKET:
 			case WSC_SLOWMISSILE:
+				if (atmosphere::drawsTrails())
+				{
+					break; // drawn as ribbons
+				}
 				posFlip.z += 8;  // Why?
 				addEffect(&posFlip, EFFECT_SMOKE, SMOKE_TYPE_TRAIL, false, nullptr, 0, effectTime);
 				break;
 			default:
 				// Add smoke trail to indirect weapons, even if firing directly.
-				if (!proj_Direct(psStats))
+				if (!proj_Direct(psStats) && !atmosphere::drawsTrails())
 				{
 					posFlip.z += 4;  // Why?
 					addEffect(&posFlip, EFFECT_SMOKE, SMOKE_TYPE_TRAIL, false, nullptr, 0, effectTime);
@@ -1305,6 +1310,7 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 			addMultiEffect(&position, &scatter, EFFECT_EXPLOSION, facing, true, (imd) ? imd->displayModel() : nullptr, psStats->numExplosions, psStats->lightWorld, psStats->effectSize, psObj->time);
 			const ImpactContext impact = makeImpactContext(psObj);
 			addWeaponEffect(*psStats, (impact.surface == ImpactSurface::Water) ? WeaponEffectSlot::Water : WeaponEffectSlot::Miss, position, psObj->time, &impact);
+			atmosphere::noteImpact(position, *psStats, false, psObj->time);
 
 			// If the target was a VTOL hit in the air add smoke
 			if ((psStats->surfaceToAir & SHOOT_IN_AIR)
@@ -1349,6 +1355,7 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 			addMultiEffect(&position, &scatter, EFFECT_EXPLOSION, facing, true, (imd) ? imd->displayModel() : nullptr, psStats->numExplosions, psStats->lightWorld, psStats->effectSize, psObj->time);
 			const ImpactContext impact = makeImpactContext(psObj);
 			addWeaponEffect(*psStats, WeaponEffectSlot::Hit, position, psObj->time, &impact);
+			atmosphere::noteImpact(position, *psStats, true, psObj->time);
 		}
 
 		// Check for electronic warfare damage where we know the subclass and source. In multiplayer a transporter can't be

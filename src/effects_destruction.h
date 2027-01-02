@@ -39,6 +39,7 @@
 
 #include "lib/framework/vector.h"
 #include <glm/fwd.hpp>
+#include <functional>
 #include <vector>
 
 struct DROID;
@@ -62,6 +63,9 @@ void destructionThrowStructure(const STRUCTURE *psStructure, const ImpactContext
 /// Breaks the thrown pieces that land hard, crumbles away those that have lain long enough,
 /// and throws up dust around collapsing structures. Before the chips' frame begins, since it throws chips.
 void destructionUpdate();
+
+/// Calls `visit` with where each piece in the air was `seconds` ago, where it is now (drawn coordinates) and its largest side
+void destructionVisitFlying(float seconds, const std::function<void(const glm::vec3& from, const glm::vec3& to, float size)>& visit);
 
 /// Queues the thrown pieces and collapsing structures with the other meshes, or writes the poses of the pieces drawn
 /// together, and forgets collapses that are done

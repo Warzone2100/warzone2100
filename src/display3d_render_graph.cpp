@@ -44,6 +44,7 @@
 #include "ssr.h"
 #include "contact_shadows.h"
 #include "lib/ivis_opengl/scene_lighting_inputs.h"
+#include "atmosphere_pass.h"
 #include "scene_compose.h"
 #include "tonemap_pass.h"
 #include "bloom_pass.h"
@@ -379,6 +380,14 @@ void registerInGame3DPassPipelines(gfx_api::PassPipelineTable& table)
 	one(gfx_api::PassId::ContactShadowBlurH, &gfx_api::ContactShadowBlurPSO::prewarm);
 	one(gfx_api::PassId::ContactShadowBlurV, &gfx_api::ContactShadowBlurPSO::prewarm);
 	one(gfx_api::PassId::SceneCompose, &gfx_api::SceneComposePSO::prewarm);
+	one(gfx_api::PassId::SmokeSlices, &gfx_api::SmokeSlicesPSO::prewarm);
+	one(gfx_api::PassId::SmokeTint, &gfx_api::SmokeTintPSO::prewarm);
+	one(gfx_api::PassId::HazeLight, &gfx_api::SmokeHazeLightPSO::prewarm);
+	table.set(gfx_api::PassId::AtmosphereShade, [](const Context&, Out& out) {
+		out.push_back(&gfx_api::SmokeResolvePSO::prewarm);
+		out.push_back(&gfx_api::SmokeTrailPSO::prewarm);
+	});
+	one(gfx_api::PassId::AtmosphereApply, &gfx_api::AtmosphereApplyPSO::prewarm);
 	one(gfx_api::PassId::RangeRingSdfSensor, &gfx_api::RangeRingSdfSensorPSO::prewarm);
 	one(gfx_api::PassId::RangeRingSdfWeapon, &gfx_api::RangeRingSdfWeaponPSO::prewarm);
 	one(gfx_api::PassId::RangeRingSdfMin, &gfx_api::RangeRingSdfMinPSO::prewarm);
@@ -429,6 +438,11 @@ void registerInGame3DRecordFuncs(gfx_api::RecordFuncTable& table)
 	table.set(gfx_api::PassId::ContactShadowBlurH, contact_shadows::recordBlurH);
 	table.set(gfx_api::PassId::ContactShadowBlurV, contact_shadows::recordBlurV);
 	table.set(gfx_api::PassId::SceneCompose, scene_compose::recordApply);
+	table.set(gfx_api::PassId::SmokeSlices, atmosphere_pass::recordSmokeSlices);
+	table.set(gfx_api::PassId::SmokeTint, atmosphere_pass::recordSmokeTint);
+	table.set(gfx_api::PassId::HazeLight, atmosphere_pass::recordHazeLight);
+	table.set(gfx_api::PassId::AtmosphereShade, atmosphere_pass::recordShade);
+	table.set(gfx_api::PassId::AtmosphereApply, atmosphere_pass::recordApply);
 	for (gfx_api::PassId id : {gfx_api::PassId::BloomDownsample0, gfx_api::PassId::BloomDownsample1, gfx_api::PassId::BloomDownsample2,
 		gfx_api::PassId::BloomDownsample3, gfx_api::PassId::BloomDownsample4, gfx_api::PassId::BloomDownsample5})
 	{

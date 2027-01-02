@@ -61,6 +61,7 @@ using nonstd::nullopt;
 #define pie_NODEPTHWRITE        0x400
 #define pie_FORCELIGHT          0x800
 #define pie_SHIELD              0x1000
+#define pie_GROUND              0x2000 // With pie_TRANSLUCENT: lies on the ground, so it's drawn before everything that goes over the opaque scene
 
 #define pie_RAISE_SCALE			256
 #define pie_SHIELD_FACTOR		1.125f
@@ -81,6 +82,7 @@ enum REND_MODE
 	REND_OPAQUE,
 	REND_MULTIPLICATIVE,
 	REND_PREMULTIPLIED,
+	REND_ACCUMULATE, //< adds all four channels
 	REND_TEXT,
 };
 
@@ -158,6 +160,12 @@ enum SHADER_MODE
 	SHADER_CONTACT_SHADOW_GENERATE,
 	SHADER_CONTACT_SHADOW_BLUR,
 	SHADER_SCENE_TONEMAP,
+	SHADER_SMOKE_TRAIL,
+	SHADER_SMOKE_SLICES,
+	SHADER_SMOKE_TINT,
+	SHADER_SMOKE_HAZE_LIGHT,
+	SHADER_SMOKE_RESOLVE,
+	SHADER_ATMOSPHERE_APPLY,
 	SHADER_RANGE_RING_SDF,
 	SHADER_RANGE_RING_COMPOSITE,
 	SHADER_BLOOM_DOWNSAMPLE,
